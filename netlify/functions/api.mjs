@@ -327,7 +327,9 @@ const DEFAULT_PACKAGES = [
   { id: "impacto", name: "LND Impacto", desc: "Até 30 vídeos/mês · até 2 diárias de captação", price: 8900, kind: "mensal", active: true },
   { id: "dominio", name: "LND Domínio", desc: "Até 45 vídeos/mês · até 3 diárias de captação", price: 11900, kind: "mensal", active: true },
   { id: "dia", name: "LND Dia de Conteúdo", desc: "1 diária intensiva · 10 a 15 conteúdos", price: 3500, kind: "avulso", active: true },
-  { id: "automacao", name: "LND Publicação Automática", desc: "Sistema de publicação automática em todas as redes", price: 0, kind: "mensal", active: false },
+  { id: "auto-essencial", name: "LND Automação Essencial", desc: "Você sobe os vídeos e o sistema publica em até 4 redes, com legenda escrita por IA no tom da sua marca e relatório mensal de resultados. Rede extra: + R$ 39/mês.", price: 197, kind: "mensal", active: true },
+  { id: "auto-gerenciada", name: "LND Automação Gerenciada", desc: "A equipe LND sobe, revisa as legendas, agenda nos melhores horários e envia o feedback mensal de resultados. Até 4 redes. Rede extra: + R$ 39/mês.", price: 697, kind: "mensal", active: true },
+  { id: "auto-adicional", name: "Automação Gerenciada · adicional LND Presença", desc: "Para clientes do LND Presença: a LND também publica e acompanha os resultados dos seus vídeos.", price: 297, kind: "mensal", active: true },
 ];
 const getPackages = async () => {
   const saved = await getJ("packages", null);

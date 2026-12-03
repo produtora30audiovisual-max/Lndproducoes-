@@ -83,7 +83,7 @@ let P=[],cur=null;
 const q=new URLSearchParams(location.search);
 async function load(){
   try{const r=await fetch('/api/packages');const j=await r.json();P=j.packages||[]}catch(e){P=[]}
-  $('grid').innerHTML=P.map(p=>`<article class="pk ${p.id==='impacto'?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>';
+  $('grid').innerHTML=P.map(p=>`<article class="pk ${p.id==='impacto'||p.id==='auto-gerenciada'?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>';
   const want=q.get('p');if(want&&P.find(p=>p.id===want))open(want);
 }
 function open(id){cur=P.find(p=>p.id===id);$('fTitle').textContent=cur.name;$('fVal').textContent=brl(cur.price)+(cur.kind==='mensal'?' por mês':'');$('err').textContent='';$('sheet').classList.add('open');$('form').elements['name'].focus()}
