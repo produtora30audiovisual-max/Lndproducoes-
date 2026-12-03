@@ -397,27 +397,68 @@ function vTypes(){
    <form class="row" data-as="${esc(t.id)}" style="margin-top:10px"><label class="f" style="flex:1">Novo horário<input type="time" required></label><button class="btn" style="align-self:end">Adicionar</button></form></div>`).join('')}
    <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
 }
+const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['obs','Observações','area']];
+const PLANOS=['Plano 15','Plano 30','Plano 45','Diária intensiva','Só automação','Outro'];
+const UF=[['funcao','Função','text',0,'Ex.: videomaker, social media'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['obs','Observações','area']];
+const STC={ativo:['Ativo','var(--ok)'],pausado:['Pausado','var(--warn)'],encerrado:['Encerrado','var(--mut)']};
+function fields(F,v){return `<div class="opts" style="padding:0">${F.map(([k,l,t='text',req,ph=''])=>{const val=esc(v[k]||'');const full=t==='area'||k==='endereco'?' style="grid-column:1/-1"':'';
+  if(t==='area')return `<label class="f"${full}>${l}<textarea name="${k}" maxlength="600">${val}</textarea></label>`;
+  if(t==='plano')return `<label class="f">${l}<select name="${k}"><option value="">—</option>${PLANOS.map(o=>`<option ${v[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`;
+  return `<label class="f"${full}>${l}${req?' *':''}<input name="${k}" type="${t}" value="${val}" placeholder="${esc(ph)}" ${req?'required':''} ${t==='number'?'min="1" max="31"':''} maxlength="160"></label>`}).join('')}</div>`}
+const pick=(fd,F)=>Object.fromEntries(F.map(([k])=>[k,String(fd.get(k)||'').trim()]));
+const clientChecks=sel=>`<div class="ck">${S.clients.map(c=>`<label><input type="checkbox" name="c" value="${esc(c.id)}" ${sel.includes(c.id)?'checked':''}>${esc(c.name)}</label>`).join('')||'<span class="mut">Nenhum cliente ainda</span>'}</div>`;
+function clientDialog(c){
+  const v=c?{name:c.name,...(c.info||{})}:{};
+  dialog(`<h2>${c?'Editar cadastro':'Novo cliente'}</h2>${fields(CF,v)}
+   ${c?`<label class="f">Status<select name="status">${Object.entries(STC).map(([k,[l]])=>`<option value="${k}" ${(c.status||'ativo')===k?'selected':''}>${l}</option>`).join('')}</select></label><p class="mut">Cliente encerrado some para a equipe e para o próprio cliente; o histórico fica guardado.</p>`:'<p class="mut">Ao criar, o cliente ganha um perfil próprio para conectar as redes dele.</p>'}`,
+  async fd=>{const info=pick(fd,CF);const name=info.name;delete info.name;
+    if(c){const j=await api('clients/'+c.id,{method:'PUT',body:{name,info,status:fd.get('status')}});Object.assign(S.clients.find(x=>x.id===c.id),j.client);toast('Cadastro atualizado')}
+    else{const j=await api('clients',{method:'POST',body:{name,info}});S.clients.push(j.client);S.cur=j.client.id;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}toast('Cliente cadastrado. Agora conecte as redes em Contas.')}
+  });
+}
+function userDialog(u){
+  const v=u?{...(u.info||{})}:{};
+  dialog(`<h2>${u?'Editar '+esc(u.name):'Novo membro ou cliente'}</h2>
+   <div class="opts" style="padding:0"><label class="f">Nome de usuário *<input name="name" required maxlength="40" value="${esc(u?.name||'')}"></label>
+   ${u?'':'<label class="f">PIN inicial (4 a 8 números) *<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label>'}
+   ${u&&u.id===S.me.id?'':`<label class="f">Perfil<select name="role">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}" ${(u?.role||'equipe')===k?'selected':''}>${l}</option>`).join('')}</select></label>`}</div>
+   ${fields(UF,v)}
+   <div class="f">Clientes que pode ver (administrador vê todos)</div>${clientChecks(u?.clients||[])}`,
+  async fd=>{const body={name:String(fd.get('name')).trim(),info:pick(fd,UF),clients:fd.getAll('c')};if(fd.get('role'))body.role=fd.get('role');
+    if(u){const j=await api('users/'+u.id,{method:'PUT',body});Object.assign(S.users.find(x=>x.id===u.id),j.user);if(u.id===S.me.id){S.me.name=j.user.name;$('meBtn').textContent=j.user.name}toast('Cadastro atualizado')}
+    else{body.pin=fd.get('pin');const j=await api('users',{method:'POST',body});(S.users||(S.users=[])).push(j.user);toast('Acesso criado para '+j.user.name)}
+  });
+}
+const contact=i=>[i.funcao,i.responsavel,i.telefone,i.email].filter(Boolean).map(esc).join(' · ');
 function vTeam(){
-  const U=S.users;
-  const cks=(sel,name)=>`<div class="ck">${S.clients.map(c=>`<label><input type="checkbox" name="${name}" value="${esc(c.id)}" ${sel.includes(c.id)?'checked':''}>${esc(c.name)}</label>`).join('')||'<span class="mut">Nenhum cliente ainda</span>'}</div>`;
-  return `<section class="card"><div class="p16"><h1 class="t">Equipe e acessos</h1><p class="mut">Cada pessoa entra com o próprio nome e PIN. Administradores veem tudo; equipe e clientes veem só os clientes marcados.</p></div>
-   ${U===null?'<div class="empty">Carregando…</div>':U.map(u=>`<form class="user" data-user="${esc(u.id)}"><div class="row"><b style="flex:1">${esc(u.name)}</b><span class="role">${ROLE[u.role]}</span></div>
-     ${u.role==='admin'?'<span class="mut">Acesso a todos os clientes.</span>':cks(u.clients,'c')}
-     <div class="row">${u.role==='admin'?'':'<button class="btn">Salvar acessos</button>'}<button type="button" class="btn" data-reset="${esc(u.id)}">Novo PIN</button>${u.id===S.me.id?'':`<button type="button" class="link" data-deluser="${esc(u.id)}">Remover acesso</button>`}</div></form>`).join('')}
-   <form class="user" id="newUser"><h2>Novo acesso</h2>
-     <div class="opts" style="padding:0"><label class="f">Nome de usuário<input name="name" required maxlength="40"></label><label class="f">PIN inicial (4 a 8 números)<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label></div>
-     <label class="f">Perfil<select name="role"><option value="equipe">Equipe LND</option><option value="cliente">Cliente</option><option value="admin">Administrador</option></select></label>
-     ${cks([],'c')}<div><button class="btn red">Criar acesso</button></div></form></section>`;
+  const U=S.users,q=(S.q||'').toLowerCase();const nm=Object.fromEntries(S.clients.map(c=>[c.id,c.name]));
+  const L=(U||[]).filter(u=>!q||(u.name+' '+Object.values(u.info||{}).join(' ')).toLowerCase().includes(q));
+  return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Equipe e acessos</h1><button class="btn red" data-newuser>+ Novo cadastro</button></div><p class="mut">Cada pessoa entra com o próprio nome e PIN. Administradores veem tudo; equipe e clientes veem só os clientes marcados.</p>
+   <label class="f">Buscar<input id="q" value="${esc(S.q||'')}" placeholder="Nome, função, telefone…"></label></div>
+   ${U===null?'<div class="empty">Carregando…</div>':L.map(u=>`<div class="user"><div class="row"><b style="flex:1;font-size:17px">${esc(u.name)}</b><span class="role">${ROLE[u.role]}</span></div>
+     ${contact(u.info||{})?`<div class="mut">${contact(u.info)}</div>`:''}
+     <div class="mut">Clientes: ${u.role==='admin'?'todos':esc(u.clients.map(id=>nm[id]).filter(Boolean).join(', ')||'nenhum')} · Último acesso: ${u.lastLogin?new Date(u.lastLogin).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'nunca'}</div>
+     ${u.info?.obs?`<div class="mut">Obs.: ${esc(u.info.obs)}</div>`:''}
+     <div class="row"><button class="btn" data-edituser="${esc(u.id)}">Editar cadastro</button><button class="btn" data-reset="${esc(u.id)}">Novo PIN</button>${u.id===S.me.id?'':`<button class="link" data-deluser="${esc(u.id)}">Remover acesso</button>`}</div></div>`).join('')||'<div class="empty">Ninguém encontrado.</div>'}</section>`;
 }
 function vClients(){
-  return `<section class="card"><div class="p16"><h1 class="t">Clientes</h1><p class="mut">Cada cliente ganha um perfil próprio para conectar as redes dele.</p></div>
-   ${S.clients.map(c=>`<div class="typ row"><b style="flex:1">${esc(c.name)}</b><button class="btn" data-pick="${esc(c.id)}">Abrir</button></div>`).join('')}
-   <form class="typ row" id="newClientForm"><label class="f" style="flex:1">Nome do novo cliente<input required maxlength="60" placeholder="Ex.: Estrela Móveis"></label><button class="btn red" style="align-self:end">Criar cliente</button></form></section>`;
+  const q=(S.q||'').toLowerCase(),f=S.cf||'todos';
+  const L=S.clients.filter(c=>(f==='todos'||(c.status||'ativo')===f)&&(!q||(c.name+' '+Object.values(c.info||{}).join(' ')).toLowerCase().includes(q)));
+  return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Clientes</h1><button class="btn red" data-newclient>+ Novo cliente</button></div><p class="mut">Cadastro completo de cada cliente: contato, contrato e plano.</p>
+   <label class="f">Buscar<input id="q" value="${esc(S.q||'')}" placeholder="Nome, responsável, CNPJ, cidade…"></label>
+   <div class="chips" style="margin-top:10px">${['todos','ativo','pausado','encerrado'].map(k=>`<button class="chip" data-cf="${k}" aria-pressed="${f===k}">${k==='todos'?'Todos':STC[k][0]} ${k==='todos'?S.clients.length:S.clients.filter(c=>(c.status||'ativo')===k).length}</button>`).join('')}</div></div>
+   ${L.map(c=>{const i=c.info||{},st=STC[c.status||'ativo'];return `<div class="cli"><div class="row"><b style="flex:1;font-size:17px">${esc(c.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
+     ${i.razao||i.cnpj?`<div class="mut">${esc([i.razao,i.cnpj&&'CNPJ '+i.cnpj].filter(Boolean).join(' · '))}</div>`:''}
+     ${contact(i)?`<div class="mut">${contact(i)}</div>`:''}
+     ${i.plano||i.valor||i.vencimento?`<div class="mut"><b>${esc(i.plano||'Plano não informado')}</b>${i.valor?' · R$ '+esc(i.valor)+'/mês':''}${i.vencimento?' · vence dia '+esc(i.vencimento):''}${i.inicio?' · desde '+esc(i.inicio.split('-').reverse().join('/')):''}</div>`:''}
+     ${i.cidade||i.segmento||i.instagram?`<div class="mut">${esc([i.segmento,i.cidade,i.instagram].filter(Boolean).join(' · '))}</div>`:''}
+     ${i.obs?`<div class="mut">Obs.: ${esc(i.obs)}</div>`:''}
+     <div class="row"><button class="btn" data-editclient="${esc(c.id)}">Editar cadastro</button><button class="btn" data-open="${esc(c.id)}" data-to="cal">Calendário</button><button class="btn" data-open="${esc(c.id)}" data-to="acc">Contas</button></div></div>`}).join('')||'<div class="empty">Nenhum cliente encontrado.</div>'}</section>`;
 }
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
-  $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}</option>`).join('');
+  $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
   const T=[['cal','Calendário'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(admin){T.unshift(['panel','Painel']);T.push(['team','Equipe'],['clients','Clientes'])}
   const tabs=S.cur?T:T.filter(t=>['panel','team','clients'].includes(t[0]));
@@ -446,7 +487,7 @@ function dialog(html,onsub){
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-day]');if(!b||b.closest('#keypad'))return;const ds=b.dataset;
   try{
-  if(ds.v){S.view=ds.v;closeSheet();await refresh()}
+  if(ds.v){S.view=ds.v;S.q='';closeSheet();await refresh()}
   else if(ds.mo!==undefined){if(ds.mo==='0'){const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}else{const d=new Date(S.month[0],S.month[1]+ +ds.mo,1);S.month=[d.getFullYear(),d.getMonth()]}render()}
   else if(ds.day)openDay(ds.day);
   else if(ds.f){S.filter=ds.f;render()}
@@ -462,11 +503,16 @@ document.addEventListener('click',async e=>{
   else if(ds.conn){b.disabled=true;const j=await api(`clients/${S.cur}/connect/${ds.conn}`);location.href=j.authUrl}
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
+  else if('newclient' in ds)clientDialog(null);
+  else if(ds.editclient)clientDialog(S.clients.find(c=>c.id===ds.editclient));
+  else if('newuser' in ds)userDialog(null);
+  else if(ds.edituser)userDialog(S.users.find(u=>u.id===ds.edituser));
+  else if(ds.cf){S.cf=ds.cf;render()}
   else if(ds.open){S.cur=ds.open;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view=ds.to||'cal';await refresh()}
   else if(ds.pick){S.cur=ds.pick;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view='acc';await refresh()}
   else if(ds.deluser){b.disabled=true;await api('users/'+ds.deluser,{method:'DELETE'});S.users=S.users.filter(u=>u.id!==ds.deluser);render();toast('Acesso removido')}
   else if(ds.reset){const u=S.users.find(x=>x.id===ds.reset);dialog(`<h2>Novo PIN para ${esc(u.name)}</h2><label class="f">PIN (4 a 8 números)<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label><p class="mut">A pessoa precisará entrar de novo com o PIN novo.</p>`,async fd=>{await api('users/'+u.id,{method:'PUT',body:{pin:fd.get('pin')}});toast('PIN alterado')})}
-  else if(b.id==='newClient'){S.view='clients';closeSheet();render()}
+  else if(b.id==='newClient'){S.view='clients';render();clientDialog(null)}
   else if(b.id==='meBtn'){dialog(`<h2>${esc(S.me.name)}</h2><p class="mut">${ROLE[S.me.role]}</p><label class="f">PIN atual<input name="cur" type="password" inputmode="numeric" maxlength="8"></label><label class="f">Novo PIN (4 a 8 números)<input name="next" type="password" inputmode="numeric" maxlength="8"></label><button type="button" class="btn" id="logout">Sair do sistema</button>`,async fd=>{await api('pin',{method:'POST',body:{current:fd.get('cur'),next:fd.get('next')}});toast('PIN alterado')});$('logout').onclick=async()=>{await api('logout',{method:'POST'});S.me=null;showAuth('Você saiu do sistema.')}}
   }catch(err){toast(err.message,7000);b.disabled=false}
 });
@@ -481,6 +527,7 @@ document.addEventListener('submit',async e=>{
     render();
   }catch(err){toast(err.message,7000);if(btn)btn.disabled=false}
 });
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 $('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','team','clients'].includes(S.view))S.view='cal';await refresh()};

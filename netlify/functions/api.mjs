@@ -63,7 +63,7 @@ async function verify(token) {
 }
 const cookie = (v, age) => `lnd_s=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const readCookie = req => (req.headers.get("cookie") || "").split(/;\s*/).find(c => c.startsWith("lnd_s="))?.slice(6);
-const pubUser = u => ({ id: u.id, name: u.name, role: u.role, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null });
+const pubUser = u => ({ id: u.id, name: u.name, role: u.role, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null, info: u.info || {} });
 
 async function currentUser(req) {
   const p = await verify(readCookie(req));
@@ -118,6 +118,10 @@ function applyZ(p, zp) {
 }
 
 // ---------- clientes e posts ----------
+const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs"];
+const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
+const STATUS_CLI = ["ativo", "pausado", "encerrado"];
+const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, k === "obs" || k === "endereco" ? 600 : 160)]).filter(([, v]) => v));
 const DEFAULT_TYPES = () => [
   { id: "com", name: "Comercial", slots: ["09:00", "12:00", "18:00"] },
   { id: "cmp", name: "Complementar", slots: ["15:00"] },
@@ -204,7 +208,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id)), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY") });
+    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY") });
   }
 
   if (a === "pin" && m === "POST") {
@@ -232,7 +236,7 @@ async function route(req, parts) {
       const last = posts.filter(p => p.status !== "agendada").sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time))[0];
       const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0];
       return {
-        id: cl.id, name: cl.name, created: cl.created || null,
+        id: cl.id, name: cl.name, created: cl.created || null, status: cl.status || "ativo", info: cl.info || {},
         accounts: accounts.map(x => ({ id: x.id, platform: x.platform, username: x.username, paused: (cl.paused || []).includes(x.id) })), accError,
         month: { total: inM.length, agendada: cnt("agendada"), publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") },
         total: posts.length,
@@ -253,7 +257,7 @@ async function route(req, parts) {
       if (!name || !validPin(body.pin)) fail(400, "Informe um nome e um PIN de 4 a 8 números.");
       if (users.some(x => x.active !== false && x.name.toLowerCase() === name.toLowerCase())) fail(409, "Já existe um usuário com esse nome.");
       const salt = uid(16);
-      const u = { id: uid(), name, role: ["admin", "equipe", "cliente"].includes(body.role) ? body.role : "equipe", clients: Array.isArray(body.clients) ? body.clients : [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now() };
+      const u = { id: uid(), name, role: ["admin", "equipe", "cliente"].includes(body.role) ? body.role : "equipe", clients: Array.isArray(body.clients) ? body.clients : [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), info: cleanInfo(body.info, USER_FIELDS) };
       users.push(u); await setJ("users", users);
       return json({ user: pubUser(u) });
     }
@@ -262,6 +266,12 @@ async function route(req, parts) {
     if (m === "PUT") {
       if (body.role && u.id !== me.id) u.role = ["admin", "equipe", "cliente"].includes(body.role) ? body.role : u.role;
       if (Array.isArray(body.clients)) u.clients = body.clients;
+      if (body.info) u.info = cleanInfo(body.info, USER_FIELDS);
+      if (body.name) {
+        const nn = String(body.name).trim().slice(0, 40);
+        if (users.some(x => x.id !== u.id && x.active !== false && x.name.toLowerCase() === nn.toLowerCase())) fail(409, "Já existe um usuário com esse nome.");
+        if (nn) u.name = nn;
+      }
       if (body.pin) { if (!validPin(body.pin)) fail(400, "PIN de 4 a 8 números."); u.salt = uid(16); u.pinHash = hashPin(body.pin, u.salt); u.ver++; }
       await setJ("users", users);
       return json({ user: pubUser(u) });
@@ -275,7 +285,7 @@ async function route(req, parts) {
 
   if (a === "clients") {
     if (!b) {
-      if (m === "GET") return json({ clients: (await getJ("clients", [])).filter(x => canClient(me, x.id)) });
+      if (m === "GET") return json({ clients: (await getJ("clients", [])).filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")) });
       if (m === "POST") {
         needAdmin(me);
         const name = String(body.name || "").trim().slice(0, 60);
@@ -295,7 +305,7 @@ async function route(req, parts) {
           zid = free._id;
         }
         if (!zid) fail(502, "A Zernio não devolveu o perfil criado.");
-        const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now() };
+        const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now(), status: "ativo", info: cleanInfo(body.info, CLIENT_FIELDS) };
         await saveClient(cl);
         return json({ client: cl });
       }
@@ -306,7 +316,9 @@ async function route(req, parts) {
       if (m === "PUT") {
         if (Array.isArray(body.types)) cl.types = body.types.slice(0, 12).map(t => ({ id: String(t.id || "t" + uid(5)).slice(0, 20), name: String(t.name || "Tipo").slice(0, 24), slots: (t.slots || []).filter(s => /^\d\d:\d\d$/.test(s)).slice(0, 24) }));
         if (Array.isArray(body.paused)) cl.paused = body.paused.map(String);
-        if (body.name && isAdmin(me)) cl.name = String(body.name).slice(0, 60);
+        if (body.name && isAdmin(me)) cl.name = String(body.name).trim().slice(0, 60) || cl.name;
+        if (body.info && isAdmin(me)) cl.info = cleanInfo(body.info, CLIENT_FIELDS);
+        if (body.status && isAdmin(me) && STATUS_CLI.includes(body.status)) cl.status = body.status;
         await saveClient(cl);
         return json({ client: cl });
       }
