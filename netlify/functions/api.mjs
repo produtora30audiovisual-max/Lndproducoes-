@@ -8,6 +8,9 @@ import crypto from "node:crypto";
 
 export const config = { path: "/api/*" };
 
+// Lê variável de ambiente em tempo de execução (Netlify.env) com reserva em process.env
+const env = k => { try { const v = globalThis.Netlify?.env?.get(k); if (v) return v.trim(); } catch {} return (process.env[k] || "").trim(); };
+
 const TZ = "America/Sao_Paulo";
 const ZERNIO = "https://zernio.com/api/v1";
 const SESSION_HOURS = 12;
@@ -76,7 +79,7 @@ const needAdmin = u => { if (!isAdmin(u)) fail(403, "Só administradores podem f
 
 // ---------- Zernio ----------
 async function z(path, opts = {}) {
-  const key = process.env.ZERNIO_API_KEY;
+  const key = env("ZERNIO_API_KEY");
   if (!key) fail(503, "A chave da Zernio ainda não foi configurada no Netlify.");
   const r = await fetch(ZERNIO + path, { ...opts, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...(opts.headers || {}) } });
   const t = await r.text();
@@ -136,13 +139,13 @@ async function route(req, parts) {
 
   if (a === "bootstrap" && m === "GET") {
     const users = await getJ("users", []);
-    return json({ setupNeeded: users.length === 0, setupEnabled: !!process.env.SETUP_CODE, zernio: !!process.env.ZERNIO_API_KEY });
+    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY") });
   }
 
   if (a === "setup" && m === "POST") {
     const users = await getJ("users", []);
     if (users.length) fail(409, "O primeiro acesso já foi feito.");
-    if (!process.env.SETUP_CODE || body.setupCode !== process.env.SETUP_CODE) fail(403, "Código de primeiro acesso inválido.");
+    if (!env("SETUP_CODE") || String(body.setupCode || "").trim() !== env("SETUP_CODE")) fail(403, "Código de primeiro acesso inválido.");
     const name = String(body.name || "").trim().slice(0, 40);
     if (!name || !validPin(body.pin)) fail(400, "Informe um nome e um PIN de 4 a 8 números.");
     const salt = uid(16);
@@ -178,7 +181,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id)), platforms: PLATFORMS, zernio: !!process.env.ZERNIO_API_KEY });
+    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id)), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY") });
   }
 
   if (a === "pin" && m === "POST") {
