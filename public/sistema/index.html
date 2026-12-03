@@ -119,6 +119,19 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .role{font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;background:var(--soft);border:1px solid var(--line)}
 .ck{display:flex;flex-wrap:wrap;gap:6px}
 .ck label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:0 16px 16px}
+.tile{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--soft)}
+.tile b{display:block;font-size:clamp(26px,5vw,36px);line-height:1.1}
+.tile span{font-size:13px;color:var(--mut)}
+.cli{padding:14px 16px;border-top:1px solid var(--line);display:grid;gap:8px}
+.mini{display:flex;flex-wrap:wrap;gap:6px}
+.mini span{display:inline-flex;align-items:center;gap:6px;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:3px 8px;white-space:nowrap}
+.mini i{width:20px;height:20px;border-radius:6px;display:inline-grid;place-items:center;color:#fff;font-style:normal;font-size:10px;font-weight:800}
+.mini .off{opacity:.5;text-decoration:line-through}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th,.tbl td{text-align:left;padding:10px 16px;border-top:1px solid var(--line);vertical-align:top}
+.tbl th{font-size:12px;color:var(--mut);font-weight:700}
+@media(max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl thead{display:none}.tbl tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.tbl td{border:0;padding:3px 16px}.tbl td::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);font-weight:700}}
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
@@ -182,7 +195,7 @@ const key=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
 const pk=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
 const br=k=>{const d=pk(k);return SEM[d.getDay()].toLowerCase()+' '+pad2(d.getDate())+'/'+pad2(d.getMonth()+1)};
 const $=id=>document.getElementById(id);
-const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,month:null,openDay:null,busy:false};
+const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,month:null,openDay:null,busy:false};
 try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 {const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
 
@@ -240,7 +253,7 @@ async function start(silent){
   $('meBtn').textContent=S.me.name;
   const q=new URLSearchParams(location.search);
   if(q.get('conectado')){S.view='acc';toast((NET[q.get('conectado')]?.[0]||'Rede')+' conectada. Confira a conta na lista.');history.replaceState(null,'','/sistema/')}
-  if(!S.cur&&S.me.role==='admin')S.view='clients';
+  if(S.me.role==='admin'&&!q.get('conectado'))S.view='panel';
   await refresh();
 }
 
@@ -251,6 +264,7 @@ const tname=id=>(types().find(t=>t.id===id)||{name:'—'}).name;
 async function refresh(){
   render();
   if(S.view==='team'&&S.me?.role==='admin'){try{const j=await api('users');S.users=j.users}catch(e){toast(e.message)}render()}
+  if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{S.ov=await api('admin/overview')}catch(e){toast(e.message)}render();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
   try{
@@ -321,6 +335,28 @@ function postHTML(p,inSheet){
    <button class="link" data-a="det" data-id="${esc(p.id)}" aria-expanded="false">Detalhes ▾</button></div>
    <div class="dest" id="d-${esc(p.id)}" hidden>${(p.platforms||[]).map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${NET[d.platform]?.[0]||d.platform} · ${d.status==='published'?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
 }
+function vPanel(){
+  const O=S.ov;
+  if(!O)return '<section class="card"><div class="p16"><h1 class="t">Painel do administrador</h1></div><div class="empty">Carregando visão geral…</div></section>';
+  const C=O.clients,U=O.users;
+  const accs=C.reduce((n,c)=>n+c.accounts.length,0);
+  const sum=k=>C.reduce((n,c)=>n+c.month[k],0);
+  const nm=Object.fromEntries(S.clients.map(c=>[c.id,c.name]));
+  const when=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'nunca';
+  const dt=x=>x?br(x.date)+' '+x.time:'—';
+  return `<section class="card"><div class="p16"><h1 class="t">Painel do administrador</h1><p class="mut">Visão geral de todos os clientes, contas e equipe · ${MES[+O.now.date.slice(5,7)-1]} ${O.now.date.slice(0,4)}</p></div>
+   <div class="tiles"><div class="tile"><b>${C.length}</b><span>clientes</span></div><div class="tile"><b>${accs}</b><span>contas conectadas</span></div><div class="tile"><b>${U.length}</b><span>pessoas com acesso</span></div><div class="tile"><b>${sum('total')}</b><span>publicações no mês</span></div></div>
+   <div class="stats"><span><i class="dot d-agendada"></i>${sum('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${sum('publicada')} publicadas</span><span><i class="dot d-ressalva"></i>${sum('ressalva')} com ressalva</span><span><i class="dot d-falhou"></i>${sum('falhou')} falharam</span></div></section>
+  <section class="card"><div class="p16"><h2>Clientes e contas conectadas</h2></div>
+   ${C.map(c=>`<div class="cli"><div class="row"><b style="flex:1;font-size:17px">${esc(c.name)}</b><button class="btn" data-open="${esc(c.id)}" data-to="cal">Calendário</button><button class="btn" data-open="${esc(c.id)}" data-to="acc">Contas</button></div>
+     <div class="mini">${c.accError?`<span style="color:var(--bad)">${esc(c.accError)}</span>`:c.accounts.length?c.accounts.map(a=>`<span class="${a.paused?'off':''}"><i style="background:${NET[a.platform]?.[1]||'#555'}">${NET[a.platform]?.[2]||'?'}</i>${esc(a.username?'@'+a.username.replace(/^@/,''):NET[a.platform]?.[0]||a.platform)}</span>`).join(''):'<span class="mut">Nenhuma conta conectada</span>'}</div>
+     <div class="mut">No mês: <b>${c.month.total}</b> publicações (${c.month.publicada} publicadas, ${c.month.agendada} agendadas${c.month.falhou?`, ${c.month.falhou} falharam`:''}) · Próxima: ${esc(dt(c.next))} · Última: ${esc(dt(c.last))}</div>
+     <div class="mut">Equipe com acesso: ${esc(c.team.join(', ')||'ninguém')}</div></div>`).join('')||'<div class="empty">Nenhum cliente ainda. Crie em Clientes.</div>'}</section>
+  <section class="card"><div class="p16 row"><h2 style="flex:1">Equipe cadastrada</h2><button class="btn" data-v="team">Gerenciar</button></div>
+   <table class="tbl"><thead><tr><th>Nome</th><th>Perfil</th><th>Clientes</th><th>Último acesso</th></tr></thead><tbody>
+   ${U.map(u=>`<tr><td data-l="Nome"><b>${esc(u.name)}</b></td><td data-l="Perfil">${ROLE[u.role]}</td><td data-l="Clientes">${u.role==='admin'?'Todos':esc(u.clients.map(id=>nm[id]).filter(Boolean).join(', ')||'Nenhum')}</td><td data-l="Último acesso">${esc(when(u.lastLogin))}</td></tr>`).join('')}
+   </tbody></table></section>`;
+}
 function vCal(){
   const c=client(),T=types(),[y,m]=S.month;
   const P=S.posts.filter(p=>S.filter==='all'||p.type===S.filter);
@@ -383,11 +419,11 @@ function render(){
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}</option>`).join('');
   const T=[['cal','Calendário'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
-  if(admin)T.push(['team','Equipe'],['clients','Clientes']);
-  const tabs=S.cur?T:T.filter(t=>['team','clients'].includes(t[0]));
+  if(admin){T.unshift(['panel','Painel']);T.push(['team','Equipe'],['clients','Clientes'])}
+  const tabs=S.cur?T:T.filter(t=>['panel','team','clients'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
-  if(!S.cur&&!['team','clients'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','team','clients'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={panel:vPanel,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -426,6 +462,7 @@ document.addEventListener('click',async e=>{
   else if(ds.conn){b.disabled=true;const j=await api(`clients/${S.cur}/connect/${ds.conn}`);location.href=j.authUrl}
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
+  else if(ds.open){S.cur=ds.open;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view=ds.to||'cal';await refresh()}
   else if(ds.pick){S.cur=ds.pick;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view='acc';await refresh()}
   else if(ds.deluser){b.disabled=true;await api('users/'+ds.deluser,{method:'DELETE'});S.users=S.users.filter(u=>u.id!==ds.deluser);render();toast('Acesso removido')}
   else if(ds.reset){const u=S.users.find(x=>x.id===ds.reset);dialog(`<h2>Novo PIN para ${esc(u.name)}</h2><label class="f">PIN (4 a 8 números)<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label><p class="mut">A pessoa precisará entrar de novo com o PIN novo.</p>`,async fd=>{await api('users/'+u.id,{method:'PUT',body:{pin:fd.get('pin')}});toast('PIN alterado')})}
@@ -446,7 +483,7 @@ document.addEventListener('submit',async e=>{
 });
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['team','clients'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','team','clients'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
 setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)api(`clients/${S.cur}/posts?month=all`).then(j=>{S.posts=j.posts;S.now=j.now;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{})},90000);

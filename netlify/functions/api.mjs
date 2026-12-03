@@ -63,7 +63,7 @@ async function verify(token) {
 }
 const cookie = (v, age) => `lnd_s=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const readCookie = req => (req.headers.get("cookie") || "").split(/;\s*/).find(c => c.startsWith("lnd_s="))?.slice(6);
-const pubUser = u => ({ id: u.id, name: u.name, role: u.role, clients: u.clients || [] });
+const pubUser = u => ({ id: u.id, name: u.name, role: u.role, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null });
 
 async function currentUser(req) {
   const p = await verify(readCookie(req));
@@ -171,7 +171,7 @@ async function route(req, parts) {
     const name = String(body.name || "").trim().slice(0, 40);
     if (!name || !validPin(body.pin)) fail(400, "Informe um nome e um PIN de 4 a 8 números.");
     const salt = uid(16);
-    const u = { id: uid(), name, role: "admin", clients: [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now() };
+    const u = { id: uid(), name, role: "admin", clients: [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), lastLogin: Date.now() };
     await setJ("users", [u]);
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ user: pubUser(u) }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
@@ -192,6 +192,7 @@ async function route(req, parts) {
       fail(401, tries.until > Date.now() ? `PIN incorreto. Acesso bloqueado por ${LOCK_MIN} min.` : genericErr);
     }
     await setJ("tries/" + u.id, { n: 0, until: 0 });
+    u.lastLogin = Date.now(); await setJ("users", users);
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ user: pubUser(u) }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
   }
@@ -215,6 +216,32 @@ async function route(req, parts) {
     await setJ("users", users);
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ ok: true }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
+  }
+
+  if (a === "admin" && b === "overview" && m === "GET") {
+    needAdmin(me);
+    const now = spNow(), month = now.date.slice(0, 7);
+    const clients = await getJ("clients", []);
+    const users = (await getJ("users", [])).filter(x => x.active !== false);
+    const out = await Promise.all(clients.map(async cl => {
+      const posts = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada");
+      const inM = posts.filter(p => p.date.startsWith(month));
+      const cnt = st => inM.filter(p => p.status === st).length;
+      let accounts = [], accError = null;
+      try { accounts = await activeAccounts(cl); } catch (err) { accError = err.message; }
+      const last = posts.filter(p => p.status !== "agendada").sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time))[0];
+      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0];
+      return {
+        id: cl.id, name: cl.name, created: cl.created || null,
+        accounts: accounts.map(x => ({ id: x.id, platform: x.platform, username: x.username, paused: (cl.paused || []).includes(x.id) })), accError,
+        month: { total: inM.length, agendada: cnt("agendada"), publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") },
+        total: posts.length,
+        last: last ? { date: last.date, time: last.time, status: last.status } : null,
+        next: next ? { date: next.date, time: next.time } : null,
+        team: users.filter(u => u.role === "admin" || (u.clients || []).includes(cl.id)).map(u => u.name),
+      };
+    }));
+    return json({ now, clients: out, users: users.map(pubUser) });
   }
 
   if (a === "users") {
