@@ -254,8 +254,19 @@ async function route(req, parts) {
         const name = String(body.name || "").trim().slice(0, 60);
         if (!name) fail(400, "Informe o nome do cliente.");
         const id = "c_" + uid(8);
-        const zp = await z("/profiles", { method: "POST", body: JSON.stringify({ name, description: "Cliente LND Produções", externalId: id }) });
-        const zid = zp.profile?._id || zp._id || zp.data?._id;
+        let zid = null;
+        try {
+          const zp = await z("/profiles", { method: "POST", body: JSON.stringify({ name, description: "Cliente LND Produções", externalId: id }) });
+          zid = zp.profile?._id || zp._id || zp.data?._id;
+        } catch (err) {
+          // Plano da Zernio sem espaço para novo perfil: reaproveita um perfil ainda não usado por nenhum cliente
+          const used = new Set((await getJ("clients", [])).map(x => x.zernioProfileId));
+          const pl = await z("/profiles");
+          const list = pl.profiles || pl.data || (Array.isArray(pl) ? pl : []);
+          const free = list.find(p => !used.has(p._id));
+          if (!free) throw err;
+          zid = free._id;
+        }
         if (!zid) fail(502, "A Zernio não devolveu o perfil criado.");
         const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now() };
         await saveClient(cl);

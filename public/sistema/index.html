@@ -250,11 +250,12 @@ const types=()=>client()?.types||[];
 const tname=id=>(types().find(t=>t.id===id)||{name:'—'}).name;
 async function refresh(){
   render();
+  if(S.view==='team'&&S.me?.role==='admin'){try{const j=await api('users');S.users=j.users}catch(e){toast(e.message)}render()}
+  if(S.view==='clients')return;
   if(!S.cur)return;
   try{
     if(['cal','hist'].includes(S.view)){const j=await api(`clients/${S.cur}/posts?month=all`);S.posts=j.posts;S.now=j.now}
     if(S.view==='acc'){S.accounts=null;render();const j=await api(`clients/${S.cur}/accounts`);S.accounts=j.accounts;S.paused=j.paused}
-    if(S.view==='team'&&S.me.role==='admin'){const j=await api('users');S.users=j.users}
   }catch(e){toast(e.message)}
   render();
 }
@@ -438,7 +439,7 @@ document.addEventListener('submit',async e=>{
     if(f.dataset.as){const v=f.querySelector('input').value;const T=types().map(x=>x.id===f.dataset.as&&!x.slots.includes(v)?{...x,slots:[...x.slots,v]}:x);await saveClient({types:T})}
     else if(f.id==='newType'){const v=f.querySelector('input').value.trim();await saveClient({types:[...types(),{id:'t'+Date.now().toString(36),name:v,slots:['12:00']}]})}
     else if(f.id==='newClientForm'){const j=await api('clients',{method:'POST',body:{name:f.querySelector('input').value.trim()}});S.clients.push(j.client);S.cur=j.client.id;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view='acc';toast('Cliente criado. Agora conecte as redes dele.');await refresh();return}
-    else if(f.id==='newUser'){const fd=new FormData(f);const j=await api('users',{method:'POST',body:{name:fd.get('name'),pin:fd.get('pin'),role:fd.get('role'),clients:fd.getAll('c')}});S.users.push(j.user);toast('Acesso criado para '+j.user.name)}
+    else if(f.id==='newUser'){const fd=new FormData(f);const j=await api('users',{method:'POST',body:{name:fd.get('name'),pin:fd.get('pin'),role:fd.get('role'),clients:fd.getAll('c')}});(S.users||(S.users=[])).push(j.user);f.reset();toast('Acesso criado para '+j.user.name)}
     else if(f.dataset.user){const fd=new FormData(f);const j=await api('users/'+f.dataset.user,{method:'PUT',body:{clients:fd.getAll('c')}});Object.assign(S.users.find(u=>u.id===j.user.id),j.user);toast('Acessos salvos')}
     render();
   }catch(err){toast(err.message,7000);if(btn)btn.disabled=false}
