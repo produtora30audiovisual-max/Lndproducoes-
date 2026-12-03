@@ -296,12 +296,35 @@ function nextSlotFor(t){
     for(const s of [...t.slots].sort()){if(i===0&&m(s)<m(now.time)+10)continue;if(!taken.has(k+' '+s))return k+' '+s}}
   return '9999';
 }
+function snap(src){const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;const f=document.createElement('canvas');const k=Math.min(1,768/Math.max(w,h));f.width=Math.round(w*k);f.height=Math.round(h*k);f.getContext('2d').drawImage(src,0,0,f.width,f.height);return f.toDataURL('image/jpeg',.78)}
+function square(src){const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;const c=document.createElement('canvas');c.width=c.height=160;const s=Math.max(160/w,160/h);c.getContext('2d').drawImage(src,(160-w*s)/2,(160-h*s)/2,w*s,h*s);return c.toDataURL('image/jpeg',.7)}
 function thumbOf(file){return new Promise(res=>{
-  const url=URL.createObjectURL(file);let fin=false;
-  const done=src=>{if(fin)return;fin=true;try{const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;const c=document.createElement('canvas');c.width=c.height=160;const x=c.getContext('2d');const s=Math.max(160/w,160/h);x.drawImage(src,(160-w*s)/2,(160-h*s)/2,w*s,h*s);const f=document.createElement('canvas');const k=Math.min(1,768/Math.max(w,h));f.width=Math.round(w*k);f.height=Math.round(h*k);f.getContext('2d').drawImage(src,0,0,f.width,f.height);res({thumb:c.toDataURL('image/jpeg',.7),frame:f.toDataURL('image/jpeg',.8)})}catch(e){res(null)}URL.revokeObjectURL(url)};
-  setTimeout(()=>{if(!fin){fin=true;res(null)}},6000);
-  if(file.type.startsWith('video')){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;v.onloadeddata=()=>{v.currentTime=Math.min(1,(v.duration||2)/2)};v.onseeked=()=>done(v);v.onerror=()=>{fin=true;res(null)}}
-  else{const i=new Image();i.onload=()=>done(i);i.onerror=()=>{fin=true;res(null)};i.src=url}
+  const url=URL.createObjectURL(file);let fin=false;const end=v=>{if(fin)return;fin=true;URL.revokeObjectURL(url);res(v)};
+  setTimeout(()=>end(null),12000);
+  if(file.type.startsWith('video')){
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;const frames=[];let thumb=null;const marks=[.2,.5,.8];let k=0;
+    v.onloadeddata=()=>{v.currentTime=Math.max(.1,(v.duration||3)*marks[0])};
+    v.onseeked=()=>{try{frames.push(snap(v));if(!thumb)thumb=square(v)}catch(e){}k++;if(k<marks.length&&v.duration)v.currentTime=v.duration*marks[k];else end({thumb,frames})};
+    v.onerror=()=>end(null);
+  }else{const i=new Image();i.onload=()=>{try{end({thumb:square(i),frames:[snap(i)]})}catch(e){end(null)}};i.onerror=()=>end(null);i.src=url}
+})}
+async function aiCaption(type,img,hint){
+  const body={type,frames:img?.frames||[],hint};
+  try{return (await api(`clients/${S.cur}/caption`,{method:'POST',body})).caption}
+  catch(e){if(/demorou|sobrecarregad|conexão/i.test(e.message)){body.fast=true;return (await api(`clients/${S.cur}/caption`,{method:'POST',body})).caption}throw e}
+}
+function reviewCaption(img,type,hint,first,label){return new Promise(resolve=>{
+  S.openDay=null;
+  $('panel').innerHTML=`<div class="phead"><div><h2>Revisar legenda</h2><div class="mut">${esc(label)} · ${esc(tname(type))}</div></div><button class="sq" id="rvX" aria-label="Cancelar">✕</button></div>
+   <div class="p16" style="display:grid;gap:12px"><div class="row"><div class="thumb">${img?.thumb?`<img src="${esc(img.thumb)}" alt="">`:''}</div><span class="mut" style="flex:1">A IA escreveu esta legenda. Ajuste o que quiser antes de agendar.</span></div>
+   <label class="f">Legenda<textarea id="rvT" maxlength="2200" style="height:260px">${esc(first)}</textarea></label><div class="mut" id="rvC"></div>
+   <div class="row"><button class="btn red" id="rvOk">Agendar com esta legenda</button><button class="btn" id="rvNew">Gerar outra</button><button class="link" id="rvSkip">Cancelar este envio</button></div><div class="aerr" id="rvE"></div></div>`;
+  $('sheet').classList.add('open');
+  const T=$('rvT'),cnt=()=>$('rvC').textContent=T.value.length+' caracteres';cnt();T.oninput=cnt;
+  const done=v=>{$('sheet').classList.remove('open');resolve(v)};
+  $('rvOk').onclick=()=>{const v=T.value.trim();if(!v){$('rvE').textContent='A legenda está vazia.';return}done({text:v,edited:v!==first.trim()})};
+  $('rvX').onclick=$('rvSkip').onclick=()=>done(null);
+  $('rvNew').onclick=async()=>{const b=$('rvNew');b.disabled=true;b.textContent='Escrevendo…';$('rvE').textContent='';try{const c=await aiCaption(type,img,hint);T.value=c;first=c;cnt()}catch(e){$('rvE').textContent=e.message}b.disabled=false;b.textContent='Gerar outra'};
 })}
 async function upload(files){
   if(S.busy)return;const T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários.');return}
@@ -310,14 +333,25 @@ async function upload(files){
   for(const [i,f] of files.entries()){
     try{
       if(!/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime))$/.test(f.type))throw new Error(f.name+': formato não aceito');
-      toast(`Enviando ${i+1} de ${files.length}${cap?'':' e escrevendo a legenda'}…`,60000);
-      let t=T.find(x=>x.id===sel);
+            let t=T.find(x=>x.id===sel);
       if(!t){const nm=f.name.toLowerCase();t=T.find(x=>nm.includes(x.name.toLowerCase()))||[...T].filter(x=>x.slots.length).sort((a,b)=>nextSlotFor(a).localeCompare(nextSlotFor(b)))[0]}
       if(!t)throw new Error('Nenhum tipo com horários');
-      const [img,pre]=await Promise.all([thumbOf(f),api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}})]);
+      toast(`Preparando ${i+1} de ${files.length}…`,60000);
+      const img=await thumbOf(f);
+      let caption=cap,by='manual';
+      if(!caption){
+        toast(`A IA está escrevendo a legenda (${i+1} de ${files.length})…`,60000);
+        let first;try{first=await aiCaption(t.id,img,hint)}catch(e){throw new Error('Legenda não gerada: '+e.message+' Escreva a legenda no campo "Legenda pronta" ou tente de novo.')}
+        $('toast').classList.remove('show');
+        const r=await reviewCaption(img,t.id,hint,first,f.name);
+        if(!r){toast('Envio cancelado: '+f.name);continue}
+        caption=r.text;by=r.edited?'manual':'ia';
+      }
+      toast(`Enviando ${i+1} de ${files.length}…`,60000);
+      const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
       const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':f.type},body:f});
       if(!up.ok)throw new Error('Falha ao enviar '+f.name);
-      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption:cap,hint,frame:img?.frame||null,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now}});
+      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now}});
       S.posts.push(j.post);ok++;
       toast(now?`Publicando agora: ${f.name}`:`Agendada: ${tname(j.post.type)} ${br(j.post.date)} ${j.post.time}`);
     }catch(e){toast(e.message,8000);break}
@@ -394,7 +428,9 @@ function vPanel(){
   const nm=Object.fromEntries(S.clients.map(c=>[c.id,c.name]));
   const when=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'nunca';
   const dt=x=>x?br(x.date)+' '+x.time:'—';
-  return `<section class="card"><div class="p16"><h1 class="t">Painel do administrador</h1><p class="mut">Visão geral de todos os clientes, contas e equipe · ${MES[+O.now.date.slice(5,7)-1]} ${O.now.date.slice(0,4)}</p></div>
+  const ia=S.iaTest;
+  return `<section class="card"><div class="p16 row"><div style="flex:1"><h2>IA das legendas</h2><p class="mut">${ia?(ia.ok?'Funcionando ('+esc(ia.model)+').':'Com problema: '+esc(ia.error)):'Teste se a IA está respondendo.'}${ia?.last?` Último erro: ${esc(ia.last.msg)} (${new Date(ia.last.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}).`:''}</p></div><button class="btn" data-iatest>Testar IA</button></div></section>
+  <section class="card"><div class="p16"><h1 class="t">Painel do administrador</h1><p class="mut">Visão geral de todos os clientes, contas e equipe · ${MES[+O.now.date.slice(5,7)-1]} ${O.now.date.slice(0,4)}</p></div>
    <div class="tiles"><div class="tile"><b>${C.length}</b><span>clientes</span></div><div class="tile"><b>${accs}</b><span>contas conectadas</span></div><div class="tile"><b>${U.length}</b><span>pessoas com acesso</span></div><div class="tile"><b>${sum('total')}</b><span>publicações no mês</span></div></div>
    <div class="stats"><span><i class="dot d-agendada"></i>${sum('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${sum('publicada')} publicadas</span><span><i class="dot d-ressalva"></i>${sum('ressalva')} com ressalva</span><span><i class="dot d-falhou"></i>${sum('falhou')} falharam</span></div></section>
   <section class="card"><div class="p16"><h2>Clientes e contas conectadas</h2></div>
@@ -419,7 +455,7 @@ function vCal(){
   return `${S.ia?'':'<div class="card warnbox">A IA de legendas ainda não foi configurada no servidor. Até lá, posts sem legenda saem com o texto padrão do cadastro do cliente.</div>'}${S.zernio?'':'<div class="card warnbox">A conexão com as redes (Zernio) ainda não foi configurada no servidor. O envio fica bloqueado até lá.</div>'}
   <section class="card"><div class="p16"><h2>Publicação automática</h2><div class="mut">${T.length} tipos de conteúdo ativos · cada mídia enviada é classificada e entra no próximo horário livre do tipo</div></div>
    <div class="opts"><label class="f">Classificar como<select id="ctype"><option value="auto">Automático</option>${T.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
-   <label class="f">Sobre o post (opcional, ajuda a IA)<input id="hint" maxlength="300" placeholder="Ex.: Mesa Nave 120×120, promoção de dezembro"></label>
+   <label class="f">Do que fala o post? (ajuda muito a IA)<input id="hint" maxlength="300" placeholder="Ex.: por que vídeo profissional custa mais; Mesa Nave 120×120"></label>
    <label class="f" style="grid-column:1/-1">Legenda pronta (opcional)<textarea id="capin" maxlength="2200" placeholder="Deixe em branco: a IA escreve uma legenda para cada post, no tom e no nicho do cliente"></textarea></label></div>
    <label class="chk"><input type="checkbox" id="pubnow"> Publicar agora, sem esperar o horário</label>
    <label class="drop" id="drop" for="file" ${S.busy?'style="pointer-events:none;opacity:.6"':''}><i>↑</i><strong>${S.busy?'Enviando…':'Toque para escolher fotos e vídeos'}</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label></section>
@@ -449,7 +485,7 @@ function vTypes(){
    <form class="row" data-as="${esc(t.id)}" style="margin-top:10px"><label class="f" style="flex:1">Novo horário<input type="time" required></label><button class="btn" style="align-self:end">Adicionar</button></form></div>`).join('')}
    <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
 }
-const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['obs','Observações','area']];
+const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['obs','Observações','area']];
 const PLANOS=['Plano 15','Plano 30','Plano 45','Diária intensiva','Só automação','Outro'];
 const UF=[['funcao','Função','text',0,'Ex.: videomaker, social media'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['obs','Observações','area']];
 const STC={ativo:['Ativo','var(--ok)'],pausado:['Pausado','var(--warn)'],encerrado:['Encerrado','var(--mut)']};
@@ -555,6 +591,7 @@ document.addEventListener('click',async e=>{
   else if(ds.conn){b.disabled=true;const j=await api(`clients/${S.cur}/connect/${ds.conn}`);location.href=j.authUrl}
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
+  else if('iatest' in ds){b.disabled=true;b.textContent='Testando…';S.iaTest=await api('admin/ia');render()}
   else if(ds.days){S.days=+ds.days;await refresh()}
   else if('fb' in ds){b.disabled=true;b.textContent='Escrevendo…';const j=await api(`clients/${S.cur}/results/feedback`,{method:'POST',body:{days:S.days}});S.res.feedback=j.feedback;render()}
   else if('copyfb' in ds){await navigator.clipboard.writeText($('fbText').textContent);toast('Texto copiado')}

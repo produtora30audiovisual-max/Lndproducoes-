@@ -119,10 +119,10 @@ function applyZ(p, zp) {
 }
 
 // ---------- clientes e posts ----------
-const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar"];
+const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo"];
 const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
 const STATUS_CLI = ["ativo", "pausado", "encerrado"];
-const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar"].includes(k) ? 600 : 160)]).filter(([, v]) => v));
+const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar", "estilo"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
 const DEFAULT_TYPES = () => [
   { id: "com", name: "Comercial", slots: ["09:00", "12:00", "18:00"] },
   { id: "cmp", name: "Complementar", slots: ["15:00"] },
@@ -159,51 +159,89 @@ async function activeAccounts(c) {
 }
 
 // ---------- legendas com IA (Claude) ----------
-const CAPTION_MODEL = () => env("CAPTION_MODEL") || "claude-sonnet-5-5";
 function fallbackCaption(cl, type) {
   const i = cl.info || {};
   const tags = (i.hashtags || "").trim();
   return [`${cl.name}${i.segmento ? " · " + i.segmento : ""}`, i.cta || (i.telefone ? `Fale com a gente: ${i.telefone}` : "Chama a gente no direct."), tags].filter(Boolean).join("\n\n");
 }
-async function genCaption(cl, type, frame, recent, hint) {
+const STYLE_EXAMPLE = `"Por que tão caro? É só um vídeo." 💸
+Antes: reunião, roteiro e planejamento. Durante: equipe, luz, som e direção. Depois: edição, cor, legenda e trilha. Você não paga pelos 30 segundos. Paga por tudo que faz eles funcionarem.
+Marca o amigo que já perguntou "por que tão caro?" 👇 e segue: amanhã tem o último capítulo.
+#produtoraRJ #videoparaempresas #marketingdigital`;
+const AI_MODELS = () => [env("CAPTION_MODEL") || "claude-sonnet-5-5", "claude-haiku-5-5"].filter((v, k, a) => a.indexOf(v) === k);
+async function claude(content, maxTokens, model, ms) {
   const key = env("ANTHROPIC_API_KEY");
-  if (!key) return null;
-  const i = cl.info || {};
-  const ctx = [
-    `Empresa: ${cl.name}`, i.segmento && `Nicho/segmento: ${i.segmento}`, i.cidade && `Cidade/bairro: ${i.cidade}`,
-    i.endereco && `Endereço: ${i.endereco}`, i.instagram && `Instagram: ${i.instagram}`, i.site && `Site: ${i.site}`,
-    i.telefone && `WhatsApp/telefone: ${i.telefone}`, i.tom && `Tom de voz desejado: ${i.tom}`, i.cta && `Chamada para ação preferida: ${i.cta}`,
-    i.hashtags && `Hashtags fixas da marca (incluir): ${i.hashtags}`, i.evitar && `Evitar: ${i.evitar}`, i.obs && `Observações sobre o cliente: ${i.obs}`,
-    `Tipo de conteúdo deste post: ${type.name}`, hint && `Orientação para este post: ${hint}`,
-  ].filter(Boolean).join("\n");
-  const prev = recent.length ? `\n\nLegendas recentes deste cliente (não repita ganchos nem frases):\n- ${recent.join("\n- ")}` : "";
-  const prompt = `Você é o social media da LND Produções escrevendo para o cliente abaixo. Escreva UMA legenda em português do Brasil para este post, que será publicado ao mesmo tempo no Instagram, Facebook, TikTok e outras redes.
-
-${ctx}${prev}
-
-Regras:
-- Primeira linha é um gancho curto que faz parar a rolagem, ligado ao que aparece na imagem e ao nicho.
-- Depois, 2 a 4 linhas curtas e naturais, no tom do cliente, falando do que está na imagem.
-- Termine com uma chamada para ação clara (use a preferida, se houver).
-- No fim, 4 a 7 hashtags do nicho e da região (inclua as fixas da marca, se houver).
-- No máximo 3 emojis, só se combinarem com o tom.
-- Não invente preço, promoção, prazo, medida ou dado que não esteja na imagem ou nas informações acima.
-- Até 700 caracteres. Responda só com a legenda, sem aspas e sem comentários.`;
-  const content = [];
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(frame || ""));
-  if (m) content.push({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
-  content.push({ type: "text", text: prompt });
+  if (!key) throw new HttpError(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
   try {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
+      method: "POST", signal: ctl.signal,
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: CAPTION_MODEL(), max_tokens: 700, messages: [{ role: "user", content }] }),
+      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { console.error("Legenda IA:", r.status, j.error?.message); return null; }
+    if (!r.ok) {
+      const msg = j.error?.message || "erro " + r.status;
+      const why = /credit|balance|billing/i.test(msg) ? "A conta da IA (Anthropic) está sem créditos. Adicione créditos em console.anthropic.com → Billing."
+        : r.status === 401 ? "A chave da IA (ANTHROPIC_API_KEY) é inválida. Gere outra em console.anthropic.com e atualize no Netlify."
+        : /model/i.test(msg) ? "Modelo de IA indisponível (" + msg + ")."
+        : r.status === 429 || r.status === 529 ? "A IA está sobrecarregada agora. Tente de novo em 1 minuto."
+        : "A IA respondeu com erro: " + msg;
+      throw new HttpError(502, why);
+    }
     const text = (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
-    return text ? text.slice(0, 2200) : null;
-  } catch (err) { console.error("Legenda IA:", err); return null; }
+    if (!text) throw new HttpError(502, "A IA não devolveu texto.");
+    return text;
+  } catch (err) {
+    if (err.name === "AbortError") throw new HttpError(504, "A IA demorou demais para responder.");
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(502, "Falha de conexão com a IA.");
+  } finally { clearTimeout(t); }
+}
+async function logAiError(msg) { try { await setJ("ai-last-error", { msg, at: Date.now() }); } catch {} }
+// Gera a legenda. Lança HttpError com o motivo em português se não conseguir.
+async function genCaption(cl, type, frames, recent, hint, fast) {
+  const i = cl.info || {};
+  const ctx = [
+    `Empresa: ${cl.name}`, i.segmento && `Nicho/segmento: ${i.segmento}`, i.cidade && `Cidade/região: ${i.cidade}`,
+    i.instagram && `Instagram: ${i.instagram}`, i.telefone && `WhatsApp: ${i.telefone}`,
+    i.tom && `Tom de voz da marca: ${i.tom}`, i.cta && `Chamada comercial preferida: ${i.cta}`,
+    i.hashtags && `Hashtags da marca (use 1 ou 2 delas): ${i.hashtags}`, i.evitar && `Evitar: ${i.evitar}`, i.obs && `Sobre o cliente: ${i.obs}`,
+    `Tipo de conteúdo deste post: ${type.name}`, hint && `Assunto/orientação deste post (prioridade máxima): ${hint}`,
+  ].filter(Boolean).join("\n");
+  const prev = recent.length ? `\n\nGanchos já usados recentemente (NÃO repita):\n- ${recent.join("\n- ")}` : "";
+  const prompt = `Você é o social media sênior da LND Produções e escreve legendas que fazem as pessoas pararem, comentarem e chamarem no direct. Escreva UMA legenda em português do Brasil para este post (Instagram, Facebook e TikTok).
+
+SOBRE O CLIENTE
+${ctx}${prev}
+
+DE ONDE TIRAR O ASSUNTO
+Olhe as imagens: são quadros do vídeo ou a foto do post. Leia com atenção qualquer texto escrito na tela (legendas, títulos): ele diz do que o vídeo fala. Junte isso com o assunto informado acima. A legenda tem que falar DESSE conteúdo, nunca de algo genérico sobre a empresa.
+
+ESTILO (siga este exemplo de legenda aprovada pelo cliente; copie o ritmo e a energia, não as palavras):
+${i.estilo || STYLE_EXAMPLE}
+
+COMO ESCREVER
+1. Gancho na primeira linha: uma frase entre aspas que o público pensa ou fala, uma pergunta provocativa ou uma afirmação que quebra uma crença. Feche com 1 emoji que combine.
+2. Corpo: 2 a 4 frases curtas, com ritmo (pode usar estrutura tipo "Antes:… Durante:… Depois:…" ou contraste "Não é X. É Y."). Linguagem extrovertida, de quem conversa, com segurança de quem é profissional. Nada de jargão corporativo.
+3. Chamada para engajar: peça uma ação concreta (marcar alguém, comentar uma palavra, salvar, compartilhar ou seguir) com 1 emoji. Se fizer sentido, inclua a chamada comercial da marca.
+4. Última linha: 3 a 6 hashtags específicas (nicho + região + tema do post), sem hashtags genéricas demais.
+5. Use de 3 a 5 emojis no total, bem colocados, nunca em toda frase.
+6. Proibido: começar com o nome da empresa, frases tipo "Somos uma produtora…", "Entre em contato conosco", listas de serviços, texto genérico que serviria para qualquer post.
+7. Não invente preço, promoção, prazo, número ou resultado que não esteja nas informações.
+8. Entre 250 e 650 caracteres. Responda só com a legenda pronta, sem aspas em volta e sem comentários.`;
+  const content = [];
+  for (const f of (Array.isArray(frames) ? frames : [frames]).slice(0, 3)) {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(f || ""));
+    if (m && m[2].length < 900000) content.push({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
+  }
+  content.push({ type: "text", text: prompt });
+  const models = AI_MODELS();
+  const model = fast ? models[models.length - 1] : models[0];
+  try {
+    const text = await claude(content, 700, model, fast ? 8500 : 8800);
+    return text.slice(0, 2200);
+  } catch (err) { await logAiError(err.message); throw err; }
 }
 
 // ---------- resultados (analytics) ----------
@@ -280,14 +318,7 @@ Escreva em português do Brasil, para enviar ao cliente pelo WhatsApp, com estas
 3. O que pode melhorar.
 4. Três ações práticas para o próximo período.
 Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até 1.800 caracteres, sem markdown pesado (pode usar *negrito* do WhatsApp nos títulos).`;
-  const rr = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: CAPTION_MODEL(), max_tokens: 1500, messages: [{ role: "user", content: prompt }] }),
-  });
-  const j = await rr.json().catch(() => ({}));
-  if (!rr.ok) fail(502, "Não foi possível gerar o feedback agora. Tente de novo.");
-  return (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
+  return claude([{ type: "text", text: prompt }], 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
 }
 
 // ---------- vendas (Mercado Pago + recibo no WhatsApp pela Bird) ----------
@@ -542,6 +573,13 @@ async function route(req, parts) {
     return json({ packages: pk });
   }
 
+  if (a === "admin" && b === "ia" && m === "GET") {
+    needAdmin(me);
+    const last = await getJ("ai-last-error", null);
+    try { const t = await claude([{ type: "text", text: "Responda só: ok" }], 10, AI_MODELS()[0], 9000); return json({ ok: true, model: AI_MODELS()[0], reply: t.slice(0, 20), last }); }
+    catch (err) { return json({ ok: false, model: AI_MODELS()[0], error: err.message, last }); }
+  }
+
   if (a === "admin" && b === "overview" && m === "GET") {
     needAdmin(me);
     const now = spNow(), month = now.date.slice(0, 7);
@@ -679,9 +717,8 @@ async function route(req, parts) {
 
     if (c === "caption" && m === "POST") {
       const type = cl.types.find(t => t.id === body.type) || cl.types[0] || { name: "Post" };
-      const recent = (await getJ("posts/" + cl.id, [])).slice(-6).map(p => p.caption.split("\n")[0]).filter(Boolean);
-      const cap = await genCaption(cl, type, body.frame, recent, String(body.hint || "").slice(0, 300));
-      if (!cap) fail(env("ANTHROPIC_API_KEY") ? 502 : 503, env("ANTHROPIC_API_KEY") ? "Não foi possível gerar a legenda agora. Tente de novo." : "A IA de legendas ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+      const recent = (await getJ("posts/" + cl.id, [])).slice(-8).map(p => (p.caption || "").split("\n")[0]).filter(Boolean);
+      const cap = await genCaption(cl, type, body.frames || body.frame, recent, String(body.hint || "").slice(0, 300), !!body.fast);
       return json({ caption: cap });
     }
 
@@ -714,13 +751,9 @@ async function route(req, parts) {
         const accs = (await activeAccounts(cl)).filter(x => !(cl.paused || []).includes(x.id));
         if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
         const id = uid(12);
-        let caption = String(body.caption || "").trim().slice(0, 2200), captionBy = "manual";
-        if (!caption) {
-          const recent = posts.slice(-6).map(p => (p.caption || "").split("\n")[0]).filter(Boolean);
-          caption = await genCaption(cl, type, body.frame, recent, String(body.hint || "").slice(0, 300));
-          captionBy = caption ? "ia" : "padrao";
-          if (!caption) caption = fallbackCaption(cl, type);
-        }
+        const caption = String(body.caption || "").trim().slice(0, 2200);
+        const captionBy = body.captionBy === "ia" ? "ia" : "manual";
+        if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
         const payload = {
           title: caption.slice(0, 90) || "Publicação LND",
           content: caption,
