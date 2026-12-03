@@ -84,14 +84,36 @@ async function z(path, opts = {}) {
   const r = await fetch(ZERNIO + path, { ...opts, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...(opts.headers || {}) } });
   const t = await r.text();
   let j; try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t.slice(0, 200) }; }
-  if (!r.ok && r.status !== 207) fail(502, "Zernio: " + (j.error?.message || j.error || j.message || "erro " + r.status));
+  if (!r.ok && r.status !== 207) fail(r.status === 401 ? 503 : 502, ptZ(String(j.error?.message || j.error || j.message || ""), r.status));
   return j;
+}
+// Traduz as mensagens da Zernio para avisos em português
+const PT = [
+  [/payment method.*more than (\d+) accounts?/i, m => `O plano atual permite só ${m[1]} contas conectadas. Para conectar mais, cadastre um cartão e escolha um plano na Zernio (zernio.com → Billing).`],
+  [/payment method|upgrade|plan limit|subscription|billing|quota/i, () => "Limite do plano da Zernio atingido. Cadastre um cartão ou aumente o plano em zernio.com → Billing."],
+  [/invalid api key|unauthori[sz]ed|api key/i, () => "A chave da Zernio é inválida ou foi apagada. Gere uma nova e atualize ZERNIO_API_KEY no Netlify."],
+  [/rate limit|too many requests/i, () => "Muitas solicitações seguidas para a Zernio. Aguarde um minuto e tente de novo."],
+  [/token.*expired|reconnect|re-?authori[sz]e|session expired/i, () => "A conexão com uma das redes expirou. Vá em Contas e conecte essa rede de novo."],
+  [/(media|file).*(too large|size)/i, () => "Arquivo grande demais para alguma das redes. Envie um arquivo menor."],
+  [/(unsupported|invalid).*(format|media|file|type)/i, () => "Formato de mídia não aceito por alguma das redes. Use JPG, PNG, MP4 ou MOV."],
+  [/aspect ratio/i, () => "A proporção da mídia não é aceita por alguma das redes (ex.: Reels e TikTok pedem vertical 9:16)."],
+  [/duration|too long|too short/i, () => "A duração do vídeo não é aceita por alguma das redes."],
+  [/caption|content.*(too long|length)|character/i, () => "A legenda passou do limite de caracteres de alguma das redes."],
+  [/not found/i, () => "Item não encontrado na Zernio. Atualize a página e tente de novo."],
+  [/already exists|duplicate/i, () => "Esse item já existe na Zernio."],
+  [/platform.*disabled|not supported/i, () => "Essa rede está indisponível na Zernio no momento."],
+];
+function ptZ(msg, status) {
+  for (const [re, f] of PT) { const m = msg.match(re); if (m) return f(m); }
+  if (status === 401) return "A chave da Zernio é inválida. Atualize ZERNIO_API_KEY no Netlify.";
+  if (status >= 500) return "A Zernio está instável agora. Tente de novo em alguns minutos.";
+  return "Não foi possível concluir na Zernio" + (msg ? ` (detalhe: ${msg.slice(0, 140)})` : ` (erro ${status})`) + ".";
 }
 const STATUS = { draft: "agendada", pending_approval: "agendada", scheduled: "agendada", publishing: "agendada", published: "publicada", partial: "ressalva", failed: "falhou", cancelled: "cancelada" };
 function applyZ(p, zp) {
   if (!zp) return;
   p.status = STATUS[zp.status] || p.status;
-  if (Array.isArray(zp.platforms)) p.platforms = zp.platforms.map(x => ({ platform: x.platform, accountId: x.accountId?._id || x.accountId, status: x.status, error: x.error || x.errorMessage || null, url: x.platformPostUrl || null }));
+  if (Array.isArray(zp.platforms)) p.platforms = zp.platforms.map(x => ({ platform: x.platform, accountId: x.accountId?._id || x.accountId, status: x.status, error: x.error || x.errorMessage ? ptZ(String(x.error || x.errorMessage), 400) : null, url: x.platformPostUrl || null }));
   if (zp.publishedAt) p.pubAt = zp.publishedAt;
 }
 
