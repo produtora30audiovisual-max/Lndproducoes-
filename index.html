@@ -70,7 +70,12 @@
   .nav-links a{font-weight:600;font-size:.9rem;text-decoration:none;padding:6px 0;border-bottom:2px solid transparent;transition:border-color .2s ease;}
   .nav-links a:hover{border-bottom-color:var(--vermelho);}
   .nav .btn{min-height:44px;padding:0 24px;font-size:.8rem;}
-  @media (min-width:860px){.nav-links{display:flex;}}
+  .nav-sys{font-weight:700;font-size:.85rem;text-decoration:none;border-bottom:2px solid var(--vermelho);padding:6px 0;}
+  @media (min-width:860px){.nav-links{display:flex;}.nav-sys{display:none;}}
+  .sys-band{margin-top:clamp(28px,4vw,48px);display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;padding:clamp(20px,3vw,32px);border-radius:18px;background:#0b0b0b;color:#fff;}
+  .sys-band div{flex:1 1 320px;}
+  .sys-band h3{margin:0 0 6px;font-size:clamp(1.3rem,2.4vw,1.7rem);}
+  .sys-band p{margin:0;opacity:.8;}
 
   /* ---------- hero ---------- */
   .hero{position:relative;padding-block:clamp(40px,6vw,88px) clamp(56px,8vw,104px);}
@@ -571,6 +576,7 @@
       <li><a href="/sistema/">Sistema</a></li>
       <li><a href="#contato">Contato</a></li>
     </ul>
+    <a class="nav-sys" href="/sistema/">Sistema</a>
     <a class="btn btn--dark" href="#contato">Falar agora</a>
   </div>
 <div class="progress" aria-hidden="true"><i></i></div>
@@ -840,6 +846,7 @@
       </article>
     </div>
     <p class="plans-note">Valores sob consulta, de acordo com escopo e volume do projeto. Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte.</p>
+    <div class="sys-band"><div><h3>Publicação automática nas redes</h3><p>Suba fotos e vídeos uma vez e o sistema da LND distribui em todas as redes do seu negócio, no horário certo.</p></div><a class="btn btn--red" href="/sistema/">Conhecer o sistema</a></div>
   </div>
 </section>
 
