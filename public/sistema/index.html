@@ -132,6 +132,14 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .tbl th,.tbl td{text-align:left;padding:10px 16px;border-top:1px solid var(--line);vertical-align:top}
 .tbl th{font-size:12px;color:var(--mut);font-weight:700}
 @media(max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl thead{display:none}.tbl tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.tbl td{border:0;padding:3px 16px}.tbl td::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);font-weight:700}}
+.bars{display:grid;gap:8px;padding:0 16px 16px}
+.brow{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.btrack{height:12px;background:var(--soft);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.btrack i{display:block;height:100%;background:var(--red)}
+.fb{white-space:pre-wrap;padding:14px 16px;margin:0 16px 16px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:15px;overflow-wrap:anywhere}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pk{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end;padding:12px 16px;border-top:1px solid var(--line)}
+@media(max-width:600px){.pk{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.brow{grid-template-columns:80px minmax(0,1fr) auto}}
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
@@ -195,7 +203,7 @@ const key=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
 const pk=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
 const br=k=>{const d=pk(k);return SEM[d.getDay()].toLowerCase()+' '+pad2(d.getDate())+'/'+pad2(d.getMonth()+1)};
 const $=id=>document.getElementById(id);
-const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,month:null,openDay:null,busy:false};
+const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,res:null,days:30,sales:null,month:null,openDay:null,busy:false};
 try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 {const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
 
@@ -265,10 +273,12 @@ async function refresh(){
   render();
   if(S.view==='team'&&S.me?.role==='admin'){try{const j=await api('users');S.users=j.users}catch(e){toast(e.message)}render()}
   if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{S.ov=await api('admin/overview')}catch(e){toast(e.message)}render();return}
+  if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{S.sales=await api('admin/sales')}catch(e){toast(e.message)}render();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
   try{
     if(['cal','hist'].includes(S.view)){const j=await api(`clients/${S.cur}/posts?month=all`);S.posts=j.posts;S.now=j.now}
+    if(S.view==='res'){S.res=null;render();try{S.res=await api(`clients/${S.cur}/results?days=${S.days}`)}catch(e){S.res={error:e.message}}}
     if(S.view==='acc'){S.accounts=null;render();const j=await api(`clients/${S.cur}/accounts`);S.accounts=j.accounts;S.paused=j.paused}
   }catch(e){toast(e.message)}
   render();
@@ -334,6 +344,46 @@ function postHTML(p,inSheet){
    ${['ressalva','falhou'].includes(p.status)?`<button class="link" data-a="retry" data-id="${esc(p.id)}">Reenviar</button>`:''}
    <button class="link" data-a="det" data-id="${esc(p.id)}" aria-expanded="false">Detalhes ▾</button></div>
    <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}</div></div>${(p.platforms||[]).map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${NET[d.platform]?.[0]||d.platform} · ${d.status==='published'?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
+}
+const fmtN=n=>Number(n||0).toLocaleString('pt-BR');
+const brl=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+function vRes(){
+  const R=S.res,c=client();
+  const head=`<div class="p16"><h1 class="t">Resultados</h1><p class="mut">Desempenho das postagens de ${esc(c.name)} em todas as redes conectadas.</p>
+   <div class="chips" style="margin-top:10px">${[7,30,90].map(d=>`<button class="chip" data-days="${d}" aria-pressed="${S.days===d}">Últimos ${d} dias</button>`).join('')}</div></div>`;
+  if(!R)return `<section class="card">${head}<div class="empty">Buscando os números nas redes…</div></section>`;
+  if(R.error)return `<section class="card">${head}<div class="card warnbox">${esc(R.error)}</div></section>`;
+  const r=R.results,t=r.total,max=Math.max(1,...r.nets.map(n=>n.m.views||n.m.impressions||n.m.reach));
+  const card=p=>`<article class="post"><div class="ptop"><div class="thumb">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:esc((p.networks[0]||'').slice(0,8).toUpperCase())}</div><div>
+    <div class="cap">${esc(p.caption||'(sem legenda)')}</div>
+    <div class="meta"><b class="num">${fmtN(p.m.views||p.m.impressions||p.m.reach)}</b> visualizações · <span class="num">${fmtN(p.m.likes)}</span> curtidas · <span class="num">${fmtN(p.m.comments)}</span> comentários · <span class="num">${fmtN(p.m.shares)}</span> compart. · engajamento <b class="num">${p.er}%</b></div>
+    <div class="meta">${esc(p.date.split('-').reverse().join('/'))} · ${esc(p.networks.map(n=>NET[n]?.[0]||n).join(', '))}${p.url?` · <a href="${esc(p.url)}" target="_blank" rel="noopener">ver post ↗</a>`:''}</div></div></div></article>`;
+  return `<section class="card">${head}
+   ${r.count?'':'<div class="empty">Ainda não há publicações com resultados nesse período. As métricas aparecem algumas horas depois de cada post.</div>'}
+   <div class="tiles"><div class="tile"><b class="num">${fmtN(t.views||t.impressions)}</b><span>visualizações</span></div><div class="tile"><b class="num">${fmtN(t.reach)}</b><span>pessoas alcançadas</span></div><div class="tile"><b class="num">${fmtN(t.likes+t.comments+t.shares+t.saves)}</b><span>interações</span></div><div class="tile"><b class="num">${r.er}%</b><span>engajamento médio</span></div></div>
+   <div class="stats"><span>${r.count} publicações</span><span><span class="num">${fmtN(t.likes)}</span>&nbsp;curtidas</span><span><span class="num">${fmtN(t.comments)}</span>&nbsp;comentários</span><span><span class="num">${fmtN(t.shares)}</span>&nbsp;compartilhamentos</span><span><span class="num">${fmtN(t.saves)}</span>&nbsp;salvamentos</span>${t.follows?`<span><span class="num">${fmtN(t.follows)}</span>&nbsp;novos seguidores</span>`:''}</div></section>
+  ${r.nets.length?`<section class="card"><div class="p16"><h2>Por rede</h2><p class="mut">Visualizações de cada rede no período.</p></div><div class="bars">${r.nets.map(n=>{const v=n.m.views||n.m.impressions||n.m.reach;return `<div class="brow"><span>${esc(NET[n.platform]?.[0]||n.platform)}</span><span class="btrack"><i style="width:${Math.round(v/max*100)}%"></i></span><span class="num">${fmtN(v)} · ${n.er}%</span></div>`}).join('')}</div></section>`:''}
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Feedback para o cliente</h2><p class="mut">A IA analisa os números e escreve um relatório pronto para mandar no WhatsApp.</p></div><button class="btn red" data-fb ${r.count?'':'disabled'}>${R.feedback?'Gerar de novo':'Gerar feedback'}</button></div>
+   ${R.feedback?`<div class="fb" id="fbText">${esc(R.feedback.text)}</div><div class="p16 row" style="padding-top:0"><button class="btn" data-copyfb>Copiar texto</button>${c.info?.telefone?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="https://wa.me/${esc(String(c.info.telefone).replace(/\D/g,'').replace(/^(?!55)/,'55'))}?text=${encodeURIComponent(R.feedback.text)}">Enviar no WhatsApp</a>`:''}<span class="mut">Gerado por ${esc(R.feedback.by)} em ${new Date(R.feedback.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></div>`:''}</section>
+  ${r.top.length?`<section class="card"><div class="p16"><h2>Posts com mais alcance</h2></div><div class="list">${r.top.map(card).join('')}</div></section>`:''}
+  ${r.topEr.length?`<section class="card"><div class="p16"><h2>Posts com mais engajamento</h2></div><div class="list">${r.topEr.map(card).join('')}</div></section>`:''}`;
+}
+function vSales(){
+  const V=S.sales;
+  if(!V)return '<section class="card"><div class="p16"><h1 class="t">Vendas</h1></div><div class="empty">Carregando…</div></section>';
+  const O=V.orders,paid=O.filter(o=>o.status==='pago');
+  const stc={pago:['Pago','var(--ok)'],aguardando:['Aguardando pagamento','var(--warn)'],cancelado:['Cancelado','var(--mut)']};
+  return `${V.mp?'':'<div class="card warnbox">Pagamento online desligado: falta a chave do Mercado Pago (MP_ACCESS_TOKEN) no Netlify.</div>'}${V.bird?'':'<div class="card warnbox">Recibo automático no WhatsApp ainda não configurado (Bird). Até lá, use o botão "Enviar recibo no WhatsApp" de cada venda.</div>'}
+  <section class="card"><div class="p16"><h1 class="t">Vendas</h1><p class="mut">Compras feitas no site, com recibo e período contratado.</p></div>
+   <div class="tiles"><div class="tile"><b>${paid.length}</b><span>vendas pagas</span></div><div class="tile"><b class="num">${brl(paid.reduce((n,o)=>n+o.amount,0))}</b><span>recebido</span></div><div class="tile"><b>${O.filter(o=>o.status==='aguardando').length}</b><span>aguardando</span></div><div class="tile"><b>${paid.filter(o=>o.receipt?.status!=='enviado').length}</b><span>recibos pendentes</span></div></div>
+   ${O.map(o=>{const st=stc[o.status]||[o.status,'var(--mut)'];return `<div class="cli"><div class="row"><b style="flex:1">${esc(o.buyer.name)}${o.buyer.company?' · '+esc(o.buyer.company):''}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
+     <div class="mut"><b>${esc(o.pkgName)}</b> · <span class="num">${brl(o.amount)}</span> · pedido ${esc(o.id)} · ${new Date(o.created).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>
+     <div class="mut">${esc(o.buyer.whatsapp)} · ${esc(o.buyer.email)}${o.payMethod?' · '+esc(o.payMethod):''}</div>
+     ${o.period?`<div class="mut">Período: <b>${esc(o.period.label)}</b> · Recibo: ${o.receipt?.status==='enviado'?'enviado no WhatsApp':'pendente'+(o.receipt?.why?' ('+esc(o.receipt.why)+')':'')}</div>`:''}
+     <div class="row">${o.status==='pago'?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(o.waLink)}">Enviar recibo no WhatsApp</a><button class="btn" data-receipt="${esc(o.id)}">Reenviar automático</button>`:''}${o.status==='aguardando'?`<button class="btn" data-markpaid="${esc(o.id)}">Marcar como pago</button><button class="link" data-cancelorder="${esc(o.id)}">Cancelar</button>`:''}</div></div>`}).join('')||'<div class="empty">Nenhuma venda ainda. Os pedidos aparecem aqui quando alguém contrata pelo site.</div>'}</section>
+  <section class="card"><div class="p16"><h2>Pacotes à venda no site</h2><p class="mut">Nome, preço e se aparece para compra em producoeslnd.com.br/contratar. Preço 0 não aparece.</p></div>
+   <form id="pkForm">${V.packages.map(p=>`<div class="pk" data-pid="${esc(p.id)}"><label class="f">Nome<input name="name" value="${esc(p.name)}" maxlength="60"></label><label class="f">Preço (R$)<input name="price" inputmode="decimal" value="${esc(String(p.price).replace('.',','))}"></label><label class="f">Tipo<select name="kind"><option value="mensal" ${p.kind==='mensal'?'selected':''}>Mensal</option><option value="avulso" ${p.kind==='avulso'?'selected':''}>Avulso</option></select></label><label class="chk" style="padding:0 0 10px"><input type="checkbox" name="active" ${p.active?'checked':''}> À venda</label><label class="f" style="grid-column:1/-1">Descrição<input name="desc" value="${esc(p.desc)}" maxlength="200"></label></div>`).join('')}
+   <div class="p16"><button class="btn red">Salvar pacotes</button></div></form></section>`;
 }
 function vPanel(){
   const O=S.ov;
@@ -461,12 +511,12 @@ function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
-  const T=[['cal','Calendário'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
-  if(admin){T.unshift(['panel','Painel']);T.push(['team','Equipe'],['clients','Clientes'])}
-  const tabs=S.cur?T:T.filter(t=>['panel','team','clients'].includes(t[0]));
+  const T=[['cal','Calendário'],['res','Resultados'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
+  if(admin){T.unshift(['panel','Painel']);T.push(['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
+  const tabs=S.cur?T:T.filter(t=>['panel','sales','team','clients'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
-  if(!S.cur&&!['panel','team','clients'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={panel:vPanel,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','sales','team','clients'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={panel:vPanel,sales:vSales,res:vRes,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -505,6 +555,10 @@ document.addEventListener('click',async e=>{
   else if(ds.conn){b.disabled=true;const j=await api(`clients/${S.cur}/connect/${ds.conn}`);location.href=j.authUrl}
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
+  else if(ds.days){S.days=+ds.days;await refresh()}
+  else if('fb' in ds){b.disabled=true;b.textContent='Escrevendo…';const j=await api(`clients/${S.cur}/results/feedback`,{method:'POST',body:{days:S.days}});S.res.feedback=j.feedback;render()}
+  else if('copyfb' in ds){await navigator.clipboard.writeText($('fbText').textContent);toast('Texto copiado')}
+  else if(ds.receipt||ds.markpaid||ds.cancelorder){b.disabled=true;const id=ds.receipt||ds.markpaid||ds.cancelorder;const act=ds.receipt?'receipt':ds.markpaid?'paid':'cancel';const j=await api(`admin/sales/${id}/${act}`,{method:'POST',body:{}});const i=S.sales.orders.findIndex(o=>o.id===id);S.sales.orders[i]={...S.sales.orders[i],...j.order};render();toast(act==='receipt'?(j.order.receipt?.status==='enviado'?'Recibo enviado no WhatsApp':'Não enviado: '+(j.order.receipt?.why||'')):act==='paid'?'Venda marcada como paga':'Pedido cancelado')}
   else if('newclient' in ds)clientDialog(null);
   else if(ds.editclient)clientDialog(S.clients.find(c=>c.id===ds.editclient));
   else if('newuser' in ds)userDialog(null);
@@ -522,6 +576,7 @@ document.addEventListener('submit',async e=>{
   const f=e.target;if(f.id==='authForm'||f.id==='dlg')return;e.preventDefault();const btn=f.querySelector('button:not([type=button])');if(btn)btn.disabled=true;
   try{
     if(f.dataset.as){const v=f.querySelector('input').value;const T=types().map(x=>x.id===f.dataset.as&&!x.slots.includes(v)?{...x,slots:[...x.slots,v]}:x);await saveClient({types:T})}
+    else if(f.id==='pkForm'){const pk=[...f.querySelectorAll('[data-pid]')].map(r=>({id:r.dataset.pid,name:r.querySelector('[name=name]').value,price:r.querySelector('[name=price]').value,kind:r.querySelector('[name=kind]').value,active:r.querySelector('[name=active]').checked,desc:r.querySelector('[name=desc]').value}));const j=await api('admin/packages',{method:'PUT',body:{packages:pk}});S.sales.packages=j.packages;toast('Pacotes salvos')}
     else if(f.dataset.rn){const v=f.querySelector('input').value.trim();await saveClient({types:types().map(x=>x.id===f.dataset.rn?{...x,name:v}:x)});toast('Nome atualizado')}
     else if(f.id==='newType'){const v=f.querySelector('input').value.trim();await saveClient({types:[...types(),{id:'t'+Date.now().toString(36),name:v,slots:['12:00']}]})}
     else if(f.id==='newClientForm'){const j=await api('clients',{method:'POST',body:{name:f.querySelector('input').value.trim()}});S.clients.push(j.client);S.cur=j.client.id;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view='acc';toast('Cliente criado. Agora conecte as redes dele.');await refresh();return}
@@ -533,7 +588,7 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','team','clients'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','sales','team','clients'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
 setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)api(`clients/${S.cur}/posts?month=all`).then(j=>{S.posts=j.posts;S.now=j.now;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{})},90000);

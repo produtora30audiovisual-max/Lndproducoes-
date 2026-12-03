@@ -89,6 +89,7 @@ async function z(path, opts = {}) {
 }
 // Traduz as mensagens da Zernio para avisos em português
 const PT = [
+  [/analytics access|analytics add-?on/i, () => "Os resultados precisam do Analytics da Zernio. Ative o recurso de Analytics no seu plano em zernio.com → Billing."],
   [/payment method.*more than (\d+) accounts?/i, m => `O plano atual permite só ${m[1]} contas conectadas. Para conectar mais, cadastre um cartão e escolha um plano na Zernio (zernio.com → Billing).`],
   [/payment method|upgrade|plan limit|subscription|billing|quota/i, () => "Limite do plano da Zernio atingido. Cadastre um cartão ou aumente o plano em zernio.com → Billing."],
   [/invalid api key|unauthori[sz]ed|api key/i, () => "A chave da Zernio é inválida ou foi apagada. Gere uma nova e atualize ZERNIO_API_KEY no Netlify."],
@@ -205,6 +206,187 @@ Regras:
   } catch (err) { console.error("Legenda IA:", err); return null; }
 }
 
+// ---------- resultados (analytics) ----------
+const MKEYS = ["impressions", "reach", "views", "likes", "comments", "shares", "saves", "clicks", "follows"];
+const zeroM = () => Object.fromEntries(MKEYS.map(k => [k, 0]));
+const addM = (a, b) => { for (const k of MKEYS) a[k] += Number(b?.[k]) || 0; return a; };
+const erOf = m => { const base = m.impressions || m.reach || m.views; return base ? Math.round(((m.likes + m.comments + m.shares + m.saves) / base) * 10000) / 100 : 0; };
+async function results(cl, days) {
+  if (!cl.zernioProfileId) fail(400, "Este cliente ainda não está ligado à Zernio.");
+  const to = spNow().date, from = addDays(to, -days + 1);
+  const list = [];
+  for (let page = 1; page <= 4; page++) {
+    const j = await z(`/analytics?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&limit=100&page=${page}&sortBy=date&order=desc`);
+    const items = j.posts || j.data || j.items || (Array.isArray(j) ? j : []);
+    list.push(...items);
+    const pg = j.pagination || {};
+    if (!items.length || !(pg.hasMore || (pg.pages && page < pg.pages) || (pg.totalPages && page < pg.totalPages))) break;
+  }
+  const total = zeroM(), byNet = {};
+  const posts = list.map(x => {
+    const plats = Array.isArray(x.platforms) ? x.platforms : [];
+    const m = zeroM();
+    if (plats.some(p => p.analytics)) {
+      for (const p of plats) {
+        if (!p.analytics) continue;
+        addM(m, p.analytics);
+        const n = p.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), p.analytics);
+      }
+    } else if (x.analytics) {
+      addM(m, x.analytics);
+      const n = x.platform || plats[0]?.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), x.analytics);
+    }
+    addM(total, m);
+    return {
+      id: x._id || x.id, caption: String(x.content || x.caption || "").slice(0, 400),
+      date: String(x.publishedAt || x.scheduledFor || x.createdAt || "").slice(0, 10),
+      networks: [...new Set(plats.map(p => p.platform).concat(x.platform ? [x.platform] : []))],
+      url: plats.find(p => p.platformPostUrl)?.platformPostUrl || x.platformPostUrl || null,
+      thumb: x.mediaItems?.[0]?.thumbnail || x.thumbnailUrl || null,
+      m, er: erOf(m),
+    };
+  });
+  const nets = Object.entries(byNet).map(([platform, m]) => ({ platform, m, er: erOf(m) })).sort((a, b) => (b.m.views + b.m.impressions) - (a.m.views + a.m.impressions));
+  const reach = p => p.m.views || p.m.impressions || p.m.reach;
+  return {
+    from, to, days, count: posts.length, total, er: erOf(total), nets,
+    top: [...posts].sort((a, b) => reach(b) - reach(a)).slice(0, 5),
+    topEr: [...posts].filter(p => reach(p) > 0).sort((a, b) => b.er - a.er).slice(0, 5),
+    low: [...posts].filter(p => reach(p) > 0).sort((a, b) => reach(a) - reach(b)).slice(0, 3),
+    posts: posts.slice(0, 60),
+  };
+}
+async function feedbackText(cl, r) {
+  const key = env("ANTHROPIC_API_KEY");
+  if (!key) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+  const fmt = p => `- ${p.date} | ${p.networks.join("/")} | views ${p.m.views}, impressões ${p.m.impressions}, alcance ${p.m.reach}, curtidas ${p.m.likes}, comentários ${p.m.comments}, compartilhamentos ${p.m.shares}, salvamentos ${p.m.saves}, engajamento ${p.er}% | legenda: ${p.caption.split("\n")[0].slice(0, 120)}`;
+  const i = cl.info || {};
+  const prompt = `Você é o estrategista de conteúdo da LND Produções. Escreva um feedback de resultados para o cliente ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}, referente a ${r.from.split("-").reverse().join("/")} a ${r.to.split("-").reverse().join("/")}.
+
+Números do período (${r.count} publicações):
+Visualizações ${r.total.views}, impressões ${r.total.impressions}, alcance ${r.total.reach}, curtidas ${r.total.likes}, comentários ${r.total.comments}, compartilhamentos ${r.total.shares}, salvamentos ${r.total.saves}, cliques ${r.total.clicks}, novos seguidores ${r.total.follows}, engajamento médio ${r.er}%.
+Por rede:
+${r.nets.map(n => `- ${n.platform}: views ${n.m.views}, impressões ${n.m.impressions}, curtidas ${n.m.likes}, comentários ${n.m.comments}, engajamento ${n.er}%`).join("\n") || "- sem dados por rede"}
+Posts com mais alcance:
+${r.top.map(fmt).join("\n") || "- nenhum"}
+Posts com maior engajamento:
+${r.topEr.map(fmt).join("\n") || "- nenhum"}
+Posts mais fracos:
+${r.low.map(fmt).join("\n") || "- nenhum"}
+
+Escreva em português do Brasil, para enviar ao cliente pelo WhatsApp, com estas partes curtas:
+1. Resumo do período em 2 ou 3 frases, com os números que importam.
+2. O que funcionou melhor e por quê (cite os posts pelo assunto).
+3. O que pode melhorar.
+4. Três ações práticas para o próximo período.
+Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até 1.800 caracteres, sem markdown pesado (pode usar *negrito* do WhatsApp nos títulos).`;
+  const rr = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: CAPTION_MODEL(), max_tokens: 1500, messages: [{ role: "user", content: prompt }] }),
+  });
+  const j = await rr.json().catch(() => ({}));
+  if (!rr.ok) fail(502, "Não foi possível gerar o feedback agora. Tente de novo.");
+  return (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
+}
+
+// ---------- vendas (Mercado Pago + recibo no WhatsApp pela Bird) ----------
+const DEFAULT_PACKAGES = [
+  { id: "presenca", name: "LND Presença", desc: "Até 15 vídeos/mês · até 1 diária de captação", price: 5900, kind: "mensal", active: true },
+  { id: "impacto", name: "LND Impacto", desc: "Até 30 vídeos/mês · até 2 diárias de captação", price: 8900, kind: "mensal", active: true },
+  { id: "dominio", name: "LND Domínio", desc: "Até 45 vídeos/mês · até 3 diárias de captação", price: 11900, kind: "mensal", active: true },
+  { id: "dia", name: "LND Dia de Conteúdo", desc: "1 diária intensiva · 10 a 15 conteúdos", price: 3500, kind: "avulso", active: true },
+  { id: "automacao", name: "LND Publicação Automática", desc: "Sistema de publicação automática em todas as redes", price: 0, kind: "mensal", active: false },
+];
+const getPackages = async () => {
+  const saved = await getJ("packages", null);
+  if (!saved) return DEFAULT_PACKAGES;
+  const ids = new Set(saved.map(p => p.id));
+  return saved.concat(DEFAULT_PACKAGES.filter(p => !ids.has(p.id)));
+};
+const brl = n => "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const brDate = k => k ? k.split("-").reverse().join("/") : "";
+function addMonthsKey(k, n) { const [y, m, d] = k.split("-").map(Number); const dt = new Date(Date.UTC(y, m - 1 + n, d)); if (dt.getUTCDate() !== d) dt.setUTCDate(0); return dt.toISOString().slice(0, 10); }
+function periodFor(pkg, startKey) {
+  if (pkg.kind === "avulso") return { start: startKey, end: addDays(startKey, 30), label: `Diária a agendar até ${brDate(addDays(startKey, 30))}` };
+  const end = addDays(addMonthsKey(startKey, 1), -1);
+  return { start: startKey, end, label: `${brDate(startKey)} a ${brDate(end)}` };
+}
+const onlyDigits = s => String(s || "").replace(/\D/g, "");
+function e164(w) { let d = onlyDigits(w); if (d.length === 10 || d.length === 11) d = "55" + d; return d.length >= 12 && d.length <= 13 ? "+" + d : null; }
+function receiptText(o) {
+  return `*Recibo de compra · LND Produções*
+
+Olá, ${o.buyer.name.split(" ")[0]}! Confirmamos o seu pagamento.
+
+*Pedido:* ${o.id}
+*Pacote:* ${o.pkgName}
+*Valor pago:* ${brl(o.amount)}
+*Pagamento:* ${o.payMethod || "Mercado Pago"} em ${brDate(o.paidDate)}
+*Período contratado:* ${o.period.label}
+${o.buyer.company ? `*Empresa:* ${o.buyer.company}\n` : ""}
+Nossa equipe vai falar com você para agendar o planejamento e a captação.
+
+LND Produções · Sua marca precisa aparecer. A gente produz.`;
+}
+const waLink = o => `https://wa.me/${onlyDigits(o.buyer.whatsapp).replace(/^(?!55)/, "55")}?text=${encodeURIComponent(receiptText(o))}`;
+async function sendReceipt(o) {
+  const key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE"), from = env("BIRD_WA_FROM");
+  const to = e164(o.buyer.whatsapp);
+  if (!to) return { ok: false, why: "WhatsApp do cliente inválido." };
+  if (!key || !tpl) return { ok: false, why: "Envio automático ainda não configurado (Bird). Use o botão de WhatsApp." };
+  const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
+  const body = { to, template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: {
+    nome: o.buyer.name.split(" ")[0], pedido: o.id, pacote: o.pkgName, valor: brl(o.amount), periodo: o.period.label, data: brDate(o.paidDate) } } };
+  if (from) body.from = from;
+  try {
+    const r = await fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "recibo-" + o.id + "-" + (o.receiptTries || 0) }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, why: "Bird: " + (j.error?.message || j.message || j.title || "erro " + r.status) };
+    return { ok: true, id: j.id || null };
+  } catch (err) { return { ok: false, why: "Falha de conexão com a Bird." }; }
+}
+async function saveOrder(o) {
+  const all = await getJ("orders", []);
+  const i = all.findIndex(x => x.id === o.id);
+  if (i < 0) all.push(o); else all[i] = o;
+  await setJ("orders", all);
+}
+async function markPaid(o, info) {
+  if (o.status === "pago") return o;
+  o.status = "pago"; o.paidAt = Date.now(); o.paidDate = info.date || spNow().date;
+  o.payMethod = info.method || o.payMethod; o.mpPaymentId = info.paymentId || o.mpPaymentId || null;
+  if (info.amount) o.amount = info.amount;
+  const pkg = (await getPackages()).find(p => p.id === o.pkg) || { kind: "mensal" };
+  o.period = periodFor(pkg, o.paidDate);
+  o.receiptTries = (o.receiptTries || 0) + 1;
+  const r = await sendReceipt(o);
+  o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
+  return o;
+}
+const PAY_NAMES = { pix: "Pix", credit_card: "Cartão de crédito", debit_card: "Cartão de débito", ticket: "Boleto", account_money: "Saldo Mercado Pago", bank_transfer: "Pix" };
+async function mpPayment(id) {
+  const tok = env("MP_ACCESS_TOKEN");
+  if (!tok) return null;
+  const r = await fetch("https://api.mercadopago.com/v1/payments/" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + tok } });
+  return r.ok ? r.json() : null;
+}
+async function syncMpPayment(payId) {
+  const pay = await mpPayment(payId);
+  if (!pay || !pay.external_reference) return null;
+  const all = await getJ("orders", []);
+  const o = all.find(x => x.id === pay.external_reference);
+  if (!o) return null;
+  o.mpStatus = pay.status;
+  if (pay.status === "approved" && Math.abs(Number(pay.transaction_amount) - Number(o.amount)) < 0.01) {
+    const d = String(pay.date_approved || "").slice(0, 10) || spNow().date;
+    await markPaid(o, { date: d, method: PAY_NAMES[pay.payment_type_id] || PAY_NAMES[pay.payment_method_id] || "Mercado Pago", paymentId: String(pay.id), amount: Number(pay.transaction_amount) });
+  } else if (["rejected", "cancelled", "refunded", "charged_back"].includes(pay.status) && o.status !== "pago") o.status = "cancelado";
+  await saveOrder(o);
+  return o;
+}
+const pubOrder = o => ({ id: o.id, status: o.status, pkgName: o.pkgName, amount: o.amount, period: o.period || null, receipt: o.receipt?.status || null, name: o.buyer.name.split(" ")[0] });
+
 // ---------- rotas ----------
 async function route(req, parts) {
   const m = req.method;
@@ -251,6 +433,60 @@ async function route(req, parts) {
 
   if (a === "logout" && m === "POST") return json({ ok: true }, 200, { "set-cookie": cookie("", 0) });
 
+  if (a === "packages" && m === "GET") {
+    return json({ packages: (await getPackages()).filter(p => p.active && p.price > 0).map(({ id, name, desc, price, kind }) => ({ id, name, desc, price, kind })) });
+  }
+
+  if (a === "checkout" && m === "POST") {
+    const pkg = (await getPackages()).find(p => p.id === body.pkg && p.active && p.price > 0);
+    if (!pkg) fail(400, "Pacote indisponível.");
+    const name = String(body.name || "").trim().slice(0, 80), email = String(body.email || "").trim().slice(0, 120);
+    const company = String(body.company || "").trim().slice(0, 100), whatsapp = String(body.whatsapp || "").trim().slice(0, 30);
+    if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !e164(whatsapp)) fail(400, "Confira nome, e-mail e WhatsApp (com DDD).");
+    const tok = env("MP_ACCESS_TOKEN");
+    if (!tok) fail(503, "O pagamento online ainda não foi ativado. Fale com a LND pelo WhatsApp.");
+    const orders = await getJ("orders", []);
+    const recent = orders.filter(o => o.created > Date.now() - 3600e3 && o.buyer.email === email).length;
+    if (recent >= 5) fail(429, "Muitas tentativas. Tente de novo mais tarde.");
+    const id = "LND-" + spNow().date.slice(2).replace(/-/g, "") + "-" + uid(5).toUpperCase().replace(/[^A-Z0-9]/g, "X");
+    const site = new URL(req.url).origin;
+    const o = { id, pkg: pkg.id, pkgName: pkg.name, amount: pkg.price, kind: pkg.kind, buyer: { name, email, company, whatsapp }, status: "aguardando", created: Date.now() };
+    const r = await fetch("https://api.mercadopago.com/checkout/preferences", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + tok, "content-type": "application/json", "X-Idempotency-Key": id },
+      body: JSON.stringify({
+        items: [{ id: pkg.id, title: pkg.name, description: pkg.desc, quantity: 1, unit_price: pkg.price, currency_id: "BRL" }],
+        payer: { name, email },
+        external_reference: id,
+        notification_url: site + "/api/mp/webhook",
+        back_urls: { success: `${site}/contratar/?pedido=${id}`, pending: `${site}/contratar/?pedido=${id}`, failure: `${site}/contratar/?pedido=${id}&falhou=1` },
+        auto_return: "approved",
+        statement_descriptor: "LND PRODUCOES",
+      }),
+    });
+    const pref = await r.json().catch(() => ({}));
+    if (!r.ok || !pref.init_point) { console.error("MP preference", r.status, pref.message); fail(502, "Não foi possível abrir o pagamento agora. Tente de novo."); }
+    o.mpPreferenceId = pref.id;
+    orders.push(o); await setJ("orders", orders);
+    return json({ url: pref.init_point, id });
+  }
+
+  if (a === "mp" && b === "webhook") {
+    const u = new URL(req.url);
+    const topic = body.type || body.topic || u.searchParams.get("type") || u.searchParams.get("topic");
+    const pid = body.data?.id || u.searchParams.get("data.id") || (topic === "payment" ? u.searchParams.get("id") : null);
+    if ((topic === "payment" || body.action?.startsWith("payment")) && pid) { try { await syncMpPayment(pid); } catch (err) { console.error("webhook", err); } }
+    return json({ ok: true });
+  }
+
+  if (a === "order" && b && m === "GET") {
+    const o = (await getJ("orders", [])).find(x => x.id === b);
+    if (!o) fail(404, "Pedido não encontrado.");
+    const pid = new URL(req.url).searchParams.get("payment_id");
+    if (o.status !== "pago" && pid && /^\d+$/.test(pid)) { const s2 = await syncMpPayment(pid); if (s2) return json({ order: pubOrder(s2) }); }
+    return json({ order: pubOrder(o) });
+  }
+
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
@@ -268,6 +504,42 @@ async function route(req, parts) {
     await setJ("users", users);
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ ok: true }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
+  }
+
+  if (a === "admin" && b === "sales") {
+    needAdmin(me);
+    if (!c && m === "GET") return json({ orders: (await getJ("orders", [])).slice().reverse().map(o => ({ ...o, waLink: o.status === "pago" ? waLink(o) : null })), packages: await getPackages(), mp: !!env("MP_ACCESS_TOKEN"), bird: !!(env("BIRD_API_KEY") && env("BIRD_WA_TEMPLATE")) });
+    const orders = await getJ("orders", []);
+    const o = orders.find(x => x.id === c);
+    if (!o) fail(404, "Pedido não encontrado.");
+    if (d === "receipt" && m === "POST") {
+      if (o.status !== "pago") fail(400, "O pedido ainda não foi pago.");
+      o.receiptTries = (o.receiptTries || 0) + 1;
+      const r = await sendReceipt(o);
+      o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
+      await setJ("orders", orders);
+      return json({ order: { ...o, waLink: waLink(o) } });
+    }
+    if (d === "paid" && m === "POST") {
+      await markPaid(o, { date: spNow().date, method: String(body.method || "Pix direto").slice(0, 40) });
+      await setJ("orders", orders);
+      return json({ order: { ...o, waLink: waLink(o) } });
+    }
+    if (d === "sync" && m === "POST" && o.mpPaymentId) { const s2 = await syncMpPayment(o.mpPaymentId); return json({ order: { ...(s2 || o), waLink: waLink(s2 || o) } }); }
+    if (d === "cancel" && m === "POST") { if (o.status === "pago") fail(400, "Pedido pago não pode ser cancelado aqui; faça o estorno no Mercado Pago."); o.status = "cancelado"; await setJ("orders", orders); return json({ order: o }); }
+  }
+
+  if (a === "admin" && b === "packages" && m === "PUT") {
+    needAdmin(me);
+    if (!Array.isArray(body.packages)) fail(400, "Lista de pacotes inválida.");
+    const pk = body.packages.slice(0, 20).map(p => ({
+      id: String(p.id || "p" + uid(5)).replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || "p" + uid(5),
+      name: String(p.name || "Pacote").trim().slice(0, 60), desc: String(p.desc || "").trim().slice(0, 200),
+      price: Math.max(0, Math.round(Number(String(p.price).replace(/\./g, "").replace(",", ".")) * 100) / 100 || 0),
+      kind: p.kind === "avulso" ? "avulso" : "mensal", active: !!p.active,
+    }));
+    await setJ("packages", pk);
+    return json({ packages: pk });
   }
 
   if (a === "admin" && b === "overview" && m === "GET") {
@@ -387,6 +659,22 @@ async function route(req, parts) {
       if (!/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime))$/.test(ct)) fail(400, "Formato não aceito. Use JPG, PNG, WebP, MP4 ou MOV.");
       const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: String(body.filename || "midia").slice(0, 120), contentType: ct }) });
       return json({ uploadUrl: j.uploadUrl, publicUrl: j.publicUrl });
+    }
+
+    if (c === "results" && m === "GET") {
+      const days = [7, 30, 90].includes(+new URL(req.url).searchParams.get("days")) ? +new URL(req.url).searchParams.get("days") : 30;
+      const r = await results(cl, days);
+      const fb = await getJ(`feedback/${cl.id}/${days}`, null);
+      return json({ results: r, feedback: fb && fb.to === r.to ? fb : null });
+    }
+    if (c === "results" && d === "feedback" && m === "POST") {
+      const days = [7, 30, 90].includes(+body.days) ? +body.days : 30;
+      const r = await results(cl, days);
+      if (!r.count) fail(400, "Ainda não há publicações com resultados nesse período.");
+      const text = await feedbackText(cl, r);
+      const fb = { text, to: r.to, from: r.from, at: Date.now(), by: me.name };
+      await setJ(`feedback/${cl.id}/${days}`, fb);
+      return json({ feedback: fb });
     }
 
     if (c === "caption" && m === "POST") {

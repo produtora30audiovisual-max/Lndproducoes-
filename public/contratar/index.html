@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contratar · LND Produções</title>
+<meta name="description" content="Contrate a operação audiovisual da LND Produções e pague online com Pix ou cartão.">
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anton&display=swap" rel="stylesheet">
+<style>
+:root{--preto:#0D0B0C;--vermelho:#FC0101;--branco:#f7f5f2;--mut:rgba(247,245,242,.64);--line:rgba(255,255,255,.14);--display:'Anton',Impact,'Arial Narrow',sans-serif;--corpo:'Inter',system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--preto);color:var(--branco);font:16px/1.55 var(--corpo);overflow-x:clip}
+a{color:inherit}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+[hidden]{display:none!important}
+.top{display:flex;align-items:center;gap:12px;padding:16px max(5vw,16px);border-bottom:1px solid var(--line)}
+.top img{width:44px;height:44px;border-radius:10px}
+.top a.back{margin-left:auto;font-weight:700;font-size:14px;text-decoration:none;border-bottom:2px solid var(--vermelho);padding:6px 0}
+main{max-width:1180px;margin:0 auto;padding:clamp(28px,5vw,64px) max(5vw,16px) 80px}
+h1{font:400 clamp(40px,7vw,76px)/1 var(--display);text-transform:uppercase;margin:0 0 12px;letter-spacing:.01em}
+h1 em{font-style:normal;color:var(--vermelho)}
+.lead{color:var(--mut);max-width:44em;margin:0 0 36px;font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.pk{border:1px solid var(--line);border-radius:20px;padding:24px 22px;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,rgba(255,255,255,.04),transparent)}
+.pk.rec{border-color:var(--vermelho);box-shadow:0 0 0 1px var(--vermelho) inset}
+.pk h2{font:400 28px/1.05 var(--display);text-transform:uppercase;margin:0}
+.pk .desc{color:var(--mut);font-size:15px;margin:0;flex:1}
+.pk .price{font-weight:800;font-size:28px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pk .price small{font-size:14px;font-weight:600;color:var(--mut)}
+.btn{display:grid;place-items:center;min-height:54px;border:0;border-radius:999px;background:var(--vermelho);color:#fff;font:800 14px var(--corpo);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none;padding:0 20px}
+.btn.ghost{background:transparent;border:2px solid var(--line)}
+.btn:disabled{opacity:.6;cursor:wait}
+.note{margin-top:28px;color:var(--mut);font-size:14px;max-width:52em}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.sheet.open{display:flex}
+.card{width:min(460px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:#141112;border:1px solid var(--line);border-radius:22px;padding:26px 22px;position:relative}
+.card h3{font:400 30px/1 var(--display);text-transform:uppercase;margin:0 0 4px}
+.card .val{color:var(--vermelho);font-weight:800;font-size:22px;margin:0 0 16px}
+label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--mut);margin-bottom:12px}
+input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--branco);padding:0 14px;font:16px var(--corpo)}
+.x{position:absolute;top:12px;right:12px;width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.1);color:#fff;font-size:22px;cursor:pointer}
+.err{color:#ff7a70;font-weight:600;min-height:22px;font-size:14px;margin:6px 0 0}
+.small{color:var(--mut);font-size:13px;margin:12px 0 0}
+.done{max-width:560px;margin:0 auto;text-align:center}
+.done .badge{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;margin:0 auto 18px;font-size:36px;background:var(--vermelho)}
+.box{border:1px solid var(--line);border-radius:16px;padding:16px;margin:20px 0;text-align:left;font-size:15px}
+.box b{color:#fff}
+</style>
+</head>
+<body>
+<header class="top"><img src="data:image/png;base64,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" alt="LND Produções"><b>LND Produções</b><a class="back" href="/">Voltar ao site</a></header>
+<main>
+  <section id="shop">
+    <h1>Contrate a <em>LND</em></h1>
+    <p class="lead">Escolha o pacote, pague com Pix ou cartão pelo Mercado Pago e receba o recibo com o período contratado no seu WhatsApp. Depois do pagamento, nossa equipe chama você para agendar.</p>
+    <div class="grid" id="grid"><p class="lead">Carregando pacotes…</p></div>
+    <p class="note">Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte. Dúvidas antes de contratar? Fale com a gente no <a href="https://wa.me/5521970131471" target="_blank" rel="noopener">WhatsApp (21) 97013-1471</a>.</p>
+  </section>
+  <section id="done" class="done" hidden></section>
+</main>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="fTitle">
+  <form class="card" id="form" novalidate>
+    <button type="button" class="x" id="close" aria-label="Fechar">×</button>
+    <h3 id="fTitle"></h3>
+    <p class="val" id="fVal"></p>
+    <label>Seu nome<input name="name" required autocomplete="name" maxlength="80"></label>
+    <label>Empresa<input name="company" autocomplete="organization" maxlength="100"></label>
+    <label>WhatsApp com DDD<input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="(21) 99999-0000" maxlength="20"></label>
+    <label>E-mail<input name="email" type="email" required autocomplete="email" maxlength="120"></label>
+    <button class="btn" id="go">Ir para o pagamento</button>
+    <p class="err" id="err" role="alert"></p>
+    <p class="small">Você será levado ao Mercado Pago para pagar com Pix, cartão ou boleto. O recibo chega no WhatsApp informado.</p>
+  </form>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl=n=>'R$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+let P=[],cur=null;
+const q=new URLSearchParams(location.search);
+async function load(){
+  try{const r=await fetch('/api/packages');const j=await r.json();P=j.packages||[]}catch(e){P=[]}
+  $('grid').innerHTML=P.map(p=>`<article class="pk ${p.id==='impacto'?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>';
+  const want=q.get('p');if(want&&P.find(p=>p.id===want))open(want);
+}
+function open(id){cur=P.find(p=>p.id===id);$('fTitle').textContent=cur.name;$('fVal').textContent=brl(cur.price)+(cur.kind==='mensal'?' por mês':'');$('err').textContent='';$('sheet').classList.add('open');$('form').elements['name'].focus()}
+function close(){$('sheet').classList.remove('open')}
+$('grid').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b)open(b.dataset.p)});
+$('close').onclick=close;$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+$('form').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target,go=$('go');
+  const E=f.elements;const body={pkg:cur.id,name:E['name'].value.trim(),company:E['company'].value.trim(),whatsapp:E['whatsapp'].value.trim(),email:E['email'].value.trim()};
+  if(body.name.length<3){$('err').textContent='Informe seu nome.';return}
+  if(body.whatsapp.replace(/\D/g,'').length<10){$('err').textContent='Informe o WhatsApp com DDD.';return}
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)){$('err').textContent='Informe um e-mail válido.';return}
+  go.disabled=true;go.textContent='Abrindo pagamento…';$('err').textContent='';
+  try{const r=await fetch('/api/checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro');location.href=j.url}
+  catch(err){$('err').textContent=err.message;go.disabled=false;go.textContent='Ir para o pagamento'}
+});
+async function done(id){
+  $('shop').hidden=true;const d=$('done');d.hidden=false;d.innerHTML='<p class="lead">Confirmando o pagamento…</p>';
+  let o=null;
+  for(let i=0;i<6;i++){
+    try{const r=await fetch('/api/order/'+encodeURIComponent(id)+(q.get('payment_id')?'?payment_id='+encodeURIComponent(q.get('payment_id')):''));const j=await r.json();o=j.order||null}catch(e){}
+    if(!o||o.status==='pago'||q.get('falhou'))break;
+    await new Promise(r=>setTimeout(r,4000));
+  }
+  if(!o){d.innerHTML='<h1>Pedido não encontrado</h1><p class="lead">Fale com a gente no WhatsApp (21) 97013-1471.</p>';return}
+  if(o.status==='pago'){
+    d.innerHTML=`<div class="badge">✓</div><h1>Pagamento <em>confirmado</em></h1><p class="lead" style="margin:0 auto">Obrigado, ${esc(o.name)}! ${o.receipt==='enviado'?'O recibo já foi enviado para o seu WhatsApp.':'O recibo será enviado para o seu WhatsApp.'}</p>
+    <div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)}<br><b>Valor:</b> ${brl(o.amount)}<br><b>Período contratado:</b> ${esc(o.period?.label||'')}</div>
+    <p class="lead" style="margin:0 auto 24px">Nossa equipe vai falar com você para agendar o planejamento e a captação.</p><a class="btn" href="/">Voltar ao site</a>`;
+  }else if(q.get('falhou')||o.status==='cancelado'){
+    d.innerHTML=`<h1>Pagamento <em>não concluído</em></h1><p class="lead" style="margin:0 auto 24px">Nada foi cobrado. Você pode tentar de novo ou falar com a gente no WhatsApp.</p><a class="btn" href="/contratar/">Tentar de novo</a>`;
+  }else{
+    d.innerHTML=`<h1>Pagamento <em>em análise</em></h1><p class="lead" style="margin:0 auto 24px">Assim que o Mercado Pago confirmar (Pix costuma ser na hora; boleto leva até 2 dias úteis), o recibo com o período contratado chega no seu WhatsApp.</p><div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)} · ${brl(o.amount)}</div><a class="btn ghost" href="/">Voltar ao site</a>`;
+  }
+}
+if(q.get('pedido'))done(q.get('pedido'));else load();
+}
+</script>
+</body>
+</html>
