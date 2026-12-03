@@ -426,7 +426,7 @@ async function route(req, parts) {
 
   if (a === "bootstrap" && m === "GET") {
     const users = await getJ("users", []);
-    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY") });
+    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), pagamento: !!env("MP_ACCESS_TOKEN"), mpModo: (env("MP_ACCESS_TOKEN").startsWith("TEST-") ? "teste" : env("MP_ACCESS_TOKEN") ? "producao" : null) });
   }
 
   if (a === "setup" && m === "POST") {
