@@ -573,6 +573,18 @@ async function route(req, parts) {
     return json({ packages: pk });
   }
 
+  if (a === "admin" && b === "mp" && m === "GET") {
+    needAdmin(me);
+    const tok = env("MP_ACCESS_TOKEN");
+    if (!tok) return json({ ok: false, error: "MP_ACCESS_TOKEN não configurado." });
+    try {
+      const r = await fetch("https://api.mercadopago.com/users/me", { headers: { Authorization: "Bearer " + tok } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ ok: false, error: r.status === 401 ? "Chave do Mercado Pago inválida. Copie de novo o Access Token de produção." : "Mercado Pago respondeu erro " + r.status });
+      return json({ ok: true, conta: j.nickname || j.email || String(j.id), pais: j.site_id, modo: tok.startsWith("TEST-") ? "teste" : "producao" });
+    } catch { return json({ ok: false, error: "Falha de conexão com o Mercado Pago." }); }
+  }
+
   if (a === "admin" && b === "ia" && m === "GET") {
     needAdmin(me);
     const last = await getJ("ai-last-error", null);

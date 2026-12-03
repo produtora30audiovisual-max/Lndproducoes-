@@ -408,6 +408,7 @@ function vSales(){
   const O=V.orders,paid=O.filter(o=>o.status==='pago');
   const stc={pago:['Pago','var(--ok)'],aguardando:['Aguardando pagamento','var(--warn)'],cancelado:['Cancelado','var(--mut)']};
   return `${V.mp?'':'<div class="card warnbox">Pagamento online desligado: falta a chave do Mercado Pago (MP_ACCESS_TOKEN) no Netlify.</div>'}${V.bird?'':'<div class="card warnbox">Recibo automático no WhatsApp ainda não configurado (Bird). Até lá, use o botão "Enviar recibo no WhatsApp" de cada venda.</div>'}
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Mercado Pago</h2><p class="mut">${S.mpTest?(S.mpTest.ok?`Conectado à conta ${esc(S.mpTest.conta)} (${esc(S.mpTest.pais||'')}, modo ${esc(S.mpTest.modo)}).`:'Com problema: '+esc(S.mpTest.error)):'Confira se a chave do Mercado Pago está funcionando.'}</p></div><button class="btn" data-mptest>Testar Mercado Pago</button></div></section>
   <section class="card"><div class="p16"><h1 class="t">Vendas</h1><p class="mut">Compras feitas no site, com recibo e período contratado.</p></div>
    <div class="tiles"><div class="tile"><b>${paid.length}</b><span>vendas pagas</span></div><div class="tile"><b class="num">${brl(paid.reduce((n,o)=>n+o.amount,0))}</b><span>recebido</span></div><div class="tile"><b>${O.filter(o=>o.status==='aguardando').length}</b><span>aguardando</span></div><div class="tile"><b>${paid.filter(o=>o.receipt?.status!=='enviado').length}</b><span>recibos pendentes</span></div></div>
    ${O.map(o=>{const st=stc[o.status]||[o.status,'var(--mut)'];return `<div class="cli"><div class="row"><b style="flex:1">${esc(o.buyer.name)}${o.buyer.company?' · '+esc(o.buyer.company):''}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
@@ -591,6 +592,7 @@ document.addEventListener('click',async e=>{
   else if(ds.conn){b.disabled=true;const j=await api(`clients/${S.cur}/connect/${ds.conn}`);location.href=j.authUrl}
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
+  else if('mptest' in ds){b.disabled=true;b.textContent='Testando…';S.mpTest=await api('admin/mp');render()}
   else if('iatest' in ds){b.disabled=true;b.textContent='Testando…';S.iaTest=await api('admin/ia');render()}
   else if(ds.days){S.days=+ds.days;await refresh()}
   else if('fb' in ds){b.disabled=true;b.textContent='Escrevendo…';const j=await api(`clients/${S.cur}/results/feedback`,{method:'POST',body:{days:S.days}});S.res.feedback=j.feedback;render()}
