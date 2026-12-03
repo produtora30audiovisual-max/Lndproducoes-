@@ -118,10 +118,10 @@ function applyZ(p, zp) {
 }
 
 // ---------- clientes e posts ----------
-const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs"];
+const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar"];
 const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
 const STATUS_CLI = ["ativo", "pausado", "encerrado"];
-const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, k === "obs" || k === "endereco" ? 600 : 160)]).filter(([, v]) => v));
+const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar"].includes(k) ? 600 : 160)]).filter(([, v]) => v));
 const DEFAULT_TYPES = () => [
   { id: "com", name: "Comercial", slots: ["09:00", "12:00", "18:00"] },
   { id: "cmp", name: "Complementar", slots: ["15:00"] },
@@ -157,6 +157,54 @@ async function activeAccounts(c) {
   return list.filter(a => a.isActive !== false).map(a => ({ id: a._id, platform: a.platform, username: a.username || a.displayName || "", displayName: a.displayName || "" }));
 }
 
+// ---------- legendas com IA (Claude) ----------
+const CAPTION_MODEL = () => env("CAPTION_MODEL") || "claude-sonnet-5-5";
+function fallbackCaption(cl, type) {
+  const i = cl.info || {};
+  const tags = (i.hashtags || "").trim();
+  return [`${cl.name}${i.segmento ? " · " + i.segmento : ""}`, i.cta || (i.telefone ? `Fale com a gente: ${i.telefone}` : "Chama a gente no direct."), tags].filter(Boolean).join("\n\n");
+}
+async function genCaption(cl, type, frame, recent, hint) {
+  const key = env("ANTHROPIC_API_KEY");
+  if (!key) return null;
+  const i = cl.info || {};
+  const ctx = [
+    `Empresa: ${cl.name}`, i.segmento && `Nicho/segmento: ${i.segmento}`, i.cidade && `Cidade/bairro: ${i.cidade}`,
+    i.endereco && `Endereço: ${i.endereco}`, i.instagram && `Instagram: ${i.instagram}`, i.site && `Site: ${i.site}`,
+    i.telefone && `WhatsApp/telefone: ${i.telefone}`, i.tom && `Tom de voz desejado: ${i.tom}`, i.cta && `Chamada para ação preferida: ${i.cta}`,
+    i.hashtags && `Hashtags fixas da marca (incluir): ${i.hashtags}`, i.evitar && `Evitar: ${i.evitar}`, i.obs && `Observações sobre o cliente: ${i.obs}`,
+    `Tipo de conteúdo deste post: ${type.name}`, hint && `Orientação para este post: ${hint}`,
+  ].filter(Boolean).join("\n");
+  const prev = recent.length ? `\n\nLegendas recentes deste cliente (não repita ganchos nem frases):\n- ${recent.join("\n- ")}` : "";
+  const prompt = `Você é o social media da LND Produções escrevendo para o cliente abaixo. Escreva UMA legenda em português do Brasil para este post, que será publicado ao mesmo tempo no Instagram, Facebook, TikTok e outras redes.
+
+${ctx}${prev}
+
+Regras:
+- Primeira linha é um gancho curto que faz parar a rolagem, ligado ao que aparece na imagem e ao nicho.
+- Depois, 2 a 4 linhas curtas e naturais, no tom do cliente, falando do que está na imagem.
+- Termine com uma chamada para ação clara (use a preferida, se houver).
+- No fim, 4 a 7 hashtags do nicho e da região (inclua as fixas da marca, se houver).
+- No máximo 3 emojis, só se combinarem com o tom.
+- Não invente preço, promoção, prazo, medida ou dado que não esteja na imagem ou nas informações acima.
+- Até 700 caracteres. Responda só com a legenda, sem aspas e sem comentários.`;
+  const content = [];
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(frame || ""));
+  if (m) content.push({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
+  content.push({ type: "text", text: prompt });
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: CAPTION_MODEL(), max_tokens: 700, messages: [{ role: "user", content }] }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error("Legenda IA:", r.status, j.error?.message); return null; }
+    const text = (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
+    return text ? text.slice(0, 2200) : null;
+  } catch (err) { console.error("Legenda IA:", err); return null; }
+}
+
 // ---------- rotas ----------
 async function route(req, parts) {
   const m = req.method;
@@ -165,7 +213,7 @@ async function route(req, parts) {
 
   if (a === "bootstrap" && m === "GET") {
     const users = await getJ("users", []);
-    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY") });
+    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY") });
   }
 
   if (a === "setup" && m === "POST") {
@@ -208,7 +256,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY") });
+    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY") });
   }
 
   if (a === "pin" && m === "POST") {
@@ -341,6 +389,14 @@ async function route(req, parts) {
       return json({ uploadUrl: j.uploadUrl, publicUrl: j.publicUrl });
     }
 
+    if (c === "caption" && m === "POST") {
+      const type = cl.types.find(t => t.id === body.type) || cl.types[0] || { name: "Post" };
+      const recent = (await getJ("posts/" + cl.id, [])).slice(-6).map(p => p.caption.split("\n")[0]).filter(Boolean);
+      const cap = await genCaption(cl, type, body.frame, recent, String(body.hint || "").slice(0, 300));
+      if (!cap) fail(env("ANTHROPIC_API_KEY") ? 502 : 503, env("ANTHROPIC_API_KEY") ? "Não foi possível gerar a legenda agora. Tente de novo." : "A IA de legendas ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+      return json({ caption: cap });
+    }
+
     if (c === "posts") {
       const key = "posts/" + cl.id;
       let posts = await getJ(key, []);
@@ -370,7 +426,13 @@ async function route(req, parts) {
         const accs = (await activeAccounts(cl)).filter(x => !(cl.paused || []).includes(x.id));
         if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
         const id = uid(12);
-        const caption = String(body.caption || "").slice(0, 2200);
+        let caption = String(body.caption || "").trim().slice(0, 2200), captionBy = "manual";
+        if (!caption) {
+          const recent = posts.slice(-6).map(p => (p.caption || "").split("\n")[0]).filter(Boolean);
+          caption = await genCaption(cl, type, body.frame, recent, String(body.hint || "").slice(0, 300));
+          captionBy = caption ? "ia" : "padrao";
+          if (!caption) caption = fallbackCaption(cl, type);
+        }
         const payload = {
           title: caption.slice(0, 90) || "Publicação LND",
           content: caption,
@@ -382,7 +444,7 @@ async function route(req, parts) {
         };
         const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + id }, body: JSON.stringify(payload) });
         const zp = j.post || j;
-        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: body.kind === "video" ? "video" : "image", thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, created: Date.now(), status: "agendada", zernioPostId: zp._id || null, platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" })), warnings: j.warnings || [] };
+        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: body.kind === "video" ? "video" : "image", thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", zernioPostId: zp._id || null, platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" })), warnings: j.warnings || [] };
         applyZ(p, zp);
         posts = await getJ(key, []); posts.push(p); await setJ(key, posts);
         return json({ post: p });
