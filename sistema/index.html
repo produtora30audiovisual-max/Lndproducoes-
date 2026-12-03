@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Publicação Automática LND</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: painel de operação, direto e confiante, linguagem de lojista
+   IDEA: a grade de programação de uma emissora: cada mídia entra no próximo horário livre
+   PICTURE: o calendário do mês com a fila de publicações, aberto e em uso
+   COLOUR and TYPE: preto LND, branco, vermelho #e10600 como acento; Archivo
+   LAYOUT: barra preta de marca, coluna única de app até 920px, folha inferior para o dia */
+:root{color-scheme:light dark;--bg:light-dark(#f3f3f1,#0b0b0b);--card:light-dark(#fff,#151515);--soft:light-dark(#f7f7f5,#1c1c1c);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#686868,#9c9c9c);--line:light-dark(#e2e2de,#2a2a2a);--red:#e10600;--ok:light-dark(#178a4a,#36c275);--warn:light-dark(#b87300,#f0a92a);--sch:light-dark(#111,#f1f1f1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.top{background:#0b0b0b;color:#fff;padding:12px max(4vw,14px);display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.02em}
+.logo b{background:var(--red);padding:4px 8px;border-radius:4px}
+.logo span{font-weight:500;opacity:.8}
+.top select{margin-left:auto;background:#1d1d1d;border:1px solid #333;color:#fff;border-radius:10px;padding:0 12px;height:44px;font-size:16px;max-width:60vw}
+.ghost{background:transparent;border:1px solid #444;color:#fff;border-radius:10px;height:44px;padding:0 14px}
+main{max-width:920px;margin:0 auto;padding:16px max(3vw,12px) 80px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:6px}
+.tab{border:1px solid transparent;background:none;border-radius:11px;min-height:48px;font-weight:600;font-size:15px;color:var(--mut)}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.pad{padding:16px}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.08;margin:0 0 4px;text-wrap:balance}
+h2{font-size:19px;margin:0}
+.mut{color:var(--mut);font-size:14px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.drop{margin:0 16px 16px;border:2px dashed var(--line);border-radius:14px;padding:22px 14px;text-align:center;display:block;cursor:pointer;background:var(--soft)}
+.drop:hover,.drop.on{border-color:var(--red)}
+.drop i{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--red);color:#fff;font-style:normal;font-size:26px;font-weight:800}
+.drop strong{display:block;margin-top:8px;font-size:17px}
+.opts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px;padding:0 16px 16px}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.f select,.f input,.f textarea{height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:16px}
+.f textarea{height:44px;padding:10px;resize:vertical}
+.btn{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-weight:600}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.mhead{display:flex;align-items:center;gap:8px;padding:14px 16px}
+.mhead h2{flex:1;text-align:center;font-size:22px}
+.sq{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:20px}
+.stats{display:flex;gap:16px;flex-wrap:wrap;padding:0 16px 12px;font-weight:700}
+.stats span{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.dot{width:12px;height:12px;border-radius:4px;display:inline-block;flex:none}
+.d-agendada{background:var(--sch)}.d-publicada{background:var(--ok)}.d-ressalva{background:var(--warn)}
+.sum{padding:10px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--soft);font-size:14px;color:var(--mut)}
+.sum b{color:var(--ink);font-size:18px}
+.wk,.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:8px 10px}
+.wk div{text-align:center;font-size:12px;font-weight:700;color:var(--mut)}
+.grid{padding-bottom:14px}
+.day{aspect-ratio:1/.95;border:1px solid var(--line);border-radius:12px;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:700;font-size:17px;padding:2px}
+.day.out{opacity:.35;background:none;border-color:transparent}
+.day.today .n{background:var(--red);color:#fff;border-radius:8px;padding:0 7px}
+.day .dots{display:flex;gap:3px;flex-wrap:wrap;justify-content:center;min-height:9px}
+.day .dots .dot{width:9px;height:9px;border-radius:3px}
+.day .more{font-size:10px;color:var(--mut);font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:14px;font-weight:600}
+.chip[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.post{border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+.ptop{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;padding:12px}
+.thumb{width:72px;height:72px;border-radius:10px;background:linear-gradient(135deg,#2a2a2a,#0b0b0b);display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px;overflow:hidden;position:relative}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb .play{position:absolute;inset:auto 6px 6px auto;background:rgba(0,0,0,.6);border-radius:6px;padding:0 5px;font-size:11px}
+.cap{font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.st{display:flex;align-items:center;gap:8px;font-weight:700;margin-top:6px}
+.meta{font-size:13px;color:var(--mut);margin-top:2px}
+.meta b{color:var(--ink)}
+.bar{height:6px;background:var(--line);margin:0 12px 10px;border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok)}
+.pfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--line);background:var(--soft);font-size:14px}
+.pfoot .sp{flex:1}
+.link{background:none;border:0;color:var(--red);font-weight:700;min-height:40px}
+.dest{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-top:1px solid var(--line)}
+.dest span{font-size:12px;border-radius:8px;padding:4px 8px;border:1px solid var(--line);white-space:nowrap}
+.dest .x{border-color:var(--warn);color:var(--warn)}
+.list{display:grid;gap:10px;padding:0 16px 16px}
+.hour{display:flex;align-items:center;gap:8px;font-weight:800;font-size:17px;margin-top:6px}
+.empty{padding:28px 16px;text-align:center;color:var(--mut)}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:10;align-items:flex-end;justify-content:center}
+.sheet.open{display:flex}
+.panel{background:var(--bg);width:min(760px,100%);max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding-bottom:20px}
+.phead{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);z-index:1}
+.phead div{flex:1}
+.net{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
+.badge{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+.acc{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.acc button{font-size:13px;border-radius:8px;border:1px solid var(--line);background:var(--card);min-height:34px;padding:0 8px}
+.acc button.off{opacity:.45;text-decoration:line-through}
+.slots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.slots button{min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--soft);padding:0 10px;font-weight:600}
+.typ{padding:14px 16px;border-top:1px solid var(--line)}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
+.toast.show{display:flex}
+.toast button{background:none;border:0;color:#ff6b5e;font-weight:700}
+.note{font-size:13px;color:var(--mut);text-align:center}
+@media(max-width:600px){.opts{grid-template-columns:minmax(0,1fr)}.tab{font-size:13px}.day{font-size:15px;border-radius:9px}.wk,.grid{gap:4px;padding-inline:6px}.mhead h2{font-size:19px}}
+@media(prefers-reduced-motion:no-preference){.panel{animation:up .22s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}}}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="https://producoeslnd.com.br/" style="color:#fff;text-decoration:none" title="Voltar ao site"><b>LND</b><span>PRODUÇÕES · Publicação automática</span></a>
+  <select id="client" aria-label="Cliente"></select>
+  <button class="ghost" id="newClient">+ Cliente</button>
+</header>
+<main>
+  <nav class="card tabs" role="tablist">
+    <button class="tab" role="tab" data-v="cal">Calendário</button>
+    <button class="tab" role="tab" data-v="hist">Histórico</button>
+    <button class="tab" role="tab" data-v="acc">Contas</button>
+    <button class="tab" role="tab" data-v="types">Horários</button>
+  </nav>
+  <div id="view"></div>
+  <p class="note">Demonstração: contas, publicações e status são simulados neste navegador.</p>
+</main>
+<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
+<div class="toast" id="toast"><span id="tmsg"></span><button id="tundo">Desfazer</button></div>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden>
+
+<script>
+{
+const NETS=[['ig','Instagram','#c13584'],['fb','Facebook','#1877f2'],['tt','TikTok','#222'],['yt','YouTube','#e00000'],['in','LinkedIn','#0a66c2'],['pi','Pinterest','#bd081c'],['x','X','#333'],['th','Threads','#555'],['gm','Google Meu Negócio','#1e8e3e'],['kw','Kwai','#ff7a00'],['bs','Bluesky','#1185fe']];
+const NET=Object.fromEntries(NETS.map(n=>[n[0],n]));
+const MES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const SEM=['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
+const LBL={agendada:'Agendada',publicada:'Publicada',ressalva:'Com ressalva'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pk=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const at=(k,t)=>{const d=pk(k);const[h,mi]=t.split(':').map(Number);d.setHours(h,mi,0,0);return d};
+const uid=()=>Math.random().toString(36).slice(2,10);
+const hash=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+const br=k=>{const d=pk(k);return SEM[d.getDay()].toLowerCase()+' '+pad(d.getDate())+'/'+pad(d.getMonth()+1)};
+const $=id=>document.getElementById(id);
+
+function accs(counts,base){const a=[];counts.forEach((c,i)=>{for(let j=0;j<c;j++)a.push({id:uid(),net:NETS[i][0],handle:'@'+base+(c>1?'.'+(j+1):''),on:true})});return a}
+const CAPS={
+ estrela:['Parece uma nave? Repara no tampo triangular da Mesa Nave: 120 × 120 cm de puro design.','Vem conhecer o Sofá Cama Tebas: assento retrátil pra esticar as pernas e vira cama em segundos.','Recebeu o 13º e quer renovar a casa? Começa pelo que mais faz diferença: a sala.','Guarda-roupa 6 portas com espelho: espaço de sobra e quarto que parece maior.','Rack com painel para TV até 65": esconde os fios e valoriza a sala.','Cama box baú: o espaço escondido que todo quarto pequeno precisa.','Mesa de jantar 6 lugares: o almoço de domingo agradece.','Poltrona reclinável: o presente de Natal que vai ser usado todo dia.'],
+ patrao:['Cobertura duplex com vista pro mar: tour completo em 60 segundos.','3 quartos perto do metrô: o que ninguém te conta antes de alugar.','Financiamento ou consórcio? O Patrão explica em 1 minuto.','Casa com quintal na Zona Oeste: entra com a gente.'],
+ lnd:['481 vídeos para uma única marca. Isso não é sorte, é processo.','Sua empresa está produzindo conteúdo ou só postando quando sobra tempo?','Bastidores: uma diária de captação, 15 conteúdos prontos.']
+};
+const TEAM=['Leo LND','Ricardo LND','Clara LND','Gabi LND'];
+
+function seed(){
+  const S={cur:'estrela',view:'cal',filter:'all',hfilter:'all',month:null,clients:[
+    {id:'estrela',name:'Estrela Móveis',accounts:accs([3,3,2,2,2,1,1,1,2,1,1],'estrelamoveis')},
+    {id:'patrao',name:'Patrão dos Imóveis',accounts:accs([1,1,1,1,0,0,0,0,1,0,0],'patraodosimoveis')},
+    {id:'lnd',name:'LND Produções',accounts:accs([1,1,1,1,1,0,0,0,1,0,0],'lndproducoes.rj')}],
+   types:{estrela:[{id:'com',name:'Comercial',slots:['08:00','09:00','11:00','14:00','17:00']},{id:'cmp',name:'Complementar',slots:['10:00','19:00']}],
+          patrao:[{id:'com',name:'Imóvel',slots:['09:00','18:00']},{id:'cmp',name:'Dica',slots:['12:00']}],
+          lnd:[{id:'com',name:'Autoridade',slots:['12:00']},{id:'cmp',name:'Bastidores',slots:['19:00']}]},
+   posts:[]};
+  const now=new Date();
+  S.clients.forEach(c=>{
+    const caps=CAPS[c.id];let n=0;
+    for(let off=-20;off<=5;off++){
+      const d=new Date(now);d.setDate(d.getDate()+off);const k=key(d);
+      if(c.id!=='estrela'&&d.getDay()%2)continue;
+      S.types[c.id].forEach(t=>t.slots.forEach(s=>{
+        if(off>0&&hash(k+s+c.id)%3===0)return;
+        if(off<-7&&hash(k+s)%2)return;
+        const p=mk(c,t,k,s,caps[n++%caps.length],null,'video',TEAM[hash(k+s)%TEAM.length]);
+        S.posts.push(p);
+      }));
+    }
+  });
+  return S;
+}
+function mk(c,t,k,s,cap,thumb,kind,author){
+  const cr=at(k,s);cr.setDate(cr.getDate()-3);
+  return {id:uid(),client:c.id,type:t.id,date:k,time:s,caption:cap,thumb,kind,author,created:cr.getTime(),status:'agendada',dest:c.accounts.filter(a=>a.on).map(a=>({a:a.id,net:a.net,h:a.handle,ok:null}))};
+}
+let S;
+try{S=JSON.parse(localStorage.getItem('lnd-pub-v1'))}catch(e){}
+if(!S||!S.clients)S=seed();
+const save=()=>{try{localStorage.setItem('lnd-pub-v1',JSON.stringify(S))}catch(e){}};
+if(!S.month){const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
+
+const client=()=>S.clients.find(c=>c.id===S.cur)||S.clients[0];
+const types=()=>S.types[S.cur]||(S.types[S.cur]=[]);
+const tname=id=>(types().find(t=>t.id===id)||{name:'—'}).name;
+const mine=()=>S.posts.filter(p=>p.client===S.cur&&(S.filter==='all'||p.type===S.filter));
+
+function settle(p){
+  const bad=hash(p.id)%8===0;
+  p.status=bad?'ressalva':'publicada';
+  p.pub=pad(+p.time.slice(0,2))+':'+pad(5+hash(p.id)%14);
+  p.dest.forEach((d,i)=>d.ok=!(bad&&i===hash(p.id)%p.dest.length));
+}
+function tick(){let ch=0;const now=Date.now();S.posts.forEach(p=>{if(p.status==='agendada'&&at(p.date,p.time).getTime()<=now){settle(p);ch++}});if(ch){save();render()}}
+
+function nextSlot(t){
+  const now=new Date();const taken=new Set(S.posts.filter(p=>p.client===S.cur).map(p=>p.date+' '+p.time));
+  for(let i=0;i<120;i++){const d=new Date(now);d.setDate(d.getDate()+i);const k=key(d);
+    for(const s of [...t.slots].sort()){if(at(k,s)>now&&!taken.has(k+' '+s))return[k,s]}}
+  return null;
+}
+
+let undoFn=null,tt;
+function toast(msg,undo){$('tmsg').textContent=msg;undoFn=undo||null;$('tundo').style.display=undo?'':'none';$('toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('show'),5000)}
+$('tundo').onclick=()=>{if(undoFn){undoFn();save();render()}$('toast').classList.remove('show')};
+
+function thumbOf(file){return new Promise(res=>{
+  const url=URL.createObjectURL(file);let fin=false;
+  const done=src=>{if(fin)return;fin=true;try{const c=document.createElement('canvas');c.width=c.height=160;const x=c.getContext('2d');const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;const s=Math.max(160/w,160/h);x.drawImage(src,(160-w*s)/2,(160-h*s)/2,w*s,h*s);res(c.toDataURL('image/jpeg',.72))}catch(e){res(null)}URL.revokeObjectURL(url)};
+  setTimeout(()=>{if(!fin){fin=true;res(null)}},5000);
+  if(file.type.startsWith('video')){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;v.onloadeddata=()=>{v.currentTime=Math.min(1,(v.duration||2)/2)};v.onseeked=()=>done(v);v.onerror=()=>{fin=true;res(null)}}
+  else{const i=new Image();i.onload=()=>done(i);i.onerror=()=>{fin=true;res(null)};i.src=url}
+})}
+
+async function upload(files){
+  const c=client(),T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários primeiro.');return}
+  if(!c.accounts.some(a=>a.on)){toast('Conecte ao menos uma conta em Contas.');return}
+  const sel=$('ctype').value,capIn=$('capin').value.trim();const added=[];
+  for(const f of files){
+    let t=T.find(x=>x.id===sel);
+    if(!t){const nm=f.name.toLowerCase();t=T.find(x=>nm.includes(x.name.toLowerCase()));
+      if(!t)t=T.map(x=>[x,nextSlot(x)]).filter(x=>x[1]).sort((a,b)=>at(...a[1])-at(...b[1]))[0]?.[0]}
+    const slot=t&&nextSlot(t);if(!slot)continue;
+    const cap=capIn||f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ');
+    const p=mk(c,t,slot[0],slot[1],cap,await thumbOf(f),f.type.startsWith('video')?'video':'image','Leo LND');
+    p.created=Date.now();S.posts.push(p);added.push(p);
+  }
+  if(!added.length){toast('Sem horário livre nos próximos 120 dias.');return}
+  $('capin').value='';save();render();
+  const f=added[0];toast(added.length+(added.length>1?' mídias agendadas · primeira ':' mídia agendada · ')+tname(f.type)+' '+br(f.date)+' '+f.time,()=>{S.posts=S.posts.filter(p=>!added.includes(p))});
+}
+
+function postHTML(p,full){
+  const okN=p.dest.filter(d=>d.ok).length,tot=p.dest.length,fail=p.dest.filter(d=>d.ok===false).length;
+  const st=p.status==='agendada'?'Agendada para '+p.time:p.status==='publicada'?'Publicada às '+p.pub:'Publicada às '+p.pub+' · '+fail+' falha';
+  const th=p.thumb?`<img src="${esc(p.thumb)}" alt="">`:esc(tname(p.type).slice(0,8).toUpperCase());
+  const foot=p.status==='agendada'?'aguardando horário':fail?fail+' com falha':'todos publicados';
+  return `<article class="post"><div class="ptop"><div class="thumb">${th}${p.kind==='video'?'<span class="play">▶</span>':''}</div><div>
+   <div class="cap">${esc(p.caption)}</div>
+   <div class="st"><span class="dot d-${p.status}"></span>${esc(st)}</div>
+   <div class="meta">⚡ Automático · <b>${esc(tname(p.type).toUpperCase())}</b> · ${esc(p.author)} · ${new Date(p.created).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${full?'':' · '+esc(br(p.date))}</div></div></div>
+   <div class="bar"><i style="width:${tot?Math.round(okN/tot*100):0}%"></i></div>
+   <div class="pfoot"><b>${tot} destinos</b><span class="mut">· ${foot}</span><span class="sp"></span>
+   ${p.status==='agendada'?`<button class="link" data-a="now" data-id="${p.id}">Publicar agora</button><button class="link" data-a="del" data-id="${p.id}">Remover</button>`:''}
+   ${p.status==='ressalva'?`<button class="link" data-a="retry" data-id="${p.id}">Reenviar falha</button>`:''}
+   <button class="link" data-a="det" data-id="${p.id}" aria-expanded="false">Detalhes ▾</button></div>
+   <div class="dest" id="d-${p.id}" hidden>${p.dest.map(d=>`<span class="${d.ok===false?'x':''}">${esc(NET[d.net]?.[1]||d.net)} ${esc(d.h)} ${d.ok===null?'· agendado':d.ok?'· ok':'· falhou'}</span>`).join('')}</div></article>`;
+}
+
+function filterChips(){return `<div class="chips"><button class="chip" data-f="all" aria-pressed="${S.filter==='all'}">Todos os tipos</button>${types().map(t=>`<button class="chip" data-f="${esc(t.id)}" aria-pressed="${S.filter===t.id}">${esc(t.name)}</button>`).join('')}</div>`}
+
+function vCal(){
+  const c=client(),T=types(),[y,m]=S.month;const P=mine();
+  const inM=P.filter(p=>{const d=pk(p.date);return d.getFullYear()===y&&d.getMonth()===m});
+  const cnt=s=>inM.filter(p=>p.status===s).length;
+  const nets=new Set(c.accounts.filter(a=>a.on).map(a=>a.net)).size;
+  const first=new Date(y,m,1),start=new Date(y,m,1-first.getDay());const cells=[];
+  const weeks=Math.ceil((first.getDay()+new Date(y,m+1,0).getDate())/7);
+  const today=key(new Date());
+  for(let i=0;i<weeks*7;i++){const d=new Date(start);d.setDate(start.getDate()+i);const k=key(d);const ps=P.filter(p=>p.date===k).sort((a,b)=>a.time.localeCompare(b.time));
+    cells.push(`<button class="day ${d.getMonth()!==m?'out':''} ${k===today?'today':''}" data-day="${k}" aria-label="${d.getDate()} de ${MES[d.getMonth()]}, ${ps.length} publicações"><span class="n">${d.getDate()}</span><span class="dots">${ps.slice(0,6).map(p=>`<span class="dot d-${p.status}"></span>`).join('')}</span>${ps.length>6?`<span class="more">+${ps.length-6}</span>`:''}</button>`)}
+  return `<section class="card"><div class="pad row"><div style="flex:1"><h2>Publicação automática</h2><div class="mut">${T.length} tipos de conteúdo ativos · cada mídia enviada é classificada e entra no próximo horário livre do tipo</div></div></div>
+   <div class="opts"><label class="f">Classificar como<select id="ctype"><option value="auto">Automático</option>${T.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
+   <label class="f">Legenda (opcional, vale para o envio)<textarea id="capin" rows="1" placeholder="Se vazio, usa o nome do arquivo"></textarea></label></div>
+   <label class="drop" id="drop" for="file"><i>↑</i><strong>Toque para escolher fotos e vídeos</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label></section>
+  <section class="card"><div class="mhead"><button class="sq" data-mo="-1" aria-label="Mês anterior">‹</button><h2>${MES[m]} ${y}</h2><button class="sq" data-mo="1" aria-label="Próximo mês">›</button><button class="btn" data-mo="0">Hoje</button></div>
+   <div class="stats"><span><i class="dot d-agendada"></i>${cnt('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${cnt('publicada')} publicadas</span><span><i class="dot d-ressalva"></i>${cnt('ressalva')} com ressalva</span></div>
+   <div class="pad" style="padding-top:0">${filterChips()}</div>
+   <div class="sum"><b>${inM.length}</b> publicações no mês · ${esc(c.name)} · ${c.accounts.filter(a=>a.on).length} contas em ${nets} redes</div>
+   <div class="wk">${SEM.map(s=>`<div>${s}</div>`).join('')}</div><div class="grid">${cells.join('')}</div></section>`;
+}
+
+function vHist(){
+  const P=S.posts.filter(p=>p.client===S.cur&&p.status!=='agendada'&&(S.hfilter==='all'||p.status===S.hfilter)).sort((a,b)=>at(b.date,b.time)-at(a.date,a.time)).slice(0,60);
+  const all=S.posts.filter(p=>p.client===S.cur&&p.status!=='agendada');
+  return `<section class="card"><div class="pad"><h1>Histórico</h1><p class="mut">${all.length} publicações enviadas para ${esc(client().name)}. Mostrando as 60 mais recentes.</p>
+   <div class="chips">${[['all','Todas'],['publicada','Publicadas'],['ressalva','Com ressalva']].map(([v,l])=>`<button class="chip" data-hf="${v}" aria-pressed="${S.hfilter===v}">${l} ${v==='all'?all.length:all.filter(p=>p.status===v).length}</button>`).join('')}</div></div>
+   <div class="list">${P.map(p=>postHTML(p)).join('')||'<div class="empty">Nada publicado ainda.</div>'}</div></section>`;
+}
+
+function vAcc(){
+  const c=client();
+  return `<section class="card"><div class="pad"><h1>Contas conectadas</h1><p class="mut">${c.accounts.filter(a=>a.on).length} contas ativas. Toque numa conta para pausar ou reativar; contas pausadas não recebem novas publicações.</p></div>
+   ${NETS.map(([id,nm,col])=>{const A=c.accounts.filter(a=>a.net===id);return `<div class="net"><span class="badge" style="background:${col}">${id.toUpperCase()}</span><div><b>${nm}</b><div class="acc">${A.map(a=>`<button data-acc="${a.id}" class="${a.on?'':'off'}">${esc(a.handle)}</button>`).join('')||'<span class="mut">Nenhuma conta</span>'}</div></div><button class="btn" data-conn="${id}">Conectar</button></div>`}).join('')}</section>`;
+}
+
+function vTypes(){
+  return `<section class="card"><div class="pad"><h1>Tipos e horários</h1><p class="mut">Cada tipo tem sua grade fixa. Uma mídia nova ocupa o próximo horário livre do tipo dela.</p></div>
+   ${types().map(t=>`<div class="typ"><div class="row"><h2 style="flex:1">${esc(t.name)}</h2><span class="mut">${t.slots.length} horários/dia</span></div>
+   <div class="slots">${[...t.slots].sort().map(s=>`<button data-rs="${esc(t.id)}|${s}" aria-label="Remover ${s}">${s} ✕</button>`).join('')}</div>
+   <form class="row" data-as="${esc(t.id)}" style="margin-top:10px"><label class="f" style="flex:1">Novo horário<input type="time" required></label><button class="btn" style="align-self:end">Adicionar</button></form></div>`).join('')}
+   <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
+}
+
+function render(){
+  $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}</option>`).join('');
+  document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===S.view));
+  $('view').innerHTML={cal:vCal,hist:vHist,acc:vAcc,types:vTypes}[S.view]();
+  if(openDay)openSheet(openDay);
+}
+
+let openDay=null;
+function openSheet(k){
+  openDay=k;const P=mine().filter(p=>p.date===k).sort((a,b)=>a.time.localeCompare(b.time));
+  const d=pk(k);let last='';
+  $('panel').innerHTML=`<div class="phead"><div><h2>${SEM[d.getDay()].charAt(0)+SEM[d.getDay()].slice(1).toLowerCase()}, ${d.getDate()} de ${MES[d.getMonth()]}</h2><div class="mut">${esc(client().name)} · ${P.length} publicações</div></div><button class="sq" id="close" aria-label="Fechar">✕</button></div>
+   <div class="list" style="padding-top:12px">${P.map(p=>{const h=p.time!==last?`<div class="hour"><span class="dot d-${p.status}"></span>${p.time}</div>`:'';last=p.time;return h+postHTML(p,true)}).join('')||'<div class="empty">Nenhuma publicação neste dia.</div>'}</div>`;
+  $('sheet').classList.add('open');
+}
+function closeSheet(){openDay=null;$('sheet').classList.remove('open')}
+
+function dialog(html,onsub){
+  $('panel').innerHTML=`<form class="pad" id="dlg" style="display:grid;gap:12px">${html}<div class="row"><button class="btn red">Salvar</button><button type="button" class="btn" id="cancel">Cancelar</button></div></form>`;
+  openDay=null;$('sheet').classList.add('open');$('cancel').onclick=closeSheet;
+  $('dlg').onsubmit=e=>{e.preventDefault();onsub(new FormData(e.target));closeSheet();save();render()};
+  $('dlg').querySelector('input')?.focus();
+}
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button,[data-day]');if(!b)return;const ds=b.dataset;
+  if(ds.v){S.view=ds.v;save();render()}
+  else if(ds.mo!==undefined){if(ds.mo==='0'){const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}else{const d=new Date(S.month[0],S.month[1]+ +ds.mo,1);S.month=[d.getFullYear(),d.getMonth()]}save();render()}
+  else if(ds.day)openSheet(ds.day);
+  else if(ds.f){S.filter=ds.f;save();render()}
+  else if(ds.hf){S.hfilter=ds.hf;save();render()}
+  else if(b.id==='close')closeSheet();
+  else if(ds.a){const p=S.posts.find(x=>x.id===ds.id);if(!p)return;
+    if(ds.a==='det'){const el=$('d-'+p.id);el.hidden=!el.hidden;b.setAttribute('aria-expanded',!el.hidden);return}
+    if(ds.a==='del'){const i=S.posts.indexOf(p);S.posts.splice(i,1);toast('Publicação removida',()=>S.posts.splice(i,0,p))}
+    if(ds.a==='now'){const n=new Date();p.date=key(n);p.time=pad(n.getHours())+':'+pad(n.getMinutes());settle(p);p.status='publicada';p.dest.forEach(d=>d.ok=true);toast('Publicada agora em '+p.dest.length+' destinos')}
+    if(ds.a==='retry'){p.dest.forEach(d=>d.ok=true);p.status='publicada';toast('Falha reenviada · todos os destinos publicados')}
+    save();render()}
+  else if(ds.acc){const a=client().accounts.find(x=>x.id===ds.acc);a.on=!a.on;save();render();toast((a.on?'Reativada ':'Pausada ')+a.handle)}
+  else if(ds.conn){const n=NET[ds.conn];dialog(`<h2>Conectar ${esc(n[1])}</h2><p class="mut">Na versão final esta etapa abre o login oficial da rede (OAuth). Aqui, informe o perfil para simular.</p><label class="f">Perfil<input name="h" required placeholder="@perfil"></label>`,fd=>{let h=String(fd.get('h')).trim();if(!h.startsWith('@'))h='@'+h;client().accounts.push({id:uid(),net:ds.conn,handle:h,on:true});toast(n[1]+' conectado: '+h)})}
+  else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().find(x=>x.id===t);T.slots=T.slots.filter(x=>x!==s);save();render()}
+  else if(b.id==='newClient'){dialog(`<h2>Novo cliente</h2><label class="f">Nome da empresa<input name="n" required maxlength="40"></label><p class="mut">Começa com dois tipos (Comercial e Complementar) e nenhuma conta conectada.</p>`,fd=>{const id='c'+uid();S.clients.push({id,name:String(fd.get('n')).trim(),accounts:[]});S.types[id]=[{id:'com',name:'Comercial',slots:['09:00','18:00']},{id:'cmp',name:'Complementar',slots:['12:00']}];S.cur=id;S.view='acc';S.filter='all'})}
+});
+document.addEventListener('submit',e=>{
+  const f=e.target;if(f.dataset.as){e.preventDefault();const v=f.querySelector('input').value;const T=types().find(x=>x.id===f.dataset.as);if(v&&!T.slots.includes(v))T.slots.push(v);save();render()}
+  else if(f.id==='newType'){e.preventDefault();const v=f.querySelector('input').value.trim();if(v)types().push({id:'t'+uid(),name:v,slots:['12:00']});save();render()}
+});
+$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+$('client').onchange=e=>{S.cur=e.target.value;S.filter='all';closeSheet();save();render()};
+$('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
+['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
+
+tick();render();setInterval(tick,30000);
+}
+</script>
+</body>
+</html>
