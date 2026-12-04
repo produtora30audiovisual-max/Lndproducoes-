@@ -173,6 +173,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .bars div{display:grid;gap:4px;align-content:end;text-align:center;font-size:11px;color:var(--mut);height:100%}
 .bars i{display:block;background:var(--red);border-radius:6px 6px 0 0;min-height:3px}
 .bars .cur i{background:#111}
+.hidepin{-webkit-text-security:disc;text-security:disc}
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
@@ -193,9 +194,9 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
       <input class="fi" id="aCode" autocomplete="off">
     </div>
     <label class="fl" for="aUser">USUÁRIO</label>
-    <input class="fi" id="aUser" required maxlength="40" placeholder="Seu nome de usuário" autocapitalize="words">
+    <input class="fi" id="aUser" required maxlength="40" placeholder="Seu nome de usuário" autocapitalize="words" autocomplete="off" data-lpignore="true" data-1p-ignore>
     <label class="fl" for="aPin">PIN</label>
-    <input class="fi pin" id="aPin" type="password" inputmode="numeric" pattern="\d{4,8}" maxlength="8" required placeholder="PIN" autocomplete="current-password">
+    <input class="fi pin hidepin" id="aPin" type="text" inputmode="numeric" pattern="\d{4,8}" maxlength="8" required placeholder="PIN" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore>
     <div id="otpBox" hidden><label class="fl" for="aOtp">CÓDIGO DE VERIFICAÇÃO</label><input class="fi" id="aOtp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 números do app autenticador"></div>
     <div class="pad" id="keypad">
       <button type="button">1</button><button type="button">2</button><button type="button">3</button>
@@ -671,7 +672,7 @@ function notifDialog(){
   api('notif/visto',{method:'POST',body:{}}).then(()=>{$('bellN').hidden=true;if(S.notif)S.notif.unread=0}).catch(()=>{});
 }
 async function tfaDialog(){
-  if(S.me.has2fa){dialog(`<h2>Desligar verificação em 2 etapas</h2><label class="f">Seu PIN<input name="pin" type="password" inputmode="numeric" maxlength="8" required></label><label class="f">Código do app<input name="code" inputmode="numeric" maxlength="6" required></label>`,async fd=>{await api('2fa/desativar',{method:'POST',body:{pin:fd.get('pin'),code:fd.get('code')}});S.me.has2fa=false;toast('Verificação em 2 etapas desligada')});return}
+  if(S.me.has2fa){dialog(`<h2>Desligar verificação em 2 etapas</h2><label class="f">Seu PIN<input name="pin" type="text" class="hidepin" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="8" required></label><label class="f">Código do app<input name="code" inputmode="numeric" maxlength="6" required></label>`,async fd=>{await api('2fa/desativar',{method:'POST',body:{pin:fd.get('pin'),code:fd.get('code')}});S.me.has2fa=false;toast('Verificação em 2 etapas desligada')});return}
   const j=await api('2fa/setup',{method:'POST',body:{}});
   dialog(`<h2>Ligar verificação em 2 etapas</h2><p class="mut">1. Instale o <b>Google Authenticator</b> (ou Microsoft Authenticator) no celular.<br>2. Toque em <b>Abrir no app</b> ou, no app, escolha "Inserir chave de configuração" e cole a chave abaixo.<br>3. Digite o código de 6 números que aparecer.</p>
    <a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="${esc(j.uri)}">Abrir no app autenticador</a>
@@ -953,7 +954,7 @@ document.addEventListener('click',async e=>{
   else if(ds.deluser){b.disabled=true;await api('users/'+ds.deluser,{method:'DELETE'});S.users=S.users.filter(u=>u.id!==ds.deluser);render();toast('Acesso removido')}
   else if(ds.reset){const u=S.users.find(x=>x.id===ds.reset);dialog(`<h2>Novo PIN para ${esc(u.name)}</h2><label class="f">PIN (4 a 8 números)<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label><p class="mut">A pessoa precisará entrar de novo com o PIN novo.</p>`,async fd=>{await api('users/'+u.id,{method:'PUT',body:{pin:fd.get('pin')}});toast('PIN alterado')})}
   else if(b.id==='newClient'){S.view='clients';render();clientDialog(null)}
-  else if(b.id==='meBtn'){dialog(`<h2>${esc(S.me.name)}</h2><p class="mut">${ROLE[S.me.role]}</p><label class="f">PIN atual<input name="cur" type="password" inputmode="numeric" maxlength="8"></label><label class="f">Novo PIN (4 a 8 números)<input name="next" type="password" inputmode="numeric" maxlength="8"></label><div class="f">Verificação em 2 etapas: <b>${S.me.has2fa?'ligada':'desligada'}</b></div><p class="mut">${S.me.has2fa?'Ao entrar, o sistema pede o código do app autenticador além do PIN.':'Recomendado para administradores: além do PIN, o sistema pede um código do app Google Authenticator (ou similar).'}</p><button type="button" class="btn" id="tfa">${S.me.has2fa?'Desligar verificação em 2 etapas':'Ligar verificação em 2 etapas'}</button><button type="button" class="btn" id="logout">Sair do sistema</button>`,async fd=>{if(!fd.get('next'))return;await api('pin',{method:'POST',body:{current:fd.get('cur'),next:fd.get('next')}});toast('PIN alterado')});$('tfa').onclick=()=>tfaDialog();$('logout').onclick=async()=>{await api('logout',{method:'POST'});S.me=null;showAuth('Você saiu do sistema.')}}
+  else if(b.id==='meBtn'){dialog(`<h2>${esc(S.me.name)}</h2><p class="mut">${ROLE[S.me.role]}</p><label class="f">PIN atual<input name="cur" type="text" class="hidepin" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="8"></label><label class="f">Novo PIN (4 a 8 números)<input name="next" type="text" class="hidepin" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="8"></label><div class="f">Verificação em 2 etapas: <b>${S.me.has2fa?'ligada':'desligada'}</b></div><p class="mut">${S.me.has2fa?'Ao entrar, o sistema pede o código do app autenticador além do PIN.':'Recomendado para administradores: além do PIN, o sistema pede um código do app Google Authenticator (ou similar).'}</p><button type="button" class="btn" id="tfa">${S.me.has2fa?'Desligar verificação em 2 etapas':'Ligar verificação em 2 etapas'}</button><button type="button" class="btn" id="logout">Sair do sistema</button>`,async fd=>{if(!fd.get('next'))return;await api('pin',{method:'POST',body:{current:fd.get('cur'),next:fd.get('next')}});toast('PIN alterado')});$('tfa').onclick=()=>tfaDialog();$('logout').onclick=async()=>{await api('logout',{method:'POST'});S.me=null;showAuth('Você saiu do sistema.')}}
   }catch(err){toast(err.message,7000);b.disabled=false}
 });
 document.addEventListener('submit',async e=>{
