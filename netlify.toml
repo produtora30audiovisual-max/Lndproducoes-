@@ -10,3 +10,9 @@
   [headers.values]
     X-Frame-Options = "DENY"
     Referrer-Policy = "same-origin"
+
+[[headers]]
+  for = "/sistema/tutoriais/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+    X-Robots-Tag = "noindex"

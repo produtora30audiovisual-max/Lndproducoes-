@@ -162,6 +162,10 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .cm .acts{display:flex;flex-wrap:wrap;gap:4px 12px}
 .bub{max-width:85%;padding:8px 12px;border-radius:14px;background:var(--soft);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
 .bub.out{justify-self:end;background:#111;color:#fff;border-color:#111}
+.tutv{width:100%;max-height:78vh;aspect-ratio:9/16;display:block;margin:0 auto;border-radius:14px;background:#000}
+.chap{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:12px 16px 16px}
+.chap button{text-align:left;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:8px 10px;font:600 14px inherit;color:inherit;cursor:pointer}
+.chap button span{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
@@ -579,7 +583,7 @@ function vPortal(){
   const P=S.portal,c=client();
   if(!P)return '<section class="card"><div class="p16"><h1 class="t">Meu plano</h1></div><div class="empty">Carregando…</div></section>';
   const q=P.quota;
-  return `<section class="card"><div class="p16"><h1 class="t">${esc(c.name)}</h1><p class="mut">Resumo do mês com a LND Produções.</p></div>
+  return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">${esc(c.name)}</h1><button class="btn" data-v="tut">▶ Como usar</button></div><p class="mut">Resumo do mês com a LND Produções.</p></div>
    <div class="tiles"><div class="tile"><b>${q.limite?q.usados+'/'+q.limite:q.usados}</b><span>vídeos ${q.limite?'do plano':''} no mês</span></div><div class="tile"><b>${P.publicadasMes}</b><span>publicados no mês</span></div><div class="tile"><b>${P.pendentes.length}</b><span>aguardando sua aprovação</span></div><div class="tile"><b>${P.events.length}</b><span>próximas captações</span></div></div>
    ${q.limite?`<div class="qbar"><b>${esc(q.plano||'Plano')}</b> · ${q.usados} de ${q.limite} vídeos<div class="btrack"><i style="width:${Math.min(100,Math.round(q.usados/q.limite*100))}%"></i></div></div>`:''}</section>
   ${P.pendentes.length?`<section class="card"><div class="p16"><h2>Para aprovar</h2><p class="mut">Veja o vídeo e a legenda. Aprovado, ele entra na fila de publicação.</p></div><div class="list">${P.pendentes.map(p=>`<article class="post"><div class="p16" style="display:grid;gap:10px">${p.kind==='video'?`<video src="${esc(p.mediaUrl)}" controls playsinline preload="metadata" style="width:100%;max-height:420px;border-radius:12px;background:#000"></video>`:`<img src="${esc(p.mediaUrl)}" alt="" style="width:100%;border-radius:12px">`}
@@ -634,6 +638,16 @@ async function openConversation(cv){
   let M=[];
   try{M=(await api(`clients/${S.cur}/inbox/conversations/${encodeURIComponent(cv.id)}?accountId=${encodeURIComponent(cv.accountId)}`)).messages;$('msgList').innerHTML=M.map(x=>`<div class="bub ${x.out?'out':''}">${esc(x.text)}<div class="mut" style="font-size:11px;${x.out?'color:#bbb':''}">${ago(x.at)}</div></div>`).join('')||'<div class="empty">Sem mensagens.</div>';$('msgList').scrollTop=1e6}catch(e){$('msgList').innerHTML=`<div class="warnbox">${esc(e.message)}</div>`}
   $('dmAI').onclick=()=>{const lastIn=[...M].reverse().find(x=>!x.out);suggestInto($('dlg').msg,{kind:'dm',text:lastIn?.text||cv.last||'',author:cv.name,history:M.slice(-10).map(x=>(x.out?'Empresa: ':'Cliente: ')+x.text).join('\n')})};
+}
+const TUT_BASE='/sistema/tutoriais/a161ee80bae1/';
+const TUT_CH={"equipe": [[10.2, "Entrar com o PIN"], [20.7, "Escolher o cliente"], [27.3, "Subir os vídeos"], [37.7, "Revisar a legenda da IA"], [46.9, "Contador do plano"], [54.2, "Enviar para aprovação"], [66.1, "Esteira de produção"], [75.6, "Escolher as pautas"], [80.9, "Roteiro com IA"], [89.6, "Agenda de diárias"], [99.6, "Marcar uma diária"], [107.8, "Caixa de entrada"], [117.0, "Responder com IA"], [126.9, "Direct"], [134.4, "Resultados"], [143.9, "Feedback pronto"], [151.8, "Tráfego pago"], [160.9, "Tipos e horários"], [170.1, "Contas"], [178.3, "Histórico"]], "cliente": [[9.7, "Link de aprovação"], [17.8, "Aprovar"], [26.1, "Pedir ajuste"], [35.1, "Entrar no sistema"], [44.7, "Meu plano"], [54.1, "Aprovar por aqui"], [62.8, "Próximos passos"], [71.0, "Calendário"], [78.6, "Resultados"], [86.9, "Caixa de entrada"], [93.1, "Contratar ou renovar"]]};
+const mmss=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+function vTut(){
+  const cli=S.me?.role==='cliente';
+  const L=[['equipe','Guia da equipe','Como publicar, aprovar, produzir, atender e acompanhar os clientes no sistema.'],['cliente','Guia do cliente','O que o cliente vê: aprovação pelo link, Meu plano, calendário, resultados e contratação.']].filter(x=>!cli||x[0]==='cliente');
+  return `<section class="card"><div class="p16"><h1 class="t">Tutoriais</h1><p class="mut">${cli?'Aprenda a usar o sistema da LND em menos de 2 minutos. Toque num assunto para pular direto para ele.':'Vídeos para treinar a equipe e orientar os clientes. Toque num assunto para pular direto para ele. Os clientes veem só o Guia do cliente.'}</p></div></section>`+
+  L.map(([k,t,d])=>`<section class="card"><div class="p16"><h2>${t}</h2><p class="mut">${d}</p></div><div style="padding:0 16px"><video class="tutv" id="tv-${k}" src="${TUT_BASE+k}.mp4" poster="${TUT_BASE+k}.jpg" controls playsinline preload="metadata"></video></div>
+   <div class="chap">${TUT_CH[k].map(([s,n])=>`<button data-seek="${k}" data-t="${s}">${esc(n)}<span>${mmss(s)}</span></button>`).join('')}</div></section>`).join('');
 }
 function vPanel(){
   const O=S.ov;
@@ -772,10 +786,11 @@ function render(){
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(S.me?.role!=='cliente')T.splice(1,0,['agenda','Agenda']);
   if(admin){T.unshift(['panel','Painel']);T.push(['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
-  const tabs=S.cur?T:T.filter(t=>['panel','sales','team','clients','agenda'].includes(t[0]));
+  T.push(['tut','Tutoriais']);
+  const tabs=S.cur?T:T.filter(t=>['panel','sales','team','clients','agenda','tut'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
-  if(!S.cur&&!['panel','sales','team','clients','agenda'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={panel:vPanel,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','sales','team','clients','agenda','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={tut:vTut,panel:vPanel,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -815,6 +830,7 @@ document.addEventListener('click',async e=>{
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
   else if('mptest' in ds){b.disabled=true;b.textContent='Testando…';S.mpTest=await api('admin/mp');render()}
+  else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.ibpost)openPostComments(S.inbox.list.find(x=>x.id===ds.ibpost));
   else if(ds.ibconv)openConversation(S.inbox.list.find(x=>x.id===ds.ibconv));
@@ -869,7 +885,7 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','sales','team','clients','agenda'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
 setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)api(`clients/${S.cur}/posts?month=all`).then(j=>{S.posts=j.posts;S.now=j.now;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{})},90000);
