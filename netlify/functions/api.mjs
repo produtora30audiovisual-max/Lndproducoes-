@@ -329,6 +329,8 @@ const DEFAULT_PACKAGES = [
   { id: "dia", name: "LND Dia de Conteúdo", desc: "1 diária intensiva · 10 a 15 conteúdos", price: 3500, kind: "avulso", active: true },
   { id: "auto-essencial", name: "LND Automação Essencial", desc: "Você sobe os vídeos e o sistema publica em até 4 redes, com legenda escrita por IA no tom da sua marca e relatório mensal de resultados. Rede extra: + R$ 39/mês.", price: 197, kind: "mensal", active: true },
   { id: "auto-gerenciada", name: "LND Automação Gerenciada", desc: "A equipe LND sobe, revisa as legendas, agenda nos melhores horários e envia o feedback mensal de resultados. Até 4 redes. Rede extra: + R$ 39/mês.", price: 697, kind: "mensal", active: true },
+  { id: "trafego-essencial", name: "LND Gestão de Tráfego Essencial", desc: "Gestão de anúncios na Meta (Facebook e Instagram) para verba de até R$ 5 mil/mês: campanhas, impulsionamento dos melhores posts, otimização e relatório mensal. Verba de anúncios paga à parte, direto na plataforma.", price: 1497, kind: "mensal", active: true },
+  { id: "trafego-pro", name: "LND Gestão de Tráfego Pro", desc: "Meta, Google e TikTok Ads para verba de até R$ 15 mil/mês: campanhas, impulsionamento, otimização semanal e relatório quinzenal. Verba de anúncios paga à parte, direto nas plataformas.", price: 2497, kind: "mensal", active: true },
   { id: "auto-adicional", name: "Automação Gerenciada · adicional LND Presença", desc: "Para clientes do LND Presença: a LND também publica e acompanha os resultados dos seus vídeos.", price: 297, kind: "mensal", active: true },
 ];
 const getPackages = async () => {
