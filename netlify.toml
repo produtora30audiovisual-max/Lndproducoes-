@@ -16,3 +16,23 @@
   [headers.values]
     Cache-Control = "public, max-age=604800"
     X-Robots-Tag = "noindex"
+
+# Segurança: força HTTPS no navegador e corrige qualquer recurso http:// para https://
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Content-Security-Policy = "upgrade-insecure-requests"
+    X-Content-Type-Options = "nosniff"
+
+[[redirects]]
+  from = "http://producoeslnd.com.br/*"
+  to = "https://producoeslnd.com.br/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "http://www.producoeslnd.com.br/*"
+  to = "https://producoeslnd.com.br/:splat"
+  status = 301
+  force = true
