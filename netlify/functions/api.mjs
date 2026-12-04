@@ -119,7 +119,7 @@ function applyZ(p, zp) {
 }
 
 // ---------- clientes e posts ----------
-const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba"];
+const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba", "aprovacao", "cota"];
 const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
 const STATUS_CLI = ["ativo", "pausado", "encerrado"];
 const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar", "estilo"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
@@ -331,6 +331,10 @@ const DEFAULT_PACKAGES = [
   { id: "auto-gerenciada", name: "LND Automação Gerenciada", desc: "A equipe LND sobe, revisa as legendas, agenda nos melhores horários e envia o feedback mensal de resultados. Até 4 redes. Rede extra: + R$ 39/mês.", price: 697, kind: "mensal", active: true },
   { id: "trafego-essencial", name: "LND Gestão de Tráfego Essencial", desc: "Gestão de anúncios na Meta (Facebook e Instagram) para verba de até R$ 5 mil/mês: campanhas, impulsionamento dos melhores posts, otimização e relatório mensal. Verba de anúncios paga à parte, direto na plataforma.", price: 1497, kind: "mensal", active: true },
   { id: "trafego-pro", name: "LND Gestão de Tráfego Pro", desc: "Meta, Google e TikTok Ads para verba de até R$ 15 mil/mês: campanhas, impulsionamento, otimização semanal e relatório quinzenal. Verba de anúncios paga à parte, direto nas plataformas.", price: 2497, kind: "mensal", active: true },
+  { id: "social-media", name: "LND Social Media Completo", desc: "Stories, carrosséis, artes e gestão da comunidade (comentários e direct), integrado aos vídeos da LND.", price: 1997, kind: "mensal", active: false },
+  { id: "foto-produto", name: "LND Foto de Produto e Catálogo", desc: "Diária de fotografia de produto e ambiente, com até 60 fotos tratadas para site, catálogo e redes.", price: 2400, kind: "avulso", active: false },
+  { id: "whatsapp-ia", name: "LND Atendimento WhatsApp com IA", desc: "Atendente com IA no WhatsApp da empresa, respondendo leads dos anúncios na hora e passando para a equipe quando precisa.", price: 597, kind: "mensal", active: false },
+  { id: "videocast", name: "LND Videocast para Empresas", desc: "Gravação de 1 episódio em vídeo (até 60 min) com 3 câmeras, edição completa e 10 cortes para as redes.", price: 3500, kind: "avulso", active: false },
   { id: "auto-adicional", name: "Automação Gerenciada · adicional LND Presença", desc: "Para clientes do LND Presença: a LND também publica e acompanha os resultados dos seus vídeos.", price: 297, kind: "mensal", active: true },
 ];
 const getPackages = async () => {
@@ -443,6 +447,112 @@ async function adsSpentThisMonth(cl) {
 }
 const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "clicks", "engagement", "conversions"]) a[k] = (a[k] || 0) + (Number(r?.[k]) || 0); return a; };
 
+// ---------- publicar na Zernio, aprovação e cotas ----------
+async function zPublish(cl, p, now) {
+  const accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
+  if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
+  const payload = {
+    title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
+    mediaItems: [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
+    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id })),
+    timezone: TZ, externalId: cl.id + ":" + p.id,
+    ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
+  };
+  const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") }, body: JSON.stringify(payload) });
+  const zp = j.post || j;
+  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = j.warnings || [];
+  p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
+  applyZ(p, zp);
+  return p;
+}
+const PLAN_QUOTA = { "plano 15": 15, "plano 30": 30, "plano 45": 45, "lnd presença": 15, "lnd impacto": 30, "lnd domínio": 45 };
+function quotaOf(cl, posts) {
+  const lim = PLAN_QUOTA[String(cl.info?.plano || "").toLowerCase()] || Number(cl.info?.cota) || 0;
+  const mo = spNow().date.slice(0, 7);
+  const used = posts.filter(p => p.status !== "cancelada" && String(p.date).startsWith(mo)).length;
+  return { plano: cl.info?.plano || "", limite: lim, usados: used };
+}
+async function approveAndSchedule(cl, posts, p, who) {
+  const type = cl.types.find(t => t.id === p.type) || cl.types[0];
+  const now = spNow();
+  if ((p.date + " " + p.time) <= (now.date + " " + addMinutes(now.time, 10))) {
+    const others = posts.filter(x => x.id !== p.id);
+    const slot = type ? nextSlot(others, type) : null;
+    if (!slot) fail(409, "Sem horário livre para este tipo.");
+    p.date = slot.date; p.time = slot.time;
+  }
+  p.approval = { ...(p.approval || {}), decidedAt: Date.now(), decision: "aprovado", by: who };
+  await zPublish(cl, p, false);
+  return p;
+}
+function addMinutes(t, n) { const x = mins(t) + n; return String(Math.floor(x / 60) % 24).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0"); }
+const pubApproval = (cl, p) => ({ client: cl.name, caption: p.caption, mediaUrl: p.mediaUrl, kind: p.kind, thumb: p.thumb, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", decision: p.approval?.decision || null, type: (cl.types.find(t => t.id === p.type) || {}).name || "" });
+
+// ---------- esteira de produção ----------
+const STAGES = ["pauta", "roteiro", "captacao", "edicao", "aprovacao", "publicado"];
+function cleanCard(c0, prev = {}) {
+  const st = STAGES.includes(c0.stage) ? c0.stage : (prev.stage || "pauta");
+  return { ...prev, id: prev.id || "k" + uid(8), title: String(c0.title ?? prev.title ?? "Nova pauta").trim().slice(0, 120) || "Nova pauta", stage: st,
+    owner: String(c0.owner ?? prev.owner ?? "").slice(0, 40), due: /^\d{4}-\d{2}-\d{2}$/.test(c0.due || "") ? c0.due : (c0.due === "" ? "" : prev.due || ""),
+    script: String(c0.script ?? prev.script ?? "").slice(0, 6000), notes: String(c0.notes ?? prev.notes ?? "").slice(0, 2000),
+    updated: Date.now(), created: prev.created || Date.now() };
+}
+async function aiIdeas(cl, n) {
+  const i = cl.info || {};
+  const prompt = `Você é o estrategista de conteúdo da LND Produções. Sugira ${n} pautas de vídeos curtos (Reels/TikTok) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", em " + i.cidade : ""}.
+${i.tom ? "Tom da marca: " + i.tom + "\n" : ""}${i.obs ? "Sobre o cliente: " + i.obs + "\n" : ""}Misture: quebra de crença, bastidores, prova/resultado, produto/serviço em destaque e conteúdo que gera comentário.
+Responda SOMENTE com JSON válido, uma lista de objetos {"title": "título curto da pauta", "hook": "frase de gancho dos 3 primeiros segundos", "why": "por que funciona, 1 frase"}. Sem texto fora do JSON.`;
+  const t = await claude([{ type: "text", text: prompt }], 1200, AI_MODELS()[0], 9000);
+  const m0 = t.match(/\[[\s\S]*\]/);
+  try { return JSON.parse(m0 ? m0[0] : t).slice(0, n); } catch { fail(502, "A IA respondeu num formato inesperado. Tente de novo."); }
+}
+async function aiScript(cl, card) {
+  const i = cl.info || {};
+  const prompt = `Você é o roteirista da LND Produções. Escreva o roteiro de um vídeo curto (30 a 60 segundos) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}.
+Pauta: ${card.title}${card.notes ? "\nObservações: " + card.notes : ""}${i.tom ? "\nTom da marca: " + i.tom : ""}${i.cta ? "\nChamada para ação: " + i.cta : ""}
+Estrutura em takes: TAKE 1 gancho (3 s) · TAKE 2 problema · TAKE 3 consequência · TAKE 4 nova perspectiva · TAKE 5 solução/autoridade · TAKE 6 CTA.
+Para cada take: fala (o que dizer), imagem (o que gravar/B-roll) e texto na tela. Linguagem falada, extrovertida e profissional. Não invente preços ou números. Português do Brasil, sem markdown pesado.`;
+  return claude([{ type: "text", text: prompt }], 1400, AI_MODELS()[0], 9500);
+}
+// ---------- agenda de diárias ----------
+function cleanEvent(e0, prev = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e0.date || prev.date || "")) fail(400, "Informe a data.");
+  return { ...prev, id: prev.id || "e" + uid(8), cid: String(e0.cid ?? prev.cid ?? ""), date: e0.date || prev.date, time: /^\d\d:\d\d$/.test(e0.time || "") ? e0.time : (prev.time || "09:00"),
+    end: /^\d\d:\d\d$/.test(e0.end || "") ? e0.end : (prev.end || ""), title: String(e0.title ?? prev.title ?? "Diária de captação").slice(0, 100),
+    local: String(e0.local ?? prev.local ?? "").slice(0, 200), equipe: String(e0.equipe ?? prev.equipe ?? "").slice(0, 200),
+    equipamento: String(e0.equipamento ?? prev.equipamento ?? "").slice(0, 300), notas: String(e0.notas ?? prev.notas ?? "").slice(0, 1000),
+    status: ["confirmada", "a confirmar", "realizada", "cancelada"].includes(e0.status) ? e0.status : (prev.status || "a confirmar"), updated: Date.now() };
+}
+// ---------- relatório mensal automático ----------
+async function monthlyReportStep() {
+  const mo = spNow().date.slice(0, 7);
+  const clients = (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo" && c.zernioProfileId);
+  for (const cl of clients) {
+    const k = `relatorio/${cl.id}/${mo}`;
+    if (await getJ(k, null)) continue;
+    let rep0;
+    try {
+      const r = await results(cl, 30);
+      if (!r.count) { await setJ(k, { mes: mo, at: Date.now(), vazio: true }); continue; }
+      const text = await feedbackText(cl, r);
+      rep0 = { mes: mo, at: Date.now(), text, enviado: false };
+    } catch (err) { await setJ(k, { mes: mo, at: Date.now(), erro: err.message }); continue; }
+    const to = e164(cl.info?.telefone || ""), key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_RELATORIO");
+    if (to && key && tpl) {
+      try {
+        const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
+        const body = { to, template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: { nome: cl.info?.responsavel || cl.name, mes: mo.split("-").reverse().join("/"), link: (env("URL") || "") + "/sistema/" } } };
+        if (env("BIRD_WA_FROM")) body.from = env("BIRD_WA_FROM");
+        const r = await fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "rel-" + cl.id + "-" + mo }, body: JSON.stringify(body) });
+        rep0.enviado = r.ok;
+      } catch { /* fica pendente */ }
+    }
+    await setJ(k, rep0);
+    return { feito: cl.name, restante: true };
+  }
+  return { feito: null, restante: false };
+}
+
 // ---------- rotas ----------
 async function route(req, parts) {
   const m = req.method;
@@ -543,6 +653,36 @@ async function route(req, parts) {
     return json({ order: pubOrder(o) });
   }
 
+  if (a === "aprovar" && b) {
+    const ref = await getJ("approval/" + b, null);
+    if (!ref) fail(404, "Link de aprovação inválido ou expirado.");
+    const cl = (await getJ("clients", [])).find(x => x.id === ref.cid);
+    const key = "posts/" + ref.cid, posts = await getJ(key, []);
+    const p = posts.find(x => x.id === ref.pid);
+    if (!cl || !p) fail(404, "Publicação não encontrada.");
+    if (m === "GET") return json({ item: pubApproval(cl, p) });
+    if (m === "POST") {
+      if (!["aprovacao", "ajuste"].includes(p.status)) return json({ item: pubApproval(cl, p) });
+      const who = String(body.name || "Cliente").trim().slice(0, 60) || "Cliente";
+      if (body.decision === "ajuste") {
+        const note = String(body.note || "").trim().slice(0, 600);
+        if (!note) fail(400, "Conte o que precisa ajustar.");
+        p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note, decidedAt: Date.now(), by: who + " (link)" };
+      } else if (body.decision === "aprovar") {
+        await approveAndSchedule(cl, posts, p, who + " (link)");
+      } else fail(400, "Decisão inválida.");
+      await setJ(key, posts);
+      return json({ item: pubApproval(cl, p) });
+    }
+  }
+
+  if (a === "internal" && b === "relatorio" && m === "POST") {
+    const want = crypto.createHmac("sha256", await secret()).update("cron-relatorio").digest("hex");
+    const got = req.headers.get("x-cron-key") || "";
+    if (got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) fail(403, "Proibido.");
+    return json(await monthlyReportStep());
+  }
+
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
@@ -598,6 +738,33 @@ async function route(req, parts) {
     return json({ packages: pk });
   }
 
+  if (a === "agenda") {
+    const all = await getJ("agenda", []);
+    const mine = all.filter(ev => isAdmin(me) || (me.role === "equipe" ? true : canClient(me, ev.cid)) ).filter(ev => isAdmin(me) || canClient(me, ev.cid) || me.role === "equipe");
+    if (!b && m === "GET") return json({ events: mine.filter(ev => me.role !== "cliente" || canClient(me, ev.cid)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)) });
+    if (me.role === "cliente") fail(403, "Só a equipe LND pode editar a agenda.");
+    if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); all.push(ev); await setJ("agenda", all); return json({ event: ev }); }
+    const i = all.findIndex(ev => ev.id === b); if (i < 0) fail(404, "Evento não encontrado.");
+    if (m === "PUT") { all[i] = cleanEvent(body, all[i]); await setJ("agenda", all); return json({ event: all[i] }); }
+    if (m === "DELETE") { all.splice(i, 1); await setJ("agenda", all); return json({ ok: true }); }
+  }
+
+  if (a === "admin" && b === "settings") {
+    needAdmin(me);
+    if (m === "GET") return json({ settings: await getJ("settings", { capacidade: 90 }) });
+    if (m === "PUT") { const st = { capacidade: Math.max(0, Math.min(2000, parseInt(body.capacidade, 10) || 0)) }; await setJ("settings", st); return json({ settings: st }); }
+  }
+
+  if (a === "admin" && b === "relatorios" && m === "GET") {
+    needAdmin(me);
+    const mo = spNow().date.slice(0, 7);
+    const clients = await getJ("clients", []);
+    const out = [];
+    for (const cl of clients) { const r = await getJ(`relatorio/${cl.id}/${mo}`, null); if (r) out.push({ cid: cl.id, name: cl.name, telefone: cl.info?.telefone || "", ...r }); }
+    return json({ mes: mo, relatorios: out });
+  }
+  if (a === "admin" && b === "relatorios" && c === "rodar" && m === "POST") { needAdmin(me); return json(await monthlyReportStep()); }
+
   if (a === "admin" && b === "mp" && m === "GET") {
     needAdmin(me);
     const tok = env("MP_ACCESS_TOKEN");
@@ -638,9 +805,10 @@ async function route(req, parts) {
         last: last ? { date: last.date, time: last.time, status: last.status } : null,
         next: next ? { date: next.date, time: next.time } : null,
         team: users.filter(u => u.role === "admin" || (u.clients || []).includes(cl.id)).map(u => u.name),
+        quota: quotaOf(cl, posts), aprovacoes: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).length,
       };
     }));
-    return json({ now, clients: out, users: users.map(pubUser) });
+    return json({ now, clients: out, users: users.map(pubUser), settings: await getJ("settings", { capacidade: 90 }), proximas: (await getJ("agenda", [])).filter(ev => ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6) });
   }
 
   if (a === "users") {
@@ -750,6 +918,28 @@ async function route(req, parts) {
       const fb = { text, to: r.to, from: r.from, at: Date.now(), by: me.name };
       await setJ(`feedback/${cl.id}/${days}`, fb);
       return json({ feedback: fb });
+    }
+
+    if (c === "board") {
+      const k = "board/" + cl.id, cards = await getJ(k, []);
+      if (!d && m === "GET") return json({ cards, stages: STAGES });
+      if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
+      if (d === "ideas" && m === "POST") { const ideas = await aiIdeas(cl, Math.min(8, Math.max(3, parseInt(body.n, 10) || 5))); return json({ ideas }); }
+      if (!d && m === "POST") { const cd = cleanCard(body); cards.push(cd); await setJ(k, cards); return json({ card: cd }); }
+      const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
+      if (e === "script" && m === "POST") { cards[i].script = await aiScript(cl, cards[i]); if (cards[i].stage === "pauta") cards[i].stage = "roteiro"; cards[i].updated = Date.now(); await setJ(k, cards); return json({ card: cards[i] }); }
+      if (!e && m === "PUT") { cards[i] = cleanCard(body, cards[i]); await setJ(k, cards); return json({ card: cards[i] }); }
+      if (!e && m === "DELETE") { cards.splice(i, 1); await setJ(k, cards); return json({ ok: true }); }
+    }
+
+    if (c === "portal" && m === "GET") {
+      const posts = await getJ("posts/" + cl.id, []), now = spNow();
+      const events = (await getJ("agenda", [])).filter(ev => ev.cid === cl.id && ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5);
+      const pend = posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).map(p => ({ id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "" }));
+      const mo = now.date.slice(0, 7);
+      const rel = await getJ(`relatorio/${cl.id}/${mo}`, null) || await getJ(`feedback/${cl.id}/30`, null);
+      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb }));
+      return json({ quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, relatorio: rel && rel.text ? { text: rel.text, at: rel.at } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
     }
 
     if (c === "ads") {
@@ -873,7 +1063,7 @@ async function route(req, parts) {
         if (changed) await setJ(key, posts);
         const month = new URL(req.url).searchParams.get("month");
         const out = posts.filter(p => p.status !== "cancelada" && (!month || p.date.startsWith(month) || month === "all"));
-        return json({ posts: out, now });
+        return json({ posts: out, now, quota: quotaOf(cl, posts) });
       }
       if (!d && m === "POST") {
         const type = cl.types.find(t => t.id === body.type) || null;
@@ -881,30 +1071,42 @@ async function route(req, parts) {
         if (!/^https:\/\//.test(String(body.mediaUrl || ""))) fail(400, "Mídia não enviada.");
         const slot = body.publishNow ? spNow() : nextSlot(posts, type);
         if (!slot) fail(409, "Sem horário livre nos próximos 180 dias para este tipo.");
-        const accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
-        if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
         const id = uid(12);
         const caption = String(body.caption || "").trim().slice(0, 2200);
         const captionBy = body.captionBy === "ia" ? "ia" : "manual";
         if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
-        const payload = {
-          title: caption.slice(0, 90) || "Publicação LND",
-          content: caption,
-          mediaItems: [{ url: body.mediaUrl, type: body.kind === "video" ? "video" : "image" }],
-          platforms: accs.map(x => ({ platform: x.platform, accountId: x.id })),
-          timezone: TZ,
-          externalId: cl.id + ":" + id,
-          ...(body.publishNow ? { publishNow: true } : { scheduledFor: `${slot.date}T${slot.time}:00` }),
-        };
-        const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + id }, body: JSON.stringify(payload) });
-        const zp = j.post || j;
-        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: body.kind === "video" ? "video" : "image", thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", zernioPostId: zp._id || null, platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" })), warnings: j.warnings || [] };
-        applyZ(p, zp);
+        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: body.kind === "video" ? "video" : "image", thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: body.cardId || null };
+        const needApproval = cl.info?.aprovacao === "sim" && !body.publishNow && !body.skipApproval;
+        if (needApproval) {
+          const token = crypto.randomBytes(18).toString("base64url");
+          p.status = "aprovacao"; p.approval = { token, createdAt: Date.now() };
+          await setJ("approval/" + token, { cid: cl.id, pid: id });
+        } else {
+          await zPublish(cl, p, !!body.publishNow);
+        }
         posts = await getJ(key, []); posts.push(p); await setJ(key, posts);
-        return json({ post: p });
+        return json({ post: p, quota: quotaOf(cl, posts) });
       }
       const p = posts.find(x => x.id === d);
       if (!p) fail(404, "Publicação não encontrada.");
+      if (!e && m === "PUT") {
+        if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Só dá para editar a legenda antes da aprovação.");
+        const cap = String(body.caption || "").trim().slice(0, 2200);
+        if (!cap) fail(400, "A legenda está vazia.");
+        p.caption = cap; p.captionBy = "manual"; if (p.status === "ajuste") p.status = "aprovacao";
+        await setJ(key, posts);
+        return json({ post: p });
+      }
+      if (e === "decide" && m === "POST") {
+        if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Esta publicação não está aguardando aprovação.");
+        if (body.decision === "ajuste") { p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note: String(body.note || "").slice(0, 600), decidedAt: Date.now(), by: me.name }; }
+        else await approveAndSchedule(cl, posts, p, me.name);
+        await setJ(key, posts);
+        return json({ post: p });
+      }
+      if (!e && m === "DELETE" && ["aprovacao", "ajuste"].includes(p.status)) {
+        p.status = "cancelada"; await setJ(key, posts); return json({ ok: true });
+      }
       if (!e && m === "DELETE") {
         if (p.status !== "agendada") fail(400, "Só dá para remover publicações agendadas.");
         if (p.zernioPostId) await z("/posts/" + p.zernioPostId, { method: "DELETE" });
