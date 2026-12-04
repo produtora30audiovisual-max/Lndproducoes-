@@ -89,6 +89,7 @@ async function z(path, opts = {}) {
 }
 // Traduz as mensagens da Zernio para avisos em português
 const PT = [
+  [/inbox.*add-?on|add-?on.*inbox/i, () => "A caixa de entrada precisa do complemento Inbox da Zernio. Ative em zernio.com → Billing."],
   [/analytics access|analytics add-?on/i, () => "Os resultados precisam do Analytics da Zernio. Ative o recurso de Analytics no seu plano em zernio.com → Billing."],
   [/payment method.*more than (\d+) accounts?/i, m => `O plano atual permite só ${m[1]} contas conectadas. Para conectar mais, cadastre um cartão e escolha um plano na Zernio (zernio.com → Billing).`],
   [/payment method|upgrade|plan limit|subscription|billing|quota/i, () => "Limite do plano da Zernio atingido. Cadastre um cartão ou aumente o plano em zernio.com → Billing."],
@@ -322,26 +323,37 @@ Tom profissional, confiante e direto, sem exagero. Use só os números acima; n�
 }
 
 // ---------- vendas (Mercado Pago + recibo no WhatsApp pela Bird) ----------
+// cat: grupo no site · venda: "online" (paga no site) ou "proposta" (contrato de prestação de serviço à parte)
 const DEFAULT_PACKAGES = [
-  { id: "presenca", name: "LND Presença", desc: "Até 15 vídeos/mês · até 1 diária de captação", price: 5900, kind: "mensal", active: true },
-  { id: "impacto", name: "LND Impacto", desc: "Até 30 vídeos/mês · até 2 diárias de captação", price: 8900, kind: "mensal", active: true },
-  { id: "dominio", name: "LND Domínio", desc: "Até 45 vídeos/mês · até 3 diárias de captação", price: 11900, kind: "mensal", active: true },
-  { id: "dia", name: "LND Dia de Conteúdo", desc: "1 diária intensiva · 10 a 15 conteúdos", price: 3500, kind: "avulso", active: true },
-  { id: "auto-essencial", name: "LND Automação Essencial", desc: "Você sobe os vídeos e o sistema publica em até 4 redes, com legenda escrita por IA no tom da sua marca e relatório mensal de resultados. Rede extra: + R$ 39/mês.", price: 197, kind: "mensal", active: true },
-  { id: "auto-gerenciada", name: "LND Automação Gerenciada", desc: "A equipe LND sobe, revisa as legendas, agenda nos melhores horários e envia o feedback mensal de resultados. Até 4 redes. Rede extra: + R$ 39/mês.", price: 697, kind: "mensal", active: true },
-  { id: "trafego-essencial", name: "LND Gestão de Tráfego Essencial", desc: "Gestão de anúncios na Meta (Facebook e Instagram) para verba de até R$ 5 mil/mês: campanhas, impulsionamento dos melhores posts, otimização e relatório mensal. Verba de anúncios paga à parte, direto na plataforma.", price: 1497, kind: "mensal", active: true },
-  { id: "trafego-pro", name: "LND Gestão de Tráfego Pro", desc: "Meta, Google e TikTok Ads para verba de até R$ 15 mil/mês: campanhas, impulsionamento, otimização semanal e relatório quinzenal. Verba de anúncios paga à parte, direto nas plataformas.", price: 2497, kind: "mensal", active: true },
-  { id: "social-media", name: "LND Social Media Completo", desc: "Stories, carrosséis, artes e gestão da comunidade (comentários e direct), integrado aos vídeos da LND.", price: 1997, kind: "mensal", active: false },
-  { id: "foto-produto", name: "LND Foto de Produto e Catálogo", desc: "Diária de fotografia de produto e ambiente, com até 60 fotos tratadas para site, catálogo e redes.", price: 2400, kind: "avulso", active: false },
-  { id: "whatsapp-ia", name: "LND Atendimento WhatsApp com IA", desc: "Atendente com IA no WhatsApp da empresa, respondendo leads dos anúncios na hora e passando para a equipe quando precisa.", price: 597, kind: "mensal", active: false },
-  { id: "videocast", name: "LND Videocast para Empresas", desc: "Gravação de 1 episódio em vídeo (até 60 min) com 3 câmeras, edição completa e 10 cortes para as redes.", price: 3500, kind: "avulso", active: false },
-  { id: "auto-adicional", name: "Automação Gerenciada · adicional LND Presença", desc: "Para clientes do LND Presença: a LND também publica e acompanha os resultados dos seus vídeos.", price: 297, kind: "mensal", active: true },
+  { id: "presenca", cat: "producao", name: "LND Presença", desc: "Até 15 vídeos/mês · até 1 diária de captação", price: 5900, kind: "mensal", active: true },
+  { id: "impacto", cat: "producao", name: "LND Impacto", desc: "Até 30 vídeos/mês · até 2 diárias de captação", price: 8900, kind: "mensal", active: true },
+  { id: "dominio", cat: "producao", name: "LND Domínio", desc: "Até 45 vídeos/mês · até 3 diárias de captação", price: 11900, kind: "mensal", active: true },
+  { id: "dia", cat: "producao", name: "LND Dia de Conteúdo", desc: "1 diária intensiva · 10 a 15 conteúdos", price: 3500, kind: "avulso", active: true },
+  { id: "auto-essencial", cat: "automacao", name: "LND Automação Essencial", desc: "Você sobe os vídeos e o sistema publica em até 4 redes, com legenda escrita por IA no tom da sua marca e relatório mensal de resultados. Rede extra: + R$ 39/mês.", price: 197, kind: "mensal", active: true },
+  { id: "auto-gerenciada", cat: "automacao", name: "LND Automação Gerenciada", desc: "A equipe LND sobe, revisa as legendas, agenda nos melhores horários e envia o feedback mensal de resultados. Até 4 redes. Rede extra: + R$ 39/mês.", price: 697, kind: "mensal", active: true },
+  { id: "auto-adicional", cat: "automacao", name: "Automação Gerenciada · adicional LND Presença", desc: "Para clientes do LND Presença: a LND também publica e acompanha os resultados dos seus vídeos.", price: 297, kind: "mensal", active: true },
+  { id: "trafego-essencial", cat: "trafego", name: "LND Gestão de Tráfego Essencial", desc: "Gestão de anúncios na Meta (Facebook e Instagram) para verba de até R$ 5 mil/mês: campanhas, impulsionamento dos melhores posts, otimização e relatório mensal. Verba de anúncios paga à parte, direto na plataforma.", price: 1497, kind: "mensal", active: true },
+  { id: "trafego-pro", cat: "trafego", name: "LND Gestão de Tráfego Pro", desc: "Meta, Google e TikTok Ads para verba de até R$ 15 mil/mês: campanhas, impulsionamento, otimização semanal e relatório quinzenal. Verba de anúncios paga à parte, direto nas plataformas.", price: 2497, kind: "mensal", active: true },
+  { id: "foto-essencial", cat: "foto", name: "LND Foto de Produto Essencial", desc: "Meia diária (até 4h) na sua empresa: até 30 fotos de produto tratadas, em fundo neutro, prontas para site, marketplace e redes. Entrega em até 7 dias úteis.", price: 1490, kind: "avulso", active: true },
+  { id: "foto-catalogo", cat: "foto", name: "LND Foto Catálogo", desc: "1 diária (até 8h): até 60 fotos tratadas de produto e de ambiente decorado, com direção de arte, para catálogo, site e redes. Entrega em até 10 dias úteis.", price: 2490, kind: "avulso", active: true },
+  { id: "foto-campanha", cat: "foto", name: "LND Foto Campanha", desc: "2 diárias: até 120 fotos tratadas de produto, ambiente e lifestyle com pessoas usando o produto, direção de arte e planejamento. Modelos e locação orçados à parte.", price: 4490, kind: "avulso", active: true },
+  { id: "foto-mensal", cat: "foto", name: "LND Foto Recorrente", desc: "Para lojas com novidades todo mês: 1 diária mensal com até 40 fotos tratadas de lançamentos, reposição de catálogo e ofertas.", price: 1990, kind: "mensal", active: true },
+  { id: "whatsapp-ia-implantacao", cat: "whatsapp", name: "Implantação do Atendimento com IA", desc: "Configuração no WhatsApp oficial da empresa, treino da IA com produtos, preços e dúvidas frequentes, roteiro de qualificação de leads, passagem para a equipe e ligação com os anúncios. Pagamento único, obrigatório para os planos de atendimento.", price: 1497, kind: "avulso", active: true },
+  { id: "whatsapp-ia", cat: "whatsapp", name: "LND Atendimento IA Essencial", desc: "Atendente com IA 24h no WhatsApp: responde, qualifica e passa o lead quente para a equipe. Até 1.000 conversas/mês, 1 número, ajustes mensais e relatório. Taxas de mensagens do WhatsApp (Meta) à parte.", price: 597, kind: "mensal", active: true },
+  { id: "whatsapp-ia-pro", cat: "whatsapp", name: "LND Atendimento IA Pro", desc: "Tudo do Essencial, com até 3.000 conversas/mês, agendamento de visitas e reuniões, follow-up automático de quem não respondeu, leads numa planilha ou CRM e relatório quinzenal. Taxas do WhatsApp (Meta) à parte.", price: 997, kind: "mensal", active: true },
+  { id: "social-media", cat: "contrato", venda: "proposta", name: "LND Social Media Completo", desc: "Planejamento, stories, carrosséis, artes e gestão da comunidade (comentários e direct), integrado aos vídeos da LND. Contrato de prestação de serviço próprio, com escopo sob medida.", price: 1997, kind: "mensal", active: true },
+  { id: "videocast", cat: "contrato", venda: "proposta", name: "LND Videocast para Empresas", desc: "Gravação de episódios em vídeo com 3 câmeras, áudio profissional, edição completa e cortes para as redes. Contrato de prestação de serviço próprio, por temporada ou por episódio.", price: 3500, kind: "avulso", active: true },
 ];
+const PKG_VER = 2, RESET_V2 = new Set(["social-media", "videocast", "foto-produto", "whatsapp-ia"]), DROPPED = new Set(["foto-produto"]);
+const DEF_BY_ID = Object.fromEntries(DEFAULT_PACKAGES.map(p => [p.id, p]));
 const getPackages = async () => {
-  const saved = await getJ("packages", null);
-  if (!saved) return DEFAULT_PACKAGES;
+  let saved = await getJ("packages", null);
+  if (!saved) return DEFAULT_PACKAGES.map(p => ({ venda: "online", ...p }));
+  if ((await getJ("packages-ver", 1)) < PKG_VER) saved = saved.filter(p => !RESET_V2.has(p.id));
+  saved = saved.filter(p => !DROPPED.has(p.id));
   const ids = new Set(saved.map(p => p.id));
-  return saved.concat(DEFAULT_PACKAGES.filter(p => !ids.has(p.id)));
+  return saved.map(p => ({ venda: "online", cat: DEF_BY_ID[p.id]?.cat || "outros", ...p, ...(DEF_BY_ID[p.id]?.venda === "proposta" ? { venda: "proposta" } : {}) }))
+    .concat(DEFAULT_PACKAGES.filter(p => !ids.has(p.id)).map(p => ({ venda: "online", ...p })));
 };
 const brl = n => "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const brDate = k => k ? k.split("-").reverse().join("/") : "";
@@ -354,17 +366,17 @@ function periodFor(pkg, startKey) {
 const onlyDigits = s => String(s || "").replace(/\D/g, "");
 function e164(w) { let d = onlyDigits(w); if (d.length === 10 || d.length === 11) d = "55" + d; return d.length >= 12 && d.length <= 13 ? "+" + d : null; }
 function receiptText(o) {
-  return `*Recibo de compra · LND Produções*
+  return `*${o.renewal ? "Recibo de renovação" : "Recibo de compra"} · LND Produções*
 
-Olá, ${o.buyer.name.split(" ")[0]}! Confirmamos o seu pagamento.
+Olá, ${o.buyer.name.split(" ")[0]}! ${o.renewal ? "Sua assinatura foi renovada com sucesso." : "Confirmamos o seu pagamento."}
 
 *Pedido:* ${o.id}
 *Pacote:* ${o.pkgName}
 *Valor pago:* ${brl(o.amount)}
 *Pagamento:* ${o.payMethod || "Mercado Pago"} em ${brDate(o.paidDate)}
 *Período contratado:* ${o.period.label}
-${o.buyer.company ? `*Empresa:* ${o.buyer.company}\n` : ""}
-Nossa equipe vai falar com você para agendar o planejamento e a captação.
+${o.mode === "assinatura" ? "*Assinatura:* renovação automática mensal no cartão\n" : ""}${o.buyer.company ? `*Empresa:* ${o.buyer.company}\n` : ""}
+${o.renewal ? "Seguimos juntos por mais um mês. 🎬" : "Nossa equipe vai falar com você para agendar o planejamento e a captação."}
 
 LND Produções · Sua marca precisa aparecer. A gente produz.`;
 }
@@ -419,12 +431,58 @@ async function syncMpPayment(payId) {
   o.mpStatus = pay.status;
   if (pay.status === "approved" && Math.abs(Number(pay.transaction_amount) - Number(o.amount)) < 0.01) {
     const d = String(pay.date_approved || "").slice(0, 10) || spNow().date;
-    await markPaid(o, { date: d, method: PAY_NAMES[pay.payment_type_id] || PAY_NAMES[pay.payment_method_id] || "Mercado Pago", paymentId: String(pay.id), amount: Number(pay.transaction_amount) });
+    if (o.mode === "assinatura") await applySubCharge(o, { date: d, method: PAY_NAMES[pay.payment_type_id] || "Cartão de crédito", paymentId: String(pay.id), amount: Number(pay.transaction_amount) });
+    else await markPaid(o, { date: d, method: PAY_NAMES[pay.payment_type_id] || PAY_NAMES[pay.payment_method_id] || "Mercado Pago", paymentId: String(pay.id), amount: Number(pay.transaction_amount) });
   } else if (["rejected", "cancelled", "refunded", "charged_back"].includes(pay.status) && o.status !== "pago") o.status = "cancelado";
   await saveOrder(o);
   return o;
 }
-const pubOrder = o => ({ id: o.id, status: o.status, pkgName: o.pkgName, amount: o.amount, period: o.period || null, receipt: o.receipt?.status || null, name: o.buyer.name.split(" ")[0] });
+const pubOrder = o => ({ id: o.id, status: o.status, pkgName: o.pkgName, amount: o.amount, period: o.period || null, receipt: o.receipt?.status || null, name: o.buyer.name.split(" ")[0], mode: o.mode || "unico", subStatus: o.subStatus || null });
+
+// ---------- assinaturas mensais (Mercado Pago Preapproval) ----------
+async function mpGet(path) {
+  const tok = env("MP_ACCESS_TOKEN"); if (!tok) return null;
+  const r = await fetch("https://api.mercadopago.com" + path, { headers: { Authorization: "Bearer " + tok } });
+  return r.ok ? r.json() : null;
+}
+// Registra uma cobrança aprovada da assinatura: a 1ª confirma o pedido, as seguintes renovam o período e mandam novo recibo.
+async function applySubCharge(o, info) {
+  o.charges = o.charges || [];
+  if (info.paymentId && o.charges.some(c => c.paymentId === info.paymentId)) return o;
+  if (o.status !== "pago") { o.renewal = false; await markPaid(o, info); o.charges.push({ paymentId: info.paymentId, amount: info.amount || o.amount, date: o.paidDate }); return o; }
+  const pkg = (await getPackages()).find(p => p.id === o.pkg) || { kind: "mensal" };
+  o.paidDate = info.date || spNow().date; o.period = periodFor(pkg, o.paidDate); o.renewal = true;
+  o.charges.push({ paymentId: info.paymentId, amount: info.amount || o.amount, date: o.paidDate });
+  o.receiptTries = (o.receiptTries || 0) + 1;
+  const r = await sendReceipt(o);
+  o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
+  return o;
+}
+const SUB_ST = { pending: "pendente", authorized: "ativa", paused: "pausada", cancelled: "cancelada" };
+async function syncPreapproval(id) {
+  const pa = await mpGet("/preapproval/" + encodeURIComponent(id));
+  if (!pa) return null;
+  const all = await getJ("orders", []);
+  const o = all.find(x => x.mpPreapprovalId === pa.id || x.id === pa.external_reference);
+  if (!o) return null;
+  o.mpPreapprovalId = pa.id; o.subStatus = pa.status; o.nextCharge = String(pa.next_payment_date || "").slice(0, 10) || null;
+  if (pa.status === "cancelled" && o.status === "aguardando") o.status = "cancelado";
+  await saveOrder(o);
+  return o;
+}
+async function syncAuthorizedPayment(id) {
+  const ap = await mpGet("/authorized_payments/" + encodeURIComponent(id));
+  if (!ap) return null;
+  const all = await getJ("orders", []);
+  const o = all.find(x => (ap.preapproval_id && x.mpPreapprovalId === ap.preapproval_id) || (ap.external_reference && x.id === ap.external_reference));
+  if (!o) return null;
+  if (ap.payment?.status === "approved") {
+    await applySubCharge(o, { date: String(ap.debit_date || ap.date_created || "").slice(0, 10) || spNow().date, method: "Cartão de crédito (assinatura)", paymentId: String(ap.payment.id || ap.id), amount: Number(ap.transaction_amount) || o.amount });
+    o.subStatus = "authorized";
+  }
+  await saveOrder(o);
+  return o;
+}
 
 // ---------- tráfego pago (Zernio Ads) ----------
 const ADS_SOCIAL = { metaads: "meta", googleads: "google", tiktokads: "tiktok" };
@@ -600,12 +658,14 @@ async function route(req, parts) {
   if (a === "logout" && m === "POST") return json({ ok: true }, 200, { "set-cookie": cookie("", 0) });
 
   if (a === "packages" && m === "GET") {
-    return json({ packages: (await getPackages()).filter(p => p.active && p.price > 0).map(({ id, name, desc, price, kind }) => ({ id, name, desc, price, kind })) });
+    return json({ packages: (await getPackages()).filter(p => p.active && (p.price > 0 || p.venda === "proposta")).map(({ id, name, desc, price, kind, cat, venda }) => ({ id, name, desc, price, kind, cat, venda })) });
   }
 
   if (a === "checkout" && m === "POST") {
     const pkg = (await getPackages()).find(p => p.id === body.pkg && p.active && p.price > 0);
     if (!pkg) fail(400, "Pacote indisponível.");
+    if (pkg.venda === "proposta") fail(400, "Este serviço tem contrato próprio. Peça a proposta pelo WhatsApp.");
+    const sub = pkg.kind === "mensal" && body.mode === "assinatura";
     const name = String(body.name || "").trim().slice(0, 80), email = String(body.email || "").trim().slice(0, 120);
     const company = String(body.company || "").trim().slice(0, 100), whatsapp = String(body.whatsapp || "").trim().slice(0, 30);
     if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !e164(whatsapp)) fail(400, "Confira nome, e-mail e WhatsApp (com DDD).");
@@ -616,7 +676,20 @@ async function route(req, parts) {
     if (recent >= 5) fail(429, "Muitas tentativas. Tente de novo mais tarde.");
     const id = "LND-" + spNow().date.slice(2).replace(/-/g, "") + "-" + uid(5).toUpperCase().replace(/[^A-Z0-9]/g, "X");
     const site = new URL(req.url).origin;
-    const o = { id, pkg: pkg.id, pkgName: pkg.name, amount: pkg.price, kind: pkg.kind, buyer: { name, email, company, whatsapp }, status: "aguardando", created: Date.now() };
+    const o = { id, pkg: pkg.id, pkgName: pkg.name, amount: pkg.price, kind: pkg.kind, mode: sub ? "assinatura" : "unico", buyer: { name, email, company, whatsapp }, status: "aguardando", created: Date.now() };
+    if (sub) {
+      const r = await fetch("https://api.mercadopago.com/preapproval", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + tok, "content-type": "application/json", "X-Idempotency-Key": id },
+        body: JSON.stringify({ reason: pkg.name + " · LND Produções", external_reference: id, payer_email: email, back_url: `${site}/contratar/?pedido=${id}`, status: "pending",
+          auto_recurring: { frequency: 1, frequency_type: "months", transaction_amount: pkg.price, currency_id: "BRL" } }),
+      });
+      const pa = await r.json().catch(() => ({}));
+      if (!r.ok || !pa.init_point) { console.error("MP preapproval", r.status, pa.message); fail(502, pa.message && /email/i.test(pa.message) ? "Use um e-mail diferente do e-mail da conta da LND no Mercado Pago." : "Não foi possível abrir a assinatura agora. Tente pagar só este mês ou fale com a LND."); }
+      o.mpPreapprovalId = pa.id; o.subStatus = pa.status || "pending";
+      orders.push(o); await setJ("orders", orders);
+      return json({ url: pa.init_point, id });
+    }
     const r = await fetch("https://api.mercadopago.com/checkout/preferences", {
       method: "POST",
       headers: { Authorization: "Bearer " + tok, "content-type": "application/json", "X-Idempotency-Key": id },
@@ -641,7 +714,11 @@ async function route(req, parts) {
     const u = new URL(req.url);
     const topic = body.type || body.topic || u.searchParams.get("type") || u.searchParams.get("topic");
     const pid = body.data?.id || u.searchParams.get("data.id") || (topic === "payment" ? u.searchParams.get("id") : null);
-    if ((topic === "payment" || body.action?.startsWith("payment")) && pid) { try { await syncMpPayment(pid); } catch (err) { console.error("webhook", err); } }
+    try {
+      if ((topic === "payment" || body.action?.startsWith("payment")) && pid) await syncMpPayment(pid);
+      else if (/preapproval/.test(topic || "") && !/plan/.test(topic) && pid) await syncPreapproval(pid);
+      else if (/authorized_payment/.test(topic || "") && pid) await syncAuthorizedPayment(pid);
+    } catch (err) { console.error("webhook", err); }
     return json({ ok: true });
   }
 
@@ -650,6 +727,7 @@ async function route(req, parts) {
     if (!o) fail(404, "Pedido não encontrado.");
     const pid = new URL(req.url).searchParams.get("payment_id");
     if (o.status !== "pago" && pid && /^\d+$/.test(pid)) { const s2 = await syncMpPayment(pid); if (s2) return json({ order: pubOrder(s2) }); }
+    if (o.mode === "assinatura" && o.mpPreapprovalId && o.status !== "pago") { const s2 = await syncPreapproval(o.mpPreapprovalId); if (s2) return json({ order: pubOrder(s2) }); }
     return json({ order: pubOrder(o) });
   }
 
@@ -722,20 +800,28 @@ async function route(req, parts) {
       return json({ order: { ...o, waLink: waLink(o) } });
     }
     if (d === "sync" && m === "POST" && o.mpPaymentId) { const s2 = await syncMpPayment(o.mpPaymentId); return json({ order: { ...(s2 || o), waLink: waLink(s2 || o) } }); }
+    if (d === "subsync" && m === "POST" && o.mpPreapprovalId) { const s2 = await syncPreapproval(o.mpPreapprovalId); return json({ order: { ...(s2 || o), waLink: (s2 || o).status === "pago" ? waLink(s2 || o) : null } }); }
+    if (d === "subcancel" && m === "POST" && o.mpPreapprovalId) {
+      const tok = env("MP_ACCESS_TOKEN");
+      const r = await fetch("https://api.mercadopago.com/preapproval/" + encodeURIComponent(o.mpPreapprovalId), { method: "PUT", headers: { Authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ status: "cancelled" }) });
+      if (!r.ok) fail(502, "O Mercado Pago não cancelou a assinatura. Tente de novo ou cancele pelo painel do Mercado Pago.");
+      const fresh = await getJ("orders", []); const o2 = fresh.find(x => x.id === o.id); o2.subStatus = "cancelled"; o2.subCancelledAt = Date.now(); await setJ("orders", fresh);
+      return json({ order: { ...o2, waLink: o2.status === "pago" ? waLink(o2) : null } });
+    }
     if (d === "cancel" && m === "POST") { if (o.status === "pago") fail(400, "Pedido pago não pode ser cancelado aqui; faça o estorno no Mercado Pago."); o.status = "cancelado"; await setJ("orders", orders); return json({ order: o }); }
   }
 
   if (a === "admin" && b === "packages" && m === "PUT") {
     needAdmin(me);
     if (!Array.isArray(body.packages)) fail(400, "Lista de pacotes inválida.");
-    const pk = body.packages.slice(0, 20).map(p => ({
+    const pk = body.packages.slice(0, 40).map(p => ({
       id: String(p.id || "p" + uid(5)).replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || "p" + uid(5),
-      name: String(p.name || "Pacote").trim().slice(0, 60), desc: String(p.desc || "").trim().slice(0, 200),
+      name: String(p.name || "Pacote").trim().slice(0, 60), desc: String(p.desc || "").trim().slice(0, 420), cat: String(p.cat || DEF_BY_ID[p.id]?.cat || "outros").replace(/[^a-z-]/g, "").slice(0, 20), venda: p.venda === "proposta" ? "proposta" : "online",
       price: Math.max(0, Math.round(Number(String(p.price).replace(/\./g, "").replace(",", ".")) * 100) / 100 || 0),
       kind: p.kind === "avulso" ? "avulso" : "mensal", active: !!p.active,
     }));
-    await setJ("packages", pk);
-    return json({ packages: pk });
+    await setJ("packages", pk); await setJ("packages-ver", PKG_VER);
+    return json({ packages: await getPackages() });
   }
 
   if (a === "agenda") {
@@ -902,6 +988,65 @@ async function route(req, parts) {
       if (!/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime))$/.test(ct)) fail(400, "Formato não aceito. Use JPG, PNG, WebP, MP4 ou MOV.");
       const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: String(body.filename || "midia").slice(0, 120), contentType: ct }) });
       return json({ uploadUrl: j.uploadUrl, publicUrl: j.publicUrl });
+    }
+
+    if (c === "inbox") {
+      const q = new URL(req.url).searchParams, P5 = parts[5], P6 = parts[6];
+      const accIds = async () => new Set((await activeAccounts(cl)).map(x => x.id));
+      const needAcc = async id => { if (!id || !(await accIds()).has(id)) fail(400, "Conta inválida para este cliente."); };
+      const pid = encodeURIComponent(cl.zernioProfileId || "");
+      if (!cl.zernioProfileId) fail(400, "Este cliente ainda não está ligado à Zernio.");
+      if (d === "comments" && !e && m === "GET") {
+        const j = await z(`/inbox/comments?profileId=${pid}&limit=30&view=summary` + (q.get("cursor") ? "&cursor=" + encodeURIComponent(q.get("cursor")) : ""));
+        return json({ posts: (j.data || []).map(x => ({ id: x.id, platform: x.platform, accountId: x.accountId, account: x.accountUsername, content: x.content, picture: x.picture, permalink: x.permalink, at: x.createdTime, comments: x.commentCount, likes: x.likeCount, isAd: !!x.isAd })), next: j.pagination?.nextCursor || null, failed: (j.meta?.failedAccounts || []).map(f => f.accountUsername || f.platform) });
+      }
+      if (d === "comments" && e && !P5 && m === "GET") {
+        const acc = q.get("accountId"); await needAcc(acc);
+        const j = await z(`/inbox/comments/${encodeURIComponent(e)}?accountId=${encodeURIComponent(acc)}&limit=50`);
+        const map = x => ({ id: x.id, text: x.message, at: x.createdTime, author: x.from?.name || x.from?.username || "Alguém", username: x.from?.username || "", mine: !!x.from?.isOwner, likes: x.likeCount || 0, hidden: !!x.isHidden, liked: !!x.isLiked, canReply: x.canReply !== false, canHide: !!x.canHide, canLike: !!x.canLike, replies: (x.replies || []).map(map) });
+        return json({ comments: (j.comments || []).map(map) });
+      }
+      if (d === "comments" && e && !P5 && m === "POST") {
+        await needAcc(body.accountId);
+        const msg = String(body.message || "").trim().slice(0, 2000); if (!msg) fail(400, "Escreva a resposta.");
+        const j = await z(`/inbox/comments/${encodeURIComponent(e)}`, { method: "POST", headers: { "Idempotency-Key": "rc-" + uid(12) }, body: JSON.stringify({ accountId: body.accountId, message: msg, ...(body.commentId ? { commentId: String(body.commentId) } : {}) }) });
+        return json({ ok: true, commentId: j.data?.commentId || null });
+      }
+      if (d === "comments" && e && P5 && ["hide", "like"].includes(P6) && ["POST", "DELETE"].includes(m)) {
+        const acc = body.accountId || q.get("accountId"); await needAcc(acc);
+        await z(`/inbox/comments/${encodeURIComponent(e)}/${encodeURIComponent(P5)}/${P6}`, { method: m, body: JSON.stringify({ accountId: acc }) });
+        return json({ ok: true });
+      }
+      if (d === "conversations" && !e && m === "GET") {
+        const j = await z(`/inbox/conversations?profileId=${pid}&limit=30` + (q.get("cursor") ? "&cursor=" + encodeURIComponent(q.get("cursor")) : ""));
+        return json({ conversations: (j.data || []).map(x => ({ id: x.id, platform: x.platform, accountId: x.accountId, account: x.accountUsername, name: x.participantName || x.whatsappUsername || "Contato", picture: x.participantPicture, last: typeof x.lastMessage === "string" ? x.lastMessage : (x.lastMessage?.message || x.lastMessage?.text || ""), at: x.updatedTime || x.updatedAt, unread: x.unreadCount || 0 })), next: j.pagination?.nextCursor || null });
+      }
+      if (d === "conversations" && e && m === "GET") {
+        const acc = q.get("accountId"); await needAcc(acc);
+        const j = await z(`/inbox/conversations/${encodeURIComponent(e)}/messages?accountId=${encodeURIComponent(acc)}&limit=40&sortOrder=desc`);
+        return json({ messages: (j.messages || []).map(x => ({ id: x.id, text: x.message || (x.attachments?.length ? "[anexo]" : ""), out: x.direction === "outgoing", who: x.senderName || "", at: x.createdAt })).reverse() });
+      }
+      if (d === "conversations" && e && m === "POST") {
+        await needAcc(body.accountId);
+        const msg = String(body.message || "").trim().slice(0, 2000); if (!msg) fail(400, "Escreva a mensagem.");
+        await z(`/inbox/conversations/${encodeURIComponent(e)}/messages`, { method: "POST", headers: { "Idempotency-Key": "dm-" + uid(12) }, body: JSON.stringify({ accountId: body.accountId, message: msg }) });
+        return json({ ok: true });
+      }
+      if (d === "suggest" && m === "POST") {
+        const i = cl.info || {};
+        const kind = body.kind === "dm" ? "mensagem no direct" : "comentário";
+        const prompt = `Você é o social media da empresa "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""} e vai responder um ${kind} nas redes sociais.
+Tom de voz da marca: ${i.tom || "extrovertido, próximo e profissional"}.
+${i.cta ? "Chamada para ação preferida: " + i.cta + "\n" : ""}${i.telefone ? "WhatsApp da empresa: " + i.telefone + "\n" : ""}${i.site ? "Site: " + i.site + "\n" : ""}${i.evitar ? "Evite: " + i.evitar + "\n" : ""}${body.post ? "Post onde o comentário foi feito: " + String(body.post).slice(0, 600) + "\n" : ""}${body.history ? "Conversa até aqui:\n" + String(body.history).slice(0, 1500) + "\n" : ""}
+${kind === "comentário" ? "Comentário" : "Última mensagem do cliente"} de ${String(body.author || "um seguidor").slice(0, 60)}: "${String(body.text || "").slice(0, 800)}"
+
+Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da marca, com no máximo 1 emoji. Responda a pergunta de verdade. Se pedirem preço, orçamento ou algo que você não sabe, convide para o direct ou WhatsApp, sem inventar valores, prazos ou promoções. Se for crítica, reconheça com educação e ofereça resolver no privado. Responda só com o texto da resposta, sem aspas.`;
+        let text = null, last = null;
+        for (const model of AI_MODELS()) { try { text = await claude([{ type: "text", text: prompt }], 300, model, 8000); break; } catch (err) { last = err; } }
+        if (!text) { await logAiError(last?.message || "erro"); throw last; }
+        return json({ text: text.replace(/^["“]|["”]$/g, "").slice(0, 600) });
+      }
+      fail(404, "Rota da caixa de entrada não encontrada.");
     }
 
     if (c === "results" && m === "GET") {

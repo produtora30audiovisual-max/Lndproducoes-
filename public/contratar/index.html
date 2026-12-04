@@ -32,6 +32,16 @@ h1 em{font-style:normal;color:var(--vermelho)}
 .btn{display:grid;place-items:center;min-height:54px;border:0;border-radius:999px;background:var(--vermelho);color:#fff;font:800 14px var(--corpo);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none;padding:0 20px}
 .btn.ghost{background:transparent;border:2px solid var(--line)}
 .btn:disabled{opacity:.6;cursor:wait}
+.cat{margin:44px 0 14px;font:400 clamp(26px,4vw,36px)/1 var(--display);text-transform:uppercase}
+.cat:first-child{margin-top:0}
+.catlead{color:var(--mut);margin:-6px 0 18px;max-width:44em}
+.pk .tag{align-self:flex-start;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--line);border-radius:999px;padding:4px 10px;color:var(--mut)}
+.modes{display:grid;gap:8px;margin:0 0 14px;border:0;padding:0}
+.modes legend{font-size:13px;font-weight:700;color:var(--mut);margin-bottom:6px;padding:0}
+.mode{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:start;border:1px solid var(--line);border-radius:14px;padding:12px;margin:0;color:var(--branco);font-weight:600;cursor:pointer}
+.mode input{height:20px;width:20px;margin:2px 0 0;accent-color:var(--vermelho)}
+.mode small{display:block;color:var(--mut);font-weight:500}
+.mode:has(input:checked){border-color:var(--vermelho)}
 .note{margin-top:28px;color:var(--mut);font-size:14px;max-width:52em}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
 .sheet.open{display:flex}
@@ -55,7 +65,7 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
   <section id="shop">
     <h1>Contrate a <em>LND</em></h1>
     <p class="lead">Escolha o pacote, pague com Pix ou cartão pelo Mercado Pago e receba o recibo com o período contratado no seu WhatsApp. Depois do pagamento, nossa equipe chama você para agendar.</p>
-    <div class="grid" id="grid"><p class="lead">Carregando pacotes…</p></div>
+    <div id="grid"><p class="lead">Carregando pacotes…</p></div>
     <p class="note">Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte. Dúvidas antes de contratar? Fale com a gente no <a href="https://wa.me/5521970131471" target="_blank" rel="noopener">WhatsApp (21) 97013-1471</a>.</p>
   </section>
   <section id="done" class="done" hidden></section>
@@ -65,13 +75,17 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
     <button type="button" class="x" id="close" aria-label="Fechar">×</button>
     <h3 id="fTitle"></h3>
     <p class="val" id="fVal"></p>
+    <fieldset class="modes" id="modes" hidden><legend>Como prefere pagar?</legend>
+      <label class="mode"><input type="radio" name="mode" value="assinatura" checked><span>Assinatura mensal no cartão<small>Renova sozinha todo mês. Você recebe um recibo a cada renovação e pode cancelar quando quiser.</small></span></label>
+      <label class="mode"><input type="radio" name="mode" value="unico"><span>Pagar só este mês<small>Pix, cartão ou boleto. No mês seguinte você paga de novo.</small></span></label>
+    </fieldset>
     <label>Seu nome<input name="name" required autocomplete="name" maxlength="80"></label>
     <label>Empresa<input name="company" autocomplete="organization" maxlength="100"></label>
     <label>WhatsApp com DDD<input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="(21) 99999-0000" maxlength="20"></label>
     <label>E-mail<input name="email" type="email" required autocomplete="email" maxlength="120"></label>
     <button class="btn" id="go">Ir para o pagamento</button>
     <p class="err" id="err" role="alert"></p>
-    <p class="small">Você será levado ao Mercado Pago para pagar com Pix, cartão ou boleto. O recibo chega no WhatsApp informado.</p>
+    <p class="small">Você será levado ao Mercado Pago para concluir o pagamento. O recibo chega no WhatsApp informado.</p>
   </form>
 </div>
 <script>
@@ -80,20 +94,25 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl=n=>'R$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 let P=[],cur=null;
+const CATS=[['producao','Produção audiovisual'],['foto','Fotografia de produto'],['automacao','Publicação automática nas redes'],['trafego','Gestão de tráfego pago'],['whatsapp','Atendimento no WhatsApp com IA','Os planos de atendimento começam com a implantação, paga uma única vez.'],['contrato','Serviços com contrato próprio','Estes serviços têm contrato de prestação de serviço separado, com escopo sob medida. Peça a proposta e a gente monta com você.'],['outros','Outros serviços']];
 const q=new URLSearchParams(location.search);
 async function load(){
   try{const r=await fetch('/api/packages');const j=await r.json();P=j.packages||[]}catch(e){P=[]}
-  $('grid').innerHTML=P.map(p=>`<article class="pk ${p.id==='impacto'||p.id==='auto-gerenciada'?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>';
+  const REC=['impacto','auto-gerenciada','foto-catalogo','whatsapp-ia','trafego-essencial'];
+  const card=p=>p.venda==='proposta'
+    ?`<article class="pk"><span class="tag">Contrato próprio</span><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p>${p.price>0?`<div class="price"><small>a partir de</small> ${brl(p.price)} <small>${p.kind==='mensal'?'/mês':''}</small></div>`:''}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/5521970131471?text=${encodeURIComponent('Olá! Quero uma proposta do serviço '+p.name+' da LND Produções.')}">Pedir proposta</a></article>`
+    :`<article class="pk ${REC.includes(p.id)?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`;
+  $('grid').innerHTML=CATS.map(([k,t,l])=>{const L=P.filter(p=>(p.cat||'outros')===k);return L.length?`<h2 class="cat">${t}</h2>${l?`<p class="catlead">${l}</p>`:''}<div class="grid">${L.map(card).join('')}</div>`:''}).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>';
   const want=q.get('p');if(want&&P.find(p=>p.id===want))open(want);
 }
-function open(id){cur=P.find(p=>p.id===id);$('fTitle').textContent=cur.name;$('fVal').textContent=brl(cur.price)+(cur.kind==='mensal'?' por mês':'');$('err').textContent='';$('sheet').classList.add('open');$('form').elements['name'].focus()}
+function open(id){cur=P.find(p=>p.id===id);if(!cur||cur.venda==='proposta')return;$('fTitle').textContent=cur.name;$('fVal').textContent=brl(cur.price)+(cur.kind==='mensal'?' por mês':'');$('modes').hidden=cur.kind!=='mensal';$('err').textContent='';$('sheet').classList.add('open');$('form').elements['name'].focus()}
 function close(){$('sheet').classList.remove('open')}
 $('grid').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b)open(b.dataset.p)});
 $('close').onclick=close;$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 $('form').addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,go=$('go');
-  const E=f.elements;const body={pkg:cur.id,name:E['name'].value.trim(),company:E['company'].value.trim(),whatsapp:E['whatsapp'].value.trim(),email:E['email'].value.trim()};
+  const E=f.elements;const body={mode:cur.kind==='mensal'?(f.querySelector('[name=mode]:checked')?.value||'assinatura'):'unico',pkg:cur.id,name:E['name'].value.trim(),company:E['company'].value.trim(),whatsapp:E['whatsapp'].value.trim(),email:E['email'].value.trim()};
   if(body.name.length<3){$('err').textContent='Informe seu nome.';return}
   if(body.whatsapp.replace(/\D/g,'').length<10){$('err').textContent='Informe o WhatsApp com DDD.';return}
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)){$('err').textContent='Informe um e-mail válido.';return}
@@ -106,18 +125,18 @@ async function done(id){
   let o=null;
   for(let i=0;i<6;i++){
     try{const r=await fetch('/api/order/'+encodeURIComponent(id)+(q.get('payment_id')?'?payment_id='+encodeURIComponent(q.get('payment_id')):''));const j=await r.json();o=j.order||null}catch(e){}
-    if(!o||o.status==='pago'||q.get('falhou'))break;
+    if(!o||o.status==='pago'||q.get('falhou')||(o.mode==='assinatura'&&i>=2))break;
     await new Promise(r=>setTimeout(r,4000));
   }
   if(!o){d.innerHTML='<h1>Pedido não encontrado</h1><p class="lead">Fale com a gente no WhatsApp (21) 97013-1471.</p>';return}
   if(o.status==='pago'){
-    d.innerHTML=`<div class="badge">✓</div><h1>Pagamento <em>confirmado</em></h1><p class="lead" style="margin:0 auto">Obrigado, ${esc(o.name)}! ${o.receipt==='enviado'?'O recibo já foi enviado para o seu WhatsApp.':'O recibo será enviado para o seu WhatsApp.'}</p>
-    <div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)}<br><b>Valor:</b> ${brl(o.amount)}<br><b>Período contratado:</b> ${esc(o.period?.label||'')}</div>
+    d.innerHTML=`<div class="badge">✓</div><h1>${o.mode==='assinatura'?'Assinatura <em>ativa</em>':'Pagamento <em>confirmado</em>'}</h1><p class="lead" style="margin:0 auto">Obrigado, ${esc(o.name)}! ${o.receipt==='enviado'?'O recibo já foi enviado para o seu WhatsApp.':'O recibo será enviado para o seu WhatsApp.'}</p>
+    <div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)}<br><b>Valor:</b> ${brl(o.amount)}<br><b>Período contratado:</b> ${esc(o.period?.label||'')}${o.mode==='assinatura'?'<br><b>Renovação:</b> automática todo mês no cartão, com recibo no WhatsApp':''}</div>
     <p class="lead" style="margin:0 auto 24px">Nossa equipe vai falar com você para agendar o planejamento e a captação.</p><a class="btn" href="/">Voltar ao site</a>`;
   }else if(q.get('falhou')||o.status==='cancelado'){
     d.innerHTML=`<h1>Pagamento <em>não concluído</em></h1><p class="lead" style="margin:0 auto 24px">Nada foi cobrado. Você pode tentar de novo ou falar com a gente no WhatsApp.</p><a class="btn" href="/contratar/">Tentar de novo</a>`;
   }else{
-    d.innerHTML=`<h1>Pagamento <em>em análise</em></h1><p class="lead" style="margin:0 auto 24px">Assim que o Mercado Pago confirmar (Pix costuma ser na hora; boleto leva até 2 dias úteis), o recibo com o período contratado chega no seu WhatsApp.</p><div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)} · ${brl(o.amount)}</div><a class="btn ghost" href="/">Voltar ao site</a>`;
+    d.innerHTML=`<h1>Pagamento <em>em análise</em></h1><p class="lead" style="margin:0 auto 24px">${o.mode==='assinatura'?'Sua assinatura foi registrada. Assim que o Mercado Pago aprovar a primeira cobrança no cartão, o recibo chega no seu WhatsApp.':'Assim que o Mercado Pago confirmar'} ${o.mode==='assinatura'?'':' (Pix costuma ser na hora; boleto leva até 2 dias úteis), o recibo com o período contratado chega no seu WhatsApp.'}</p><div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)} · ${brl(o.amount)}</div><a class="btn ghost" href="/">Voltar ao site</a>`;
   }
 }
 if(q.get('pedido'))done(q.get('pedido'));else load();

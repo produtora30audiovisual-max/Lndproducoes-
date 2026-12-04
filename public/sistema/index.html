@@ -151,6 +151,17 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .ev{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
 .ev .dt{text-align:center;border:1px solid var(--line);border-radius:12px;padding:6px 0;font-weight:800;line-height:1.1}
 .ev .dt small{display:block;font-size:11px;color:var(--mut);font-weight:600}
+.ib-tabs{display:flex;gap:8px;padding:0 16px 12px}
+.ib{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);width:100%;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;font:inherit;cursor:pointer}
+.ib .ph{width:52px;height:52px;border-radius:10px;background:var(--soft);overflow:hidden;display:grid;place-items:center;font-weight:800}
+.ib .ph img{width:100%;height:100%;object-fit:cover}
+.ib .nb{min-width:26px;height:26px;border-radius:13px;background:var(--red);color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;padding:0 7px}
+.ib .tx{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.cm{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.cm.rep{margin-left:18px;background:var(--soft)}
+.cm .acts{display:flex;flex-wrap:wrap;gap:4px 12px}
+.bub{max-width:85%;padding:8px 12px;border-radius:14px;background:var(--soft);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.bub.out{justify-self:end;background:#111;color:#fff;border-color:#111}
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
@@ -214,7 +225,7 @@ const key=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
 const pk=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
 const br=k=>{const d=pk(k);return SEM[d.getDay()].toLowerCase()+' '+pad2(d.getDate())+'/'+pad2(d.getMonth()+1)};
 const $=id=>document.getElementById(id);
-const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,res:null,ads:null,adsAcc:null,board:null,agenda:null,portal:null,rels:null,quota:null,days:30,sales:null,month:null,openDay:null,busy:false};
+const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,res:null,ads:null,adsAcc:null,board:null,agenda:null,portal:null,rels:null,quota:null,inbox:null,days:30,sales:null,month:null,openDay:null,busy:false};
 try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 {const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
 
@@ -293,6 +304,7 @@ async function refresh(){
   try{
     if(['cal','hist'].includes(S.view)){const j=await api(`clients/${S.cur}/posts?month=all`);S.posts=j.posts;S.now=j.now;S.quota=j.quota}
     if(S.view==='board'){S.board=null;render();S.board=(await api(`clients/${S.cur}/board`)).cards}
+    if(S.view==='inbox'){const t=S.inbox?.tab||'comentarios';S.inbox={tab:t,list:null,err:null};render();try{S.inbox.list=t==='comentarios'?(await api(`clients/${S.cur}/inbox/comments`)).posts:(await api(`clients/${S.cur}/inbox/conversations`)).conversations}catch(e){S.inbox.err=e.message}}
     if(S.view==='portal'){S.portal=null;render();S.portal=await api(`clients/${S.cur}/portal`)}
     if(S.view==='res'){S.res=null;render();try{S.res=await api(`clients/${S.cur}/results?days=${S.days}`)}catch(e){S.res={error:e.message}}}
     if(S.view==='ads'){S.ads=null;S.adsAcc=null;render();try{const [a,c]=await Promise.all([api(`clients/${S.cur}/ads/accounts`),api(`clients/${S.cur}/ads/campaigns?days=${S.days}`)]);S.adsAcc=a;S.ads=c}catch(e){S.ads={error:e.message}}}
@@ -476,6 +488,10 @@ function vRes(){
   ${r.top.length?`<section class="card"><div class="p16"><h2>Posts com mais alcance</h2></div><div class="list">${r.top.map(card).join('')}</div></section>`:''}
   ${r.topEr.length?`<section class="card"><div class="p16"><h2>Posts com mais engajamento</h2></div><div class="list">${r.topEr.map(card).join('')}</div></section>`:''}`;
 }
+const PCATS=[['producao','Produção audiovisual'],['foto','Fotografia de produto'],['automacao','Publicação automática'],['trafego','Tráfego pago'],['whatsapp','Atendimento WhatsApp IA'],['contrato','Contrato próprio'],['outros','Outros']];
+const recv=o=>o.charges?.length?o.charges.reduce((n,c)=>n+(+c.amount||0),0):o.amount;
+const SUBL={pending:'aguardando cartão',authorized:'ativa',paused:'pausada',cancelled:'cancelada'};
+const confirmCancel=id=>{const o=S.sales.orders.find(x=>x.id===id);return o&&S.cancelArm===id?(S.cancelArm=null,true):(S.cancelArm=id,toast('Toque de novo em "Cancelar assinatura" para confirmar. As próximas cobranças de '+o.buyer.name+' serão interrompidas.',7000),false)};
 function vSales(){
   const V=S.sales;
   if(!V)return '<section class="card"><div class="p16"><h1 class="t">Vendas</h1></div><div class="empty">Carregando…</div></section>';
@@ -484,14 +500,15 @@ function vSales(){
   return `${V.mp?'':'<div class="card warnbox">Pagamento online desligado: falta a chave do Mercado Pago (MP_ACCESS_TOKEN) no Netlify.</div>'}${V.bird?'':'<div class="card warnbox">Recibo automático no WhatsApp ainda não configurado (Bird). Até lá, use o botão "Enviar recibo no WhatsApp" de cada venda.</div>'}
   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Mercado Pago</h2><p class="mut">${S.mpTest?(S.mpTest.ok?`Conectado à conta ${esc(S.mpTest.conta)} (${esc(S.mpTest.pais||'')}, modo ${esc(S.mpTest.modo)}).`:'Com problema: '+esc(S.mpTest.error)):'Confira se a chave do Mercado Pago está funcionando.'}</p></div><button class="btn" data-mptest>Testar Mercado Pago</button></div></section>
   <section class="card"><div class="p16"><h1 class="t">Vendas</h1><p class="mut">Compras feitas no site, com recibo e período contratado.</p></div>
-   <div class="tiles"><div class="tile"><b>${paid.length}</b><span>vendas pagas</span></div><div class="tile"><b class="num">${brl(paid.reduce((n,o)=>n+o.amount,0))}</b><span>recebido</span></div><div class="tile"><b>${O.filter(o=>o.status==='aguardando').length}</b><span>aguardando</span></div><div class="tile"><b>${paid.filter(o=>o.receipt?.status!=='enviado').length}</b><span>recibos pendentes</span></div></div>
+   <div class="tiles"><div class="tile"><b>${paid.length}</b><span>vendas pagas</span></div><div class="tile"><b class="num">${brl(paid.reduce((n,o)=>n+recv(o),0))}</b><span>recebido</span></div><div class="tile"><b>${O.filter(o=>o.mode==='assinatura'&&o.subStatus==='authorized').length}</b><span>assinaturas ativas</span></div><div class="tile"><b>${O.filter(o=>o.status==='aguardando').length}</b><span>aguardando</span></div><div class="tile"><b>${paid.filter(o=>o.receipt?.status!=='enviado').length}</b><span>recibos pendentes</span></div></div>
    ${O.map(o=>{const st=stc[o.status]||[o.status,'var(--mut)'];return `<div class="cli"><div class="row"><b style="flex:1">${esc(o.buyer.name)}${o.buyer.company?' · '+esc(o.buyer.company):''}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
      <div class="mut"><b>${esc(o.pkgName)}</b> · <span class="num">${brl(o.amount)}</span> · pedido ${esc(o.id)} · ${new Date(o.created).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>
      <div class="mut">${esc(o.buyer.whatsapp)} · ${esc(o.buyer.email)}${o.payMethod?' · '+esc(o.payMethod):''}</div>
+     ${o.mode==='assinatura'?`<div class="mut">Assinatura mensal: <b>${esc(SUBL[o.subStatus]||o.subStatus||'—')}</b>${o.nextCharge?' · próxima cobrança '+esc(o.nextCharge.split('-').reverse().join('/')):''}${o.charges?.length?' · '+o.charges.length+' cobrança'+(o.charges.length>1?'s':''):''}</div>`:''}
      ${o.period?`<div class="mut">Período: <b>${esc(o.period.label)}</b> · Recibo: ${o.receipt?.status==='enviado'?'enviado no WhatsApp':'pendente'+(o.receipt?.why?' ('+esc(o.receipt.why)+')':'')}</div>`:''}
-     <div class="row">${o.status==='pago'?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(o.waLink)}">Enviar recibo no WhatsApp</a><button class="btn" data-receipt="${esc(o.id)}">Reenviar automático</button>`:''}${o.status==='aguardando'?`<button class="btn" data-markpaid="${esc(o.id)}">Marcar como pago</button><button class="link" data-cancelorder="${esc(o.id)}">Cancelar</button>`:''}</div></div>`}).join('')||'<div class="empty">Nenhuma venda ainda. Os pedidos aparecem aqui quando alguém contrata pelo site.</div>'}</section>
-  <section class="card"><div class="p16"><h2>Pacotes à venda no site</h2><p class="mut">Nome, preço e se aparece para compra em producoeslnd.com.br/contratar. Preço 0 não aparece.</p></div>
-   <form id="pkForm">${V.packages.map(p=>`<div class="pk" data-pid="${esc(p.id)}"><label class="f">Nome<input name="name" value="${esc(p.name)}" maxlength="60"></label><label class="f">Preço (R$)<input name="price" inputmode="decimal" value="${esc(String(p.price).replace('.',','))}"></label><label class="f">Tipo<select name="kind"><option value="mensal" ${p.kind==='mensal'?'selected':''}>Mensal</option><option value="avulso" ${p.kind==='avulso'?'selected':''}>Avulso</option></select></label><label class="chk" style="padding:0 0 10px"><input type="checkbox" name="active" ${p.active?'checked':''}> À venda</label><label class="f" style="grid-column:1/-1">Descrição<input name="desc" value="${esc(p.desc)}" maxlength="200"></label></div>`).join('')}
+     <div class="row">${o.status==='pago'?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(o.waLink)}">Enviar recibo no WhatsApp</a><button class="btn" data-receipt="${esc(o.id)}">Reenviar automático</button>`:''}${o.status==='aguardando'?`<button class="btn" data-markpaid="${esc(o.id)}">Marcar como pago</button><button class="link" data-cancelorder="${esc(o.id)}">Cancelar</button>`:''}${o.mode==='assinatura'?`<button class="btn" data-subsync="${esc(o.id)}">Atualizar assinatura</button>${o.subStatus!=='cancelled'?`<button class="link" data-subcancel="${esc(o.id)}">Cancelar assinatura</button>`:''}`:''}</div></div>`}).join('')||'<div class="empty">Nenhuma venda ainda. Os pedidos aparecem aqui quando alguém contrata pelo site.</div>'}</section>
+  <section class="card"><div class="p16"><h2>Pacotes à venda no site</h2><p class="mut">Nome, preço, grupo e forma de venda em producoeslnd.com.br/contratar. "Contrato à parte" mostra o botão Pedir proposta no WhatsApp em vez do pagamento. Planos mensais podem ser pagos como assinatura no cartão.</p></div>
+   <form id="pkForm">${V.packages.map(p=>`<div class="pk" data-pid="${esc(p.id)}"><label class="f">Nome<input name="name" value="${esc(p.name)}" maxlength="60"></label><label class="f">Preço (R$)<input name="price" inputmode="decimal" value="${esc(String(p.price).replace('.',','))}"></label><label class="f">Tipo<select name="kind"><option value="mensal" ${p.kind==='mensal'?'selected':''}>Mensal</option><option value="avulso" ${p.kind==='avulso'?'selected':''}>Avulso</option></select></label><label class="chk" style="padding:0 0 10px"><input type="checkbox" name="active" ${p.active?'checked':''}> No site</label><label class="f">Venda<select name="venda"><option value="online">Pagamento online</option><option value="proposta" ${p.venda==='proposta'?'selected':''}>Contrato à parte (pedir proposta)</option></select></label><label class="f">Grupo no site<select name="cat">${PCATS.map(([k,l])=>`<option value="${k}" ${(p.cat||'outros')===k?'selected':''}>${l}</option>`).join('')}</select></label><label class="f" style="grid-column:1/-1">Descrição<textarea name="desc" maxlength="420" style="min-height:70px">${esc(p.desc)}</textarea></label></div>`).join('')}
    <div class="p16"><button class="btn red">Salvar pacotes</button></div></form></section>`;
 }
 const STG=[['pauta','Pauta'],['roteiro','Roteiro'],['captacao','Captação'],['edicao','Edição'],['aprovacao','Aprovação'],['publicado','Publicado']];
@@ -571,6 +588,52 @@ function vPortal(){
   ${P.events.length?`<section class="card"><div class="p16"><h2>Próximas captações</h2></div>${P.events.map(e=>{const d=pk(e.date);return `<div class="ev"><div class="dt">${d.getDate()}<small>${MES[d.getMonth()].slice(0,3)}</small></div><div><b>${esc(e.title)}</b><div class="mut">${esc(e.time)}${e.local?' · '+esc(e.local):''} · ${esc(e.status)}</div></div></div>`}).join('')}</section>`:''}
   ${P.proximas.length?`<section class="card"><div class="p16"><h2>Próximas publicações</h2></div><div class="list">${P.proximas.map(x=>`<div class="row"><div class="thumb" style="width:48px;height:48px">${x.thumb?`<img src="${esc(x.thumb)}" alt="">`:''}</div><div style="flex:1"><div class="cap">${esc(x.caption)}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div></div></div>`).join('')}</div></section>`:''}
   ${P.relatorio?`<section class="card"><div class="p16"><h2>Último relatório de resultados</h2></div><div class="fb">${esc(P.relatorio.text)}</div></section>`:''}`;
+}
+const PLN={instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok',youtube:'YouTube',linkedin:'LinkedIn',threads:'Threads',twitter:'X',pinterest:'Pinterest',whatsapp:'WhatsApp',bluesky:'Bluesky',reddit:'Reddit',googlebusiness:'Google'};
+const ago=t=>{if(!t)return '';const d=(Date.now()-new Date(t))/6e4;return d<60?Math.max(1,Math.round(d))+' min':d<1440?Math.round(d/60)+' h':new Date(t).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})};
+function vInbox(){
+  const I=S.inbox||{tab:'comentarios'},c=client();
+  const tabs=`<div class="ib-tabs"><button class="btn ${I.tab==='comentarios'?'red':''}" data-ibtab="comentarios">Comentários</button><button class="btn ${I.tab==='mensagens'?'red':''}" data-ibtab="mensagens">Mensagens (direct)</button></div>`;
+  const head=`<div class="p16"><h1 class="t">Caixa de entrada</h1><p class="mut">Comentários e mensagens de todas as redes de ${esc(c.name)} num lugar só. Toque para abrir, responder ou pedir uma sugestão à IA.</p></div>`;
+  if(I.err)return `<section class="card">${head}${tabs}<div class="warnbox" style="margin:0 16px 16px">${esc(I.err)}</div></section>`;
+  if(!I.list)return `<section class="card">${head}${tabs}<div class="empty">Carregando…</div></section>`;
+  const rows=I.tab==='comentarios'
+   ?I.list.map(x=>`<button class="ib" data-ibpost="${esc(x.id)}"><div class="ph">${x.picture?`<img src="${esc(x.picture)}" alt="">`:esc((PLN[x.platform]||x.platform||'?')[0])}</div><div><div class="tx">${esc(x.content||'(sem legenda)')}</div><div class="mut">${esc(PLN[x.platform]||x.platform)} · @${esc(x.account||'')} · ${ago(x.at)}${x.isAd?' · anúncio':''}</div></div><span class="nb">${x.comments}</span></button>`).join('')
+   :I.list.map(x=>`<button class="ib" data-ibconv="${esc(x.id)}"><div class="ph">${x.picture?`<img src="${esc(x.picture)}" alt="">`:esc((x.name||'?')[0])}</div><div><b>${esc(x.name)}</b><div class="tx mut">${esc(x.last||'')}</div><div class="mut">${esc(PLN[x.platform]||x.platform)} · ${ago(x.at)}</div></div>${x.unread?`<span class="nb">${x.unread}</span>`:'<span></span>'}</button>`).join('');
+  return `<section class="card">${head}${tabs}${rows||`<div class="empty">${I.tab==='comentarios'?'Nenhum post com comentários.':'Nenhuma conversa ainda.'}</div>`}</section>`;
+}
+async function suggestInto(ta,payload){
+  const t=ta.value;ta.value='✨ A IA está escrevendo…';ta.disabled=true;
+  try{ta.value=(await api(`clients/${S.cur}/inbox/suggest`,{method:'POST',body:payload})).text}catch(e){ta.value=t;$('dErr').textContent=e.message}
+  ta.disabled=false;ta.focus();
+}
+async function openPostComments(post){
+  dialog(`<h2>Comentários</h2><p class="mut">${esc(PLN[post.platform]||post.platform)} · @${esc(post.account||'')}${post.permalink?` · <a href="${esc(post.permalink)}" target="_blank" rel="noopener">abrir post</a>`:''}</p><div class="cap">${esc((post.content||'').slice(0,240))}</div><div id="cmList" style="display:grid;gap:8px"><div class="empty">Carregando…</div></div>
+   <input type="hidden" name="cid"><div class="mut" id="cmTo">Respondendo ao post</div><label class="f">Sua resposta<textarea name="msg" maxlength="2000" style="min-height:90px"></textarea></label><button type="button" class="btn" id="cmAI">✨ Sugerir resposta</button>`,
+  async fd=>{await api(`clients/${S.cur}/inbox/comments/${encodeURIComponent(post.id)}`,{method:'POST',body:{accountId:post.accountId,message:fd.get('msg'),commentId:fd.get('cid')||undefined}});toast('Resposta publicada')});
+  $('dlg').querySelector('.red').textContent='Responder';
+  let L=[];
+  const target=c=>{$('dlg').cid.value=c?c.id:'';$('cmTo').textContent=c?`Respondendo a ${c.author}: "${c.text.slice(0,80)}"`:'Respondendo ao post';$('dlg').msg.focus()};
+  const one=(c,rep)=>`<div class="cm ${rep?'rep':''}"><div class="row"><b style="flex:1">${esc(c.author)}${c.mine?' (você)':''}</b><span class="mut">${ago(c.at)}</span></div><div style="${c.hidden?'opacity:.5':''}">${esc(c.text)}</div>
+    <div class="acts">${c.canReply&&!c.mine?`<button type="button" class="link" data-cmr="${esc(c.id)}">Responder</button><button type="button" class="link" data-cms="${esc(c.id)}">✨ Sugerir</button>`:''}${c.canLike?`<button type="button" class="link" data-cml="${esc(c.id)}">${c.liked?'Descurtir':'Curtir'}</button>`:''}${c.canHide?`<button type="button" class="link" data-cmh="${esc(c.id)}">${c.hidden?'Mostrar':'Ocultar'}</button>`:''}</div></div>${(c.replies||[]).map(r=>one(r,true)).join('')}`;
+  const draw=()=>{$('cmList').innerHTML=L.map(c=>one(c)).join('')||'<div class="empty">Sem comentários.</div>'};
+  const find=id=>{for(const c of L){if(c.id===id)return c;const r=(c.replies||[]).find(x=>x.id===id);if(r)return r}};
+  try{L=(await api(`clients/${S.cur}/inbox/comments/${encodeURIComponent(post.id)}?accountId=${encodeURIComponent(post.accountId)}`)).comments;draw()}catch(e){$('cmList').innerHTML=`<div class="warnbox">${esc(e.message)}</div>`}
+  $('cmList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;const c=find(d.cmr||d.cms||d.cml||d.cmh);if(!c)return;
+    try{if(d.cmr)target(c);
+    else if(d.cms){target(c);await suggestInto($('dlg').msg,{kind:'comment',text:c.text,author:c.author,post:post.content})}
+    else if(d.cml){await api(`clients/${S.cur}/inbox/comments/${encodeURIComponent(post.id)}/${encodeURIComponent(c.id)}/like`,{method:c.liked?'DELETE':'POST',body:{accountId:post.accountId}});c.liked=!c.liked;draw()}
+    else if(d.cmh){await api(`clients/${S.cur}/inbox/comments/${encodeURIComponent(post.id)}/${encodeURIComponent(c.id)}/hide`,{method:c.hidden?'DELETE':'POST',body:{accountId:post.accountId}});c.hidden=!c.hidden;draw()}}catch(err){$('dErr').textContent=err.message}};
+  $('cmAI').onclick=()=>{const c=find($('dlg').cid.value);suggestInto($('dlg').msg,c?{kind:'comment',text:c.text,author:c.author,post:post.content}:{kind:'comment',text:'(responder ao post de forma geral)',post:post.content})};
+}
+async function openConversation(cv){
+  dialog(`<h2>${esc(cv.name)}</h2><p class="mut">${esc(PLN[cv.platform]||cv.platform)} · @${esc(cv.account||'')}</p><div id="msgList" style="display:grid;gap:6px;max-height:50vh;overflow:auto"><div class="empty">Carregando…</div></div>
+   <label class="f">Mensagem<textarea name="msg" maxlength="2000" style="min-height:90px"></textarea></label><button type="button" class="btn" id="dmAI">✨ Sugerir resposta</button>`,
+  async fd=>{await api(`clients/${S.cur}/inbox/conversations/${encodeURIComponent(cv.id)}`,{method:'POST',body:{accountId:cv.accountId,message:fd.get('msg')}});cv.unread=0;cv.last=fd.get('msg');toast('Mensagem enviada')});
+  $('dlg').querySelector('.red').textContent='Enviar';
+  let M=[];
+  try{M=(await api(`clients/${S.cur}/inbox/conversations/${encodeURIComponent(cv.id)}?accountId=${encodeURIComponent(cv.accountId)}`)).messages;$('msgList').innerHTML=M.map(x=>`<div class="bub ${x.out?'out':''}">${esc(x.text)}<div class="mut" style="font-size:11px;${x.out?'color:#bbb':''}">${ago(x.at)}</div></div>`).join('')||'<div class="empty">Sem mensagens.</div>';$('msgList').scrollTop=1e6}catch(e){$('msgList').innerHTML=`<div class="warnbox">${esc(e.message)}</div>`}
+  $('dmAI').onclick=()=>{const lastIn=[...M].reverse().find(x=>!x.out);suggestInto($('dlg').msg,{kind:'dm',text:lastIn?.text||cv.last||'',author:cv.name,history:M.slice(-10).map(x=>(x.out?'Empresa: ':'Cliente: ')+x.text).join('\n')})};
 }
 function vPanel(){
   const O=S.ov;
@@ -706,13 +769,13 @@ function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
-  const T=[['portal','Meu plano'],['cal','Calendário'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
+  const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(S.me?.role!=='cliente')T.splice(1,0,['agenda','Agenda']);
   if(admin){T.unshift(['panel','Painel']);T.push(['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
   const tabs=S.cur?T:T.filter(t=>['panel','sales','team','clients','agenda'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
   if(!S.cur&&!['panel','sales','team','clients','agenda'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={panel:vPanel,sales:vSales,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  $('view').innerHTML={panel:vPanel,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -752,6 +815,10 @@ document.addEventListener('click',async e=>{
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
   else if('mptest' in ds){b.disabled=true;b.textContent='Testando…';S.mpTest=await api('admin/mp');render()}
+  else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
+  else if(ds.ibpost)openPostComments(S.inbox.list.find(x=>x.id===ds.ibpost));
+  else if(ds.ibconv)openConversation(S.inbox.list.find(x=>x.id===ds.ibconv));
+  else if(ds.subsync||ds.subcancel){const id=ds.subsync||ds.subcancel;if(ds.subcancel&&!confirmCancel(id))return;b.disabled=true;const j=await api(`admin/sales/${id}/${ds.subsync?'subsync':'subcancel'}`,{method:'POST',body:{}});const i=S.sales.orders.findIndex(o=>o.id===id);S.sales.orders[i]={...S.sales.orders[i],...j.order};render();toast(ds.subsync?'Assinatura atualizada':'Assinatura cancelada. Não haverá novas cobranças.')}
   else if(ds.apv){const p=S.posts.find(x=>x.id===ds.id);if(!p)return;
     if(ds.apv==='copy'){await navigator.clipboard.writeText(apvLink(p));toast('Link de aprovação copiado')}
     else if(ds.apv==='wa'){const tel=client().info?.telefone;const msg=`Olá! Tem conteúdo novo da LND Produções para você aprovar 🎬\n${apvLink(p)}`;window.open(tel?`https://wa.me/${waNum(tel)}?text=${encodeURIComponent(msg)}`:`https://wa.me/?text=${encodeURIComponent(msg)}`,'_blank','noopener')}
@@ -790,7 +857,7 @@ document.addEventListener('submit',async e=>{
   try{
     if(f.dataset.as){const v=f.querySelector('input').value;const T=types().map(x=>x.id===f.dataset.as&&!x.slots.includes(v)?{...x,slots:[...x.slots,v]}:x);await saveClient({types:T})}
     else if(f.id==='capForm'){const v=f.querySelector('input').value;const j=await api('admin/settings',{method:'PUT',body:{capacidade:v}});S.ov.settings=j.settings;toast('Capacidade salva')}
-    else if(f.id==='pkForm'){const pk=[...f.querySelectorAll('[data-pid]')].map(r=>({id:r.dataset.pid,name:r.querySelector('[name=name]').value,price:r.querySelector('[name=price]').value,kind:r.querySelector('[name=kind]').value,active:r.querySelector('[name=active]').checked,desc:r.querySelector('[name=desc]').value}));const j=await api('admin/packages',{method:'PUT',body:{packages:pk}});S.sales.packages=j.packages;toast('Pacotes salvos')}
+    else if(f.id==='pkForm'){const pk=[...f.querySelectorAll('[data-pid]')].map(r=>({id:r.dataset.pid,name:r.querySelector('[name=name]').value,price:r.querySelector('[name=price]').value,kind:r.querySelector('[name=kind]').value,active:r.querySelector('[name=active]').checked,desc:r.querySelector('[name=desc]').value,venda:r.querySelector('[name=venda]').value,cat:r.querySelector('[name=cat]').value}));const j=await api('admin/packages',{method:'PUT',body:{packages:pk}});S.sales.packages=j.packages;toast('Pacotes salvos')}
     else if(f.dataset.rn){const v=f.querySelector('input').value.trim();await saveClient({types:types().map(x=>x.id===f.dataset.rn?{...x,name:v}:x)});toast('Nome atualizado')}
     else if(f.id==='newType'){const v=f.querySelector('input').value.trim();await saveClient({types:[...types(),{id:'t'+Date.now().toString(36),name:v,slots:['12:00']}]})}
     else if(f.id==='newClientForm'){const j=await api('clients',{method:'POST',body:{name:f.querySelector('input').value.trim()}});S.clients.push(j.client);S.cur=j.client.id;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view='acc';toast('Cliente criado. Agora conecte as redes dele.');await refresh();return}
