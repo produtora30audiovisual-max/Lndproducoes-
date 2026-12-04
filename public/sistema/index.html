@@ -203,7 +203,7 @@ const key=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
 const pk=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
 const br=k=>{const d=pk(k);return SEM[d.getDay()].toLowerCase()+' '+pad2(d.getDate())+'/'+pad2(d.getMonth()+1)};
 const $=id=>document.getElementById(id);
-const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,res:null,days:30,sales:null,month:null,openDay:null,busy:false};
+const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,res:null,ads:null,adsAcc:null,days:30,sales:null,month:null,openDay:null,busy:false};
 try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 {const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
 
@@ -260,6 +260,7 @@ async function start(silent){
   $('newClient').hidden=S.me.role!=='admin';
   $('meBtn').textContent=S.me.name;
   const q=new URLSearchParams(location.search);
+  if(q.get('anuncios')){S.view='ads';toast('Conta de anúncios conectada. Confira abaixo.');history.replaceState(null,'','/sistema/')}
   if(q.get('conectado')){S.view='acc';toast((NET[q.get('conectado')]?.[0]||'Rede')+' conectada. Confira a conta na lista.');history.replaceState(null,'','/sistema/')}
   if(S.me.role==='admin'&&!q.get('conectado'))S.view='panel';
   await refresh();
@@ -279,6 +280,7 @@ async function refresh(){
   try{
     if(['cal','hist'].includes(S.view)){const j=await api(`clients/${S.cur}/posts?month=all`);S.posts=j.posts;S.now=j.now}
     if(S.view==='res'){S.res=null;render();try{S.res=await api(`clients/${S.cur}/results?days=${S.days}`)}catch(e){S.res={error:e.message}}}
+    if(S.view==='ads'){S.ads=null;S.adsAcc=null;render();try{const [a,c]=await Promise.all([api(`clients/${S.cur}/ads/accounts`),api(`clients/${S.cur}/ads/campaigns?days=${S.days}`)]);S.adsAcc=a;S.ads=c}catch(e){S.ads={error:e.message}}}
     if(S.view==='acc'){S.accounts=null;render();const j=await api(`clients/${S.cur}/accounts`);S.accounts=j.accounts;S.paused=j.paused}
   }catch(e){toast(e.message)}
   render();
@@ -376,11 +378,65 @@ function postHTML(p,inSheet){
    <div class="pfoot"><b>${tot} destinos</b><span class="sp"></span>
    ${p.status==='agendada'?`<button class="link" data-a="del" data-id="${esc(p.id)}">Remover</button>`:''}
    ${['ressalva','falhou'].includes(p.status)?`<button class="link" data-a="retry" data-id="${esc(p.id)}">Reenviar</button>`:''}
+   ${['publicada','ressalva'].includes(p.status)&&S.me?.role!=='cliente'?`<button class="link" data-boost="${esc(p.id)}">Impulsionar${p.boosts?.length?' ('+p.boosts.length+')':''}</button>`:''}
    <button class="link" data-a="det" data-id="${esc(p.id)}" aria-expanded="false">Detalhes ▾</button></div>
    <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}</div></div>${(p.platforms||[]).map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${NET[d.platform]?.[0]||d.platform} · ${d.status==='published'?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
 }
 const fmtN=n=>Number(n||0).toLocaleString('pt-BR');
 const brl=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ADS={meta:['Meta Ads','#1877f2','Facebook e Instagram'],google:['Google Ads','#1e8e3e','Pesquisa, YouTube e Display'],tiktok:['TikTok Ads','#222','Vídeos no TikTok']};
+const STA={active:['Ativa','var(--ok)'],paused:['Pausada','var(--mut)'],pending_review:['Em análise','var(--warn)'],rejected:['Reprovada','var(--bad)'],completed:['Concluída','var(--mut)'],cancelled:['Cancelada','var(--mut)'],error:['Com erro','var(--bad)']};
+const platKind=p=>p==='google'?'google':p==='tiktok'?'tiktok':'meta';
+function vAds(){
+  const A=S.adsAcc,D=S.ads,c=client();
+  const head=`<div class="p16"><h1 class="t">Tráfego pago</h1><p class="mut">Anúncios de ${esc(c.name)} na Meta, Google e TikTok. A verba sai da conta de anúncios do cliente; toda ação que gasta pede confirmação.</p>
+   <div class="chips" style="margin-top:10px">${[7,30,90].map(d=>`<button class="chip" data-days="${d}" aria-pressed="${S.days===d}">Últimos ${d} dias</button>`).join('')}</div></div>`;
+  if(!D)return `<section class="card">${head}<div class="empty">Buscando contas e campanhas…</div></section>`;
+  if(D.error)return `<section class="card">${head}<div class="card warnbox">${esc(D.error)}</div></section>`;
+  const cons=A?.connections||[],t=D.total||{},max=Math.max(1,...(D.timeline||[]).map(r=>r.spend||0));
+  const ctr=t.impressions?(t.clicks/t.impressions*100).toFixed(2):'0',cpc=t.clicks?(t.spend/t.clicks):0,cpr=t.conversions?(t.spend/t.conversions):0;
+  return `<section class="card">${head}
+   ${A?.verba?`<div class="stats"><span>Verba mensal: <b class="num">&nbsp;${brl(A.verba)}</b></span><span>Impulsos neste mês: <b class="num">&nbsp;${brl(A.gastoImpulsos)}</b></span></div>`:`<div class="card warnbox">Defina a <b>verba mensal máxima de anúncios</b> no cadastro do cliente (Clientes → Editar cadastro). Sem ela, o sistema bloqueia impulsos e mudanças de orçamento.</div>`}
+   <div class="tiles"><div class="tile"><b class="num">${brl(t.spend||0)}</b><span>investido</span></div><div class="tile"><b class="num">${fmtN(t.impressions)}</b><span>impressões</span></div><div class="tile"><b class="num">${fmtN(t.clicks)}</b><span>cliques · CTR ${ctr}%</span></div><div class="tile"><b class="num">${fmtN(t.conversions)}</b><span>resultados${cpr?' · '+brl(cpr)+' cada':''}</span></div></div>
+   ${cpc?`<div class="stats"><span>Custo por clique: <b class="num">&nbsp;${brl(cpc)}</b></span><span>Alcance: <b class="num">&nbsp;${fmtN(t.reach)}</b></span></div>`:''}</section>
+  ${(D.timeline||[]).length?`<section class="card"><div class="p16"><h2>Investimento por dia</h2></div><div class="bars">${D.timeline.slice(-14).map(r=>`<div class="brow"><span>${esc(r.date.slice(8,10)+'/'+r.date.slice(5,7))}</span><span class="btrack"><i style="width:${Math.round((r.spend||0)/max*100)}%"></i></span><span class="num">${brl(r.spend||0)}</span></div>`).join('')}</div></section>`:''}
+  <section class="card"><div class="p16"><h2>Contas de anúncio</h2><p class="mut">Conecte com o login de quem administra a conta de anúncios do cliente. A Meta exige uma Página do Facebook.</p></div>
+   ${Object.entries(ADS).map(([k,[nm,col,sub]])=>{const L=cons.filter(x=>x.kind===k);return `<div class="net"><span class="badge" style="background:${col}">${nm.split(' ')[0].slice(0,2).toUpperCase()}</span><div><b>${nm}</b> <span class="mut">· ${sub}</span><div class="mut">${L.length?L.map(x=>x.error?esc(x.error):(x.adAccounts.map(a=>esc(a.name||a.id)+(a.billing==='missing'?' (sem forma de pagamento)':'')+(a.usable?'':' (indisponível'+(a.reason?': '+esc(a.reason):'')+')')).join(', ')||'Nenhuma conta de anúncio liberada')).join(' · '):'Não conectada'}</div></div>${A?.podeGastar?`<button class="btn" data-adsconn="${k}">${L.length?'Reconectar':'Conectar'}</button>`:''}</div>`}).join('')}</section>
+  <section class="card"><div class="p16"><h2>Campanhas</h2></div>
+   ${D.campaigns.map(cp=>{const st=STA[cp.status]||[cp.status||'—','var(--mut)'];const k=platKind(cp.platform);const bud=cp.budget?.amount?brl(cp.budget.amount)+(cp.budget.type==='lifetime'?' total':'/dia'):'—';return `<div class="cli"><div class="row"><b style="flex:1">${esc(cp.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
+     <div class="mut">${esc(ADS[k][0])}${cp.adAccountName?' · '+esc(cp.adAccountName):''} · orçamento ${esc(bud)}</div>
+     <div class="mut"><b class="num">${brl(cp.m.spend)}</b> investidos · <span class="num">${fmtN(cp.m.impressions)}</span> impressões · <span class="num">${fmtN(cp.m.clicks)}</span> cliques · <span class="num">${fmtN(cp.m.conversions)}</span> resultados</div>
+     ${D.podeGastar&&cp.accountId?`<div class="row">${cp.status==='active'?`<button class="btn" data-camp="pause" data-cid="${esc(cp.id)}">Pausar</button>`:['paused'].includes(cp.status)?`<button class="btn" data-camp="active" data-cid="${esc(cp.id)}">Ativar</button>`:''}<button class="btn" data-camp="budget" data-cid="${esc(cp.id)}">Alterar orçamento</button></div>`:''}</div>`}).join('')||'<div class="empty">Nenhuma campanha no período. Conecte uma conta de anúncio ou impulsione um post publicado no Calendário.</div>'}</section>`;
+}
+function boostDialog(p){
+  const cons=(S.adsAcc?.connections||[]).filter(x=>x.kind!=='google'&&x.adAccounts?.some(a=>a.usable));
+  if(!cons.length){toast('Conecte uma conta de anúncios da Meta ou do TikTok na aba Tráfego.',7000);return}
+  const opts=cons.flatMap(x=>x.adAccounts.filter(a=>a.usable).map(a=>`<option value="${esc(x.id)}|${esc(a.id)}">${esc(ADS[x.kind][0])} · ${esc(a.name||a.id)}</option>`)).join('');
+  dialog(`<h2>Impulsionar post</h2><div class="row"><div class="thumb">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:''}</div><span class="cap" style="flex:1">${esc(p.caption)}</span></div>
+   <label class="f">Conta de anúncio<select name="acc">${opts}</select></label>
+   <div class="opts" style="padding:0"><label class="f">Objetivo<select name="goal"><option value="engagement">Engajamento</option><option value="video_views">Visualizações do vídeo</option><option value="traffic">Visitas ao perfil/site</option><option value="awareness">Alcance</option></select></label>
+   <label class="f">Investimento total (R$)<input name="amount" inputmode="decimal" required placeholder="Ex.: 100"></label>
+   <label class="f">Duração (dias)<input name="days" type="number" min="1" max="30" value="5" required></label>
+   <label class="f">Idade<span class="row"><input name="ageMin" type="number" min="18" max="65" value="18" style="width:80px"> até <input name="ageMax" type="number" min="18" max="65" value="65" style="width:80px"></span></label></div>
+   <p class="mut">Público: Brasil. ${S.adsAcc?.verba?`Verba do mês: ${brl(S.adsAcc.verba)} (já usado em impulsos: ${brl(S.adsAcc.gastoImpulsos)}).`:''}</p>
+   <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo o investimento, cobrado na conta de anúncios do cliente.</label>`,
+  async fd=>{const [accountId,adAccountId]=String(fd.get('acc')).split('|');const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));
+    const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,goal:fd.get('goal'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
+    (p.boosts||(p.boosts=[])).push({amount});if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount;toast((j.message||'Impulsionamento criado.')+(j.warnings?.length?' Aviso: '+j.warnings[0]:''),8000)});
+  const b=$('dlg').querySelector('.red');b.textContent='Impulsionar';
+}
+function campDialog(act,cp){
+  if(act==='budget'){
+    dialog(`<h2>Alterar orçamento</h2><p class="mut">${esc(cp.name)} · atual ${cp.budget?.amount?brl(cp.budget.amount)+(cp.budget.type==='lifetime'?' total':'/dia'):'não informado'}</p>
+     <div class="opts" style="padding:0"><label class="f">Novo valor (R$)<input name="amount" inputmode="decimal" required></label><label class="f">Tipo<select name="type"><option value="daily">Por dia</option><option value="lifetime">Total da campanha</option></select></label></div>
+     <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo a mudança de orçamento na conta de anúncios do cliente.</label>`,
+    async fd=>{const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));await api(`clients/${S.cur}/ads/campaigns/${encodeURIComponent(cp.id)}/budget`,{method:'PUT',body:{amount,type:fd.get('type'),platform:cp.platform,accountId:cp.accountId,name:cp.name,confirm:fd.get('ok')==='on'}});toast('Orçamento alterado');await refresh()});
+  }else{
+    const on=act==='active';
+    dialog(`<h2>${on?'Ativar':'Pausar'} campanha</h2><p>${esc(cp.name)}</p><p class="mut">${on?'A campanha volta a gastar a verba da conta de anúncios do cliente.':'A campanha para de veicular e de gastar.'}</p><label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo.</label>`,
+    async fd=>{await api(`clients/${S.cur}/ads/campaigns/${encodeURIComponent(cp.id)}/status`,{method:'PUT',body:{status:on?'active':'paused',platform:cp.platform,accountId:cp.accountId,name:cp.name,confirm:fd.get('ok')==='on'}});toast(on?'Campanha ativada':'Campanha pausada');await refresh()});
+  }
+}
 function vRes(){
   const R=S.res,c=client();
   const head=`<div class="p16"><h1 class="t">Resultados</h1><p class="mut">Desempenho das postagens de ${esc(c.name)} em todas as redes conectadas.</p>
@@ -486,7 +542,7 @@ function vTypes(){
    <form class="row" data-as="${esc(t.id)}" style="margin-top:10px"><label class="f" style="flex:1">Novo horário<input type="time" required></label><button class="btn" style="align-self:end">Adicionar</button></form></div>`).join('')}
    <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
 }
-const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['obs','Observações','area']];
+const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['verba','Verba mensal máxima de anúncios (R$)','text',0,'Ex.: 1.500 · trava para impulsos e orçamentos'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['obs','Observações','area']];
 const PLANOS=['Plano 15','Plano 30','Plano 45','Diária intensiva','Só automação','Outro'];
 const UF=[['funcao','Função','text',0,'Ex.: videomaker, social media'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['obs','Observações','area']];
 const STC={ativo:['Ativo','var(--ok)'],pausado:['Pausado','var(--warn)'],encerrado:['Encerrado','var(--mut)']};
@@ -548,12 +604,12 @@ function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
-  const T=[['cal','Calendário'],['res','Resultados'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
+  const T=[['cal','Calendário'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(admin){T.unshift(['panel','Painel']);T.push(['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
   const tabs=S.cur?T:T.filter(t=>['panel','sales','team','clients'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
   if(!S.cur&&!['panel','sales','team','clients'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={panel:vPanel,sales:vSales,res:vRes,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  $('view').innerHTML={panel:vPanel,sales:vSales,res:vRes,ads:vAds,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -593,6 +649,9 @@ document.addEventListener('click',async e=>{
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
   else if('mptest' in ds){b.disabled=true;b.textContent='Testando…';S.mpTest=await api('admin/mp');render()}
+  else if(ds.adsconn){b.disabled=true;const j=await api(`clients/${S.cur}/ads/connect/${ds.adsconn}`);if(j.alreadyConnected){toast('Já conectada usando a conta da rede social.');await refresh()}else location.href=j.authUrl}
+  else if(ds.camp){const cp=S.ads.campaigns.find(x=>x.id===ds.cid);campDialog(ds.camp==='pause'?'paused':ds.camp,cp)}
+  else if(ds.boost){const p=S.posts.find(x=>x.id===ds.boost);if(!S.adsAcc){try{S.adsAcc=await api(`clients/${S.cur}/ads/accounts`)}catch(e){toast(e.message);return}}boostDialog(p)}
   else if('iatest' in ds){b.disabled=true;b.textContent='Testando…';S.iaTest=await api('admin/ia');render()}
   else if(ds.days){S.days=+ds.days;await refresh()}
   else if('fb' in ds){b.disabled=true;b.textContent='Escrevendo…';const j=await api(`clients/${S.cur}/results/feedback`,{method:'POST',body:{days:S.days}});S.res.feedback=j.feedback;render()}

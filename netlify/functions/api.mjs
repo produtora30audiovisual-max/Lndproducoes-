@@ -119,7 +119,7 @@ function applyZ(p, zp) {
 }
 
 // ---------- clientes e posts ----------
-const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo"];
+const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba"];
 const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
 const STATUS_CLI = ["ativo", "pausado", "encerrado"];
 const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar", "estilo"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
@@ -419,6 +419,27 @@ async function syncMpPayment(payId) {
   return o;
 }
 const pubOrder = o => ({ id: o.id, status: o.status, pkgName: o.pkgName, amount: o.amount, period: o.period || null, receipt: o.receipt?.status || null, name: o.buyer.name.split(" ")[0] });
+
+// ---------- tráfego pago (Zernio Ads) ----------
+const ADS_SOCIAL = { metaads: "meta", googleads: "google", tiktokads: "tiktok" };
+const ADS_CONNECT = { meta: "facebook", google: "googleads", tiktok: "tiktok" };
+const ADS_PLAT = { meta: "facebook", google: "google", tiktok: "tiktok" }; // nome usado nos endpoints de campanha
+const canSpend = u => u.role === "admin" || u.role === "equipe";
+const verbaOf = cl => { const v = Number(String(cl.info?.verba || "").replace(/\./g, "").replace(",", ".")); return v > 0 ? v : 0; };
+async function adsConnections(cl) {
+  const all = await activeAccounts(cl);
+  return all.filter(a => ADS_SOCIAL[a.platform]).map(a => ({ ...a, kind: ADS_SOCIAL[a.platform] }));
+}
+async function adsLog(cl, me, action, detail) {
+  const k = "ads-log/" + cl.id, log = await getJ(k, []);
+  log.push({ at: Date.now(), by: me.name, action, ...detail });
+  await setJ(k, log.slice(-300));
+}
+async function adsSpentThisMonth(cl) {
+  const log = await getJ("ads-log/" + cl.id, []), mo = spNow().date.slice(0, 7);
+  return log.filter(x => x.action === "impulsionar" && new Date(x.at - 3 * 3600e3).toISOString().slice(0, 7) === mo).reduce((n, x) => n + (Number(x.amount) || 0), 0);
+}
+const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "clicks", "engagement", "conversions"]) a[k] = (a[k] || 0) + (Number(r?.[k]) || 0); return a; };
 
 // ---------- rotas ----------
 async function route(req, parts) {
@@ -729,6 +750,102 @@ async function route(req, parts) {
       return json({ feedback: fb });
     }
 
+    if (c === "ads") {
+      const u = new URL(req.url);
+      const days = [7, 30, 90].includes(+u.searchParams.get("days")) ? +u.searchParams.get("days") : 30;
+      const to = spNow().date, from = addDays(to, -days + 1);
+      if (d === "accounts" && m === "GET") {
+        const cons = await adsConnections(cl);
+        const out = await Promise.all(cons.map(async a => {
+          try { const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); return { ...a, adAccounts: (j.accounts || []).map(x => ({ id: x.id, name: x.name, currency: x.currency, status: x.status, billing: x.billingStatus || null, usable: x.selectable !== false && !x.unusableReason, reason: x.unusableReason || null })) }; }
+          catch (err) { return { ...a, adAccounts: [], error: err.message }; }
+        }));
+        return json({ connections: out, verba: verbaOf(cl), gastoImpulsos: await adsSpentThisMonth(cl), podeGastar: canSpend(me) });
+      }
+      if (d === "connect" && e && m === "GET") {
+        if (!canSpend(me)) fail(403, "Só a equipe LND pode conectar contas de anúncio.");
+        const p = ADS_CONNECT[e]; if (!p) fail(400, "Plataforma de anúncios inválida.");
+        const back = new URL(req.url); back.pathname = "/sistema/"; back.search = "?anuncios=" + e;
+        const j = await z(`/connect/${p}/ads?profileId=${encodeURIComponent(cl.zernioProfileId)}&redirect_url=${encodeURIComponent(back.toString())}`);
+        if (j.alreadyConnected) return json({ alreadyConnected: true });
+        if (!j.authUrl) fail(502, "A Zernio não devolveu o link de conexão.");
+        return json({ authUrl: j.authUrl });
+      }
+      if (d === "campaigns" && !e && m === "GET") {
+        const j = await z(`/ads/campaigns?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&source=all&limit=100&status=not_deleted`);
+        const camps = (j.campaigns || []).map(x => ({
+          id: x.platformCampaignId, name: x.campaignName || "Campanha", platform: x.platform, status: x.status, reviewStatus: x.reviewStatus || null,
+          budget: x.campaignBudget || x.budget || null, currency: x.currency || "BRL", accountId: x.accountId, adAccountName: x.platformAdAccountName || null,
+          m: { spend: +x.metrics?.spend || 0, impressions: +x.metrics?.impressions || 0, reach: +x.metrics?.reach || 0, clicks: +x.metrics?.clicks || 0, ctr: +x.metrics?.ctr || 0, cpc: +x.metrics?.cpc || 0, conversions: +x.metrics?.conversions || 0 },
+        }));
+        const cons = await adsConnections(cl).catch(() => []);
+        const days2 = {}, total = {};
+        await Promise.all(cons.map(async a => {
+          try { const t = await z(`/ads/timeline?accountId=${encodeURIComponent(a.id)}&fromDate=${from}&toDate=${to}`); for (const r of t.rows || []) { days2[r.date] = sumRow(days2[r.date] || {}, r); sumRow(total, r); } } catch { /* sem dados dessa conta */ }
+        }));
+        if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
+        const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r }));
+        return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me) });
+      }
+      if (d === "campaigns" && e && (m === "PUT" || m === "POST")) {
+        if (!canSpend(me)) fail(403, "Só a equipe LND pode alterar campanhas.");
+        if (body.confirm !== true) fail(400, "Confirme a alteração antes de enviar.");
+        const plat = String(body.platform || ""), act = parts[5] || "";
+        const cons = await adsConnections(cl);
+        if (!cons.some(a => a.id === body.accountId)) fail(403, "Conta de anúncio não pertence a este cliente.");
+        if (act === "status") {
+          if (!["active", "paused"].includes(body.status)) fail(400, "Status inválido.");
+          const j = await z(`/ads/campaigns/${encodeURIComponent(e)}/status`, { method: "PUT", headers: { "Idempotency-Key": `st-${e}-${body.status}-${Date.now() >> 16}` }, body: JSON.stringify({ status: body.status, platform: plat, accountId: body.accountId }) });
+          await adsLog(cl, me, body.status === "active" ? "ativar" : "pausar", { campaignId: e, name: body.name || "" });
+          return json({ ok: true, result: j });
+        }
+        if (act === "budget") {
+          const amount = Math.round(Number(body.amount) * 100) / 100, type = body.type === "lifetime" ? "lifetime" : "daily";
+          if (!(amount > 0)) fail(400, "Informe um valor maior que zero.");
+          const verba = verbaOf(cl);
+          if (!verba) fail(400, "Defina a verba mensal de anúncios no cadastro do cliente antes de mexer em orçamento.");
+          const monthly = type === "daily" ? amount * 30 : amount;
+          if (monthly > verba) fail(400, `Esse orçamento passa da verba mensal do cliente (R$ ${verba.toLocaleString("pt-BR")}). ${type === "daily" ? "Diário × 30 = R$ " + monthly.toLocaleString("pt-BR") : ""}`);
+          const j = await z(`/ads/campaigns/${encodeURIComponent(e)}`, { method: "PUT", headers: { "Idempotency-Key": `bd-${e}-${amount}-${type}-${Date.now() >> 16}` }, body: JSON.stringify({ platform: plat, accountId: body.accountId, budget: { amount, type } }) });
+          await adsLog(cl, me, "orcamento", { campaignId: e, name: body.name || "", amount, type });
+          return json({ ok: true, result: j });
+        }
+      }
+      if (d === "boost" && m === "POST") {
+        if (!canSpend(me)) fail(403, "Só a equipe LND pode impulsionar posts.");
+        if (body.confirm !== true) fail(400, "Confirme o investimento antes de enviar.");
+        const posts = await getJ("posts/" + cl.id, []);
+        const p = posts.find(x => x.id === body.postId);
+        if (!p || !p.zernioPostId) fail(404, "Publicação não encontrada.");
+        if (p.status !== "publicada" && p.status !== "ressalva") fail(400, "Só dá para impulsionar posts já publicados.");
+        const cons = await adsConnections(cl);
+        const con = cons.find(a => a.id === body.accountId);
+        if (!con || con.kind === "google") fail(400, "Escolha uma conta de anúncios da Meta ou do TikTok.");
+        const amount = Math.round(Number(body.amount) * 100) / 100, dur = Math.max(1, Math.min(30, parseInt(body.days, 10) || 0));
+        if (!(amount >= 5)) fail(400, "Valor mínimo de R$ 5.");
+        const verba = verbaOf(cl);
+        if (!verba) fail(400, "Defina a verba mensal de anúncios no cadastro do cliente antes de impulsionar.");
+        const spent = await adsSpentThisMonth(cl);
+        if (spent + amount > verba) fail(400, `Passa da verba do mês: já foram R$ ${spent.toLocaleString("pt-BR")} em impulsos de R$ ${verba.toLocaleString("pt-BR")}.`);
+        const goal = ["engagement", "traffic", "awareness", "video_views", "lead_generation"].includes(body.goal) ? body.goal : "engagement";
+        const ageMin = Math.max(18, Math.min(65, parseInt(body.ageMin, 10) || 18)), ageMax = Math.max(ageMin, Math.min(65, parseInt(body.ageMax, 10) || 65));
+        const start = spNow().date, end = addDays(start, dur);
+        const payload = {
+          postId: p.zernioPostId, accountId: con.id, adAccountId: String(body.adAccountId || ""),
+          name: `LND · ${cl.name} · ${(p.caption || "post").split("\n")[0].slice(0, 40)}`, goal,
+          budget: { amount, type: "lifetime" }, schedule: { startDate: start, endDate: end },
+          targeting: { ageMin, ageMax, countries: ["BR"] },
+        };
+        if (!payload.adAccountId) fail(400, "Escolha a conta de anúncio.");
+        const j = await z("/ads/boost", { method: "POST", headers: { "Idempotency-Key": "boost-" + p.id + "-" + amount + "-" + dur + "-" + body.nonce }, body: JSON.stringify(payload) });
+        await adsLog(cl, me, "impulsionar", { postId: p.id, amount, days: dur, goal, platform: con.kind, adId: j.ad?.platformAdId || j.ad?._id || null });
+        p.boosts = (p.boosts || []).concat({ at: Date.now(), amount, days: dur, by: me.name, platform: con.kind });
+        await setJ("posts/" + cl.id, posts);
+        return json({ ok: true, message: j.message || "Impulsionamento criado.", warnings: j.warnings || [] });
+      }
+      if (d === "log" && m === "GET") return json({ log: (await getJ("ads-log/" + cl.id, [])).slice(-50).reverse() });
+    }
+
     if (c === "caption" && m === "POST") {
       const type = cl.types.find(t => t.id === body.type) || cl.types[0] || { name: "Post" };
       const recent = (await getJ("posts/" + cl.id, [])).slice(-8).map(p => (p.caption || "").split("\n")[0]).filter(Boolean);
@@ -762,7 +879,7 @@ async function route(req, parts) {
         if (!/^https:\/\//.test(String(body.mediaUrl || ""))) fail(400, "Mídia não enviada.");
         const slot = body.publishNow ? spNow() : nextSlot(posts, type);
         if (!slot) fail(409, "Sem horário livre nos próximos 180 dias para este tipo.");
-        const accs = (await activeAccounts(cl)).filter(x => !(cl.paused || []).includes(x.id));
+        const accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
         if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
         const id = uid(12);
         const caption = String(body.caption || "").trim().slice(0, 2200);
