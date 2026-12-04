@@ -896,6 +896,21 @@ async function route(req, parts) {
     return json({ ok: true });
   }
 
+  // Conferência diária das assinaturas: garante as renovações mesmo se um aviso do Mercado Pago se perder
+  if (a === "internal" && b === "assinaturas" && m === "POST") {
+    if (!(await cronOk(req, "cron-assinaturas"))) fail(403, "Proibido.");
+    const subs = (await getJ("orders", [])).filter(o => o.mode === "assinatura" && o.mpPreapprovalId && o.subStatus !== "cancelled" && !(o.status === "cancelado"));
+    let checked = 0, charges = 0;
+    for (const o of subs.slice(0, 40)) {
+      try {
+        await syncPreapproval(o.mpPreapprovalId); checked++;
+        const r = await mpGet(`/authorized_payments/search?preapproval_id=${encodeURIComponent(o.mpPreapprovalId)}&limit=12&sort=date_created:desc`);
+        for (const ap of (r?.results || [])) if (ap.payment?.status === "approved") { await syncAuthorizedPayment(ap.id); charges++; }
+      } catch (err) { console.error("assinatura", o.id, err); }
+    }
+    return json({ checked, charges });
+  }
+
   if (a === "internal" && b === "backup" && m === "POST") {
     if (!(await cronOk(req, "cron-backup"))) fail(403, "Proibido.");
     return json(await makeBackup("auto"));
