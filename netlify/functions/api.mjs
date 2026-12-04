@@ -21,6 +21,20 @@ const store = () => getStore({ name: "lnd-sistema", consistency: "strong" });
 const getJ = async (k, d) => (await store().get(k, { type: "json" })) ?? d;
 const setJ = (k, v) => store().setJSON(k, v);
 
+// Escrita segura: relê, altera e grava só se ninguém mudou o dado no meio (ETag). Tenta de novo se houver conflito.
+async function mutJ(key, def, fn) {
+  const st = store();
+  for (let i = 0; i < 6; i++) {
+    const cur = await st.getWithMetadata(key, { type: "json" });
+    const val = cur && cur.data != null ? cur.data : JSON.parse(JSON.stringify(def));
+    const out = await fn(val);
+    const r = await st.setJSON(key, val, cur?.etag ? { onlyIfMatch: cur.etag } : { onlyIfNew: true });
+    if (!r || r.modified !== false) return out === undefined ? val : out;
+    await new Promise(res => setTimeout(res, 40 + Math.random() * 160));
+  }
+  throw new HttpError(409, "Outra pessoa salvou ao mesmo tempo. Tente de novo.");
+}
+
 class HttpError extends Error { constructor(s, m) { super(m); this.status = s; } }
 const fail = (s, m) => { throw new HttpError(s, m); };
 const json = (data, status = 200, headers = {}) =>
@@ -63,7 +77,7 @@ async function verify(token) {
 }
 const cookie = (v, age) => `lnd_s=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const readCookie = req => (req.headers.get("cookie") || "").split(/;\s*/).find(c => c.startsWith("lnd_s="))?.slice(6);
-const pubUser = u => ({ id: u.id, name: u.name, role: u.role, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null, info: u.info || {} });
+const pubUser = u => ({ id: u.id, name: u.name, role: u.role, has2fa: !!u.totp, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null, info: u.info || {} });
 
 async function currentUser(req) {
   const p = await verify(readCookie(req));
@@ -76,6 +90,103 @@ async function currentUser(req) {
 const isAdmin = u => u.role === "admin";
 const canClient = (u, cid) => isAdmin(u) || (u.clients || []).includes(cid);
 const needAdmin = u => { if (!isAdmin(u)) fail(403, "Só administradores podem fazer isso."); };
+
+// ---------- avisos para a equipe ----------
+async function notify(n) {
+  const item = { id: uid(8), at: Date.now(), kind: n.kind || "info", title: String(n.title || "").slice(0, 120), text: String(n.text || "").slice(0, 600), cid: n.cid || null, view: n.view || null };
+  try { await mutJ("notif", [], arr => { arr.push(item); if (arr.length > 300) arr.splice(0, arr.length - 300); }); } catch (err) { console.error("notif", err); }
+  try { await waTeam(item); } catch (err) { console.error("waTeam", err); }
+  return item;
+}
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro"].includes(n.kind));
+async function waTeam(item) {
+  const key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_AVISO");
+  if (!key || !tpl) return;
+  const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && u.info?.telefone);
+  const to = [...new Set(users.map(u => e164(u.info.telefone)).filter(Boolean))].slice(0, 10);
+  const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
+  await Promise.all(to.map(t => fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "aviso-" + item.id + "-" + t },
+    body: JSON.stringify({ to: t, ...(env("BIRD_WA_FROM") ? { from: env("BIRD_WA_FROM") } : {}), template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: { titulo: item.title, texto: item.text.slice(0, 500) } } }) }).catch(() => null)));
+}
+
+// ---------- verificação em 2 etapas (TOTP, apps como Google Authenticator) ----------
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const b32enc = buf => { let bits = "", out = ""; for (const b of buf) bits += b.toString(2).padStart(8, "0"); for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, "0"), 2)]; return out; };
+const b32dec = str => { let bits = ""; for (const c of String(str).toUpperCase().replace(/[^A-Z2-7]/g, "")) bits += B32.indexOf(c).toString(2).padStart(5, "0"); const out = []; for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(out); };
+function totpAt(secretB32, step) {
+  const buf = Buffer.alloc(8); buf.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac("sha1", b32dec(secretB32)).update(buf).digest();
+  const o = h[h.length - 1] & 15;
+  return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, "0");
+}
+const totpOk = (secretB32, code) => { const c = String(code || "").replace(/\D/g, ""); if (c.length !== 6) return false; const s = Math.floor(Date.now() / 30000); return [-1, 0, 1].some(d => totpAt(secretB32, s + d) === c); };
+
+// ---------- cópias de segurança ----------
+const bstore = () => getStore({ name: "lnd-backup", consistency: "strong" });
+async function makeBackup(tag) {
+  const st = store(); const { blobs } = await st.list(); const data = {};
+  for (const b of blobs) { if (b.key === "secret" || b.key.startsWith("tries/")) continue; try { data[b.key] = await st.get(b.key, { type: "json" }); } catch {} }
+  const n = spNow(); const name = `${n.date}_${n.time.replace(":", "h")}_${tag}`;
+  await bstore().setJSON(name, { at: Date.now(), keys: Object.keys(data).length, data });
+  const names = (await bstore().list()).blobs.map(x => x.key).sort();
+  for (const old of names.slice(0, Math.max(0, names.length - 12))) await bstore().delete(old);
+  return { name, keys: Object.keys(data).length };
+}
+const cronKey = async tag => crypto.createHmac("sha256", await secret()).update(tag).digest("hex");
+const cronOk = async (req, tag) => { const want = await cronKey(tag), got = req.headers.get("x-cron-key") || ""; return got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)); };
+
+// ---------- assinatura dos avisos do Mercado Pago ----------
+function mpSignatureOk(req, u, body) {
+  const sec = env("MP_WEBHOOK_SECRET");
+  if (!sec) return true; // sem segredo configurado, o sistema ainda confere cada pagamento direto no Mercado Pago
+  const parts = Object.fromEntries((req.headers.get("x-signature") || "").split(",").map(x => x.trim().split("=")).filter(x => x.length === 2));
+  if (!parts.ts || !parts.v1) return false;
+  let id = String(u.searchParams.get("data.id") || body.data?.id || ""); if (/^[a-z0-9]+$/i.test(id)) id = id.toLowerCase();
+  const rid = req.headers.get("x-request-id") || "";
+  const manifest = (id ? `id:${id};` : "") + (rid ? `request-id:${rid};` : "") + `ts:${parts.ts};`;
+  const h = crypto.createHmac("sha256", sec).update(manifest).digest("hex");
+  return h.length === parts.v1.length && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(parts.v1));
+}
+
+// ---------- financeiro e contratos ----------
+const MONTH = () => spNow().date.slice(0, 7);
+const money = v => Math.max(0, Math.round(Number(String(v ?? "").replace(/[^\d,.-]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) * 100) / 100 || 0);
+function cleanContract(b, old = {}) {
+  const pick = (k, n = 160) => String(b[k] ?? old[k] ?? "").trim().slice(0, n);
+  return { id: old.id || "ct" + uid(8), created: old.created || Date.now(), cid: pick("cid", 30), cliente: pick("cliente", 100), telefone: pick("telefone", 30), servico: pick("servico", 100) || "Serviço",
+    valor: b.valor !== undefined ? money(b.valor) : (old.valor || 0), tipo: (b.tipo ?? old.tipo) === "unico" ? "unico" : "mensal",
+    inicio: /^\d{4}-\d\d-\d\d$/.test(b.inicio ?? old.inicio ?? "") ? (b.inicio ?? old.inicio) : spNow().date, fim: /^\d{4}-\d\d-\d\d$/.test(b.fim ?? old.fim ?? "") ? (b.fim ?? old.fim) : "",
+    dia: Math.min(28, Math.max(1, parseInt(b.dia ?? old.dia ?? 10, 10) || 10)), status: ["ativo", "encerrado"].includes(b.status ?? old.status) ? (b.status ?? old.status) : "ativo",
+    assinado: (b.assinado ?? old.assinado) === "sim" ? "sim" : "nao", link: pick("link", 400), obs: pick("obs", 900), pagamentos: old.pagamentos || {} };
+}
+async function finance() {
+  const mes = MONTH(), today = spNow().date, dnow = +today.slice(8, 10);
+  const contracts = await getJ("contracts", []), orders = await getJ("orders", []), clients = await getJ("clients", []);
+  const nameOf = c => c.cliente || clients.find(x => x.id === c.cid)?.name || "Cliente";
+  const telOf = c => c.telefone || clients.find(x => x.id === c.cid)?.info?.telefone || "";
+  const months = []; { let [y, m] = mes.split("-").map(Number); for (let i = 0; i < 6; i++) { months.unshift(`${y}-${String(m).padStart(2, "0")}`); m--; if (!m) { m = 12; y--; } } }
+  const byMonth = Object.fromEntries(months.map(k => [k, 0]));
+  for (const o of orders) {
+    if (o.status !== "pago") continue;
+    const ch = o.charges?.length ? o.charges : [{ amount: o.amount, date: o.paidDate || "" }];
+    for (const c of ch) { const k = String(c.date || "").slice(0, 7); if (k in byMonth) byMonth[k] += Number(c.amount) || 0; }
+  }
+  for (const c of contracts) for (const [k, pg] of Object.entries(c.pagamentos || {})) if (k in byMonth) byMonth[k] += Number(pg.valor) || 0;
+  const activeMonthly = contracts.filter(c => c.status === "ativo" && c.tipo === "mensal" && c.inicio.slice(0, 7) <= mes && (!c.fim || c.fim.slice(0, 7) >= mes));
+  const subs = orders.filter(o => o.mode === "assinatura" && o.subStatus === "authorized");
+  const pend = [];
+  for (const c of activeMonthly) if (!c.pagamentos?.[mes]) pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc: `${mes}-${String(c.dia).padStart(2, "0")}`, atrasado: c.dia < dnow });
+  for (const c of contracts) if (c.status === "ativo" && c.tipo === "unico" && c.inicio.slice(0, 7) <= mes && !Object.keys(c.pagamentos || {}).length) pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc: c.inicio, atrasado: c.inicio < today });
+  const in30 = addDays(today, 30);
+  return {
+    mes, mrr: activeMonthly.reduce((n, c) => n + c.valor, 0) + subs.reduce((n, o) => n + Number(o.amount || 0), 0),
+    recebidoMes: byMonth[mes] || 0, aReceber: pend.reduce((n, x) => n + x.valor, 0), atrasado: pend.filter(x => x.atrasado).reduce((n, x) => n + x.valor, 0),
+    pendentes: pend.sort((a, b) => a.venc.localeCompare(b.venc)), historico: months.map(k => ({ mes: k, valor: Math.round(byMonth[k] * 100) / 100 })),
+    vencendo: contracts.filter(c => c.status === "ativo" && c.fim && c.fim >= today && c.fim <= in30).map(c => ({ id: c.id, cliente: nameOf(c), servico: c.servico, fim: c.fim })),
+    assinaturas: subs.length, contratosAtivos: contracts.filter(c => c.status === "ativo").length, semAssinatura: contracts.filter(c => c.status === "ativo" && c.assinado !== "sim").length,
+    contracts: contracts.map(c => ({ ...c, nome: nameOf(c), pagoMes: !!c.pagamentos?.[mes] })).sort((a, b) => (a.status === b.status ? a.nome.localeCompare(b.nome) : a.status === "ativo" ? -1 : 1)),
+  };
+}
 
 // ---------- Zernio ----------
 async function z(path, opts = {}) {
@@ -120,9 +231,9 @@ function applyZ(p, zp) {
 }
 
 // ---------- clientes e posts ----------
-const CLIENT_FIELDS = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba", "aprovacao", "cota"];
+const CLIENT_FIELDS = ["testeAte", "razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba", "aprovacao", "cota"];
 const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
-const STATUS_CLI = ["ativo", "pausado", "encerrado"];
+const STATUS_CLI = ["ativo", "teste", "pausado", "encerrado"];
 const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar", "estilo"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
 const DEFAULT_TYPES = () => [
   { id: "com", name: "Comercial", slots: ["09:00", "12:00", "18:00"] },
@@ -135,10 +246,10 @@ async function getClient(u, cid) {
   return c;
 }
 async function saveClient(c) {
-  const all = await getJ("clients", []);
-  const i = all.findIndex(x => x.id === c.id);
-  if (i < 0) all.push(c); else all[i] = c;
-  await setJ("clients", all);
+  await mutJ("clients", [], all => { const i = all.findIndex(x => x.id === c.id); if (i < 0) all.push(c); else all[i] = c; });
+}
+async function savePost(cid, p) {
+  await mutJ("posts/" + cid, [], all => { const i = all.findIndex(x => x.id === p.id); if (i < 0) all.push(p); else all[i] = p; });
 }
 function nextSlot(posts, type) {
   const now = spNow(), taken = new Set(posts.filter(p => p.status !== "cancelada").map(p => p.date + " " + p.time));
@@ -344,6 +455,7 @@ const DEFAULT_PACKAGES = [
   { id: "social-media", cat: "contrato", venda: "proposta", name: "LND Social Media Completo", desc: "Planejamento, stories, carrosséis, artes e gestão da comunidade (comentários e direct), integrado aos vídeos da LND. Contrato de prestação de serviço próprio, com escopo sob medida.", price: 1997, kind: "mensal", active: true },
   { id: "videocast", cat: "contrato", venda: "proposta", name: "LND Videocast para Empresas", desc: "Gravação de episódios em vídeo com 3 câmeras, áudio profissional, edição completa e cortes para as redes. Contrato de prestação de serviço próprio, por temporada ou por episódio.", price: 3500, kind: "avulso", active: true },
 ];
+const TERMS_VERSION = "2026-12-04";
 const PKG_VER = 2, RESET_V2 = new Set(["social-media", "videocast", "foto-produto", "whatsapp-ia"]), DROPPED = new Set(["foto-produto"]);
 const DEF_BY_ID = Object.fromEntries(DEFAULT_PACKAGES.map(p => [p.id, p]));
 const getPackages = async () => {
@@ -398,10 +510,7 @@ async function sendReceipt(o) {
   } catch (err) { return { ok: false, why: "Falha de conexão com a Bird." }; }
 }
 async function saveOrder(o) {
-  const all = await getJ("orders", []);
-  const i = all.findIndex(x => x.id === o.id);
-  if (i < 0) all.push(o); else all[i] = o;
-  await setJ("orders", all);
+  await mutJ("orders", [], all => { const i = all.findIndex(x => x.id === o.id); if (i < 0) all.push(o); else all[i] = o; });
 }
 async function markPaid(o, info) {
   if (o.status === "pago") return o;
@@ -413,6 +522,7 @@ async function markPaid(o, info) {
   o.receiptTries = (o.receiptTries || 0) + 1;
   const r = await sendReceipt(o);
   o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
+  await notify({ kind: "venda", view: "sales", title: `Nova venda: ${o.pkgName}`, text: `${o.buyer.name}${o.buyer.company ? " (" + o.buyer.company + ")" : ""} pagou ${brl(o.amount)} · ${o.payMethod || "Mercado Pago"} · WhatsApp ${o.buyer.whatsapp}` });
   return o;
 }
 const PAY_NAMES = { pix: "Pix", credit_card: "Cartão de crédito", debit_card: "Cartão de débito", ticket: "Boleto", account_money: "Saldo Mercado Pago", bank_transfer: "Pix" };
@@ -453,6 +563,7 @@ async function applySubCharge(o, info) {
   const pkg = (await getPackages()).find(p => p.id === o.pkg) || { kind: "mensal" };
   o.paidDate = info.date || spNow().date; o.period = periodFor(pkg, o.paidDate); o.renewal = true;
   o.charges.push({ paymentId: info.paymentId, amount: info.amount || o.amount, date: o.paidDate });
+  await notify({ kind: "venda", view: "sales", title: `Assinatura renovada: ${o.pkgName}`, text: `${o.buyer.name} · ${brl(info.amount || o.amount)} · período ${o.period.label}` });
   o.receiptTries = (o.receiptTries || 0) + 1;
   const r = await sendReceipt(o);
   o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
@@ -465,6 +576,7 @@ async function syncPreapproval(id) {
   const all = await getJ("orders", []);
   const o = all.find(x => x.mpPreapprovalId === pa.id || x.id === pa.external_reference);
   if (!o) return null;
+  if (pa.status === "cancelled" && o.subStatus && o.subStatus !== "cancelled") await notify({ kind: "venda", view: "sales", title: `Assinatura cancelada: ${o.pkgName}`, text: `${o.buyer.name} (${o.buyer.whatsapp}) cancelou ou teve a assinatura encerrada no Mercado Pago.` });
   o.mpPreapprovalId = pa.id; o.subStatus = pa.status; o.nextCharge = String(pa.next_payment_date || "").slice(0, 10) || null;
   if (pa.status === "cancelled" && o.status === "aguardando") o.status = "cancelado";
   await saveOrder(o);
@@ -649,8 +761,19 @@ async function route(req, parts) {
       await setJ("tries/" + u.id, tries);
       fail(401, tries.until > Date.now() ? `PIN incorreto. Acesso bloqueado por ${LOCK_MIN} min.` : genericErr);
     }
+    if (u.totp) {
+      const code = String(body.code || "").trim();
+      if (!code) { await setJ("tries/" + u.id, { n: 0, until: 0 }); return json({ need2fa: true }); }
+      const recovery = env("SETUP_CODE") && code === env("SETUP_CODE") && u.role === "admin";
+      if (!recovery && !totpOk(u.totp, code)) {
+        tries.n = (tries.n || 0) + 1;
+        if (tries.n >= MAX_TRIES) { tries.n = 0; tries.until = Date.now() + LOCK_MIN * 60000; }
+        await setJ("tries/" + u.id, tries);
+        fail(401, "Código de verificação incorreto.");
+      }
+    }
     await setJ("tries/" + u.id, { n: 0, until: 0 });
-    u.lastLogin = Date.now(); await setJ("users", users);
+    await mutJ("users", [], all => { const x = all.find(y => y.id === u.id); if (x) x.lastLogin = Date.now(); });
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ user: pubUser(u) }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
   }
@@ -665,6 +788,7 @@ async function route(req, parts) {
     const pkg = (await getPackages()).find(p => p.id === body.pkg && p.active && p.price > 0);
     if (!pkg) fail(400, "Pacote indisponível.");
     if (pkg.venda === "proposta") fail(400, "Este serviço tem contrato próprio. Peça a proposta pelo WhatsApp.");
+    if (body.aceite !== true) fail(400, "Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
     const sub = pkg.kind === "mensal" && body.mode === "assinatura";
     const name = String(body.name || "").trim().slice(0, 80), email = String(body.email || "").trim().slice(0, 120);
     const company = String(body.company || "").trim().slice(0, 100), whatsapp = String(body.whatsapp || "").trim().slice(0, 30);
@@ -676,7 +800,7 @@ async function route(req, parts) {
     if (recent >= 5) fail(429, "Muitas tentativas. Tente de novo mais tarde.");
     const id = "LND-" + spNow().date.slice(2).replace(/-/g, "") + "-" + uid(5).toUpperCase().replace(/[^A-Z0-9]/g, "X");
     const site = new URL(req.url).origin;
-    const o = { id, pkg: pkg.id, pkgName: pkg.name, amount: pkg.price, kind: pkg.kind, mode: sub ? "assinatura" : "unico", buyer: { name, email, company, whatsapp }, status: "aguardando", created: Date.now() };
+    const o = { id, pkg: pkg.id, pkgName: pkg.name, amount: pkg.price, kind: pkg.kind, mode: sub ? "assinatura" : "unico", buyer: { name, email, company, whatsapp }, status: "aguardando", created: Date.now(), termsAcceptedAt: Date.now(), termsVersion: TERMS_VERSION };
     if (sub) {
       const r = await fetch("https://api.mercadopago.com/preapproval", {
         method: "POST",
@@ -712,6 +836,7 @@ async function route(req, parts) {
 
   if (a === "mp" && b === "webhook") {
     const u = new URL(req.url);
+    if (!mpSignatureOk(req, u, body)) return json({ ok: false, error: "Assinatura inválida." }, 401);
     const topic = body.type || body.topic || u.searchParams.get("type") || u.searchParams.get("topic");
     const pid = body.data?.id || u.searchParams.get("data.id") || (topic === "payment" ? u.searchParams.get("id") : null);
     try {
@@ -749,9 +874,31 @@ async function route(req, parts) {
       } else if (body.decision === "aprovar") {
         await approveAndSchedule(cl, posts, p, who + " (link)");
       } else fail(400, "Decisão inválida.");
-      await setJ(key, posts);
+      await savePost(cl.id, p);
+      await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${who} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${who} aprovou. Publicação em ${brDate(p.date)} às ${p.time}.` });
       return json({ item: pubApproval(cl, p) });
     }
+  }
+
+  if (a === "teste" && m === "POST") {
+    const nome = String(body.nome || "").trim().slice(0, 80), empresa = String(body.empresa || "").trim().slice(0, 100), whatsapp = String(body.whatsapp || "").trim().slice(0, 30);
+    const email = String(body.email || "").trim().slice(0, 120), redes = String(body.redes || "").trim().slice(0, 200);
+    if (nome.length < 3 || !e164(whatsapp)) fail(400, "Informe seu nome e o WhatsApp com DDD.");
+    if (body.aceite !== true) fail(400, "Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
+    const lead = await mutJ("leads", [], arr => {
+      if (arr.filter(x => x.at > Date.now() - 3600e3).length >= 30) throw new HttpError(429, "Muitos pedidos agora. Tente de novo mais tarde.");
+      const dup = arr.find(x => onlyDigits(x.whatsapp) === onlyDigits(whatsapp) && x.at > Date.now() - 86400e3);
+      if (dup) return dup;
+      const l = { id: "ld" + uid(8), at: Date.now(), nome, empresa, whatsapp, email, redes, status: "novo", origem: String(body.origem || "site").slice(0, 40), termsVersion: TERMS_VERSION };
+      arr.push(l); if (arr.length > 500) arr.splice(0, arr.length - 500); return l;
+    });
+    if (lead.at > Date.now() - 5000) await notify({ kind: "lead", view: "sales", title: "Pedido de teste grátis", text: `${nome}${empresa ? " · " + empresa : ""} · WhatsApp ${whatsapp}${redes ? " · redes: " + redes : ""}` });
+    return json({ ok: true });
+  }
+
+  if (a === "internal" && b === "backup" && m === "POST") {
+    if (!(await cronOk(req, "cron-backup"))) fail(403, "Proibido.");
+    return json(await makeBackup("auto"));
   }
 
   if (a === "internal" && b === "relatorio" && m === "POST") {
@@ -767,6 +914,69 @@ async function route(req, parts) {
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
     return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY") });
+  }
+
+  if (a === "notif") {
+    if (me.role === "cliente") return json({ items: [], unread: 0 });
+    const seenK = "notif-seen/" + me.id;
+    if (m === "POST" && b === "visto") { await setJ(seenK, { at: Date.now() }); return json({ ok: true }); }
+    const seen = (await getJ(seenK, { at: 0 })).at;
+    const items = (await getJ("notif", [])).filter(n => canSeeNotif(me, n)).reverse().slice(0, 60);
+    return json({ items, unread: items.filter(n => n.at > seen).length, seen });
+  }
+
+  if (a === "2fa") {
+    const users = await getJ("users", []); const u = users.find(x => x.id === me.id);
+    if (b === "setup" && m === "POST") {
+      const sec = b32enc(crypto.randomBytes(20));
+      await mutJ("users", [], all => { const x = all.find(y => y.id === me.id); x.totpPending = sec; });
+      const label = encodeURIComponent("LND Produções:" + me.name);
+      return json({ secret: sec.replace(/(.{4})/g, "$1 ").trim(), uri: `otpauth://totp/${label}?secret=${sec}&issuer=${encodeURIComponent("LND Produções")}&algorithm=SHA1&digits=6&period=30` });
+    }
+    if (b === "ativar" && m === "POST") {
+      if (!u.totpPending) fail(400, "Comece pela configuração.");
+      if (!totpOk(u.totpPending, body.code)) fail(400, "Código incorreto. Confira o horário do celular e tente o código novo.");
+      await mutJ("users", [], all => { const x = all.find(y => y.id === me.id); x.totp = x.totpPending; delete x.totpPending; });
+      return json({ ok: true });
+    }
+    if (b === "desativar" && m === "POST") {
+      if (!u.totp) return json({ ok: true });
+      if (!checkPin(body.pin, u) || !totpOk(u.totp, body.code)) fail(400, "PIN ou código incorreto.");
+      await mutJ("users", [], all => { const x = all.find(y => y.id === me.id); delete x.totp; });
+      return json({ ok: true });
+    }
+  }
+
+  if (a === "admin" && b === "backups") {
+    needAdmin(me);
+    if (!c && m === "GET") return json({ backups: (await bstore().list()).blobs.map(x => x.key).sort().reverse() });
+    if (!c && m === "POST") return json(await makeBackup("manual"));
+    if (c && m === "GET") {
+      const d2 = await bstore().get(decodeURIComponent(c), { type: "json" });
+      if (!d2) fail(404, "Cópia não encontrada.");
+      return new Response(JSON.stringify(d2), { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="lnd-backup-${decodeURIComponent(c).replace(/[^\w-]/g, "")}.json"`, "cache-control": "no-store" } });
+    }
+  }
+
+  if (a === "admin" && b === "financeiro" && m === "GET") { needAdmin(me); return json(await finance()); }
+
+  if (a === "contracts") {
+    needAdmin(me);
+    if (!b && m === "POST") { const ct = cleanContract(body); if (ct.cid) await getClient(me, ct.cid); await mutJ("contracts", [], arr => { arr.push(ct); }); return json({ contract: ct }); }
+    if (b && m === "PUT") { let out; await mutJ("contracts", [], arr => { const i = arr.findIndex(x => x.id === b); if (i < 0) throw new HttpError(404, "Contrato não encontrado."); arr[i] = cleanContract(body, arr[i]); out = arr[i]; }); return json({ contract: out }); }
+    if (b && m === "DELETE") { await mutJ("contracts", [], arr => { const i = arr.findIndex(x => x.id === b); if (i >= 0) arr.splice(i, 1); }); return json({ ok: true }); }
+    if (b && c === "pago" && m === "POST") {
+      const mes = /^\d{4}-\d\d$/.test(body.mes || "") ? body.mes : MONTH(); let out;
+      await mutJ("contracts", [], arr => { const ct = arr.find(x => x.id === b); if (!ct) throw new HttpError(404, "Contrato não encontrado."); ct.pagamentos = ct.pagamentos || {};
+        if (ct.pagamentos[mes] && body.desfazer) delete ct.pagamentos[mes]; else ct.pagamentos[mes] = { data: spNow().date, valor: body.valor !== undefined ? money(body.valor) : ct.valor, forma: String(body.forma || "Pix").slice(0, 40), por: me.name }; out = ct; });
+      return json({ contract: out });
+    }
+  }
+
+  if (a === "admin" && b === "leads") {
+    needAdmin(me);
+    if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse() });
+    if (c && m === "PUT") { let out; await mutJ("leads", [], arr => { const l = arr.find(x => x.id === c); if (!l) throw new HttpError(404, "Pedido não encontrado."); if (["novo", "contatado", "ativado", "descartado"].includes(body.status)) l.status = body.status; if (body.nota !== undefined) l.nota = String(body.nota).slice(0, 500); out = l; }); return json({ lead: out }); }
   }
 
   if (a === "pin" && m === "POST") {
@@ -922,6 +1132,7 @@ async function route(req, parts) {
         if (nn) u.name = nn;
       }
       if (body.pin) { if (!validPin(body.pin)) fail(400, "PIN de 4 a 8 números."); u.salt = uid(16); u.pinHash = hashPin(body.pin, u.salt); u.ver++; }
+      if (body.reset2fa === true) { delete u.totp; delete u.totpPending; }
       await setJ("users", users);
       return json({ user: pubUser(u) });
     }
@@ -1246,7 +1457,8 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Esta publicação não está aguardando aprovação.");
         if (body.decision === "ajuste") { p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note: String(body.note || "").slice(0, 600), decidedAt: Date.now(), by: me.name }; }
         else await approveAndSchedule(cl, posts, p, me.name);
-        await setJ(key, posts);
+        await savePost(cl.id, p);
+        if (me.role === "cliente") await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${me.name} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${me.name} aprovou pelo sistema. Publicação em ${brDate(p.date)} às ${p.time}.` });
         return json({ post: p });
       }
       if (!e && m === "DELETE" && ["aprovacao", "ajuste"].includes(p.status)) {

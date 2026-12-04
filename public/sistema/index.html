@@ -166,6 +166,13 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .chap{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:12px 16px 16px}
 .chap button{text-align:left;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:8px 10px;font:600 14px inherit;color:inherit;cursor:pointer}
 .chap button span{display:block;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+.bell{position:relative;min-width:48px}.bell b{position:absolute;top:2px;right:2px;min-width:20px;height:20px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;display:grid;place-items:center;padding:0 5px}
+.nt{padding:12px 0;border-top:1px solid var(--line);display:grid;gap:2px;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;font:inherit;width:100%;cursor:pointer}
+.nt.new b::before{content:'';display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--red);margin-right:6px;vertical-align:middle}
+.bars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end;height:150px;padding:0 16px 8px}
+.bars div{display:grid;gap:4px;align-content:end;text-align:center;font-size:11px;color:var(--mut);height:100%}
+.bars i{display:block;background:var(--red);border-radius:6px 6px 0 0;min-height:3px}
+.bars .cur i{background:#111}
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
@@ -189,6 +196,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
     <input class="fi" id="aUser" required maxlength="40" placeholder="Seu nome de usuário" autocapitalize="words">
     <label class="fl" for="aPin">PIN</label>
     <input class="fi pin" id="aPin" type="password" inputmode="numeric" pattern="\d{4,8}" maxlength="8" required placeholder="PIN" autocomplete="current-password">
+    <div id="otpBox" hidden><label class="fl" for="aOtp">CÓDIGO DE VERIFICAÇÃO</label><input class="fi" id="aOtp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 números do app autenticador"></div>
     <div class="pad" id="keypad">
       <button type="button">1</button><button type="button">2</button><button type="button">3</button>
       <button type="button">4</button><button type="button">5</button><button type="button">6</button>
@@ -198,6 +206,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
     <div class="arow"><button class="btn dark" id="aGo" style="height:56px;font-size:18px">Entrar</button><a class="btn" href="/" style="height:56px;display:grid;place-items:center;text-decoration:none;font-size:18px">Sair</a></div>
     <div class="aerr" id="aErr" role="alert"></div>
     <a class="demo" href="/sistema/demo/">Ver demonstração do sistema →</a>
+    <p class="demo" style="margin-top:6px"><a href="/termos/">Termos de Uso</a> · <a href="/privacidade/">Privacidade</a></p>
   </form>
 </section>
 
@@ -206,6 +215,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
     <a class="logo" href="/" title="Voltar ao site"><img src="data:image/png;base64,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" alt="LND Produções"><span>Publicação automática</span></a>
     <select id="client" aria-label="Cliente"></select>
     <button class="ghost" id="newClient" hidden>+ Cliente</button>
+    <button class="ghost bell" id="bell" aria-label="Avisos" hidden>🔔<b id="bellN" hidden></b></button>
     <button class="ghost" id="meBtn" aria-label="Minha conta"></button>
   </header>
   <main>
@@ -264,10 +274,12 @@ $('authForm').addEventListener('submit',async e=>{
   $('aGo').disabled=true;$('aErr').textContent='';
   try{
     if(setupMode)await api('setup',{method:'POST',body:{setupCode:$('aCode').value.trim(),name,pin},auth:true});
-    else await api('login',{method:'POST',body:{name,pin},auth:true});
+    else{const r=await api('login',{method:'POST',body:{name,pin,code:$('otpBox').hidden?undefined:$('aOtp').value.trim()},auth:true});
+      if(r.need2fa){$('otpBox').hidden=false;$('aOtp').value='';$('aOtp').focus();$('aErr').textContent='Digite o código do seu app autenticador.';$('aGo').disabled=false;return}}
+    $('otpBox').hidden=true;
     try{localStorage.setItem('lnd-user',name)}catch(e){}
     setupMode=false;await start();
-  }catch(err){$('aErr').textContent=err.message;$('aPin').value=''}
+  }catch(err){$('aErr').textContent=err.message;if($('otpBox').hidden)$('aPin').value='';else $('aOtp').value=''}
   $('aGo').disabled=false;
 });
 
@@ -285,6 +297,7 @@ async function start(silent){
   $('auth').hidden=true;$('app').hidden=false;
   $('newClient').hidden=S.me.role!=='admin';
   $('meBtn').textContent=S.me.name;
+  $('bell').hidden=S.me.role==='cliente';if(S.me.role!=='cliente'){pollNotif();clearInterval(S.nTimer);S.nTimer=setInterval(()=>{if(!document.hidden)pollNotif()},60000)}
   const q=new URLSearchParams(location.search);
   if(q.get('anuncios')){S.view='ads';toast('Conta de anúncios conectada. Confira abaixo.');history.replaceState(null,'','/sistema/')}
   if(q.get('conectado')){S.view='acc';toast((NET[q.get('conectado')]?.[0]||'Rede')+' conectada. Confira a conta na lista.');history.replaceState(null,'','/sistema/')}
@@ -301,7 +314,8 @@ async function refresh(){
   render();
   if(S.view==='team'&&S.me?.role==='admin'){try{const j=await api('users');S.users=j.users}catch(e){toast(e.message)}render()}
   if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{const [o,r]=await Promise.all([api('admin/overview'),api('admin/relatorios')]);S.ov=o;S.rels=r}catch(e){toast(e.message)}render();return}
-  if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{S.sales=await api('admin/sales')}catch(e){toast(e.message)}render();return}
+  if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
+  if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro'),api('admin/backups')]);S.fin=f;S.backups=b.backups}catch(e){toast(e.message)}render();return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
@@ -513,7 +527,7 @@ function vSales(){
      <div class="row">${o.status==='pago'?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(o.waLink)}">Enviar recibo no WhatsApp</a><button class="btn" data-receipt="${esc(o.id)}">Reenviar automático</button>`:''}${o.status==='aguardando'?`<button class="btn" data-markpaid="${esc(o.id)}">Marcar como pago</button><button class="link" data-cancelorder="${esc(o.id)}">Cancelar</button>`:''}${o.mode==='assinatura'?`<button class="btn" data-subsync="${esc(o.id)}">Atualizar assinatura</button>${o.subStatus!=='cancelled'?`<button class="link" data-subcancel="${esc(o.id)}">Cancelar assinatura</button>`:''}`:''}</div></div>`}).join('')||'<div class="empty">Nenhuma venda ainda. Os pedidos aparecem aqui quando alguém contrata pelo site.</div>'}</section>
   <section class="card"><div class="p16"><h2>Pacotes à venda no site</h2><p class="mut">Nome, preço, grupo e forma de venda em producoeslnd.com.br/contratar. "Contrato à parte" mostra o botão Pedir proposta no WhatsApp em vez do pagamento. Planos mensais podem ser pagos como assinatura no cartão.</p></div>
    <form id="pkForm">${V.packages.map(p=>`<div class="pk" data-pid="${esc(p.id)}"><label class="f">Nome<input name="name" value="${esc(p.name)}" maxlength="60"></label><label class="f">Preço (R$)<input name="price" inputmode="decimal" value="${esc(String(p.price).replace('.',','))}"></label><label class="f">Tipo<select name="kind"><option value="mensal" ${p.kind==='mensal'?'selected':''}>Mensal</option><option value="avulso" ${p.kind==='avulso'?'selected':''}>Avulso</option></select></label><label class="chk" style="padding:0 0 10px"><input type="checkbox" name="active" ${p.active?'checked':''}> No site</label><label class="f">Venda<select name="venda"><option value="online">Pagamento online</option><option value="proposta" ${p.venda==='proposta'?'selected':''}>Contrato à parte (pedir proposta)</option></select></label><label class="f">Grupo no site<select name="cat">${PCATS.map(([k,l])=>`<option value="${k}" ${(p.cat||'outros')===k?'selected':''}>${l}</option>`).join('')}</select></label><label class="f" style="grid-column:1/-1">Descrição<textarea name="desc" maxlength="420" style="min-height:70px">${esc(p.desc)}</textarea></label></div>`).join('')}
-   <div class="p16"><button class="btn red">Salvar pacotes</button></div></form></section>`;
+   <div class="p16"><button class="btn red">Salvar pacotes</button></div></form></section>`+leadsHTML();
 }
 const STG=[['pauta','Pauta'],['roteiro','Roteiro'],['captacao','Captação'],['edicao','Edição'],['aprovacao','Aprovação'],['publicado','Publicado']];
 const waNum=t=>String(t||'').replace(/\D/g,'').replace(/^(?!55)/,'55');
@@ -649,6 +663,72 @@ function vTut(){
   L.map(([k,t,d])=>`<section class="card"><div class="p16"><h2>${t}</h2><p class="mut">${d}</p></div><div style="padding:0 16px"><video class="tutv" id="tv-${k}" src="${TUT_BASE+k}.mp4" poster="${TUT_BASE+k}.jpg" controls playsinline preload="metadata"></video></div>
    <div class="chap">${TUT_CH[k].map(([s,n])=>`<button data-seek="${k}" data-t="${s}">${esc(n)}<span>${mmss(s)}</span></button>`).join('')}</div></section>`).join('');
 }
+async function pollNotif(){try{const j=await api('notif');S.notif=j;$('bellN').hidden=!j.unread;$('bellN').textContent=j.unread>9?'9+':j.unread}catch(e){}}
+function notifDialog(){
+  const N=S.notif||{items:[],seen:0};
+  $('panel').innerHTML=`<div class="phead"><div><h2>Avisos</h2><div class="mut">Aprovações, ajustes, vendas e pedidos de teste</div></div><button class="sq" data-close aria-label="Fechar">✕</button></div><div class="p16" style="padding-top:0">${N.items.map(n=>`<button class="nt ${n.at>N.seen?'new':''}" data-nt="${esc(n.id)}"><b>${esc(n.title)}</b><span>${esc(n.text)}</span><span class="mut">${new Date(n.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></button>`).join('')||'<div class="empty">Nenhum aviso ainda.</div>'}</div>`;
+  $('sheet').classList.add('open');
+  api('notif/visto',{method:'POST',body:{}}).then(()=>{$('bellN').hidden=true;if(S.notif)S.notif.unread=0}).catch(()=>{});
+}
+async function tfaDialog(){
+  if(S.me.has2fa){dialog(`<h2>Desligar verificação em 2 etapas</h2><label class="f">Seu PIN<input name="pin" type="password" inputmode="numeric" maxlength="8" required></label><label class="f">Código do app<input name="code" inputmode="numeric" maxlength="6" required></label>`,async fd=>{await api('2fa/desativar',{method:'POST',body:{pin:fd.get('pin'),code:fd.get('code')}});S.me.has2fa=false;toast('Verificação em 2 etapas desligada')});return}
+  const j=await api('2fa/setup',{method:'POST',body:{}});
+  dialog(`<h2>Ligar verificação em 2 etapas</h2><p class="mut">1. Instale o <b>Google Authenticator</b> (ou Microsoft Authenticator) no celular.<br>2. Toque em <b>Abrir no app</b> ou, no app, escolha "Inserir chave de configuração" e cole a chave abaixo.<br>3. Digite o código de 6 números que aparecer.</p>
+   <a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="${esc(j.uri)}">Abrir no app autenticador</a>
+   <label class="f">Chave de configuração<input readonly value="${esc(j.secret)}" onclick="this.select()"></label>
+   <label class="f">Código de 6 números<input name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code"></label>`,
+  async fd=>{await api('2fa/ativar',{method:'POST',body:{code:fd.get('code')}});S.me.has2fa=true;toast('Pronto! A partir de agora o sistema pede o código ao entrar.',7000)});
+  $('dlg').querySelector('.red').textContent='Ativar';
+}
+const brl2=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const MESN=k=>MES[+k.slice(5,7)-1].slice(0,3)+'/'+k.slice(2,4);
+const linkBtn=(href,txt)=>`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(href)}">${txt}</a>`;
+function vFin(){
+  const F=S.fin;
+  if(!F)return '<section class="card"><div class="p16"><h1 class="t">Financeiro</h1></div><div class="empty">Carregando…</div></section>';
+  const mx=Math.max(1,...F.historico.map(h=>h.valor));
+  const cobrar=x=>x.telefone?linkBtn(`https://wa.me/${waNum(x.telefone)}?text=${encodeURIComponent(`Olá! Tudo bem? Passando para lembrar do pagamento de ${x.servico} da LND Produções, no valor de ${brl2(x.valor)}, com vencimento em ${x.venc.split('-').reverse().join('/')}. Qualquer dúvida, estamos por aqui. 🎬`)}`,'Cobrar no WhatsApp'):'';
+  const mesNome=MES[+F.mes.slice(5)-1];
+  return `<section class="card"><div class="p16 row"><div style="flex:1"><h1 class="t">Financeiro</h1><p class="mut">${mesNome} · contratos e vendas online juntos.</p></div><button class="btn red" data-newct>+ Contrato</button></div>
+   <div class="tiles"><div class="tile"><b class="num">${brl2(F.mrr)}</b><span>receita recorrente por mês</span></div><div class="tile"><b class="num">${brl2(F.recebidoMes)}</b><span>recebido no mês</span></div><div class="tile"><b class="num">${brl2(F.aReceber)}</b><span>a receber no mês</span></div><div class="tile"><b class="num" style="${F.atrasado?'color:var(--bad)':''}">${brl2(F.atrasado)}</b><span>em atraso</span></div></div>
+   <div class="p16" style="padding-bottom:4px"><h2>Recebido nos últimos 6 meses</h2></div>
+   <div class="bars">${F.historico.map(h=>`<div class="${h.mes===F.mes?'cur':''}"><span class="num">${h.valor?(Math.round(h.valor/100)/10).toLocaleString('pt-BR')+' mil':'—'}</span><i style="height:${Math.round(h.valor/mx*100)}%"></i>${MESN(h.mes)}</div>`).join('')}</div>
+   <p class="mut p16" style="padding-top:0">${F.contratosAtivos} contratos ativos · ${F.assinaturas} assinaturas no cartão${F.semAssinatura?` · <b style="color:var(--bad)">${F.semAssinatura} contrato(s) sem assinatura do cliente</b>`:''}</p></section>
+  <section class="card"><div class="p16"><h2>A receber em ${mesNome.toLowerCase()}</h2></div>${F.pendentes.map(x=>`<div class="cli"><div class="row"><b style="flex:1">${esc(x.cliente)}</b><span class="role" style="${x.atrasado?'color:var(--bad);border-color:currentColor':''}">${x.atrasado?'atrasado':'em dia'}</span></div><div class="mut">${esc(x.servico)} · <b class="num">${brl2(x.valor)}</b> · vence ${esc(x.venc.split('-').reverse().join('/'))}</div><div class="row"><button class="btn" data-ctpago="${esc(x.id)}">Marcar como recebido</button>${cobrar(x)}</div></div>`).join('')||'<div class="empty">Tudo recebido neste mês. 👏</div>'}</section>
+  ${F.vencendo.length?`<section class="card"><div class="p16"><h2>Contratos vencendo em 30 dias</h2><p class="mut">Hora de conversar sobre renovação.</p></div>${F.vencendo.map(x=>`<div class="typ"><b>${esc(x.cliente)}</b> · ${esc(x.servico)} · termina ${esc(x.fim.split('-').reverse().join('/'))}</div>`).join('')}</section>`:''}
+  <section class="card"><div class="p16"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(c.fim.split('-').reverse().join('/')):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div></div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Cópias de segurança</h2><p class="mut">O sistema guarda uma cópia de todos os dados toda segunda-feira (as 12 mais recentes). Baixe e guarde no seu computador de vez em quando.</p></div><button class="btn" data-bkp>Fazer cópia agora</button></div>${(S.backups||[]).slice(0,6).map(n=>`<div class="typ row"><span style="flex:1">${esc(n.split('_').slice(0,2).join(' · ').replace('h',':'))} · ${esc(n.split('_')[2]==='manual'?'manual':'automática')}</span><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="/api/admin/backups/${encodeURIComponent(n)}" download>Baixar</a></div>`).join('')||'<div class="empty">Nenhuma cópia ainda.</div>'}</section>`;
+}
+function ctDialog(c){
+  const v=c||{tipo:'mensal',status:'ativo',dia:10,assinado:'nao',inicio:key(new Date())};
+  dialog(`<h2>${c?'Editar contrato':'Novo contrato'}</h2><div class="opts" style="padding:0">
+   <label class="f">Cliente do sistema<select name="cid"><option value="">— outro (digite abaixo) —</option>${S.clients.map(x=>`<option value="${esc(x.id)}" ${v.cid===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+   <label class="f">Nome do cliente<input name="cliente" maxlength="100" value="${esc(v.cliente||'')}" placeholder="Se não estiver no sistema"></label>
+   <label class="f">WhatsApp do cliente<input name="telefone" inputmode="tel" maxlength="30" value="${esc(v.telefone||'')}"></label>
+   <label class="f">Serviço *<input name="servico" required maxlength="100" value="${esc(v.servico||'')}" list="svcs"></label>
+   <label class="f">Valor (R$) *<input name="valor" required inputmode="decimal" value="${esc(v.valor!==undefined?String(v.valor).replace('.',','):'')}"></label>
+   <label class="f">Cobrança<select name="tipo"><option value="mensal">Mensal</option><option value="unico" ${v.tipo==='unico'?'selected':''}>Pagamento único</option></select></label>
+   <label class="f">Dia de vencimento<input name="dia" type="number" min="1" max="28" value="${esc(v.dia)}"></label>
+   <label class="f">Início<input name="inicio" type="date" value="${esc(v.inicio||'')}"></label>
+   <label class="f">Fim (opcional)<input name="fim" type="date" value="${esc(v.fim||'')}"></label>
+   <label class="f">Contrato assinado?<select name="assinado"><option value="nao">Ainda não</option><option value="sim" ${v.assinado==='sim'?'selected':''}>Sim</option></select></label>
+   <label class="f">Status<select name="status"><option value="ativo">Ativo</option><option value="encerrado" ${v.status==='encerrado'?'selected':''}>Encerrado</option></select></label></div>
+   <datalist id="svcs"><option>LND Social Media Completo</option><option>LND Videocast para Empresas</option><option>LND Impacto</option><option>LND Presença</option><option>LND Domínio</option><option>Gestão de Tráfego</option><option>Atendimento WhatsApp com IA</option><option>Foto de Produto</option></datalist>
+   <label class="f">Link do contrato assinado (Drive, Clicksign, PDF)<input name="link" type="url" maxlength="400" value="${esc(v.link||'')}" placeholder="https://"></label>
+   <label class="f">Observações<textarea name="obs" maxlength="900">${esc(v.obs||'')}</textarea></label>
+   ${c?'<button type="button" class="link" id="ctDel">Excluir contrato</button>':''}`,
+  async fd=>{const body=Object.fromEntries(['cid','cliente','telefone','servico','valor','tipo','dia','inicio','fim','assinado','status','link','obs'].map(k=>[k,String(fd.get(k)||'').trim()]));
+    if(!body.cid&&!body.cliente)throw new Error('Escolha o cliente ou digite o nome.');
+    await api(c?'contracts/'+c.id:'contracts',{method:c?'PUT':'POST',body});toast('Contrato salvo');S.fin=await api('admin/financeiro')});
+  const f=$('dlg'),sel=f.elements['cid'];sel.onchange=()=>{const cl=S.clients.find(x=>x.id===sel.value);if(cl){if(!f.elements['telefone'].value)f.elements['telefone'].value=cl.info?.telefone||'';if(!f.elements['valor'].value&&cl.info?.valor)f.elements['valor'].value=cl.info.valor}};
+  if(c)$('ctDel').onclick=async()=>{if(S.delArm!==c.id){S.delArm=c.id;$('dErr').textContent='Toque de novo para excluir de vez.';return}await api('contracts/'+c.id,{method:'DELETE'});S.fin=await api('admin/financeiro');closeSheet();render();toast('Contrato excluído')};
+}
+const LST={novo:['Novo','var(--red)'],contatado:['Contatado','var(--warn)'],ativado:['Teste ativado','var(--ok)'],descartado:['Descartado','var(--mut)']};
+function leadsHTML(){
+  const L=S.leads||[];
+  return `<section class="card"><div class="p16"><h2>Pedidos de teste grátis</h2><p class="mut">Vindos da página Publicação Automática. Para ativar: crie o cliente com status "Teste grátis", defina a data final e mande o acesso.</p></div>${L.map(l=>`<div class="cli"><div class="row"><b style="flex:1">${esc(l.nome)}${l.empresa?' · '+esc(l.empresa):''}</b><span class="role" style="color:${LST[l.status][1]};border-color:currentColor">${LST[l.status][0]}</span></div><div class="mut">${esc(l.whatsapp)}${l.email?' · '+esc(l.email):''}${l.redes?' · redes: '+esc(l.redes):''} · ${new Date(l.at).toLocaleDateString('pt-BR')}</div>
+    <div class="row">${linkBtn(`https://wa.me/${waNum(l.whatsapp)}?text=${encodeURIComponent(`Olá, ${l.nome.split(' ')[0]}! Aqui é da LND Produções. Recebemos seu pedido de teste grátis da Publicação Automática. Vamos liberar seu acesso? 🎬`)}`,'Chamar no WhatsApp')}<select data-leadst="${esc(l.id)}" aria-label="Status do pedido">${Object.entries(LST).map(([k,[t]])=>`<option value="${k}" ${l.status===k?'selected':''}>${t}</option>`).join('')}</select></div></div>`).join('')||'<div class="empty">Nenhum pedido de teste ainda.</div>'}</section>`;
+}
 function vPanel(){
   const O=S.ov;
   if(!O)return '<section class="card"><div class="p16"><h1 class="t">Painel do administrador</h1></div><div class="empty">Carregando visão geral…</div></section>';
@@ -720,10 +800,10 @@ function vTypes(){
    <form class="row" data-as="${esc(t.id)}" style="margin-top:10px"><label class="f" style="flex:1">Novo horário<input type="time" required></label><button class="btn" style="align-self:end">Adicionar</button></form></div>`).join('')}
    <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
 }
-const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['aprovacao','Cliente aprova antes de publicar?','sim'],['cota','Vídeos por mês (se o plano for outro)','number'],['verba','Verba mensal máxima de anúncios (R$)','text',0,'Ex.: 1.500 · trava para impulsos e orçamentos'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['obs','Observações','area']];
+const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['aprovacao','Cliente aprova antes de publicar?','sim'],['cota','Vídeos por mês (se o plano for outro)','number'],['verba','Verba mensal máxima de anúncios (R$)','text',0,'Ex.: 1.500 · trava para impulsos e orçamentos'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['testeAte','Teste grátis até (se estiver em teste)','date'],['obs','Observações','area']];
 const PLANOS=['Plano 15','Plano 30','Plano 45','Diária intensiva','Só automação','Outro'];
 const UF=[['funcao','Função','text',0,'Ex.: videomaker, social media'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['obs','Observações','area']];
-const STC={ativo:['Ativo','var(--ok)'],pausado:['Pausado','var(--warn)'],encerrado:['Encerrado','var(--mut)']};
+const STC={ativo:['Ativo','var(--ok)'],teste:['Teste grátis','#7c4dff'],pausado:['Pausado','var(--warn)'],encerrado:['Encerrado','var(--mut)']};
 function fields(F,v){return `<div class="opts" style="padding:0">${F.map(([k,l,t='text',req,ph=''])=>{const val=esc(v[k]||'');const full=t==='area'||k==='endereco'?' style="grid-column:1/-1"':'';
   if(t==='area')return `<label class="f"${full}>${l}<textarea name="${k}" maxlength="600">${val}</textarea></label>`;
   if(t==='sim')return `<label class="f">${l}<select name="${k}"><option value="">Não, publica direto</option><option value="sim" ${v[k]==='sim'?'selected':''}>Sim, envia link de aprovação</option></select></label>`;
@@ -747,8 +827,9 @@ function userDialog(u){
    ${u?'':'<label class="f">PIN inicial (4 a 8 números) *<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label>'}
    ${u&&u.id===S.me.id?'':`<label class="f">Perfil<select name="role">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}" ${(u?.role||'equipe')===k?'selected':''}>${l}</option>`).join('')}</select></label>`}</div>
    ${fields(UF,v)}
-   <div class="f">Clientes que pode ver (administrador vê todos)</div>${clientChecks(u?.clients||[])}`,
-  async fd=>{const body={name:String(fd.get('name')).trim(),info:pick(fd,UF),clients:fd.getAll('c')};if(fd.get('role'))body.role=fd.get('role');
+   <div class="f">Clientes que pode ver (administrador vê todos)</div>${clientChecks(u?.clients||[])}
+   ${u?.has2fa&&u.id!==S.me.id?'<label class="chk" style="padding:0"><input type="checkbox" name="reset2fa"> Desligar a verificação em 2 etapas desta pessoa (perdeu o celular)</label>':''}`,
+  async fd=>{const body={name:String(fd.get('name')).trim(),info:pick(fd,UF),clients:fd.getAll('c')};if(fd.get('role'))body.role=fd.get('role');if(fd.get('reset2fa'))body.reset2fa=true;
     if(u){const j=await api('users/'+u.id,{method:'PUT',body});Object.assign(S.users.find(x=>x.id===u.id),j.user);if(u.id===S.me.id){S.me.name=j.user.name;$('meBtn').textContent=j.user.name}toast('Cadastro atualizado')}
     else{body.pin=fd.get('pin');const j=await api('users',{method:'POST',body});(S.users||(S.users=[])).push(j.user);toast('Acesso criado para '+j.user.name)}
   });
@@ -770,7 +851,7 @@ function vClients(){
   const L=S.clients.filter(c=>(f==='todos'||(c.status||'ativo')===f)&&(!q||(c.name+' '+Object.values(c.info||{}).join(' ')).toLowerCase().includes(q)));
   return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Clientes</h1><button class="btn red" data-newclient>+ Novo cliente</button></div><p class="mut">Cadastro completo de cada cliente: contato, contrato e plano.</p>
    <label class="f">Buscar<input id="q" value="${esc(S.q||'')}" placeholder="Nome, responsável, CNPJ, cidade…"></label>
-   <div class="chips" style="margin-top:10px">${['todos','ativo','pausado','encerrado'].map(k=>`<button class="chip" data-cf="${k}" aria-pressed="${f===k}">${k==='todos'?'Todos':STC[k][0]} ${k==='todos'?S.clients.length:S.clients.filter(c=>(c.status||'ativo')===k).length}</button>`).join('')}</div></div>
+   <div class="chips" style="margin-top:10px">${['todos','ativo','teste','pausado','encerrado'].map(k=>`<button class="chip" data-cf="${k}" aria-pressed="${f===k}">${k==='todos'?'Todos':STC[k][0]} ${k==='todos'?S.clients.length:S.clients.filter(c=>(c.status||'ativo')===k).length}</button>`).join('')}</div></div>
    ${L.map(c=>{const i=c.info||{},st=STC[c.status||'ativo'];return `<div class="cli"><div class="row"><b style="flex:1;font-size:17px">${esc(c.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
      ${i.razao||i.cnpj?`<div class="mut">${esc([i.razao,i.cnpj&&'CNPJ '+i.cnpj].filter(Boolean).join(' · '))}</div>`:''}
      ${contact(i)?`<div class="mut">${contact(i)}</div>`:''}
@@ -785,12 +866,12 @@ function render(){
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(S.me?.role!=='cliente')T.splice(1,0,['agenda','Agenda']);
-  if(admin){T.unshift(['panel','Painel']);T.push(['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','sales','team','clients','agenda','tut'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','fin','sales','team','clients','agenda','tut'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
-  if(!S.cur&&!['panel','sales','team','clients','agenda','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={tut:vTut,panel:vPanel,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','fin','sales','team','clients','agenda','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -810,6 +891,7 @@ function dialog(html,onsub){
 }
 
 /* ---------- eventos ---------- */
+document.addEventListener('change',async e=>{const t=e.target;if(t.dataset?.leadst){try{const j=await api('admin/leads/'+t.dataset.leadst,{method:'PUT',body:{status:t.value}});Object.assign(S.leads.find(x=>x.id===j.lead.id),j.lead);render();toast('Pedido atualizado')}catch(err){toast(err.message)}}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-day]');if(!b||b.closest('#keypad'))return;const ds=b.dataset;
   try{
@@ -830,6 +912,12 @@ document.addEventListener('click',async e=>{
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
   else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
   else if('mptest' in ds){b.disabled=true;b.textContent='Testando…';S.mpTest=await api('admin/mp');render()}
+  else if(b.id==='bell')notifDialog();
+  else if(ds.nt){const n=S.notif.items.find(x=>x.id===ds.nt);closeSheet();if(n?.cid&&S.clients.find(c=>c.id===n.cid)){S.cur=n.cid;$('client').value=n.cid}if(n?.view){S.view=n.view;await refresh()}}
+  else if('newct' in ds)ctDialog(null);
+  else if(ds.ctedit)ctDialog(S.fin.contracts.find(x=>x.id===ds.ctedit));
+  else if(ds.ctpago||ds.ctdesfaz){b.disabled=true;await api(`contracts/${ds.ctpago||ds.ctdesfaz}/pago`,{method:'POST',body:ds.ctdesfaz?{desfazer:true}:{}});S.fin=await api('admin/financeiro');render();toast(ds.ctdesfaz?'Pagamento desfeito':'Recebimento registrado')}
+  else if('bkp' in ds){b.disabled=true;b.textContent='Copiando…';const j=await api('admin/backups',{method:'POST',body:{}});S.backups=(await api('admin/backups')).backups;render();toast(`Cópia feita: ${j.keys} itens guardados`)}
   else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.ibpost)openPostComments(S.inbox.list.find(x=>x.id===ds.ibpost));
@@ -865,7 +953,7 @@ document.addEventListener('click',async e=>{
   else if(ds.deluser){b.disabled=true;await api('users/'+ds.deluser,{method:'DELETE'});S.users=S.users.filter(u=>u.id!==ds.deluser);render();toast('Acesso removido')}
   else if(ds.reset){const u=S.users.find(x=>x.id===ds.reset);dialog(`<h2>Novo PIN para ${esc(u.name)}</h2><label class="f">PIN (4 a 8 números)<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label><p class="mut">A pessoa precisará entrar de novo com o PIN novo.</p>`,async fd=>{await api('users/'+u.id,{method:'PUT',body:{pin:fd.get('pin')}});toast('PIN alterado')})}
   else if(b.id==='newClient'){S.view='clients';render();clientDialog(null)}
-  else if(b.id==='meBtn'){dialog(`<h2>${esc(S.me.name)}</h2><p class="mut">${ROLE[S.me.role]}</p><label class="f">PIN atual<input name="cur" type="password" inputmode="numeric" maxlength="8"></label><label class="f">Novo PIN (4 a 8 números)<input name="next" type="password" inputmode="numeric" maxlength="8"></label><button type="button" class="btn" id="logout">Sair do sistema</button>`,async fd=>{await api('pin',{method:'POST',body:{current:fd.get('cur'),next:fd.get('next')}});toast('PIN alterado')});$('logout').onclick=async()=>{await api('logout',{method:'POST'});S.me=null;showAuth('Você saiu do sistema.')}}
+  else if(b.id==='meBtn'){dialog(`<h2>${esc(S.me.name)}</h2><p class="mut">${ROLE[S.me.role]}</p><label class="f">PIN atual<input name="cur" type="password" inputmode="numeric" maxlength="8"></label><label class="f">Novo PIN (4 a 8 números)<input name="next" type="password" inputmode="numeric" maxlength="8"></label><div class="f">Verificação em 2 etapas: <b>${S.me.has2fa?'ligada':'desligada'}</b></div><p class="mut">${S.me.has2fa?'Ao entrar, o sistema pede o código do app autenticador além do PIN.':'Recomendado para administradores: além do PIN, o sistema pede um código do app Google Authenticator (ou similar).'}</p><button type="button" class="btn" id="tfa">${S.me.has2fa?'Desligar verificação em 2 etapas':'Ligar verificação em 2 etapas'}</button><button type="button" class="btn" id="logout">Sair do sistema</button>`,async fd=>{if(!fd.get('next'))return;await api('pin',{method:'POST',body:{current:fd.get('cur'),next:fd.get('next')}});toast('PIN alterado')});$('tfa').onclick=()=>tfaDialog();$('logout').onclick=async()=>{await api('logout',{method:'POST'});S.me=null;showAuth('Você saiu do sistema.')}}
   }catch(err){toast(err.message,7000);b.disabled=false}
 });
 document.addEventListener('submit',async e=>{
@@ -885,7 +973,7 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','fin','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
 setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)api(`clients/${S.cur}/posts?month=all`).then(j=>{S.posts=j.posts;S.now=j.now;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{})},90000);

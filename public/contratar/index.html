@@ -42,6 +42,8 @@ h1 em{font-style:normal;color:var(--vermelho)}
 .mode input{height:20px;width:20px;margin:2px 0 0;accent-color:var(--vermelho)}
 .mode small{display:block;color:var(--mut);font-weight:500}
 .mode:has(input:checked){border-color:var(--vermelho)}
+.ace{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:start;font-weight:500;color:var(--mut);font-size:14px;margin:4px 0 14px}.ace input{height:20px;width:20px;margin:2px 0 0;accent-color:var(--vermelho)}
+.foot{border-top:1px solid var(--line);padding:24px;text-align:center;color:var(--mut);font-size:14px}
 .note{margin-top:28px;color:var(--mut);font-size:14px;max-width:52em}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
 .sheet.open{display:flex}
@@ -70,6 +72,7 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
   </section>
   <section id="done" class="done" hidden></section>
 </main>
+<footer class="foot"><a href="/termos/">Termos de Uso</a> · <a href="/privacidade/">Política de Privacidade</a></footer>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="fTitle">
   <form class="card" id="form" novalidate>
     <button type="button" class="x" id="close" aria-label="Fechar">×</button>
@@ -83,6 +86,7 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
     <label>Empresa<input name="company" autocomplete="organization" maxlength="100"></label>
     <label>WhatsApp com DDD<input name="whatsapp" required inputmode="tel" autocomplete="tel" placeholder="(21) 99999-0000" maxlength="20"></label>
     <label>E-mail<input name="email" type="email" required autocomplete="email" maxlength="120"></label>
+    <label class="ace"><input type="checkbox" name="aceite" required> <span>Li e aceito os <a href="/termos/" target="_blank">Termos de Uso</a> e a <a href="/privacidade/" target="_blank">Política de Privacidade</a>.</span></label>
     <button class="btn" id="go">Ir para o pagamento</button>
     <p class="err" id="err" role="alert"></p>
     <p class="small">Você será levado ao Mercado Pago para concluir o pagamento. O recibo chega no WhatsApp informado.</p>
@@ -116,6 +120,7 @@ $('form').addEventListener('submit',async e=>{
   if(body.name.length<3){$('err').textContent='Informe seu nome.';return}
   if(body.whatsapp.replace(/\D/g,'').length<10){$('err').textContent='Informe o WhatsApp com DDD.';return}
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)){$('err').textContent='Informe um e-mail válido.';return}
+  body.aceite=E['aceite'].checked;if(!body.aceite){$('err').textContent='Marque que aceita os Termos de Uso e a Política de Privacidade.';return}
   go.disabled=true;go.textContent='Abrindo pagamento…';$('err').textContent='';
   try{const r=await fetch('/api/checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro');location.href=j.url}
   catch(err){$('err').textContent=err.message;go.disabled=false;go.textContent='Ir para o pagamento'}
