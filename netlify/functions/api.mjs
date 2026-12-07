@@ -1091,7 +1091,7 @@ async function route(req, parts) {
   if (a === "admin" && b === "ia" && m === "GET") {
     needAdmin(me);
     const last = await getJ("ai-last-error", null);
-    try { const t = await claude([{ type: "text", text: "Responda só: ok" }], 10, AI_MODELS()[0], 9000); return json({ ok: true, model: AI_MODELS()[0], reply: t.slice(0, 20), last }); }
+    try { const t = await claude([{ type: "text", text: "Responda só: ok" }], 10, AI_MODELS()[0], 9000); if (last) { try { await setJ("ai-last-error", null); } catch {} } return json({ ok: true, model: AI_MODELS()[0], reply: t.slice(0, 20), last: null }); }
     catch (err) { return json({ ok: false, model: AI_MODELS()[0], error: err.message, last }); }
   }
 
