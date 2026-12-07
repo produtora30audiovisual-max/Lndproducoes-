@@ -302,7 +302,12 @@ async function claude(content, maxTokens, model, ms) {
       throw new HttpError(502, why);
     }
     const text = (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
-    if (!text) throw new HttpError(502, "A IA não devolveu texto.");
+    if (!text) {
+      const sr = j.stop_reason || "";
+      throw new HttpError(502, sr === "refusal" ? "A IA recusou gerar texto para este conteúdo (provavelmente por alguma imagem). Troque os quadros ou escreva a legenda."
+        : sr === "max_tokens" ? "A IA não terminou a resposta a tempo. Tente de novo."
+        : "A IA não devolveu texto" + (sr ? " (" + sr + ")" : "") + ".");
+    }
     return text;
   } catch (err) {
     if (err.name === "AbortError") throw new HttpError(504, "A IA demorou demais para responder.");
@@ -350,10 +355,19 @@ COMO ESCREVER
   content.push({ type: "text", text: prompt });
   const models = AI_MODELS();
   const model = fast ? models[models.length - 1] : models[0];
+  const t0 = Date.now();
   try {
     const text = await claude(content, 700, model, fast ? 8500 : 8800);
     return text.slice(0, 2200);
-  } catch (err) { await logAiError(err.message); throw err; }
+  } catch (err) {
+    // falhou rápido (resposta vazia/recusa/erro de modelo): tenta o outro modelo, só com o texto, se ainda houver tempo
+    const alt = models.find(x => x !== model);
+    const left = 9200 - (Date.now() - t0);
+    if (alt && left > 4000 && !(err.status === 503)) {
+      try { const text = await claude([{ type: "text", text: prompt }], 700, alt, left - 300); return text.slice(0, 2200); } catch {}
+    }
+    await logAiError(err.message); throw err;
+  }
 }
 
 // ---------- resultados (analytics) ----------
