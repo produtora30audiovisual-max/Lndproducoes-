@@ -871,6 +871,8 @@
           <div class="field"><label for="f_empresa">Empresa</label><input type="text" id="f_empresa" name="empresa" placeholder="Nome da empresa" autocomplete="organization"></div>
           <div class="field full"><label for="f_msg">Mensagem</label><textarea id="f_msg" name="mensagem" placeholder="Fale sobre o seu projeto" required></textarea></div>
         </div>
+        <input type="text" name="site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+        <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:.9rem;line-height:1.4"><input type="checkbox" name="aceite" required style="margin-top:3px"><span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>, e concordo que a LND use meus dados para me responder.</span></label>
         <button type="submit" class="btn btn--red form-submit">Enviar</button>
       </form>
     </div>
@@ -951,6 +953,14 @@
   document.getElementById('lndForm').addEventListener('submit', function(e){
     e.preventDefault();
     var v = function(id){ return document.getElementById(id).value.trim(); };
+    var form = e.target;
+    if (form.elements['site'] && form.elements['site'].value) return; /* campo armadilha: robô */
+    if (!form.elements['aceite'].checked) { alert('Marque que aceita os Termos de Uso e a Política de Privacidade.'); return; }
+    /* registra o lead na planilha "Leads LND" (Make) */
+    fetch('https://hook.us2.make.com/gtd3zn7wwd5tl4dkgfaz5gt1uty99fbw', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ nome: v('f_nome'), email: v('f_email'), numero: v('f_numero'), empresa: v('f_empresa'), mensagem: v('f_msg'), aceite: true, tipo: 'Lead', origem: 'Site', data: new Date().toISOString() })
+    }).catch(function(){});
     var texto = 'Novo contato pela landing page:\n\n' +
       'Nome: ' + v('f_nome') + '\n' +
       'E-mail: ' + v('f_email') + '\n' +
