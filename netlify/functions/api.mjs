@@ -641,8 +641,13 @@ const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "cl
 
 // ---------- publicar na Zernio, aprovação e cotas ----------
 async function zPublish(cl, p, now) {
-  const accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
+  let accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
   if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
+  const nMedia = Array.isArray(p.media) ? p.media.length : 1, puladas = [];
+  if (nMedia > 1) { // carrossel: só redes que aceitam várias imagens no mesmo post
+    accs = accs.filter(x => { const ok = ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok) puladas.push(x.platform); return ok; });
+    if (!accs.length) fail(400, "Nenhuma rede conectada aceita carrossel. Conecte Instagram, Facebook, Threads ou LinkedIn.");
+  }
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
     mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
@@ -652,7 +657,7 @@ async function zPublish(cl, p, now) {
   };
   const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") }, body: JSON.stringify(payload) });
   const zp = j.post || j;
-  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = j.warnings || [];
+  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(puladas.length ? ["Carrossel não vai para: " + [...new Set(puladas)].join(", ") + " (essas redes não aceitam carrossel de fotos)."] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
   applyZ(p, zp);
   return p;
