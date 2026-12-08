@@ -226,7 +226,7 @@ const STATUS = { draft: "agendada", pending_approval: "agendada", scheduled: "ag
 function applyZ(p, zp) {
   if (!zp) return;
   p.status = STATUS[zp.status] || p.status;
-  if (Array.isArray(zp.platforms)) p.platforms = zp.platforms.map(x => ({ platform: x.platform, accountId: x.accountId?._id || x.accountId, status: x.status, error: x.error || x.errorMessage ? ptZ(String(x.error || x.errorMessage), 400) : null, url: x.platformPostUrl || null }));
+  if (Array.isArray(zp.platforms)) p.platforms = zp.platforms.map(x => ({ platform: x.platform, accountId: x.accountId?._id || x.accountId, status: x.status, error: x.error || x.errorMessage ? ptZ(String(x.error || x.errorMessage), 400) : null, url: x.platformPostUrl || null, pid: x.platformPostId || null }));
   if (zp.publishedAt) p.pubAt = zp.publishedAt;
 }
 
@@ -1435,6 +1435,13 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         }
         const ondeTxt = locs.length ? locs.map(l => String(l.name || l.id).slice(0, 40)).join(", ") : "Brasil";
         if (!payload.adAccountId) fail(400, "Escolha a conta de anúncio.");
+        if (con.kind === "meta") {
+          // conexões da Meta por login empresarial não aceitam o id da Zernio: manda o id do post na rede
+          let plats = p.platforms || [];
+          if (!plats.some(x => x.pid)) { try { const zj = await z("/posts/" + p.zernioPostId); applyZ(p, zj.post || zj); plats = p.platforms || []; } catch { /* segue com o que tem */ } }
+          const pick = plats.find(x => x.platform === "instagram" && x.pid) || plats.find(x => x.platform === "facebook" && x.pid);
+          if (pick) { delete payload.postId; payload.platformPostId = String(pick.pid); }
+        }
         const j = await z("/ads/boost", { method: "POST", headers: { "Idempotency-Key": "boost-" + p.id + "-" + amount + "-" + dur + "-" + body.nonce }, body: JSON.stringify(payload) });
         await adsLog(cl, me, "impulsionar", { postId: p.id, amount, days: dur, goal, onde: ondeTxt, platform: con.kind, adId: j.ad?.platformAdId || j.ad?._id || null });
         p.boosts = (p.boosts || []).concat({ at: Date.now(), amount, days: dur, by: me.name, platform: con.kind, onde: ondeTxt });
