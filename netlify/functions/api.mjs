@@ -1441,6 +1441,8 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         }
         const ondeTxt = locs.length ? locs.map(l => String(l.name || l.id).slice(0, 40)).join(", ") : "Brasil";
         if (!payload.adAccountId) fail(400, "Escolha a conta de anúncio.");
+        const avisos = [];
+        if (con.kind === "meta" && payload.goal === "traffic") { payload.goal = "engagement"; avisos.push("Post do Instagram não tem link, então a Meta não aceita \"Visitas ao site\". Usei Engajamento."); }
         if (con.kind === "meta") {
           // conexões da Meta por login empresarial não aceitam o id da Zernio: manda o id do post na rede
           let plats = p.platforms || [];
@@ -1452,7 +1454,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         await adsLog(cl, me, "impulsionar", { postId: p.id, amount, days: dur, goal, onde: ondeTxt, platform: con.kind, adId: j.ad?.platformAdId || j.ad?._id || null });
         p.boosts = (p.boosts || []).concat({ at: Date.now(), amount, days: dur, by: me.name, platform: con.kind, onde: ondeTxt });
         await setJ("posts/" + cl.id, posts);
-        return json({ ok: true, message: j.message || "Impulsionamento criado.", warnings: j.warnings || [] });
+        return json({ ok: true, message: j.message || "Impulsionamento criado.", warnings: avisos.concat(j.warnings || []) });
       }
       if (d === "log" && m === "GET") return json({ log: (await getJ("ads-log/" + cl.id, [])).slice(-50).reverse() });
     }
