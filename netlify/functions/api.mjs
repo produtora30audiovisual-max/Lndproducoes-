@@ -298,7 +298,8 @@ async function claude(content, maxTokens, model, ms) {
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] }),
     });
-    const j = await r.json().catch(() => ({}));
+    const raw = await r.text();
+    let j; try { j = JSON.parse(raw); } catch { j = {}; }
     if (!r.ok) {
       const msg = j.error?.message || "erro " + r.status;
       const why = /credit|balance|billing/i.test(msg) ? "A conta da IA (Anthropic) está sem créditos. Adicione créditos em console.anthropic.com → Billing."
@@ -1328,13 +1329,23 @@ Crie um CARROSSEL de Instagram com exatamente ${n} lâminas sobre: "${tema}".
 - Sem hashtags nem emojis nas lâminas.
 Depois escreva a LEGENDA do post (até 1200 caracteres): gancho na 1ª linha, frases curtas, emojis pontuais, chamada para ação e até 3 hashtags no fim.
 Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda":"..."}`;
-      let out = null, last = null;
-      for (const model of AI_MODELS()) { try { out = await claude([{ type: "text", text: prompt }], 1600, model, 8800); break; } catch (err) { last = err; } }
-      if (!out) { await logAiError(last?.message || "erro"); throw last; }
-      let j; try { j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)); } catch { fail(502, "A IA devolveu um texto fora do formato. Tente de novo."); }
+      if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+      const jobId = crypto.randomUUID();
+      await setJ("iajob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, kind: "carrossel", prompt, models: AI_MODELS(), maxTokens: 2000 });
+      const base = env("URL") || new URL(req.url).origin;
+      const r0 = await fetch(base + "/.netlify/functions/ia-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("ia-" + jobId) }, body: JSON.stringify({ jobId }) });
+      if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar a IA agora. Tente de novo.");
+      return json({ queued: true, jobId });
+    }
+    if (c === "carousel" && d && m === "GET") {
+      const job = await getJ("iajob/" + d, null);
+      if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
+      if (job.status === "pendente" || job.status === "rodando") return json({ status: Date.now() - job.at > 5 * 60e3 ? "erro" : "aguardando", error: "A IA não respondeu. Tente de novo." });
+      if (job.status === "erro") { await logAiError("Carrossel: " + job.error); return json({ status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }); }
+      let j; try { const out = job.text || ""; j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)); } catch { return json({ status: "erro", error: "A IA devolveu um texto fora do formato. Tente de novo." }); }
       const slides = (Array.isArray(j.slides) ? j.slides : []).slice(0, 10).map(x => ({ titulo: String(x.titulo || "").slice(0, 90), texto: String(x.texto || "").slice(0, 240) })).filter(x => x.titulo || x.texto);
-      if (slides.length < 2) fail(502, "A IA não montou as lâminas. Tente de novo.");
-      return json({ slides, legenda: String(j.legenda || "").slice(0, 2200) });
+      if (slides.length < 2) return json({ status: "erro", error: "A IA não montou as lâminas. Tente de novo." });
+      return json({ status: "ok", slides, legenda: String(j.legenda || "").slice(0, 2200) });
     }
     if (c === "autoreply") {
       if (m === "GET") {

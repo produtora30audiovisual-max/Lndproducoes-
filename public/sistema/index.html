@@ -485,7 +485,9 @@ async function openCarousel(){
       st.busy=false;b.disabled=false;b.textContent='Agendar carrossel'};
   };
   $('crGen').onclick=async()=>{const b=$('crGen');b.disabled=true;b.textContent='A IA está escrevendo as lâminas…';$('crE').textContent='';
-    try{const j=await api(`clients/${S.cur}/carousel`,{method:'POST',body:{tema:$('crTema').value,slides:$('crN').value}});st.slides=j.slides;st.legenda=j.legenda;editor();b.textContent='Gerar de novo'}
+    try{let j=await api(`clients/${S.cur}/carousel`,{method:'POST',body:{tema:$('crTema').value,slides:$('crN').value}});
+      if(j.queued){const t0=Date.now(),id=j.jobId;while(true){await new Promise(ok=>setTimeout(ok,2500));b.textContent='A IA está escrevendo as lâminas… '+Math.round((Date.now()-t0)/1000)+'s';j=await api(`clients/${S.cur}/carousel/${id}`);if(j.status==='ok')break;if(j.status==='erro')throw new Error(j.error);if(Date.now()-t0>150000)throw new Error('A IA demorou demais. Tente de novo.')}}
+      st.slides=j.slides;st.legenda=j.legenda;editor();b.textContent='Gerar de novo'}
     catch(e){$('crE').textContent=e.message;b.textContent='Gerar lâminas e legenda'}b.disabled=false};
 }
 
