@@ -746,6 +746,71 @@ async function monthlyReportStep() {
 }
 
 // ---------- rotas ----------
+/* ---------- respostas automáticas de comentários (opcional, por cliente) ---------- */
+async function autoReplyStep(st) {
+  const t0 = Date.now(), ci = Math.max(0, parseInt(st?.ci, 10) || 0), pi = Math.max(0, parseInt(st?.pi, 10) || 0);
+  const clients = (await getJ("clients", [])).filter(c => c.autoReply?.on && c.zernioProfileId && ["ativo", "teste"].includes(c.status || "ativo"));
+  if (ci >= clients.length) return { done: true };
+  const cl = clients[ci], key = "autoreply/" + cl.id;
+  const stt = await getJ(key, { done: {}, log: [], day: null });
+  const hoje = spNow().date;
+  if (!stt.day || stt.day.d !== hoje) stt.day = { d: hoje, n: 0 };
+  const LIMITE_DIA = 60;
+  if (stt.day.n >= LIMITE_DIA) return { ci: ci + 1, pi: 0 };
+  let posts = [];
+  try { const j = await z(`/inbox/comments?profileId=${encodeURIComponent(cl.zernioProfileId)}&limit=15&view=summary`); posts = (j.data || []).filter(x => (x.commentCount || 0) > 0 && !x.isAd && Date.now() - new Date(x.createdTime || 0) < 21 * 864e5); }
+  catch { return { ci: ci + 1, pi: 0 }; }
+  const post = posts[pi];
+  if (!post) return { ci: ci + 1, pi: 0 };
+  let comments = [];
+  try { comments = (await z(`/inbox/comments/${encodeURIComponent(post.id)}?accountId=${encodeURIComponent(post.accountId)}&limit=50`)).comments || []; }
+  catch { return { ci, pi: pi + 1 }; }
+  const cand = comments.filter(x => x && x.id && !stt.done[x.id] && !x.from?.isOwner && !x.isHidden && x.canReply !== false
+    && String(x.message || "").trim() && Date.now() - new Date(x.createdTime || 0) < 72 * 3600e3
+    && !(x.replies || []).some(r => r.from?.isOwner)).slice(0, 6);
+  if (!cand.length) return { ci, pi: pi + 1 };
+  const i = cl.info || {};
+  const prompt = `Você cuida das respostas automáticas de comentários da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}.
+Tom de voz: ${i.tom || "extrovertido, próximo e profissional"}.
+${i.telefone ? "WhatsApp: " + i.telefone + "\n" : ""}${i.site ? "Site: " + i.site + "\n" : ""}${i.evitar ? "Evite: " + i.evitar + "\n" : ""}
+Post: "${String(post.content || "").slice(0, 500)}"
+
+REGRAS
+- RESPONDA só comentários simples: elogios, emojis, "amei", marcações de amigos, "quero", cumprimentos, e perguntas de preço/valor/orçamento/como contratar/onde fica.
+- Em preço, valor, orçamento ou contato: NUNCA diga valores nem prometa nada; convide para o direct${i.telefone ? " ou para o WhatsApp " + i.telefone : ""}.
+- PULE (acao "pular"): reclamação, crítica, insatisfação, dúvida técnica ou específica, saúde, dinheiro devido, assunto sensível, ofensa, spam, golpe, ironia, ou qualquer coisa em que você não tenha certeza.
+- Resposta curta (até 200 caracteres), humana, no tom da marca, no máximo 1 emoji, sem hashtags, sem repetir a mesma frase em comentários diferentes. Use o primeiro nome só se for natural.
+
+COMENTÁRIOS (JSON):
+${JSON.stringify(cand.map(x => ({ id: x.id, autor: x.from?.name || x.from?.username || "", texto: String(x.message).slice(0, 400) })))}
+
+Devolva APENAS um JSON array, sem texto fora dele: [{"id":"...","acao":"responder" ou "pular","resposta":"...","motivo":"poucas palavras"}]`;
+  let plan = [];
+  try {
+    const out = await claude([{ type: "text", text: prompt }], 900, AI_MODELS().at(-1), 6500);
+    const a0 = out.indexOf("["), a1 = out.lastIndexOf("]");
+    plan = JSON.parse(out.slice(a0, a1 + 1));
+  } catch (err) { await logAiError("Resposta automática: " + String(err.message || err).slice(0, 200)); return { ci, pi: pi + 1 }; }
+  for (const it of Array.isArray(plan) ? plan : []) {
+    const c = cand.find(x => String(x.id) === String(it?.id));
+    if (!c || stt.done[c.id]) continue;
+    if (Date.now() - t0 > 8500) break; // termina na próxima rodada
+    const base = { at: Date.now(), post: String(post.content || "").slice(0, 80), rede: post.platform, autor: c.from?.name || c.from?.username || "", texto: String(c.message).slice(0, 200) };
+    const resp = String(it.resposta || "").trim().replace(/^["“]|["”]$/g, "").slice(0, 300);
+    if (it.acao === "responder" && resp && stt.day.n < LIMITE_DIA) {
+      try {
+        await z(`/inbox/comments/${encodeURIComponent(post.id)}`, { method: "POST", headers: { "Idempotency-Key": "ar-" + c.id }, body: JSON.stringify({ accountId: post.accountId, message: resp, commentId: String(c.id) }) });
+        stt.done[c.id] = Date.now(); stt.day.n++; stt.log.push({ ...base, acao: "respondido", resposta: resp });
+      } catch (err) { stt.log.push({ ...base, acao: "erro", motivo: String(err.message || err).slice(0, 160) }); stt.done[c.id] = Date.now(); }
+    } else { stt.done[c.id] = Date.now(); stt.log.push({ ...base, acao: "para você", motivo: String(it.motivo || "precisa de revisão").slice(0, 120) }); }
+  }
+  const lim = Date.now() - 30 * 864e5;
+  for (const k of Object.keys(stt.done)) if (stt.done[k] < lim) delete stt.done[k];
+  stt.log = stt.log.slice(-150);
+  await setJ(key, stt);
+  return { ci, pi: pi + 1 };
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -933,6 +998,10 @@ async function route(req, parts) {
     return json({ checked, charges });
   }
 
+  if (a === "internal" && b === "autoreply" && m === "POST") {
+    if (!(await cronOk(req, "cron-autoreply"))) fail(403, "Proibido.");
+    return json(await autoReplyStep(body));
+  }
   if (a === "internal" && b === "backup" && m === "POST") {
     if (!(await cronOk(req, "cron-backup"))) fail(403, "Proibido.");
     return json(await makeBackup("auto"));
@@ -1238,6 +1307,19 @@ async function route(req, parts) {
       return json({ uploadUrl: j.uploadUrl, publicUrl: j.publicUrl });
     }
 
+    if (c === "autoreply") {
+      if (m === "GET") {
+        const stt = await getJ("autoreply/" + cl.id, { log: [] });
+        return json({ on: !!cl.autoReply?.on, hoje: stt.day?.d === spNow().date ? stt.day.n : 0, log: (stt.log || []).slice(-40).reverse() });
+      }
+      if (m === "PUT") {
+        if (!canSpend(me)) fail(403, "Só a equipe LND pode ligar ou desligar as respostas automáticas.");
+        const clients = await getJ("clients", []), x = clients.find(k => k.id === cl.id);
+        x.autoReply = { on: body.on === true, by: me.name, at: Date.now() };
+        await setJ("clients", clients);
+        return json({ on: x.autoReply.on });
+      }
+    }
     if (c === "inbox") {
       const q = new URL(req.url).searchParams, P5 = parts[5], P6 = parts[6];
       const accIds = async () => new Set((await activeAccounts(cl)).map(x => x.id));

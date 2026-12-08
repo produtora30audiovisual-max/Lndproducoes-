@@ -323,7 +323,7 @@ async function refresh(){
   try{
     if(['cal','hist'].includes(S.view)){const j=await api(`clients/${S.cur}/posts?month=all`);S.posts=j.posts;S.now=j.now;S.quota=j.quota}
     if(S.view==='board'){S.board=null;render();S.board=(await api(`clients/${S.cur}/board`)).cards}
-    if(S.view==='inbox'){const t=S.inbox?.tab||'comentarios';S.inbox={tab:t,list:null,err:null};render();try{S.inbox.list=t==='comentarios'?(await api(`clients/${S.cur}/inbox/comments`)).posts:(await api(`clients/${S.cur}/inbox/conversations`)).conversations}catch(e){S.inbox.err=e.message}}
+    if(S.view==='inbox'){const t=S.inbox?.tab||'comentarios';S.inbox={tab:t,list:null,err:null};render();api(`clients/${S.cur}/autoreply`).then(j=>{S.autoR=j;if(S.view==='inbox')render()}).catch(()=>{});try{S.inbox.list=t==='comentarios'?(await api(`clients/${S.cur}/inbox/comments`)).posts:(await api(`clients/${S.cur}/inbox/conversations`)).conversations}catch(e){S.inbox.err=e.message}}
     if(S.view==='portal'){S.portal=null;render();S.portal=await api(`clients/${S.cur}/portal`)}
     if(S.view==='res'){S.res=null;render();try{S.res=await api(`clients/${S.cur}/results?days=${S.days}`)}catch(e){S.res={error:e.message}}}
     if(S.view==='ads'){S.ads=null;S.adsAcc=null;render();try{const [a,c]=await Promise.all([api(`clients/${S.cur}/ads/accounts`),api(`clients/${S.cur}/ads/campaigns?days=${S.days}`)]);S.adsAcc=a;S.ads=c}catch(e){S.ads={error:e.message}}}
@@ -636,12 +636,15 @@ function vInbox(){
   const I=S.inbox||{tab:'comentarios'},c=client();
   const tabs=`<div class="ib-tabs"><button class="btn ${I.tab==='comentarios'?'red':''}" data-ibtab="comentarios">Comentários</button><button class="btn ${I.tab==='mensagens'?'red':''}" data-ibtab="mensagens">Mensagens (direct)</button></div>`;
   const head=`<div class="p16"><h1 class="t">Caixa de entrada</h1><p class="mut">Comentários e mensagens de todas as redes de ${esc(c.name)} num lugar só. Toque para abrir, responder ou pedir uma sugestão à IA.</p></div>`;
-  if(I.err)return `<section class="card">${head}${tabs}<div class="warnbox" style="margin:0 16px 16px">${esc(I.err)}</div></section>`;
-  if(!I.list)return `<section class="card">${head}${tabs}<div class="empty">Carregando…</div></section>`;
+  const A=S.autoR,team=S.me.role==='admin'||S.me.role==='equipe';
+  const auto=A?`<div class="p16" style="border-top:1px solid var(--line,#e5e5e5)"><div class="row" style="justify-content:space-between;align-items:center"><div><b>Resposta automática com IA</b> <span class="mut">${A.on?'· ligada':'· desligada'}</span><div class="mut" style="font-size:.85rem">A cada 15 min a IA responde comentários simples (elogios, emojis, "quanto custa?"). Reclamações e dúvidas específicas ficam para você. Máx. 60 por dia.</div></div>${team?`<button class="btn ${A.on?'':'red'}" data-autor="${A.on?'off':'on'}">${A.on?'Desligar':'Ligar'}</button>`:''}</div>
+   ${A.log?.length?`<details style="margin-top:8px"><summary class="mut">Últimas ações da IA (${A.hoje} respostas hoje)</summary>${A.log.slice(0,20).map(l=>`<div class="mut" style="font-size:.85rem;padding:6px 0;border-bottom:1px solid #eee"><b>${l.acao==='respondido'?'✅ Respondido':l.acao==='erro'?'⚠️ Erro':'👀 Para você'}</b> · ${esc(l.autor||'')}: "${esc(l.texto||'')}"${l.resposta?`<br>→ ${esc(l.resposta)}`:''}${l.motivo&&l.acao!=='respondido'?`<br><i>${esc(l.motivo)}</i>`:''} · ${ago(l.at)}</div>`).join('')}</details>`:''}</div>`:'';
+  if(I.err)return `<section class="card">${head}${auto}${tabs}<div class="warnbox" style="margin:0 16px 16px">${esc(I.err)}</div></section>`;
+  if(!I.list)return `<section class="card">${head}${auto}${tabs}<div class="empty">Carregando…</div></section>`;
   const rows=I.tab==='comentarios'
    ?I.list.map(x=>`<button class="ib" data-ibpost="${esc(x.id)}"><div class="ph">${x.picture?`<img src="${esc(x.picture)}" alt="">`:esc((PLN[x.platform]||x.platform||'?')[0])}</div><div><div class="tx">${esc(x.content||'(sem legenda)')}</div><div class="mut">${esc(PLN[x.platform]||x.platform)} · @${esc(x.account||'')} · ${ago(x.at)}${x.isAd?' · anúncio':''}</div></div><span class="nb">${x.comments}</span></button>`).join('')
    :I.list.map(x=>`<button class="ib" data-ibconv="${esc(x.id)}"><div class="ph">${x.picture?`<img src="${esc(x.picture)}" alt="">`:esc((x.name||'?')[0])}</div><div><b>${esc(x.name)}</b><div class="tx mut">${esc(x.last||'')}</div><div class="mut">${esc(PLN[x.platform]||x.platform)} · ${ago(x.at)}</div></div>${x.unread?`<span class="nb">${x.unread}</span>`:'<span></span>'}</button>`).join('');
-  return `<section class="card">${head}${tabs}${rows||`<div class="empty">${I.tab==='comentarios'?'Nenhum post com comentários.':'Nenhuma conversa ainda.'}</div>`}</section>`;
+  return `<section class="card">${head}${auto}${tabs}${rows||`<div class="empty">${I.tab==='comentarios'?'Nenhum post com comentários.':'Nenhuma conversa ainda.'}</div>`}</section>`;
 }
 async function suggestInto(ta,payload){
   const t=ta.value;ta.value='✨ A IA está escrevendo…';ta.disabled=true;
@@ -943,6 +946,7 @@ document.addEventListener('click',async e=>{
   else if('bkp' in ds){b.disabled=true;b.textContent='Copiando…';const j=await api('admin/backups',{method:'POST',body:{}});S.backups=(await api('admin/backups')).backups;render();toast(`Cópia feita: ${j.keys} itens guardados`)}
   else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
+  else if(ds.autor){if(ds.autor==='on'&&!confirm('Ligar a resposta automática? A IA vai responder sozinha comentários simples nas redes deste cliente.'))return;const j=await api(`clients/${S.cur}/autoreply`,{method:'PUT',body:{on:ds.autor==='on'}});S.autoR={...(S.autoR||{}),on:j.on};render();toast(j.on?'Resposta automática ligada. A primeira rodada acontece em até 15 min.':'Resposta automática desligada.')}
   else if(ds.ibpost)openPostComments(S.inbox.list.find(x=>x.id===ds.ibpost));
   else if(ds.ibconv)openConversation(S.inbox.list.find(x=>x.id===ds.ibconv));
   else if(ds.subsync||ds.subcancel){const id=ds.subsync||ds.subcancel;if(ds.subcancel&&!confirmCancel(id))return;b.disabled=true;const j=await api(`admin/sales/${id}/${ds.subsync?'subsync':'subcancel'}`,{method:'POST',body:{}});const i=S.sales.orders.findIndex(o=>o.id===id);S.sales.orders[i]={...S.sales.orders[i],...j.order};render();toast(ds.subsync?'Assinatura atualizada':'Assinatura cancelada. Não haverá novas cobranças.')}
