@@ -195,7 +195,13 @@ async function z(path, opts = {}) {
   const r = await fetch(ZERNIO + path, { ...opts, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...(opts.headers || {}) } });
   const t = await r.text();
   let j; try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t.slice(0, 200) }; }
-  if (!r.ok && r.status !== 207) fail(r.status === 401 ? 503 : 502, ptZ(String(j.error?.message || j.error || j.message || ""), r.status));
+  if (!r.ok && r.status !== 207) {
+    const pe = j.platformError || j.error?.platformError || j.details?.platformError || {};
+    const userMsg = pe.error_user_msg || pe.error_user_title || pe.message;
+    if (userMsg && /budget|orçamento|minimum|mínimo/i.test(String(j.error?.message || j.message || "") + userMsg))
+      fail(400, "A Meta recusou o valor: " + String(userMsg).slice(0, 300) + " Aumente o investimento ou diminua os dias.");
+    fail(r.status === 401 ? 503 : 502, ptZ(String(j.error?.message || j.error || j.message || "") + (userMsg ? " — " + userMsg : ""), r.status));
+  }
   return j;
 }
 // Traduz as mensagens da Zernio para avisos em português
@@ -220,7 +226,7 @@ function ptZ(msg, status) {
   for (const [re, f] of PT) { const m = msg.match(re); if (m) return f(m); }
   if (status === 401) return "A chave da Zernio é inválida. Atualize ZERNIO_API_KEY no Netlify.";
   if (status >= 500) return "A Zernio está instável agora. Tente de novo em alguns minutos.";
-  return "Não foi possível concluir na Zernio" + (msg ? ` (detalhe: ${msg.slice(0, 140)})` : ` (erro ${status})`) + ".";
+  return "Não foi possível concluir na Zernio" + (msg ? ` (detalhe: ${msg.slice(0, 400)})` : ` (erro ${status})`) + ".";
 }
 const STATUS = { draft: "agendada", pending_approval: "agendada", scheduled: "agendada", publishing: "agendada", published: "publicada", partial: "ressalva", failed: "falhou", cancelled: "cancelada" };
 function applyZ(p, zp) {
