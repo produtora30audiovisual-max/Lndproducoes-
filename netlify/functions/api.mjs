@@ -212,6 +212,7 @@ const PT = [
   [/payment method|upgrade|plan limit|subscription|billing|quota/i, () => "Limite do plano da Zernio atingido. Cadastre um cartão ou aumente o plano em zernio.com → Billing."],
   [/invalid api key|unauthori[sz]ed|api key/i, () => "A chave da Zernio é inválida ou foi apagada. Gere uma nova e atualize ZERNIO_API_KEY no Netlify."],
   [/rate limit|too many requests/i, () => "Muitas solicitações seguidas para a Zernio. Aguarde um minuto e tente de novo."],
+  [/cannot be referenced from this connection|not an Instagram media this connection can read/i, () => "Este post foi publicado numa conta que não está ligada à conta de anúncios (ex.: @leovideomaker.lnd). Impulsione um post publicado pela conta da empresa ligada ao Meta Ads (ex.: @lndproducoes.rj)."],
   [/token.*expired|reconnect|re-?authori[sz]e|session expired/i, () => "A conexão com uma das redes expirou. Vá em Contas e conecte essa rede de novo."],
   [/(media|file).*(too large|size)/i, () => "Arquivo grande demais para alguma das redes. Envie um arquivo menor."],
   [/(unsupported|invalid).*(format|media|file|type)/i, () => "Formato de mídia não aceito por alguma das redes. Use JPG, PNG, MP4 ou MOV."],
