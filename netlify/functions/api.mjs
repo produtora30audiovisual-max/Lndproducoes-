@@ -615,7 +615,8 @@ const ADS_SOCIAL = { metaads: "meta", googleads: "google", tiktokads: "tiktok" }
 const ADS_CONNECT = { meta: "facebook", google: "googleads", tiktok: "tiktok" };
 const ADS_PLAT = { meta: "facebook", google: "google", tiktok: "tiktok" }; // nome usado nos endpoints de campanha
 const canSpend = u => u.role === "admin" || u.role === "equipe";
-const verbaOf = cl => { const v = Number(String(cl.info?.verba || "").replace(/\./g, "").replace(",", ".")); return v > 0 ? v : 0; };
+const brMoney = x => { let t = String(x || "").replace(/[^\d.,]/g, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g, ""); const v = Number(t); return v > 0 ? v : 0; };
+const verbaOf = cl => brMoney(cl.info?.verba);
 async function adsConnections(cl) {
   const all = await activeAccounts(cl);
   return all.filter(a => ADS_SOCIAL[a.platform]).map(a => ({ ...a, kind: ADS_SOCIAL[a.platform] }));
@@ -1411,7 +1412,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const amount = Math.round(Number(body.amount) * 100) / 100, dur = Math.max(1, Math.min(30, parseInt(body.days, 10) || 0));
         if (!(amount >= 5)) fail(400, "Valor mínimo de R$ 5.");
         const verba = verbaOf(cl);
-        if (!verba) fail(400, "Defina a verba mensal de anúncios no cadastro do cliente antes de impulsionar.");
+        if (!verba) fail(400, cl.info?.verba ? `Não entendi a verba mensal "${cl.info.verba}". Em Clientes → Editar cadastro, escreva só o número, ex.: 50` : "Defina a verba mensal de anúncios em Clientes → Editar cadastro (campo \"Verba mensal máxima de anúncios\") antes de impulsionar.");
         const spent = await adsSpentThisMonth(cl);
         if (spent + amount > verba) fail(400, `Passa da verba do mês: já foram R$ ${spent.toLocaleString("pt-BR")} em impulsos de R$ ${verba.toLocaleString("pt-BR")}.`);
         const goal = ["engagement", "traffic", "awareness", "video_views", "lead_generation"].includes(body.goal) ? body.goal : "engagement";
