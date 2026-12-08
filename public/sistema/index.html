@@ -475,7 +475,15 @@ function boostDialog(p){
    <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo o investimento, cobrado na conta de anúncios do cliente.</label>`,
   async fd=>{const [accountId,adAccountId]=String(fd.get('acc')).split('|');const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));
     const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
-    (p.boosts||(p.boosts=[])).push({amount});if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount;toast((j.message||'Impulsionamento criado.')+(j.warnings?.length?' Aviso: '+j.warnings[0]:''),8000)});
+    let r=j;
+    if(j.queued){const b=$('dlg').querySelector('.red');const t0=Date.now();
+      while(true){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
+        await new Promise(ok=>setTimeout(ok,3000));
+        r=await api(`clients/${S.cur}/ads/boost/${j.jobId}`);
+        if(r.status==='ok')break;
+        if(r.status==='erro'){b.textContent='Impulsionar';$('dErr').textContent='';throw new Error(r.error)}
+        if(Date.now()-t0>180000){b.textContent='Impulsionar';throw new Error('Ainda processando na Meta. Confira na aba Tráfego daqui a alguns minutos, antes de tentar de novo.')}}}
+    (p.boosts||(p.boosts=[])).push({amount});if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount;toast((r.message||'Impulsionamento criado.')+(r.warnings?.length?' Aviso: '+r.warnings[0]:''),8000)});
   const b=$('dlg').querySelector('.red');b.textContent='Impulsionar';
   S.locSel=[];let tmr=null;
   const drawSel=()=>{$('locSel').innerHTML=S.locSel.map((l,k)=>`<button type="button" class="chip" aria-pressed="true" data-locdel="${k}">${esc(l.name)} ✕</button>`).join('');$('locInfo').textContent=S.locSel.length?'O anúncio aparece só nesses locais'+(S.locSel.some(l=>l.type==='city')?' (cidades com o raio escolhido).':'.'):'Nenhum local escolhido: o anúncio vai para o Brasil todo.'};

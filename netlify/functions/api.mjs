@@ -1451,11 +1451,34 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           const pick = plats.find(x => x.platform === "instagram" && x.pid) || plats.find(x => x.platform === "facebook" && x.pid);
           if (pick) { delete payload.postId; payload.platformPostId = String(pick.pid); }
         }
-        const j = await z("/ads/boost", { method: "POST", headers: { "Idempotency-Key": "boost-" + p.id + "-" + amount + "-" + dur + "-" + body.nonce }, body: JSON.stringify(payload) });
-        await adsLog(cl, me, "impulsionar", { postId: p.id, amount, days: dur, goal, onde: ondeTxt, platform: con.kind, adId: j.ad?.platformAdId || j.ad?._id || null });
-        p.boosts = (p.boosts || []).concat({ at: Date.now(), amount, days: dur, by: me.name, platform: con.kind, onde: ondeTxt });
-        await setJ("posts/" + cl.id, posts);
-        return json({ ok: true, message: j.message || "Impulsionamento criado.", warnings: avisos.concat(j.warnings || []) });
+        if (!env("ZERNIO_API_KEY")) fail(503, "A chave da Zernio ainda não foi configurada no Netlify.");
+        if (p.platforms?.length) await setJ("posts/" + cl.id, posts); // guarda os ids das redes buscados acima
+        const jobId = crypto.randomUUID();
+        await setJ("boostjob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, postId: p.id, by: me.name, byId: me.id,
+          amount, dur, goal: payload.goal, ondeTxt, kind: con.kind, avisos, payload,
+          idem: "boost-" + p.id + "-" + amount + "-" + dur + "-" + String(body.nonce || "").slice(0, 20) });
+        const base = env("URL") || new URL(req.url).origin;
+        const r0 = await fetch(base + "/.netlify/functions/boost-background", { method: "POST",
+          headers: { "Content-Type": "application/json", "x-job-key": await cronKey("boost-" + jobId) }, body: JSON.stringify({ jobId }) });
+        if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar o impulsionamento agora. Tente de novo em instantes.");
+        return json({ ok: true, queued: true, jobId, message: "Enviando para a " + (con.kind === "meta" ? "Meta" : "TikTok") + "…" });
+      }
+      if (d === "boost" && e && m === "GET") {
+        const job = await getJ("boostjob/" + e, null);
+        if (!job || job.clientId !== cl.id) fail(404, "Impulsionamento não encontrado.");
+        if (job.status === "pendente" || job.status === "rodando") {
+          if (Date.now() - job.at > 15 * 60e3) return json({ status: "erro", error: "A Meta não respondeu a tempo. Confira no Gerenciador de Anúncios antes de tentar de novo." });
+          return json({ status: "aguardando" });
+        }
+        if (job.status === "erro") return json({ status: "erro", error: job.httpStatus === 401 ? "A chave da Zernio é inválida." : ptZ(String(job.error || ""), job.httpStatus || 502) });
+        if (!job.recorded) {
+          const posts = await getJ("posts/" + cl.id, []);
+          const p = posts.find(x => x.id === job.postId);
+          await adsLog(cl, { id: job.byId, name: job.by }, "impulsionar", { postId: job.postId, amount: job.amount, days: job.dur, goal: job.goal, onde: job.ondeTxt, platform: job.kind, adId: job.result?.adId || null });
+          if (p) { p.boosts = (p.boosts || []).concat({ at: Date.now(), amount: job.amount, days: job.dur, by: job.by, platform: job.kind, onde: job.ondeTxt }); await setJ("posts/" + cl.id, posts); }
+          job.recorded = true; await setJ("boostjob/" + e, job);
+        }
+        return json({ status: "ok", message: job.result?.message || "Impulsionamento criado.", warnings: (job.avisos || []).concat(job.result?.warnings || []), amount: job.amount });
       }
       if (d === "log" && m === "GET") return json({ log: (await getJ("ads-log/" + cl.id, [])).slice(-50).reverse() });
     }
