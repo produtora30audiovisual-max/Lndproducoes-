@@ -467,12 +467,26 @@ function boostDialog(p){
    <label class="f">Investimento total (R$)<input name="amount" inputmode="decimal" required placeholder="Ex.: 100"></label>
    <label class="f">Duração (dias)<input name="days" type="number" min="1" max="30" value="5" required></label>
    <label class="f">Idade<span class="row"><input name="ageMin" type="number" min="18" max="65" value="18" style="width:80px"> até <input name="ageMax" type="number" min="18" max="65" value="65" style="width:80px"></span></label></div>
-   <p class="mut">Público: Brasil. ${S.adsAcc?.verba?`Verba do mês: ${brl(S.adsAcc.verba)} (já usado em impulsos: ${brl(S.adsAcc.gastoImpulsos)}).`:''}</p>
+   <div class="f" style="display:grid;gap:6px"><b>Onde mostrar</b>
+    <div class="row"><input id="locQ" placeholder="Digite uma cidade ou estado (ex.: Rio de Janeiro)" autocomplete="off" style="flex:1"><label class="f" style="margin:0">Raio (km)<input name="radius" type="number" min="17" max="80" value="17" style="width:80px"></label></div>
+    <div id="locRes" class="mut"></div><div id="locSel" class="chips"></div>
+    <p class="mut" id="locInfo" style="margin:0">Nenhum local escolhido: o anúncio vai para o Brasil todo.</p></div>
+   <p class="mut">${S.adsAcc?.verba?`Verba do mês: ${brl(S.adsAcc.verba)} (já usado em impulsos: ${brl(S.adsAcc.gastoImpulsos)}).`:''}</p>
    <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo o investimento, cobrado na conta de anúncios do cliente.</label>`,
   async fd=>{const [accountId,adAccountId]=String(fd.get('acc')).split('|');const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));
-    const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,goal:fd.get('goal'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
+    const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
     (p.boosts||(p.boosts=[])).push({amount});if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount;toast((j.message||'Impulsionamento criado.')+(j.warnings?.length?' Aviso: '+j.warnings[0]:''),8000)});
   const b=$('dlg').querySelector('.red');b.textContent='Impulsionar';
+  S.locSel=[];let tmr=null;
+  const drawSel=()=>{$('locSel').innerHTML=S.locSel.map((l,k)=>`<button type="button" class="chip" aria-pressed="true" data-locdel="${k}">${esc(l.name)} ✕</button>`).join('');$('locInfo').textContent=S.locSel.length?'O anúncio aparece só nesses locais'+(S.locSel.some(l=>l.type==='city')?' (cidades com o raio escolhido).':'.'):'Nenhum local escolhido: o anúncio vai para o Brasil todo.'};
+  $('locSel').onclick=e=>{const x=e.target.closest('[data-locdel]');if(!x)return;e.stopPropagation();S.locSel.splice(+x.dataset.locdel,1);drawSel()};
+  $('locQ').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+  $('locQ').oninput=()=>{clearTimeout(tmr);const q=$('locQ').value.trim();if(q.length<2){$('locRes').innerHTML='';return}
+    tmr=setTimeout(async()=>{const acc=String($('dlg').querySelector('[name=acc]').value).split('|')[0];$('locRes').textContent='Buscando…';
+      try{const j=await api(`clients/${S.cur}/ads/locations?accountId=${encodeURIComponent(acc)}&q=${encodeURIComponent(q)}`);S.locRes=j.results;
+        $('locRes').innerHTML=j.results.length?j.results.map((r,k)=>`<button type="button" class="chip" data-locadd="${k}">${esc(r.name)}${r.path?' · '+esc(r.path):''} <span class="mut">(${r.type==='city'?'cidade':'estado'})</span></button>`).join(' '):'Nada encontrado.'}
+      catch(err){$('locRes').textContent=err.message}},350)};
+  $('locRes').onclick=e=>{const x=e.target.closest('[data-locadd]');if(!x)return;e.stopPropagation();const r=S.locRes[+x.dataset.locadd];if(r&&!S.locSel.some(l=>l.id===r.id)&&S.locSel.length<10)S.locSel.push(r);$('locQ').value='';$('locRes').innerHTML='';drawSel()};
 }
 function campDialog(act,cp){
   if(act==='budget'){

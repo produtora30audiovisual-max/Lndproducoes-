@@ -1331,6 +1331,16 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const u = new URL(req.url);
       const days = [7, 30, 90].includes(+u.searchParams.get("days")) ? +u.searchParams.get("days") : 30;
       const to = spNow().date, from = addDays(to, -days + 1);
+      if (d === "locations" && m === "GET") {
+        const q = String(u.searchParams.get("q") || "").trim().slice(0, 60), acc = String(u.searchParams.get("accountId") || "");
+        if (q.length < 2 || !acc) return json({ results: [] });
+        const cons = await adsConnections(cl);
+        if (!cons.some(a => a.id === acc)) fail(400, "Conta de anúncios inválida.");
+        const j = await z(`/ads/targeting/search?accountId=${encodeURIComponent(acc)}&q=${encodeURIComponent(q)}&dimension=geo&geoType=all&countryCode=BR&locale=pt_BR&limit=10`);
+        const results = (j.results || []).filter(r => ["city", "region"].includes(r.type)).slice(0, 8)
+          .map(r => ({ id: String(r.id), type: r.type, name: r.name, path: (r.path || []).filter(x => x !== r.name).slice(-2).join(", "), size: r.audienceSize ?? null }));
+        return json({ results });
+      }
       if (d === "accounts" && m === "GET") {
         const cons = await adsConnections(cl);
         const out = await Promise.all(cons.map(async a => {
@@ -1413,10 +1423,20 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           budget: { amount, type: "lifetime" }, schedule: { startDate: start, endDate: end },
           targeting: { ageMin, ageMax, countries: ["BR"] },
         };
+        const locs = (Array.isArray(body.locations) ? body.locations : []).slice(0, 10).filter(l => l && /^[\w-]{1,40}$/.test(String(l.id)) && ["city", "region"].includes(l.type));
+        if (locs.length) {
+          const raio = Math.max(17, Math.min(80, parseInt(body.radius, 10) || 17));
+          const cities = locs.filter(l => l.type === "city").map(l => ({ key: String(l.id), radius: raio, distanceUnit: "kilometer" }));
+          const regions = locs.filter(l => l.type === "region").map(l => ({ key: String(l.id) }));
+          delete payload.targeting.countries; // Meta recusa país junto com cidades/estados dele
+          if (cities.length) payload.targeting.cities = cities;
+          if (regions.length) payload.targeting.regions = regions;
+        }
+        const ondeTxt = locs.length ? locs.map(l => String(l.name || l.id).slice(0, 40)).join(", ") : "Brasil";
         if (!payload.adAccountId) fail(400, "Escolha a conta de anúncio.");
         const j = await z("/ads/boost", { method: "POST", headers: { "Idempotency-Key": "boost-" + p.id + "-" + amount + "-" + dur + "-" + body.nonce }, body: JSON.stringify(payload) });
-        await adsLog(cl, me, "impulsionar", { postId: p.id, amount, days: dur, goal, platform: con.kind, adId: j.ad?.platformAdId || j.ad?._id || null });
-        p.boosts = (p.boosts || []).concat({ at: Date.now(), amount, days: dur, by: me.name, platform: con.kind });
+        await adsLog(cl, me, "impulsionar", { postId: p.id, amount, days: dur, goal, onde: ondeTxt, platform: con.kind, adId: j.ad?.platformAdId || j.ad?._id || null });
+        p.boosts = (p.boosts || []).concat({ at: Date.now(), amount, days: dur, by: me.name, platform: con.kind, onde: ondeTxt });
         await setJ("posts/" + cl.id, posts);
         return json({ ok: true, message: j.message || "Impulsionamento criado.", warnings: j.warnings || [] });
       }
