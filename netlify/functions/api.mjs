@@ -645,7 +645,7 @@ async function zPublish(cl, p, now) {
   if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
-    mediaItems: [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
+    mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
     platforms: accs.map(x => ({ platform: x.platform, accountId: x.id })),
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
@@ -1307,6 +1307,30 @@ async function route(req, parts) {
       return json({ uploadUrl: j.uploadUrl, publicUrl: j.publicUrl });
     }
 
+    if (c === "carousel" && m === "POST") {
+      const i = cl.info || {};
+      const tema = String(body.tema || "").trim().slice(0, 400);
+      if (tema.length < 4) fail(400, "Escreva o tema do carrossel.");
+      const n = Math.max(3, Math.min(10, parseInt(body.slides, 10) || 6));
+      const prompt = `Você é o social media da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", de " + i.cidade : ""}.
+Tom de voz: ${i.tom || "extrovertido, humano e profissional"}.
+${i.estilo ? "Estilo de legenda que a marca gosta:\n" + String(i.estilo).slice(0, 1500) + "\n" : ""}${i.cta ? "Chamada para ação preferida: " + i.cta + "\n" : ""}${i.hashtags ? "Hashtags da marca: " + i.hashtags + "\n" : ""}${i.evitar ? "Evite: " + i.evitar + "\n" : ""}
+Crie um CARROSSEL de Instagram com exatamente ${n} lâminas sobre: "${tema}".
+- Lâmina 1 = capa: gancho forte que faz parar a rolagem (título curto e provocativo).
+- Lâminas do meio = um ponto por lâmina, direto, sem enrolação.
+- Última lâmina = fechamento com chamada para ação.
+- "titulo": no máximo 60 caracteres. "texto": no máximo 170 caracteres (na capa pode ficar vazio ou ser um subtítulo curto).
+- Sem hashtags nem emojis nas lâminas.
+Depois escreva a LEGENDA do post (até 1200 caracteres): gancho na 1ª linha, frases curtas, emojis pontuais, chamada para ação e até 3 hashtags no fim.
+Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda":"..."}`;
+      let out = null, last = null;
+      for (const model of AI_MODELS()) { try { out = await claude([{ type: "text", text: prompt }], 1600, model, 8800); break; } catch (err) { last = err; } }
+      if (!out) { await logAiError(last?.message || "erro"); throw last; }
+      let j; try { j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)); } catch { fail(502, "A IA devolveu um texto fora do formato. Tente de novo."); }
+      const slides = (Array.isArray(j.slides) ? j.slides : []).slice(0, 10).map(x => ({ titulo: String(x.titulo || "").slice(0, 90), texto: String(x.texto || "").slice(0, 240) })).filter(x => x.titulo || x.texto);
+      if (slides.length < 2) fail(502, "A IA não montou as lâminas. Tente de novo.");
+      return json({ slides, legenda: String(j.legenda || "").slice(0, 2200) });
+    }
     if (c === "autoreply") {
       if (m === "GET") {
         const stt = await getJ("autoreply/" + cl.id, { log: [] });
@@ -1595,6 +1619,9 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!d && m === "POST") {
         const type = cl.types.find(t => t.id === body.type) || null;
         if (!type) fail(400, "Tipo de conteúdo inválido.");
+        const media = Array.isArray(body.mediaUrls) ? body.mediaUrls.map(String).filter(u => /^https:\/\//.test(u)).slice(0, 10) : [];
+        if (Array.isArray(body.mediaUrls) && media.length < 2) fail(400, "O carrossel precisa de pelo menos 2 imagens.");
+        if (media.length) body.mediaUrl = media[0];
         if (!/^https:\/\//.test(String(body.mediaUrl || ""))) fail(400, "Mídia não enviada.");
         const slot = body.publishNow ? spNow() : nextSlot(posts, type);
         if (!slot) fail(409, "Sem horário livre nos próximos 180 dias para este tipo.");
@@ -1602,7 +1629,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const caption = String(body.caption || "").trim().slice(0, 2200);
         const captionBy = body.captionBy === "ia" ? "ia" : "manual";
         if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
-        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: body.kind === "video" ? "video" : "image", thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: body.cardId || null };
+        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: body.cardId || null };
         const needApproval = cl.info?.aprovacao === "sim" && !body.publishNow && !body.skipApproval;
         if (needApproval) {
           const token = crypto.randomBytes(18).toString("base64url");

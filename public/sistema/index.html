@@ -410,6 +410,85 @@ async function upload(files){
   render();
 }
 
+
+/* ---------- carrossel com IA ---------- */
+const CAR_MODELOS={escuro:{n:'Escuro',bg:'#0D0B0C',fg:'#FFFFFF',acc:'#FF0000'},claro:{n:'Claro',bg:'#FFFFFF',fg:'#0D0B0C',acc:'#FF0000'},destaque:{n:'Destaque',bg:'#FF0000',fg:'#FFFFFF',acc:'#0D0B0C'}};
+function carWrap(ctx,text,maxW){const out=[];for(const para of String(text||'').split('\n')){let line='';for(const w of para.split(/\s+/).filter(Boolean)){const t=line?line+' '+w:w;if(ctx.measureText(t).width>maxW&&line){out.push(line);line=w}else line=t}out.push(line)}return out.filter((l,i,a)=>l||i<a.length-1)}
+function carFit(ctx,text,maxW,maxH,start,min,weight,lh){let sz=start,lines;for(;sz>=min;sz-=4){ctx.font=`${weight} ${sz}px Archivo, Arial, sans-serif`;lines=carWrap(ctx,text,maxW);if(lines.length*sz*lh<=maxH)break}return {sz,lines}}
+function carDraw(cv,sl,i,n,cfg){
+  const W=1080,H=1350,ctx=cv.getContext('2d');cv.width=W;cv.height=H;const M=96,cap=i===0,end=i===n-1&&n>1;
+  ctx.fillStyle=cfg.bg;ctx.fillRect(0,0,W,H);
+  // marca e contador
+  ctx.fillStyle=cfg.fg;ctx.globalAlpha=.85;ctx.font='700 30px Archivo, Arial, sans-serif';ctx.textBaseline='top';
+  ctx.fillText(String(cfg.marca||'').toUpperCase().split('').join(String.fromCharCode(8202)),M,M);
+  ctx.textAlign='right';ctx.fillText(String(i+1).padStart(2,'0')+' / '+String(n).padStart(2,'0'),W-M,M);ctx.textAlign='left';ctx.globalAlpha=1;
+  // bloco central (barra + título + texto), centralizado na altura
+  const maxW=W-2*M,top=230,bot=H-230,area=bot-top;
+  const T=carFit(ctx,sl.titulo||'',maxW,area*(sl.texto?.length?0.62:0.9),cap?124:92,52,800,1.08);
+  const B=sl.texto?carFit(ctx,sl.texto,maxW,area-T.lines.length*T.sz*1.08-90,cap?48:46,36,500,1.35):{sz:0,lines:[]};
+  const barH=cap?16:12,blockH=barH+44+T.lines.length*T.sz*1.08+(B.lines.length?40+B.lines.length*B.sz*1.35:0);
+  let y=top+Math.max(0,(area-blockH)/2);
+  ctx.fillStyle=cfg.acc;ctx.fillRect(M,y,cap?180:120,barH);y+=barH+44;
+  ctx.fillStyle=cfg.fg;ctx.font=`800 ${T.sz}px Archivo, Arial, sans-serif`;for(const l of T.lines){ctx.fillText(l,M,y);y+=T.sz*1.08}
+  if(B.lines.length){y+=40;ctx.globalAlpha=.9;ctx.font=`500 ${B.sz}px Archivo, Arial, sans-serif`;for(const l of B.lines){ctx.fillText(l,M,y);y+=B.sz*1.35}ctx.globalAlpha=1}
+  // rodapé
+  ctx.font='700 34px Archivo, Arial, sans-serif';ctx.fillStyle=cfg.fg;ctx.globalAlpha=.85;ctx.fillText(cfg.handle?('@'+String(cfg.handle).replace(/^@/,'')):'',M,H-M-34);ctx.globalAlpha=1;
+  if(!end){ctx.textAlign='right';ctx.fillStyle=cfg.acc;ctx.fillText(cap?'ARRASTA  →':'→',W-M,H-M-34);ctx.textAlign='left'}
+}
+async function openCarousel(){
+  const T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários.');return}
+  const c=client(),ig=String(c.info?.instagram||'').replace(/^https?:\/\/(www\.)?instagram\.com\//,'').replace(/[\/?].*$/,'');
+  const st={slides:[],legenda:'',cfg:{...CAR_MODELOS.escuro,marca:c.name,handle:ig},busy:false};
+  S.openDay=null;
+  $('panel').innerHTML=`<div class="phead"><div><h2>Carrossel com IA</h2><div class="mut">${esc(c.name)}</div></div><button class="sq" id="crX" aria-label="Fechar">✕</button></div>
+  <div class="p16" style="display:grid;gap:12px">
+   <label class="f">Tema do carrossel<textarea id="crTema" maxlength="400" style="height:80px" placeholder="Ex.: 5 erros que fazem o vídeo da sua empresa flopar"></textarea></label>
+   <div class="row" style="flex-wrap:wrap;gap:10px"><label class="f">Lâminas<input id="crN" type="number" min="3" max="10" value="6" style="width:80px"></label>
+    <label class="f">Modelo<select id="crMod">${Object.entries(CAR_MODELOS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('')}</select></label>
+    <label class="f">Fundo<input id="crBg" type="color" value="#0D0B0C"></label><label class="f">Texto<input id="crFg" type="color" value="#FFFFFF"></label><label class="f">Destaque<input id="crAc" type="color" value="#FF0000"></label></div>
+   <div class="row" style="flex-wrap:wrap;gap:10px"><label class="f" style="flex:1">Marca no topo<input id="crMarca" maxlength="40" value="${esc(c.name)}"></label><label class="f" style="flex:1">@ no rodapé<input id="crHandle" maxlength="40" value="${esc(ig)}"></label></div>
+   <button class="btn red" id="crGen">Gerar lâminas e legenda</button><div class="aerr" id="crE"></div>
+   <div id="crEd"></div></div>`;
+  $('sheet').classList.add('open');
+  try{await document.fonts.load('800 80px Archivo');await document.fonts.load('500 40px Archivo')}catch{}
+  const cfg=()=>{st.cfg={bg:$('crBg').value,fg:$('crFg').value,acc:$('crAc').value,marca:$('crMarca').value,handle:$('crHandle').value};return st.cfg};
+  const redraw=()=>{if(!st.slides.length)return;cfg();$('crEd').querySelectorAll('canvas').forEach((cv,k)=>carDraw(cv,st.slides[k],k,st.slides.length,st.cfg))};
+  $('crMod').onchange=()=>{const m=CAR_MODELOS[$('crMod').value];$('crBg').value=m.bg;$('crFg').value=m.fg;$('crAc').value=m.acc;redraw()};
+  ['crBg','crFg','crAc','crMarca','crHandle'].forEach(id=>$(id).oninput=redraw);
+  $('crX').onclick=()=>{$('sheet').classList.remove('open');render()};
+  const editor=()=>{
+    $('crEd').innerHTML=`<div class="mut" style="margin:6px 0">Prévia (edite os textos à vontade, a arte atualiza na hora):</div>
+     <div style="display:flex;gap:12px;overflow-x:auto;padding-bottom:8px">${st.slides.map((x,k)=>`<div style="flex:0 0 220px;display:grid;gap:6px"><canvas style="width:220px;height:275px;border-radius:8px;border:1px solid #ddd"></canvas>
+      <input data-crt="${k}" maxlength="90" value="${esc(x.titulo)}" placeholder="Título"><textarea data-crx="${k}" maxlength="240" style="height:90px" placeholder="Texto">${esc(x.texto)}</textarea></div>`).join('')}</div>
+     <label class="f">Legenda<textarea id="crLeg" maxlength="2200" style="height:200px">${esc(st.legenda)}</textarea></label>
+     <label class="f">Classificar como<select id="crType">${T.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
+     <label class="chk"><input type="checkbox" id="crNow"> Publicar agora, sem esperar o horário</label>
+     <div class="row"><button class="btn red" id="crGo">Agendar carrossel</button><button class="btn" id="crDl">Baixar imagens</button></div>`;
+    $('crEd').querySelectorAll('[data-crt]').forEach(el=>el.oninput=()=>{st.slides[+el.dataset.crt].titulo=el.value;redraw()});
+    $('crEd').querySelectorAll('[data-crx]').forEach(el=>el.oninput=()=>{st.slides[+el.dataset.crx].texto=el.value;redraw()});
+    redraw();
+    const blobs=()=>Promise.all([...$('crEd').querySelectorAll('canvas')].map(cv=>new Promise(ok=>cv.toBlob(ok,'image/png'))));
+    $('crDl').onclick=async()=>{const bs=await blobs();bs.forEach((b,k)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`carrossel-${String(k+1).padStart(2,'0')}.png`;a.click()})};
+    $('crGo').onclick=async()=>{
+      if(st.busy)return;const leg=$('crLeg').value.trim();if(!leg){$('crE').textContent='A legenda está vazia.';return}
+      st.busy=true;const b=$('crGo');b.disabled=true;$('crE').textContent='';
+      try{const bs=await blobs(),urls=[];
+        for(const [k,bl] of bs.entries()){b.textContent=`Enviando arte ${k+1} de ${bs.length}…`;
+          const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:`carrossel-${k+1}.png`,contentType:'image/png'}});
+          const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':'image/png'},body:bl});if(!up.ok)throw new Error('Falha ao enviar a arte '+(k+1));urls.push(pre.publicUrl)}
+        const cv0=$('crEd').querySelector('canvas'),th=document.createElement('canvas');th.width=160;th.height=200;th.getContext('2d').drawImage(cv0,0,0,160,200);
+        b.textContent='Agendando…';
+        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('crType').value,caption:leg,captionBy:'ia',mediaUrls:urls,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('crNow').checked}});
+        S.posts.push(j.post);if(j.quota)S.quota=j.quota;$('sheet').classList.remove('open');render();
+        toast(j.post.status==='aprovacao'?'Carrossel enviado para aprovação do cliente.':$('crNow').checked?'Publicando o carrossel agora.':`Carrossel agendado: ${br(j.post.date)} ${j.post.time}`,7000);
+      }catch(e){$('crE').textContent=e.message}
+      st.busy=false;b.disabled=false;b.textContent='Agendar carrossel'};
+  };
+  $('crGen').onclick=async()=>{const b=$('crGen');b.disabled=true;b.textContent='A IA está escrevendo as lâminas…';$('crE').textContent='';
+    try{const j=await api(`clients/${S.cur}/carousel`,{method:'POST',body:{tema:$('crTema').value,slides:$('crN').value}});st.slides=j.slides;st.legenda=j.legenda;editor();b.textContent='Gerar de novo'}
+    catch(e){$('crE').textContent=e.message;b.textContent='Gerar lâminas e legenda'}b.disabled=false};
+}
+
 /* ---------- telas ---------- */
 const stLabel=p=>{if(p.status==='aprovacao')return 'Aguardando aprovação do cliente · '+p.time;if(p.status==='ajuste')return 'Cliente pediu ajuste';const n=p.platforms?.length||0,bad=(p.platforms||[]).filter(x=>/fail|error/.test(x.status||'')).length;
   return p.status==='agendada'?(S.now&&(p.date+' '+p.time)<=(S.now.date+' '+S.now.time)?'Publicando…':'Agendada para '+p.time):p.status==='publicada'?'Publicada':p.status==='ressalva'?`Publicada · ${bad||1} de ${n} com falha`:'Falhou'};
@@ -798,7 +877,8 @@ function vCal(){
    <label class="f">Do que fala o post? (ajuda muito a IA)<input id="hint" maxlength="300" placeholder="Ex.: por que vídeo profissional custa mais; Mesa Nave 120×120"></label>
    <label class="f" style="grid-column:1/-1">Legenda pronta (opcional)<textarea id="capin" maxlength="2200" placeholder="Deixe em branco: a IA escreve uma legenda para cada post, no tom e no nicho do cliente"></textarea></label></div>
    <label class="chk"><input type="checkbox" id="pubnow"> Publicar agora, sem esperar o horário</label>
-   <label class="drop" id="drop" for="file" ${S.busy?'style="pointer-events:none;opacity:.6"':''}><i>↑</i><strong>${S.busy?'Enviando…':'Toque para escolher fotos e vídeos'}</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label></section>
+   <label class="drop" id="drop" for="file" ${S.busy?'style="pointer-events:none;opacity:.6"':''}><i>↑</i><strong>${S.busy?'Enviando…':'Toque para escolher fotos e vídeos'}</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label>
+   <div class="p16" style="padding-top:0"><button class="btn red" data-carousel="1" style="width:100%">✨ Criar carrossel com IA</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você dá o tema: a IA escreve as lâminas e a legenda, o sistema monta as artes com a identidade do cliente e agenda.</div></div></section>
   <section class="card"><div class="mhead"><button class="sq" data-mo="-1" aria-label="Mês anterior">‹</button><h2>${MES[m]} ${y}</h2><button class="sq" data-mo="1" aria-label="Próximo mês">›</button><button class="btn" data-mo="0">Hoje</button></div>
    <div class="stats"><span><i class="dot d-agendada"></i>${cnt('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${cnt('publicada')} publicadas</span><span><i class="dot d-ressalva"></i>${cnt('ressalva')} com ressalva</span>${cnt('aprovacao')+cnt('ajuste')?`<span><i class="dot d-aprovacao"></i>${cnt('aprovacao')+cnt('ajuste')} em aprovação</span>`:''}${cnt('falhou')?`<span><i class="dot d-falhou"></i>${cnt('falhou')} falharam</span>`:''}</div>
    <div class="p16" style="padding-top:0"><div class="chips"><button class="chip" data-f="all" aria-pressed="${S.filter==='all'}">Todos os tipos</button>${T.map(t=>`<button class="chip" data-f="${esc(t.id)}" aria-pressed="${S.filter===t.id}">${esc(t.name)}</button>`).join('')}<button class="chip" data-v="types">✎ Editar tipos e horários</button></div></div>
@@ -945,6 +1025,7 @@ document.addEventListener('click',async e=>{
   else if(ds.ctpago||ds.ctdesfaz){b.disabled=true;await api(`contracts/${ds.ctpago||ds.ctdesfaz}/pago`,{method:'POST',body:ds.ctdesfaz?{desfazer:true}:{}});S.fin=await api('admin/financeiro');render();toast(ds.ctdesfaz?'Pagamento desfeito':'Recebimento registrado')}
   else if('bkp' in ds){b.disabled=true;b.textContent='Copiando…';const j=await api('admin/backups',{method:'POST',body:{}});S.backups=(await api('admin/backups')).backups;render();toast(`Cópia feita: ${j.keys} itens guardados`)}
   else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
+  else if(ds.carousel)openCarousel();
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.autor){if(ds.autor==='on'&&!confirm('Ligar a resposta automática? A IA vai responder sozinha comentários simples nas redes deste cliente.'))return;const j=await api(`clients/${S.cur}/autoreply`,{method:'PUT',body:{on:ds.autor==='on'}});S.autoR={...(S.autoR||{}),on:j.on};render();toast(j.on?'Resposta automática ligada. A primeira rodada acontece em até 15 min.':'Resposta automática desligada.')}
   else if(ds.ibpost)openPostComments(S.inbox.list.find(x=>x.id===ds.ibpost));
