@@ -224,7 +224,7 @@ const PT = [
   [/platform.*disabled|not supported/i, () => "Essa rede está indisponível na Zernio no momento."],
 ];
 function ptZ(msg, status) {
-  for (const [re, f] of PT) { const m = msg.match(re); if (m) { const t = f(m); return /expirou/.test(t) ? t + " (detalhe: " + msg.slice(0, 250) + ")" : t; } }
+  for (const [re, f] of PT) { const m = msg.match(re); if (m) { const t = f(m); return /expirou/.test(t) ? t + " (detalhe: " + msg.slice(0, 700) + ")" : t; } }
   if (status === 401) return "A chave da Zernio é inválida. Atualize ZERNIO_API_KEY no Netlify.";
   if (status >= 500) return "A Zernio está instável agora. Tente de novo em alguns minutos.";
   return "Não foi possível concluir na Zernio" + (msg ? ` (detalhe: ${msg.slice(0, 400)})` : ` (erro ${status})`) + ".";
