@@ -5,12 +5,12 @@ import crypto from "node:crypto";
 export const config = { background: true };
 const store = () => getStore({ name: "lnd-sistema", consistency: "strong" });
 
-async function call(model, prompt, maxTokens) {
+async function call(model, content, maxTokens) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
   try {
     const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctl.signal,
       headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }] }) });
+      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] }) });
     const j = JSON.parse(await r.text());
     if (!r.ok) throw new Error(j.error?.message || "erro " + r.status);
     const text = (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
@@ -29,11 +29,16 @@ export default async (req) => {
   if (!job || job.status !== "pendente") return;
   job.status = "rodando"; await store().setJSON(key, job);
   let last = "";
+  const tries = [];
   for (const model of job.models || []) {
-    try { job.text = await call(model, job.prompt, job.maxTokens || 1600); job.status = "ok"; job.model = model; break; }
+    if (job.content) tries.push([model, job.content]);
+    if (job.prompt) tries.push([model, [{ type: "text", text: job.prompt }]]);
+  }
+  for (const [model, content] of tries) {
+    try { job.text = await call(model, content, job.maxTokens || 1600); job.status = "ok"; job.model = model; break; }
     catch (e) { last = String(e.message || e); }
   }
   if (job.status !== "ok") { job.status = "erro"; job.error = last.slice(0, 300); }
-  job.doneAt = Date.now(); delete job.prompt;
+  job.doneAt = Date.now(); delete job.prompt; delete job.content;
   await store().setJSON(key, job);
 };

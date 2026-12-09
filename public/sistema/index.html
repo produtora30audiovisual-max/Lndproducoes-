@@ -361,8 +361,11 @@ function thumbOf(file){return new Promise(res=>{
 })}
 async function aiCaption(type,img,hint){
   const body={type,frames:img?.frames||[],hint};
-  try{return (await api(`clients/${S.cur}/caption`,{method:'POST',body})).caption}
-  catch(e){if(/demorou|sobrecarregad|conexão/i.test(e.message)){body.fast=true;return (await api(`clients/${S.cur}/caption`,{method:'POST',body})).caption}throw e}
+  let j=await api(`clients/${S.cur}/caption`,{method:'POST',body});
+  if(j.caption)return j.caption;
+  const t0=Date.now(),id=j.jobId;
+  while(true){await new Promise(ok=>setTimeout(ok,2000));j=await api(`clients/${S.cur}/caption/${id}`);
+    if(j.status==='ok'&&j.caption)return j.caption;if(j.status==='erro')throw new Error(j.error);if(Date.now()-t0>120000)throw new Error('A IA demorou demais. Tente de novo.')}
 }
 function reviewCaption(img,type,hint,first,label){return new Promise(resolve=>{
   S.openDay=null;

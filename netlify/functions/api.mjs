@@ -325,7 +325,7 @@ async function claude(content, maxTokens, model, ms) {
 }
 async function logAiError(msg) { try { await setJ("ai-last-error", { msg, at: Date.now() }); } catch {} }
 // Gera a legenda. Lança HttpError com o motivo em português se não conseguir.
-async function genCaption(cl, type, frames, recent, hint, fast) {
+function captionJob(cl, type, frames, recent, hint) {
   const i = cl.info || {};
   const ctx = [
     `Empresa: ${cl.name}`, i.segmento && `Nicho/segmento: ${i.segmento}`, i.cidade && `Cidade/região: ${i.cidade}`,
@@ -361,21 +361,7 @@ COMO ESCREVER
     if (m && m[2].length < 900000) content.push({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
   }
   content.push({ type: "text", text: prompt });
-  const models = AI_MODELS();
-  const model = fast ? models[models.length - 1] : models[0];
-  const t0 = Date.now();
-  try {
-    const text = await claude(content, 700, model, fast ? 8500 : 8800);
-    return text.slice(0, 2200);
-  } catch (err) {
-    // falhou rápido (resposta vazia/recusa/erro de modelo): tenta o outro modelo, só com o texto, se ainda houver tempo
-    const alt = models.find(x => x !== model);
-    const left = 9200 - (Date.now() - t0);
-    if (alt && left > 4000 && !(err.status === 503)) {
-      try { const text = await claude([{ type: "text", text: prompt }], 700, alt, left - 300); return text.slice(0, 2200); } catch {}
-    }
-    await logAiError(err.message); throw err;
-  }
+  return { content, prompt };
 }
 
 // ---------- resultados (analytics) ----------
@@ -1608,8 +1594,21 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
     if (c === "caption" && m === "POST") {
       const type = cl.types.find(t => t.id === body.type) || cl.types[0] || { name: "Post" };
       const recent = (await getJ("posts/" + cl.id, [])).slice(-8).map(p => (p.caption || "").split("\n")[0]).filter(Boolean);
-      const cap = await genCaption(cl, type, body.frames || body.frame, recent, String(body.hint || "").slice(0, 300), !!body.fast);
-      return json({ caption: cap });
+      if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+      const { content, prompt } = captionJob(cl, type, body.frames || body.frame, recent, String(body.hint || "").slice(0, 300));
+      const jobId = crypto.randomUUID();
+      await setJ("iajob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, kind: "legenda", content, prompt, models: AI_MODELS(), maxTokens: 1500 });
+      const base = env("URL") || new URL(req.url).origin;
+      const r0 = await fetch(base + "/.netlify/functions/ia-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("ia-" + jobId) }, body: JSON.stringify({ jobId }) });
+      if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar a IA agora. Tente de novo.");
+      return json({ queued: true, jobId });
+    }
+    if (c === "caption" && d && m === "GET") {
+      const job = await getJ("iajob/" + d, null);
+      if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
+      if (job.status === "pendente" || job.status === "rodando") return json({ status: Date.now() - job.at > 4 * 60e3 ? "erro" : "aguardando", error: "A IA não respondeu. Tente de novo." });
+      if (job.status === "erro") { await logAiError("Legenda: " + job.error); return json({ status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }); }
+      return json({ status: "ok", caption: String(job.text || "").replace(/^["“]|["”]$/g, "").trim().slice(0, 2200) });
     }
 
     if (c === "posts") {
