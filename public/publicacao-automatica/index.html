@@ -3,7 +3,7 @@
 <head>
 <!-- Google tag (Google Ads AW-11419112040) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-11419112040"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-11419112040');</script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-11419112040');window.LND_GADS='AW-11419112040/2kzxCL6TpcgdEOikh8Uq';</script>
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -156,7 +156,7 @@ $('f').addEventListener('submit',async e=>{
   if(body.whatsapp.replace(/\D/g,'').length<10){$('err').textContent='Informe o WhatsApp com DDD.';return}
   if(!body.aceite){$('err').textContent='Marque que aceita os Termos de Uso e a Política de Privacidade.';return}
   $('go').disabled=true;$('err').textContent='';
-  try{const r=await fetch('/api/teste',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro');$('f').hidden=true;$('done').hidden=false;try{window.fbq&&fbq('track','Lead',{content_name:'Teste 7 dias - Publicação Automática'});window.gtag&&window.LND_GADS&&gtag('event','conversion',{send_to:window.LND_GADS})}catch(_){}}
+  try{const r=await fetch('/api/teste',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro');$('f').hidden=true;$('done').hidden=false;try{window.fbq&&fbq('track','Lead',{content_name:'Teste 7 dias - Publicação Automática'});window.gtag&&window.LND_GADS&&gtag('event','conversion',{send_to:window.LND_GADS,value:1.0,currency:'BRL'})}catch(_){}}
   catch(err){$('err').textContent=err.message;$('go').disabled=false}
 });
 }
