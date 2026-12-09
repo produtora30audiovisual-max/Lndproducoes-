@@ -642,7 +642,7 @@ const apvLink=p=>location.origin+'/aprovar/?t='+encodeURIComponent(p.approval?.t
 function vBoard(){
   const B=S.board,c=client(),edit=S.me?.role!=='cliente';
   if(!B)return '<section class="card"><div class="p16"><h1 class="t">Produção</h1></div><div class="empty">Carregando esteira…</div></section>';
-  return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Produção</h1>${edit?'<button class="btn" data-ideas>✨ Sugerir pautas</button><button class="btn red" data-newcard>+ Nova pauta</button>':''}</div><p class="mut">Esteira de ${esc(c.name)}: da pauta à publicação. Toque num card para abrir, mover de etapa ou gerar o roteiro com IA.</p></div>
+  return `<section class="card"><div class="p16"><h1 class="t">Produção</h1>${edit?'<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px"><button class="btn" data-ideas style="flex:1 1 140px">✨ Sugerir pautas</button><button class="btn red" data-newcard style="flex:1 1 140px">+ Nova pauta</button></div>':''}<p class="mut">Esteira de ${esc(c.name)}: da pauta à publicação. Toque num card para abrir, mover de etapa ou gerar o roteiro com IA.</p></div>
    <div class="kan">${STG.map(([k,l])=>{const L=B.filter(x=>x.stage===k);return `<div class="col"><h3>${l}<span class="mut">${L.length}</span></h3>${L.map(x=>`<button class="kc" data-card="${esc(x.id)}"><b>${esc(x.title)}</b><span class="mut">${esc([x.owner,x.due&&x.due.split('-').reverse().slice(0,2).join('/')].filter(Boolean).join(' · ')||'sem responsável')}${x.script?' · roteiro ✓':''}</span></button>`).join('')||'<span class="mut">—</span>'}</div>`}).join('')}</div></section>`;
 }
 function cardDialog(cd){
