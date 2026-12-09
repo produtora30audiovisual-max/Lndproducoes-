@@ -646,6 +646,9 @@ async function zPublish(cl, p, now) {
   if (nMedia > 1) { // carrossel: só redes que aceitam várias imagens no mesmo post
     accs = accs.filter(x => { const ok = ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita carrossel. Conecte Instagram, Facebook, Threads ou LinkedIn.");
+  } else if (p.kind !== "video") { // foto: o YouTube só aceita vídeo
+    accs = accs.filter(x => { const ok = x.platform !== "youtube"; if (!ok) puladas.push(x.platform); return ok; });
+    if (!accs.length) fail(400, "Nenhuma rede conectada aceita foto. Conecte Instagram, Facebook ou outra rede além do YouTube.");
   }
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
@@ -654,9 +657,9 @@ async function zPublish(cl, p, now) {
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
   };
-  const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") }, body: JSON.stringify(payload) });
+  const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") + "-" + accs.map(x => x.platform.slice(0, 2)).join("") }, body: JSON.stringify(payload) });
   const zp = j.post || j;
-  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(puladas.length ? ["Carrossel não vai para: " + [...new Set(puladas)].join(", ") + " (essas redes não aceitam carrossel de fotos)."] : []);
+  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
   applyZ(p, zp);
   return p;
