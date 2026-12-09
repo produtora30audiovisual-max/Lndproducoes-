@@ -1601,7 +1601,14 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const base = env("URL") || new URL(req.url).origin;
       const r0 = await fetch(base + "/.netlify/functions/ia-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("ia-" + jobId) }, body: JSON.stringify({ jobId }) });
       if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar a IA agora. Tente de novo.");
-      return json({ queued: true, jobId });
+      const tw = Date.now();
+      while (Date.now() - tw < 7000) {
+        await new Promise(ok => setTimeout(ok, 800));
+        const jj = await getJ("iajob/" + jobId, null);
+        if (jj?.status === "ok" && jj.text) return json({ caption: String(jj.text).replace(/^["“]|["”]$/g, "").trim().slice(0, 2200), jobId });
+        if (jj?.status === "erro") break;
+      }
+      return json({ queued: true, jobId, caption: "" });
     }
     if (c === "caption" && d && m === "GET") {
       const job = await getJ("iajob/" + d, null);

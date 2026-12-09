@@ -363,6 +363,7 @@ async function aiCaption(type,img,hint){
   const body={type,frames:img?.frames||[],hint};
   let j=await api(`clients/${S.cur}/caption`,{method:'POST',body});
   if(j.caption)return j.caption;
+  if(!j.jobId)throw new Error('A IA não devolveu a legenda. Tente de novo.');
   const t0=Date.now(),id=j.jobId;
   while(true){await new Promise(ok=>setTimeout(ok,2000));j=await api(`clients/${S.cur}/caption/${id}`);
     if(j.status==='ok'&&j.caption)return j.caption;if(j.status==='erro')throw new Error(j.error);if(Date.now()-t0>120000)throw new Error('A IA demorou demais. Tente de novo.')}
