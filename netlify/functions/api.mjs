@@ -323,16 +323,17 @@ async function claude(content, maxTokens, model, ms) {
     throw new HttpError(502, "Falha de conexão com a IA.");
   } finally { clearTimeout(t); }
 }
+const capOut = t => { t = String(t || ""); const m = /<legenda>([\s\S]*?)(<\/legenda>|$)/i.exec(t); const out = m ? m[1] : t.replace(/<analise>[\s\S]*?<\/analise>/i, ""); return out.replace(/<\/?\w+>/g, "").replace(/^["“]|["”]$/g, "").trim().slice(0, 2200); };
 async function logAiError(msg) { try { await setJ("ai-last-error", { msg, at: Date.now() }); } catch {} }
 // Gera a legenda. Lança HttpError com o motivo em português se não conseguir.
-function captionJob(cl, type, frames, recent, hint) {
+function captionJob(cl, type, frames, recent, hint, fname) {
   const i = cl.info || {};
   const ctx = [
     `Empresa: ${cl.name}`, i.segmento && `Nicho/segmento: ${i.segmento}`, i.cidade && `Cidade/região: ${i.cidade}`,
     i.instagram && `Instagram: ${i.instagram}`, i.telefone && `WhatsApp: ${i.telefone}`,
     i.tom && `Tom de voz da marca: ${i.tom}`, i.cta && `Chamada comercial preferida: ${i.cta}`,
     i.hashtags && `Hashtags da marca (use 1 ou 2 delas): ${i.hashtags}`, i.evitar && `Evitar: ${i.evitar}`, i.obs && `Sobre o cliente: ${i.obs}`,
-    `Tipo de conteúdo deste post: ${type.name}`, hint && `Assunto/orientação deste post (prioridade máxima): ${hint}`,
+    `Tipo de conteúdo deste post: ${type.name}`, fname && `Nome do arquivo enviado (costuma dizer o que é o vídeo, ex.: depoimento, bastidor, nome do cliente): ${fname}`, hint && `Assunto/orientação deste post (prioridade máxima): ${hint}`,
   ].filter(Boolean).join("\n");
   const prev = recent.length ? `\n\nGanchos já usados recentemente (NÃO repita):\n- ${recent.join("\n- ")}` : "";
   const prompt = `Você é o social media sênior da LND Produções e escreve legendas que fazem as pessoas pararem, comentarem e chamarem no direct. Escreva UMA legenda em português do Brasil para este post (Instagram, Facebook e TikTok).
@@ -340,8 +341,15 @@ function captionJob(cl, type, frames, recent, hint) {
 SOBRE O CLIENTE
 ${ctx}${prev}
 
-DE ONDE TIRAR O ASSUNTO
-Olhe as imagens: são quadros do vídeo ou a foto do post. Leia com atenção qualquer texto escrito na tela (legendas, títulos): ele diz do que o vídeo fala. Junte isso com o assunto informado acima. A legenda tem que falar DESSE conteúdo, nunca de algo genérico sobre a empresa.
+PRIMEIRO, LEIA O POST (obrigatório)
+As imagens são quadros do vídeo em ordem (início → fim) ou a foto do post. Antes de escrever, analise:
+- Quem aparece (a própria marca, um cliente dando depoimento, um especialista, um produto)?
+- O que está acontecendo e onde?
+- Todo texto escrito na tela, quadro a quadro, juntando as frases: é a pista mais forte do que o vídeo fala.
+- Que tipo de post é: depoimento/prova social, bastidor, dica/educativo, oferta, institucional, humor/trend, antes e depois.
+- Qual a mensagem principal e o que o público deve sentir ou fazer.
+Use também o nome do arquivo e o assunto informado. Se for DEPOIMENTO de um cliente, a legenda deve destacar quem fala e o que ele diz sobre a experiência (prova social), sem inventar frases que não aparecem.
+A legenda tem que falar DESSE conteúdo específico, nunca de algo genérico sobre a empresa.
 
 ESTILO (siga este exemplo de legenda aprovada pelo cliente; copie o ritmo e a energia, não as palavras):
 ${i.estilo || STYLE_EXAMPLE}
@@ -354,9 +362,13 @@ COMO ESCREVER
 5. Use de 3 a 5 emojis no total, bem colocados, nunca em toda frase.
 6. Proibido: começar com o nome da empresa, frases tipo "Somos uma produtora…", "Entre em contato conosco", listas de serviços, texto genérico que serviria para qualquer post.
 7. Não invente preço, promoção, prazo, número ou resultado que não esteja nas informações.
-8. Entre 250 e 650 caracteres. Responda só com a legenda pronta, sem aspas em volta e sem comentários.`;
+8. Entre 250 e 650 caracteres.
+
+FORMATO DA RESPOSTA
+<analise>2 a 4 linhas com o que você entendeu do post (quem, o quê, texto na tela, tipo, mensagem).</analise>
+<legenda>a legenda pronta, sem aspas em volta</legenda>`;
   const content = [];
-  for (const f of (Array.isArray(frames) ? frames : [frames]).slice(0, 3)) {
+  for (const f of (Array.isArray(frames) ? frames : [frames]).slice(0, 6)) {
     const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(f || ""));
     if (m && m[2].length < 900000) content.push({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
   }
@@ -1595,9 +1607,9 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const type = cl.types.find(t => t.id === body.type) || cl.types[0] || { name: "Post" };
       const recent = (await getJ("posts/" + cl.id, [])).slice(-8).map(p => (p.caption || "").split("\n")[0]).filter(Boolean);
       if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
-      const { content, prompt } = captionJob(cl, type, body.frames || body.frame, recent, String(body.hint || "").slice(0, 300));
+      const { content, prompt } = captionJob(cl, type, body.frames || body.frame, recent, String(body.hint || "").slice(0, 300), String(body.fname || "").replace(/[^\w .\-À-ú]/g, "").slice(0, 80));
       const jobId = crypto.randomUUID();
-      await setJ("iajob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, kind: "legenda", content, prompt, models: AI_MODELS(), maxTokens: 1500 });
+      await setJ("iajob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, kind: "legenda", content, prompt, models: AI_MODELS(), maxTokens: 2000 });
       const base = env("URL") || new URL(req.url).origin;
       const r0 = await fetch(base + "/.netlify/functions/ia-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("ia-" + jobId) }, body: JSON.stringify({ jobId }) });
       if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar a IA agora. Tente de novo.");
@@ -1605,7 +1617,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       while (Date.now() - tw < 7000) {
         await new Promise(ok => setTimeout(ok, 800));
         const jj = await getJ("iajob/" + jobId, null);
-        if (jj?.status === "ok" && jj.text) return json({ caption: String(jj.text).replace(/^["“]|["”]$/g, "").trim().slice(0, 2200), jobId });
+        if (jj?.status === "ok" && jj.text) return json({ caption: capOut(jj.text), jobId });
         if (jj?.status === "erro") break;
       }
       return json({ queued: true, jobId, caption: "" });
@@ -1615,7 +1627,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
       if (job.status === "pendente" || job.status === "rodando") return json({ status: Date.now() - job.at > 4 * 60e3 ? "erro" : "aguardando", error: "A IA não respondeu. Tente de novo." });
       if (job.status === "erro") { await logAiError("Legenda: " + job.error); return json({ status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }); }
-      return json({ status: "ok", caption: String(job.text || "").replace(/^["“]|["”]$/g, "").trim().slice(0, 2200) });
+      return json({ status: "ok", caption: capOut(job.text) });
     }
 
     if (c === "posts") {

@@ -347,20 +347,20 @@ function nextSlotFor(t){
     for(const s of [...t.slots].sort()){if(i===0&&m(s)<m(now.time)+10)continue;if(!taken.has(k+' '+s))return k+' '+s}}
   return '9999';
 }
-function snap(src){const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;const f=document.createElement('canvas');const k=Math.min(1,768/Math.max(w,h));f.width=Math.round(w*k);f.height=Math.round(h*k);f.getContext('2d').drawImage(src,0,0,f.width,f.height);return f.toDataURL('image/jpeg',.78)}
+function snap(src){const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;const f=document.createElement('canvas');const k=Math.min(1,640/Math.max(w,h));f.width=Math.round(w*k);f.height=Math.round(h*k);f.getContext('2d').drawImage(src,0,0,f.width,f.height);return f.toDataURL('image/jpeg',.78)}
 function square(src){const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;const c=document.createElement('canvas');c.width=c.height=160;const s=Math.max(160/w,160/h);c.getContext('2d').drawImage(src,(160-w*s)/2,(160-h*s)/2,w*s,h*s);return c.toDataURL('image/jpeg',.7)}
 function thumbOf(file){return new Promise(res=>{
   const url=URL.createObjectURL(file);let fin=false;const end=v=>{if(fin)return;fin=true;URL.revokeObjectURL(url);res(v)};
-  setTimeout(()=>end(null),12000);
+  setTimeout(()=>end(null),20000);
   if(file.type.startsWith('video')){
-    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;const frames=[];let thumb=null;const marks=[.2,.5,.8];let k=0;
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;const frames=[];let thumb=null;const marks=[.08,.25,.42,.6,.78,.94];let k=0;
     v.onloadeddata=()=>{v.currentTime=Math.max(.1,(v.duration||3)*marks[0])};
     v.onseeked=()=>{try{frames.push(snap(v));if(!thumb)thumb=square(v)}catch(e){}k++;if(k<marks.length&&v.duration)v.currentTime=v.duration*marks[k];else end({thumb,frames})};
     v.onerror=()=>end(null);
   }else{const i=new Image();i.onload=()=>{try{end({thumb:square(i),frames:[snap(i)]})}catch(e){end(null)}};i.onerror=()=>end(null);i.src=url}
 })}
-async function aiCaption(type,img,hint){
-  const body={type,frames:img?.frames||[],hint};
+async function aiCaption(type,img,hint,fname){
+  const body={type,frames:img?.frames||[],hint,fname:fname||img?.fname||''};
   let j=await api(`clients/${S.cur}/caption`,{method:'POST',body});
   if(j.caption)return j.caption;
   if(!j.jobId)throw new Error('A IA não devolveu a legenda. Tente de novo.');
@@ -379,7 +379,7 @@ function reviewCaption(img,type,hint,first,label){return new Promise(resolve=>{
   const done=v=>{$('sheet').classList.remove('open');resolve(v)};
   $('rvOk').onclick=()=>{const v=T.value.trim();if(!v){$('rvE').textContent='A legenda está vazia.';return}done({text:v,edited:v!==first.trim()})};
   $('rvX').onclick=$('rvSkip').onclick=()=>done(null);
-  $('rvNew').onclick=async()=>{const b=$('rvNew');b.disabled=true;b.textContent='Escrevendo…';$('rvE').textContent='';try{const c=await aiCaption(type,img,hint);T.value=c;first=c;cnt()}catch(e){$('rvE').textContent=e.message}b.disabled=false;b.textContent='Gerar outra'};
+  $('rvNew').onclick=async()=>{const b=$('rvNew');b.disabled=true;b.textContent='Escrevendo…';$('rvE').textContent='';try{const c=await aiCaption(type,img,hint,label);T.value=c;first=c;cnt()}catch(e){$('rvE').textContent=e.message}b.disabled=false;b.textContent='Gerar outra'};
 })}
 async function upload(files){
   if(S.busy)return;const T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários.');return}
@@ -396,7 +396,7 @@ async function upload(files){
       let caption=cap,by='manual';
       if(!caption){
         toast(`A IA está escrevendo a legenda (${i+1} de ${files.length})…`,60000);
-        let first;try{first=await aiCaption(t.id,img,hint)}catch(e){throw new Error('Legenda não gerada: '+e.message+' Escreva a legenda no campo "Legenda pronta" ou tente de novo.')}
+        let first;try{first=await aiCaption(t.id,img,hint,f.name)}catch(e){throw new Error('Legenda não gerada: '+e.message+' Escreva a legenda no campo "Legenda pronta" ou tente de novo.')}
         $('toast').classList.remove('show');
         const r=await reviewCaption(img,t.id,hint,first,f.name);
         if(!r){toast('Envio cancelado: '+f.name);continue}
