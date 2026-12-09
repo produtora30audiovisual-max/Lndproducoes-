@@ -133,7 +133,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .tbl th{font-size:12px;color:var(--mut);font-weight:700}
 @media(max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl thead{display:none}.tbl tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.tbl td{border:0;padding:3px 16px}.tbl td::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);font-weight:700}}
 .bars{display:grid;gap:8px;padding:0 16px 16px}
-.brow{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+.brow{display:grid;grid-template-columns:110px minmax(0,1fr) auto;text-align:left;gap:10px;align-items:center;font-size:14px}
 .btrack{height:12px;background:var(--soft);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .btrack i{display:block;height:100%;background:var(--red)}
 .fb{white-space:pre-wrap;padding:14px 16px;margin:0 16px 16px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:15px;overflow-wrap:anywhere}
@@ -169,10 +169,10 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .bell{position:relative;min-width:48px}.bell b{position:absolute;top:2px;right:2px;min-width:20px;height:20px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;display:grid;place-items:center;padding:0 5px}
 .nt{padding:12px 0;border-top:1px solid var(--line);display:grid;gap:2px;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;font:inherit;width:100%;cursor:pointer}
 .nt.new b::before{content:'';display:inline-block;width:8px;height:8px;border-radius:4px;background:var(--red);margin-right:6px;vertical-align:middle}
-.bars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end;height:150px;padding:0 16px 8px}
-.bars div{display:grid;gap:4px;align-content:end;text-align:center;font-size:11px;color:var(--mut);height:100%}
-.bars i{display:block;background:var(--red);border-radius:6px 6px 0 0;min-height:3px}
-.bars .cur i{background:#111}
+.vbars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end;height:150px;padding:0 16px 8px}
+.vbars div{display:grid;gap:4px;align-content:end;text-align:center;font-size:11px;color:var(--mut);height:100%}
+.vbars i{display:block;background:var(--red);border-radius:6px 6px 0 0;min-height:3px}
+.vbars .cur i{background:#111}
 .hidepin{-webkit-text-security:disc;text-security:disc}
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
@@ -802,7 +802,7 @@ function vFin(){
   return `<section class="card"><div class="p16 row"><div style="flex:1"><h1 class="t">Financeiro</h1><p class="mut">${mesNome} · contratos e vendas online juntos.</p></div><button class="btn red" data-newct>+ Contrato</button></div>
    <div class="tiles"><div class="tile"><b class="num">${brl2(F.mrr)}</b><span>receita recorrente por mês</span></div><div class="tile"><b class="num">${brl2(F.recebidoMes)}</b><span>recebido no mês</span></div><div class="tile"><b class="num">${brl2(F.aReceber)}</b><span>a receber no mês</span></div><div class="tile"><b class="num" style="${F.atrasado?'color:var(--bad)':''}">${brl2(F.atrasado)}</b><span>em atraso</span></div></div>
    <div class="p16" style="padding-bottom:4px"><h2>Recebido nos últimos 6 meses</h2></div>
-   <div class="bars">${F.historico.map(h=>`<div class="${h.mes===F.mes?'cur':''}"><span class="num">${h.valor?(Math.round(h.valor/100)/10).toLocaleString('pt-BR')+' mil':'—'}</span><i style="height:${Math.round(h.valor/mx*100)}%"></i>${MESN(h.mes)}</div>`).join('')}</div>
+   <div class="vbars">${F.historico.map(h=>`<div class="${h.mes===F.mes?'cur':''}"><span class="num">${h.valor?(Math.round(h.valor/100)/10).toLocaleString('pt-BR')+' mil':'—'}</span><i style="height:${Math.round(h.valor/mx*100)}%"></i>${MESN(h.mes)}</div>`).join('')}</div>
    <p class="mut p16" style="padding-top:0">${F.contratosAtivos} contratos ativos · ${F.assinaturas} assinaturas no cartão${F.semAssinatura?` · <b style="color:var(--bad)">${F.semAssinatura} contrato(s) sem assinatura do cliente</b>`:''}</p></section>
   <section class="card"><div class="p16"><h2>A receber em ${mesNome.toLowerCase()}</h2></div>${F.pendentes.map(x=>`<div class="cli"><div class="row"><b style="flex:1">${esc(x.cliente)}</b><span class="role" style="${x.atrasado?'color:var(--bad);border-color:currentColor':''}">${x.atrasado?'atrasado':'em dia'}</span></div><div class="mut">${esc(x.servico)} · <b class="num">${brl2(x.valor)}</b> · vence ${esc(x.venc.split('-').reverse().join('/'))}</div><div class="row"><button class="btn" data-ctpago="${esc(x.id)}">Marcar como recebido</button>${cobrar(x)}</div></div>`).join('')||'<div class="empty">Tudo recebido neste mês. 👏</div>'}</section>
   ${F.vencendo.length?`<section class="card"><div class="p16"><h2>Contratos vencendo em 30 dias</h2><p class="mut">Hora de conversar sobre renovação.</p></div>${F.vencendo.map(x=>`<div class="typ"><b>${esc(x.cliente)}</b> · ${esc(x.servico)} · termina ${esc(x.fim.split('-').reverse().join('/'))}</div>`).join('')}</section>`:''}
