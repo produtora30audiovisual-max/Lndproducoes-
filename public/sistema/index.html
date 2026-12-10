@@ -386,7 +386,8 @@ function reviewCaption(img,type,hint,first,label){return new Promise(resolve=>{
 })}
 async function upload(files){
   if(S.busy)return;const T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários.');return}
-  const sel=$('ctype').value,cap=$('capin').value.trim(),hint=$('hint').value.trim(),now=$('pubnow').checked;
+  const sel=$('ctype').value,cap=$('capin').value.trim(),hint=$('hint').value.trim(),now=$('pubnow').checked,fc=S.fromCard;
+  if(fc&&files.length>1){toast('Um card vira um post: escolha só um arquivo.');return}
   S.busy=true;render();let ok=0;
   for(const [i,f] of files.entries()){
     try{
@@ -409,8 +410,8 @@ async function upload(files){
       const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
       const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':f.type},body:f});
       if(!up.ok)throw new Error('Falha ao enviar '+f.name);
-      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now}});
-      S.posts.push(j.post);ok++;
+      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(fc?{cardId:fc.id}:{})}});
+      S.posts.push(j.post);ok++;if(fc){S.fromCard=null;if(j.card&&S.board){const k=S.board.find(x=>x.id===j.card.id);if(k)Object.assign(k,j.card)}}
       if(j.quota)S.quota=j.quota;
       toast(j.post.status==='aprovacao'?'Enviado para aprovação. Toque em "Enviar p/ aprovação" no post para mandar o link ao cliente.':now?`Publicando agora: ${f.name}`:`Agendada: ${tname(j.post.type)} ${br(j.post.date)} ${j.post.time}`,7000);
     }catch(e){toast(e.message,8000);break}
@@ -661,12 +662,20 @@ function cardDialog(cd){
    <label class="f">Prazo<input name="due" type="date" value="${esc(v.due||'')}"></label></div>
    <label class="f">Observações<textarea name="notes" maxlength="2000">${esc(v.notes||'')}</textarea></label>
    <label class="f">Roteiro<textarea name="script" maxlength="6000" style="height:220px">${esc(v.script||'')}</textarea></label>
-   ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdAI">✨ ${v.script?'Reescrever':'Gerar'} roteiro com IA</button><button type="button" class="link" id="cdDel">Excluir pauta</button></div>`:''}`,
-  async fd=>{if(!edit)return;const body=Object.fromEntries(['title','stage','owner','due','notes','script'].map(k=>[k,String(fd.get(k)||'')]));
+   ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdAI">✨ ${v.script?'Reescrever':'Gerar'} roteiro com IA</button><button type="button" class="link" id="cdDel">Excluir pauta</button></div>`:''}
+   <label class="f">Legenda do post<textarea name="caption" maxlength="2200" style="height:140px" placeholder="Gere a partir do roteiro ou escreva aqui">${esc(v.caption||'')}</textarea></label>
+   ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdCap">✨ ${v.caption?'Reescrever':'Gerar'} legenda do roteiro</button>${v.postId?'<span class="mut">Post já criado a partir deste card ✓</span>':'<button type="button" class="btn red" id="cdPost">📤 Virar post</button>'}</div><div class="aerr" id="cdErr"></div>`:''}`,
+  async fd=>{if(!edit)return;const body=Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(fd.get(k)||'')]));
     if(cd){const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body});Object.assign(cd,j.card)}else{const j=await api(`clients/${S.cur}/board`,{method:'POST',body});S.board.push(j.card)}toast('Pauta salva')});
   if(!edit)$('dlg').querySelector('.red').hidden=true;
   if(cd&&edit){
     $('cdAI').onclick=async()=>{const b=$('cdAI');b.disabled=true;b.textContent='Escrevendo roteiro…';try{const j=await iaWait(await api(`clients/${S.cur}/board/${cd.id}/script`,{method:'POST',body:{}}),b,'Escrevendo roteiro…');Object.assign(cd,j.card);$('dlg').script.value=j.card.script;$('dlg').stage.value=j.card.stage}catch(e){$('dErr').textContent=e.message}b.disabled=false;b.textContent='✨ Reescrever roteiro com IA'};
+    $('cdCap').onclick=async()=>{const b=$('cdCap'),f=$('dlg');b.disabled=true;$('cdErr').textContent='';try{
+      if(f.elements['script'].value!==(cd.script||'')){const j0=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body:{script:f.elements['script'].value}});Object.assign(cd,j0.card)}
+      b.textContent='Escrevendo legenda…';const j=await iaWait(await api(`clients/${S.cur}/board/${cd.id}/caption`,{method:'POST',body:{}}),b,'Escrevendo legenda…');Object.assign(cd,j.card);f.elements['caption'].value=j.card.caption||''}catch(e){$('cdErr').textContent=e.message}b.disabled=false;b.textContent='✨ Reescrever legenda do roteiro'};
+    if($('cdPost'))$('cdPost').onclick=async()=>{const f=$('dlg'),cap=f.elements['caption'].value.trim();if(!cap){$('cdErr').textContent='Gere ou escreva a legenda antes de virar post.';return}
+      try{const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body:Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]))});Object.assign(cd,j.card)}catch(e){$('cdErr').textContent=e.message;return}
+      S.fromCard={id:cd.id,title:cd.title,caption:cap};closeSheet();S.view='cal';await refresh();toast(`Agora escolha o vídeo de "${cd.title}". A legenda do card já está no campo.`,9000)};
     $('cdDel').onclick=async()=>{await api(`clients/${S.cur}/board/${cd.id}`,{method:'DELETE'});S.board=S.board.filter(x=>x!==cd);closeSheet();render();toast('Pauta excluída')};
   }
 }
@@ -684,11 +693,18 @@ function vAgenda(){
   const today=key(new Date());const up=E.filter(e=>e.date>=today),past=E.filter(e=>e.date<today).slice(-5).reverse();
   const row=e=>{const d=pk(e.date);return `<div class="ev"><div class="dt">${d.getDate()}<small>${MES[d.getMonth()].slice(0,3)} · ${SEM[d.getDay()].toLowerCase()}</small></div><div><div class="row"><b style="flex:1">${esc(e.title)}${e.cid?' · '+esc(nm[e.cid]||''):''}</b><span class="role">${esc(e.status)}</span></div>
     <div class="mut">${esc(e.time)}${e.end?'–'+esc(e.end):''}${e.local?' · '+esc(e.local):''}</div>${e.equipe?`<div class="mut">Equipe: ${esc(e.equipe)}</div>`:''}${e.equipamento?`<div class="mut">Equipamento: ${esc(e.equipamento)}</div>`:''}${e.notas?`<div class="mut">${esc(e.notas)}</div>`:''}
-    <div class="row"><button class="btn" data-evedit="${esc(e.id)}">Editar</button>${e.cid&&S.clients.find(c=>c.id===e.cid)?.info?.telefone?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="https://wa.me/${waNum(S.clients.find(c=>c.id===e.cid).info.telefone)}?text=${encodeURIComponent(`Olá! Passando para confirmar nossa diária de captação da LND Produções: ${e.date.split('-').reverse().join('/')} às ${e.time}${e.local?', em '+e.local:''}. Tudo certo por aí? 🎬`)}">Lembrar cliente</a>`:''}</div></div></div>`};
+    <div class="row"><button class="btn" data-evedit="${esc(e.id)}">Editar</button>${e.status!=='cancelada'?`${linkBtn(gcalUrl(e,nm[e.cid]),'📅 Google Agenda')}<button class="btn" data-evics="${esc(e.id)}">📅 iPhone/Outlook</button>`:''}${e.cid&&S.clients.find(c=>c.id===e.cid)?.info?.telefone?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="https://wa.me/${waNum(S.clients.find(c=>c.id===e.cid).info.telefone)}?text=${encodeURIComponent(`Olá! Passando para confirmar nossa diária de captação da LND Produções: ${e.date.split('-').reverse().join('/')} às ${e.time}${e.local?', em '+e.local:''}. Tudo certo por aí? 🎬`)}">Lembrar cliente</a>`:''}</div></div></div>`};
   return `<section class="card"><div class="p16 row"><div style="flex:1"><h1 class="t">Agenda de diárias</h1><p class="mut">Captações de todos os clientes, com equipe e equipamento.</p></div><button class="btn red" data-newev>+ Nova diária</button></div>
    ${up.map(row).join('')||'<div class="empty">Nenhuma diária marcada.</div>'}</section>
    ${past.length?`<section class="card"><div class="p16"><h2>Últimas diárias</h2></div>${past.map(row).join('')}</section>`:''}`;
 }
+/* diária na agenda de quem grava: link do Google Agenda e arquivo .ics (iPhone, Outlook), no fuso de São Paulo */
+function evTimes(e){const st=e.date.replace(/-/g,'')+'T'+e.time.replace(':','')+'00';let en=e.end;if(!en||en<=e.time){const [h,m]=e.time.split(':').map(Number);en=String(Math.min(23,h+4)).padStart(2,'0')+':'+String(m).padStart(2,'0')}return [st,e.date.replace(/-/g,'')+'T'+en.replace(':','')+'00']}
+function evDesc(e,cn){return [cn&&'Cliente: '+cn,e.equipe&&'Equipe: '+e.equipe,e.equipamento&&'Equipamento: '+e.equipamento,e.notas,'Status: '+e.status].filter(Boolean).join('\n')}
+function gcalUrl(e,cn){const [a,b]=evTimes(e);return 'https://calendar.google.com/calendar/render?action=TEMPLATE&ctz=America/Sao_Paulo&text='+encodeURIComponent(e.title+(cn?' · '+cn:''))+'&dates='+a+'/'+b+'&location='+encodeURIComponent(e.local||'')+'&details='+encodeURIComponent(evDesc(e,cn))}
+function evIcs(e,cn){const [a,b]=evTimes(e),x=t=>String(t||'').replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m).replace(/\n/g,'\\n');
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//LND Producoes//Agenda//PT','BEGIN:VEVENT','UID:'+e.id+'@producoeslnd.com.br','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z','DTSTART;TZID=America/Sao_Paulo:'+a,'DTEND;TZID=America/Sao_Paulo:'+b,'SUMMARY:'+x(e.title+(cn?' · '+cn:'')),'LOCATION:'+x(e.local),'DESCRIPTION:'+x(evDesc(e,cn)),'BEGIN:VALARM','TRIGGER:-PT12H','ACTION:DISPLAY','DESCRIPTION:'+x(e.title),'END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const url=URL.createObjectURL(new Blob([ics],{type:'text/calendar'})),l=document.createElement('a');l.href=url;l.download='diaria-'+e.date+'.ics';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)}
 function evDialog(ev){
   const v=ev||{date:key(new Date()),time:'09:00',status:'a confirmar',cid:S.cur||''};
   dialog(`<h2>${ev?'Editar diária':'Nova diária'}</h2>
@@ -713,7 +729,7 @@ function vPortal(){
   const q=P.quota;
   return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">${esc(c.name)}</h1><button class="btn" data-v="tut">▶ Como usar</button></div><p class="mut">Resumo do mês com a LND Produções.</p></div>
    <div class="tiles"><div class="tile"><b>${q.limite?q.usados+'/'+q.limite:q.usados}</b><span>vídeos ${q.limite?'do plano':''} no mês</span></div><div class="tile"><b>${P.publicadasMes}</b><span>publicados no mês</span></div><div class="tile"><b>${P.pendentes.length}</b><span>aguardando sua aprovação</span></div><div class="tile"><b>${P.events.length}</b><span>próximas captações</span></div></div>
-   ${q.limite?`<div class="qbar"><b>${esc(q.plano||'Plano')}</b> · ${q.usados} de ${q.limite} vídeos<div class="btrack"><i style="width:${Math.min(100,Math.round(q.usados/q.limite*100))}%"></i></div></div>`:''}</section>
+   ${q.limite?`<div class="qbar"><b>${esc(q.plano||'Plano')}</b> · ${q.usados} de ${q.limite} vídeos<div class="btrack"><i style="width:${Math.min(100,Math.round(q.usados/q.limite*100))}%"></i></div>${q.usados/q.limite>=0.8?`<div style="margin-top:8px"><b style="color:var(--warn)">${q.usados>=q.limite?'Você usou todos os vídeos do plano neste mês.':'Você já usou mais de 80% dos vídeos do plano neste mês.'}</b> Precisa de mais? ${linkBtn('https://wa.me/5521970131471?text='+encodeURIComponent('Olá! Sou da '+c.name+' e quero mais vídeos este mês.'),'Pedir mais vídeos')}</div>`:''}</div>`:''}</section>
   ${P.pendentes.length?`<section class="card"><div class="p16"><h2>Para aprovar</h2><p class="mut">Veja o vídeo e a legenda. Aprovado, ele entra na fila de publicação.</p></div><div class="list">${P.pendentes.map(p=>`<article class="post"><div class="p16" style="display:grid;gap:10px">${p.kind==='video'?`<video src="${esc(p.mediaUrl)}" controls playsinline preload="metadata" style="width:100%;max-height:420px;border-radius:12px;background:#000"></video>`:`<img src="${esc(p.mediaUrl)}" alt="" style="width:100%;border-radius:12px">`}
      <div style="white-space:pre-wrap">${esc(p.caption)}</div><div class="mut">Previsto para ${esc(br(p.date))} às ${esc(p.time)}${p.status==='ajuste'?' · ajuste pedido: '+esc(p.note):''}</div>
      ${p.status==='aprovacao'?`<div class="row"><button class="btn red" data-pdec="ok" data-id="${esc(p.id)}">Aprovar</button><button class="btn" data-pdec="adj" data-id="${esc(p.id)}">Pedir ajuste</button></div>`:'<div class="mut">A equipe está fazendo o ajuste.</div>'}</div></article>`).join('')}</div></section>`:''}
@@ -889,15 +905,16 @@ function vCal(){
   return `${S.ia?'':'<div class="card warnbox">A IA de legendas ainda não foi configurada no servidor. Até lá, posts sem legenda saem com o texto padrão do cadastro do cliente.</div>'}${S.zernio?'':'<div class="card warnbox">A conexão com as redes (Zernio) ainda não foi configurada no servidor. O envio fica bloqueado até lá.</div>'}
   <section class="card"><div class="p16"><h2>Publicação automática</h2><div class="mut">${T.length} tipos de conteúdo ativos · cada mídia enviada é classificada e entra no próximo horário livre do tipo</div></div>
    <div class="opts"><label class="f">Classificar como<select id="ctype"><option value="auto">Automático</option>${T.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
-   <label class="f">Do que fala o post? (ajuda muito a IA)<input id="hint" maxlength="300" placeholder="Ex.: por que vídeo profissional custa mais; Mesa Nave 120×120"></label>
-   <label class="f" style="grid-column:1/-1">Legenda pronta (opcional)<textarea id="capin" maxlength="2200" placeholder="Deixe em branco: a IA escreve uma legenda para cada post, no tom e no nicho do cliente"></textarea></label></div>
+   <label class="f">Do que fala o post? (ajuda muito a IA)<input id="hint" maxlength="300" placeholder="Ex.: por que vídeo profissional custa mais; Mesa Nave 120×120" value="${esc(S.fromCard?.title||'')}"></label>
+   <label class="f" style="grid-column:1/-1">Legenda pronta (opcional)<textarea id="capin" maxlength="2200" placeholder="Deixe em branco: a IA escreve uma legenda para cada post, no tom e no nicho do cliente">${esc(S.fromCard?.caption||'')}</textarea></label></div>
+   ${S.fromCard?`<div class="p16" style="padding-top:0"><div class="qbar"><b>Post da pauta "${esc(S.fromCard.title)}"</b> · escolha o vídeo abaixo; a legenda do card já está no campo. <button class="link" data-cancelcard="1">Cancelar</button></div></div>`:''}
    <label class="chk"><input type="checkbox" id="pubnow"> Publicar agora, sem esperar o horário</label>
    <label class="drop" id="drop" for="file" ${S.busy?'style="pointer-events:none;opacity:.6"':''}><i>↑</i><strong>${S.busy?'Enviando…':'Toque para escolher fotos e vídeos'}</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label>
    <div class="p16" style="padding-top:0"><button class="btn red" data-carousel="1" style="width:100%">✨ Criar carrossel com IA</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você dá o tema: a IA escreve as lâminas e a legenda, o sistema monta as artes com a identidade do cliente e agenda.</div></div></section>
   <section class="card"><div class="mhead"><button class="sq" data-mo="-1" aria-label="Mês anterior">‹</button><h2>${MES[m]} ${y}</h2><button class="sq" data-mo="1" aria-label="Próximo mês">›</button><button class="btn" data-mo="0">Hoje</button></div>
    <div class="stats"><span><i class="dot d-agendada"></i>${cnt('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${cnt('publicada')} publicadas</span><span><i class="dot d-ressalva"></i>${cnt('ressalva')} com ressalva</span>${cnt('aprovacao')+cnt('ajuste')?`<span><i class="dot d-aprovacao"></i>${cnt('aprovacao')+cnt('ajuste')} em aprovação</span>`:''}${cnt('falhou')?`<span><i class="dot d-falhou"></i>${cnt('falhou')} falharam</span>`:''}</div>
    <div class="p16" style="padding-top:0"><div class="chips"><button class="chip" data-f="all" aria-pressed="${S.filter==='all'}">Todos os tipos</button>${T.map(t=>`<button class="chip" data-f="${esc(t.id)}" aria-pressed="${S.filter===t.id}">${esc(t.name)}</button>`).join('')}<button class="chip" data-v="types">✎ Editar tipos e horários</button></div></div>
-   ${S.quota?.limite?`<div class="qbar"><b>${esc(S.quota.plano||'Plano')}:</b> <span class="num">${S.quota.usados} de ${S.quota.limite}</span> vídeos usados neste mês${S.quota.usados>S.quota.limite?' · <b style="color:var(--bad)">acima do plano</b>':''}<div class="btrack"><i style="width:${Math.min(100,Math.round(S.quota.usados/S.quota.limite*100))}%;${S.quota.usados>S.quota.limite?'background:var(--bad)':''}"></i></div></div>`:''}
+   ${S.quota?.limite?`<div class="qbar"><b>${esc(S.quota.plano||'Plano')}:</b> <span class="num">${S.quota.usados} de ${S.quota.limite}</span> vídeos usados neste mês${S.quota.usados>S.quota.limite?' · <b style="color:var(--bad)">acima do plano</b>':S.quota.usados/S.quota.limite>=0.8?' · <b style="color:var(--warn)">passou de 80%</b>':''}<div class="btrack"><i style="width:${Math.min(100,Math.round(S.quota.usados/S.quota.limite*100))}%;${S.quota.usados>S.quota.limite?'background:var(--bad)':''}"></i></div></div>`:''}
    <div class="sum"><b>${inM.length}</b> publicações no mês · ${esc(c.name)}</div>
    <div class="wk">${SEM.map(s=>`<div>${s}</div>`).join('')}</div><div class="grid">${cells.join('')}</div></section>`;
 }
@@ -1043,6 +1060,8 @@ document.addEventListener('click',async e=>{
   else if(ds.carousel)openCarousel();
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.leadf){S.leadF=ds.leadf;render()}
+  else if(ds.cancelcard){S.fromCard=null;render()}
+  else if(ds.evics){const ev=(S.agenda||[]).find(x=>x.id===ds.evics);if(ev)evIcs(ev,(S.clients.find(c=>c.id===ev.cid)||{}).name||'')}
   else if(ds.autor){if(ds.autor==='on'&&!confirm('Ligar a resposta automática? A IA vai responder sozinha comentários simples nas redes deste cliente.'))return;const j=await api(`clients/${S.cur}/autoreply`,{method:'PUT',body:{on:ds.autor==='on'}});S.autoR={...(S.autoR||{}),on:j.on};render();toast(j.on?'Resposta automática ligada. A primeira rodada acontece em até 30 min (das 8h às 21h30).':'Resposta automática desligada.')}
   else if(ds.ibpost)openPostComments(S.inbox.list.find(x=>x.id===ds.ibpost));
   else if(ds.ibconv)openConversation(S.inbox.list.find(x=>x.id===ds.ibconv));
@@ -1097,7 +1116,7 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','fin','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','fin','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
 setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)api(`clients/${S.cur}/posts?month=all`).then(j=>{S.posts=j.posts;S.now=j.now;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{})},90000);

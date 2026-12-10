@@ -445,7 +445,7 @@ async function results(cl, days) {
     posts: posts.slice(0, 60),
   };
 }
-function feedbackPrompt(cl, r) {
+function feedbackPrompt(cl, r, plano) {
   const fmt = p => `- ${p.date} | ${p.networks.join("/")} | views ${p.m.views}, impressões ${p.m.impressions}, alcance ${p.m.reach}, curtidas ${p.m.likes}, comentários ${p.m.comments}, compartilhamentos ${p.m.shares}, salvamentos ${p.m.saves}, engajamento ${p.er}% | legenda: ${p.caption.split("\n")[0].slice(0, 120)}`;
   const i = cl.info || {};
   const prompt = `Você é o estrategista de conteúdo da LND Produções. Escreva um feedback de resultados para o cliente ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}, referente a ${r.from.split("-").reverse().join("/")} a ${r.to.split("-").reverse().join("/")}.
@@ -465,13 +465,19 @@ Escreva em português do Brasil, para enviar ao cliente pelo WhatsApp, com estas
 1. Resumo do período em 2 ou 3 frases, com os números que importam.
 2. O que funcionou melhor e por quê (cite os posts pelo assunto).
 3. O que pode melhorar.
-4. Três ações práticas para o próximo período.
-Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até 1.800 caracteres, sem markdown pesado (pode usar *negrito* do WhatsApp nos títulos).`;
+${plano ? `4. *Plano para ${plano.mes}*: 3 a 5 itens objetivos para o mês que começa, ligando o que funcionou aos próximos conteúdos (formatos, temas, horários, ganchos). Use as informações do plano abaixo quando houver; não prometa quantidades acima do plano.
+
+Informações para o plano de ${plano.mes}:
+- Plano contratado: ${plano.limite ? plano.limite + " vídeos/mês" : "sem cota definida"}
+- Publicações já agendadas para o mês: ${plano.agendadas}
+- Diárias de captação marcadas: ${plano.diarias.length ? plano.diarias.join("; ") : "nenhuma ainda"}
+- Pautas na esteira de produção: ${plano.pautas.length ? plano.pautas.join("; ") : "nenhuma ainda"}` : "4. Três ações práticas para o próximo período."}
+Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até ${plano ? "2.400" : "1.800"} caracteres, sem markdown pesado (pode usar *negrito* do WhatsApp nos títulos).`;
   return prompt;
 }
-async function feedbackText(cl, r) {
+async function feedbackText(cl, r, plano) {
   if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
-  return claude([{ type: "text", text: feedbackPrompt(cl, r) }], 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
+  return claude([{ type: "text", text: feedbackPrompt(cl, r, plano) }], plano ? 1900 : 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
 }
 // IA em segundo plano: devolve na hora se terminar em ~7 s; senão o navegador consulta /ia/<jobId>.
 async function aiQueue(req, cl, kind, prompt, maxTokens, extra = {}) {
@@ -502,6 +508,12 @@ async function iaResult(cl, job, jobId) {
     const k = "board/" + cl.id, cards = await getJ(k, []), i = cards.findIndex(x => x.id === job.cardId);
     if (i < 0) return { status: "erro", error: "Card não encontrado." };
     if (!job.saved) { cards[i].script = text.slice(0, 6000); if (cards[i].stage === "pauta") cards[i].stage = "roteiro"; cards[i].updated = Date.now(); await setJ(k, cards); job.saved = true; await setJ("iajob/" + jobId, job); }
+    return { status: "ok", card: cards[i] };
+  }
+  if (job.kind === "legenda-card") {
+    const k = "board/" + cl.id, cards = await getJ(k, []), i = cards.findIndex(x => x.id === job.cardId);
+    if (i < 0) return { status: "erro", error: "Card não encontrado." };
+    if (!job.saved) { cards[i].caption = capOut(text); cards[i].updated = Date.now(); await setJ(k, cards); job.saved = true; await setJ("iajob/" + jobId, job); }
     return { status: "ok", card: cards[i] };
   }
   if (job.kind === "pautas") {
@@ -729,6 +741,23 @@ function quotaOf(cl, posts) {
   const used = posts.filter(p => p.status !== "cancelada" && String(p.date).startsWith(mo)).length;
   return { plano: cl.info?.plano || "", limite: lim, usados: used };
 }
+// Aviso de cota: quando o cliente passa de 80% dos vídeos do plano no mês, a equipe recebe um aviso (uma vez por mês)
+// e o cliente vê o alerta no "Meu plano". Se BIRD_WA_TEMPLATE_COTA estiver configurado, o cliente também recebe no WhatsApp.
+async function quotaAlert(cl, q) {
+  const mo = spNow().date.slice(0, 7), k = `quota-aviso/${cl.id}/${mo}`;
+  try {
+    if (await getJ(k, null)) return;
+    await setJ(k, { at: Date.now(), usados: q.usados, limite: q.limite });
+    await notify({ kind: "cota", cid: cl.id, view: "cal", title: `Cota de ${cl.name} passou de 80%`, text: `${q.usados} de ${q.limite} vídeos do ${q.plano || "plano"} usados neste mês. Bom momento para oferecer vídeos avulsos ou o próximo plano.` });
+    const to = e164(cl.info?.telefone || ""), key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_COTA");
+    if (to && key && tpl) {
+      const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
+      const body = { to, template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: { nome: cl.info?.responsavel || cl.name, usados: String(q.usados), limite: String(q.limite), link: (env("URL") || "") + "/sistema/" } } };
+      if (env("BIRD_WA_FROM")) body.from = env("BIRD_WA_FROM");
+      await fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "cota-" + cl.id + "-" + mo }, body: JSON.stringify(body) }).catch(() => null);
+    }
+  } catch (err) { console.error("quotaAlert", err); }
+}
 async function approveAndSchedule(cl, posts, p, who) {
   const type = cl.types.find(t => t.id === p.type) || cl.types[0];
   const now = spNow();
@@ -752,6 +781,7 @@ function cleanCard(c0, prev = {}) {
   return { ...prev, id: prev.id || "k" + uid(8), title: String(c0.title ?? prev.title ?? "Nova pauta").trim().slice(0, 120) || "Nova pauta", stage: st,
     owner: String(c0.owner ?? prev.owner ?? "").slice(0, 40), due: /^\d{4}-\d{2}-\d{2}$/.test(c0.due || "") ? c0.due : (c0.due === "" ? "" : prev.due || ""),
     script: String(c0.script ?? prev.script ?? "").slice(0, 6000), notes: String(c0.notes ?? prev.notes ?? "").slice(0, 2000),
+    caption: String(c0.caption ?? prev.caption ?? "").slice(0, 2200),
     updated: Date.now(), created: prev.created || Date.now() };
 }
 function ideasPrompt(cl, n) {
@@ -769,6 +799,35 @@ Estrutura em takes: TAKE 1 gancho (3 s) · TAKE 2 problema · TAKE 3 consequênc
 Para cada take: fala (o que dizer), imagem (o que gravar/B-roll) e texto na tela. Linguagem falada, extrovertida e profissional. Não invente preços ou números. Português do Brasil, sem markdown pesado.`;
   return prompt;
 }
+// Legenda do post escrita a partir do roteiro do card (o card vira post já com roteiro e legenda)
+function cardCaptionPrompt(cl, card) {
+  const i = cl.info || {};
+  const ctx = [`Empresa: ${cl.name}`, i.segmento && `Nicho/segmento: ${i.segmento}`, i.cidade && `Cidade/região: ${i.cidade}`, i.telefone && `WhatsApp: ${i.telefone}`,
+    i.tom && `Tom de voz da marca: ${i.tom}`, i.cta && `Chamada comercial preferida: ${i.cta}`, i.hashtags && `Hashtags da marca (use 1 ou 2 delas): ${i.hashtags}`,
+    i.evitar && `Evitar: ${i.evitar}`, i.obs && `Sobre o cliente: ${i.obs}`].filter(Boolean).join("\n");
+  return `${oabRules(cl)}Você é o social media sênior da LND Produções. Escreva UMA legenda em português do Brasil para o vídeo abaixo (Instagram, Facebook e TikTok), a partir da pauta e do roteiro.
+
+SOBRE O CLIENTE
+${ctx}
+
+PAUTA: ${card.title}${card.notes ? "\nObservações: " + card.notes : ""}
+ROTEIRO DO VÍDEO:
+${String(card.script || "").slice(0, 4000)}
+
+ESTILO (copie o ritmo e a energia, não as palavras):
+${i.estilo || STYLE_EXAMPLE}
+
+COMO ESCREVER
+1. Gancho na primeira linha ligado ao gancho do roteiro, com 1 emoji.
+2. Corpo: 2 a 4 frases curtas sobre o que o vídeo mostra. Linguagem extrovertida e profissional.
+3. Chamada para engajar (marcar, comentar, salvar ou chamar no direct). Se fizer sentido, a chamada comercial da marca.
+4. Última linha: 3 a 6 hashtags específicas.
+5. De 3 a 5 emojis no total. Entre 250 e 650 caracteres.
+6. Não invente preço, promoção, prazo, número ou resultado que não esteja no roteiro.
+
+FORMATO DA RESPOSTA
+<legenda>a legenda pronta, sem aspas em volta</legenda>`;
+}
 // ---------- agenda de diárias ----------
 function cleanEvent(e0, prev = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e0.date || prev.date || "")) fail(400, "Informe a data.");
@@ -783,15 +842,22 @@ async function monthlyReportStep() {
   const mo = spNow().date.slice(0, 7);
   const clients = (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo" && c.zernioProfileId);
   for (const cl of clients) {
-    const k = `relatorio/${cl.id}/${mo}`;
-    if (await getJ(k, null)) continue;
+    const k = `relatorio/${cl.id}/${mo}`, prev = await getJ(k, null);
+    if (prev && !(prev.erro && (prev.tentativas || 1) < 3)) continue; // erro da IA (ex.: demorou demais): tenta de novo na próxima rodada, até 3 vezes
     let rep0;
     try {
       const r = await results(cl, 30);
       if (!r.count) { await setJ(k, { mes: mo, at: Date.now(), vazio: true }); continue; }
-      const text = await feedbackText(cl, r);
-      rep0 = { mes: mo, at: Date.now(), text, enviado: false };
-    } catch (err) { await setJ(k, { mes: mo, at: Date.now(), erro: err.message }); continue; }
+      // plano do mês que começa: cota, posts já agendados, diárias marcadas e pautas da esteira
+      const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+      const posts = await getJ("posts/" + cl.id, []), agenda = await getJ("agenda", []), board = await getJ("board/" + cl.id, []);
+      const plano = { mes: MESES[+mo.slice(5, 7) - 1], limite: quotaOf(cl, posts).limite,
+        agendadas: posts.filter(p => p.date.startsWith(mo) && ["agendada", "aprovacao"].includes(p.status)).length,
+        diarias: agenda.filter(ev => ev.cid === cl.id && ev.date.startsWith(mo) && ev.status !== "cancelada").map(ev => ev.date.split("-").reverse().slice(0, 2).join("/") + " " + ev.title).slice(0, 6),
+        pautas: board.filter(cd => ["pauta", "roteiro", "captacao", "edicao"].includes(cd.stage)).map(cd => cd.title).slice(0, 8) };
+      const text = await feedbackText(cl, r, plano);
+      rep0 = { mes: mo, at: Date.now(), text, enviado: false, plano: true };
+    } catch (err) { await setJ(k, { mes: mo, at: Date.now(), erro: err.message, tentativas: (prev?.tentativas || (prev ? 1 : 0)) + 1 }); continue; }
     const to = e164(cl.info?.telefone || ""), key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_RELATORIO");
     if (to && key && tpl) {
       try {
@@ -1056,11 +1122,11 @@ async function route(req, parts) {
     const lead = await mutJ("leads", [], arr => {
       if (arr.filter(x => x.at > Date.now() - 3600e3).length >= 30) throw new HttpError(429, "Muitos pedidos agora. Tente de novo mais tarde.");
       const dup = arr.find(x => x.tipo === "contato" && onlyDigits(x.whatsapp) === onlyDigits(whatsapp) && x.mensagem === mensagem && x.at > Date.now() - 86400e3);
-      if (dup) return dup;
+      if (dup) return { ...dup, repetido: true };
       const l = { id: "ld" + uid(8), at: Date.now(), tipo: "contato", nome, empresa, whatsapp, email, mensagem, status: "novo", origem: String(body.origem || "site").slice(0, 40), termsVersion: TERMS_VERSION };
       arr.push(l); if (arr.length > 500) arr.splice(0, arr.length - 500); return l;
     });
-    if (lead.at > Date.now() - 5000) await notify({ kind: "lead", view: "sales", title: "Novo contato pelo site", text: `${nome}${empresa ? " · " + empresa : ""}${whatsapp ? " · WhatsApp " + whatsapp : ""}${mensagem ? " · " + mensagem.slice(0, 120) : ""}` });
+    if (!lead.repetido) await notify({ kind: "lead", view: "sales", title: "Novo contato pelo site", text: `${nome}${empresa ? " · " + empresa : ""}${whatsapp ? " · WhatsApp " + whatsapp : ""}${mensagem ? " · " + mensagem.slice(0, 120) : ""}` });
     return json({ ok: true });
   }
 
@@ -1226,9 +1292,10 @@ async function route(req, parts) {
     const mine = all.filter(ev => isAdmin(me) || (me.role === "equipe" ? true : canClient(me, ev.cid)) ).filter(ev => isAdmin(me) || canClient(me, ev.cid) || me.role === "equipe");
     if (!b && m === "GET") return json({ events: mine.filter(ev => me.role !== "cliente" || canClient(me, ev.cid)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)) });
     if (me.role === "cliente") fail(403, "Só a equipe LND pode editar a agenda.");
-    if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); all.push(ev); await setJ("agenda", all); return json({ event: ev }); }
+    const avisa = async (ev, novo) => { const cn = ev.cid ? ((await getJ("clients", [])).find(x => x.id === ev.cid)?.name || "") : "interna"; await notify({ kind: "agenda", cid: ev.cid || null, view: "agenda", title: (novo ? "Nova diária: " : "Diária alterada: ") + ev.title + (cn ? " · " + cn : ""), text: `${ev.date.split("-").reverse().join("/")} às ${ev.time}${ev.local ? " · " + ev.local : ""}${ev.equipe ? " · equipe: " + ev.equipe : ""} · ${ev.status}. No sistema, toque em "Google Agenda" ou "iPhone/Outlook" para pôr na sua agenda.` }); };
+    if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); all.push(ev); await setJ("agenda", all); await avisa(ev, true); return json({ event: ev }); }
     const i = all.findIndex(ev => ev.id === b); if (i < 0) fail(404, "Evento não encontrado.");
-    if (m === "PUT") { all[i] = cleanEvent(body, all[i]); await setJ("agenda", all); return json({ event: all[i] }); }
+    if (m === "PUT") { const old = all[i]; all[i] = cleanEvent(body, all[i]); await setJ("agenda", all); if (["date", "time", "local", "equipe", "status"].some(f => old[f] !== all[i][f])) await avisa(all[i], false); return json({ event: all[i] }); }
     if (m === "DELETE") { all.splice(i, 1); await setJ("agenda", all); return json({ ok: true }); }
   }
 
@@ -1520,6 +1587,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!d && m === "POST") { const cd = cleanCard(body); cards.push(cd); await setJ(k, cards); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
       if (e === "script" && m === "POST") return json(await aiQueue(req, cl, "roteiro", scriptPrompt(cl, cards[i]), 1800, { cardId: cards[i].id }));
+      if (e === "caption" && m === "POST") { if (!String(cards[i].script || "").trim()) fail(400, "Escreva ou gere o roteiro antes da legenda."); return json(await aiQueue(req, cl, "legenda-card", cardCaptionPrompt(cl, cards[i]), 1200, { cardId: cards[i].id })); }
       if (!e && m === "PUT") { cards[i] = cleanCard(body, cards[i]); await setJ(k, cards); return json({ card: cards[i] }); }
       if (!e && m === "DELETE") { cards.splice(i, 1); await setJ(k, cards); return json({ ok: true }); }
     }
@@ -1742,7 +1810,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const caption = String(body.caption || "").trim().slice(0, 2200);
         const captionBy = body.captionBy === "ia" ? "ia" : "manual";
         if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
-        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: body.cardId || null };
+        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
         const needApproval = cl.info?.aprovacao === "sim" && !body.publishNow && !body.skipApproval;
         if (needApproval) {
           const token = crypto.randomBytes(18).toString("base64url");
@@ -1752,7 +1820,13 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           await zPublish(cl, p, !!body.publishNow);
         }
         posts = await getJ(key, []); posts.push(p); await setJ(key, posts);
-        return json({ post: p, quota: quotaOf(cl, posts) });
+        let card = null;
+        if (p.cardId) { // o card da esteira que virou post anda sozinho: vai para Aprovação (ou Publicado, se não precisa de aprovação)
+          try { await mutJ("board/" + cl.id, [], cards => { const cd = cards.find(x => x.id === p.cardId); if (!cd) return; cd.postId = p.id; cd.stage = p.status === "aprovacao" ? "aprovacao" : "publicado"; if (!cd.caption) cd.caption = p.caption; cd.updated = Date.now(); card = cd; }); } catch { /* o post já foi criado; o card fica como estava */ }
+        }
+        const quota = quotaOf(cl, posts);
+        if (quota.limite && quota.usados / quota.limite >= 0.8) await quotaAlert(cl, quota);
+        return json({ post: p, quota, card });
       }
       const p = posts.find(x => x.id === d);
       if (!p) fail(404, "Publicação não encontrada.");
