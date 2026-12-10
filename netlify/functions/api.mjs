@@ -990,6 +990,8 @@ async function zPublish(cl, p, now) {
   return p;
 }
 const PLAN_QUOTA = { "plano 15": 15, "plano 30": 30, "plano 45": 45, "lnd presença": 15, "lnd impacto": 30, "lnd domínio": 45 };
+// Planos mensais de vídeo (Plano 15/30/45 e os nomes de venda). Para eles a aprovação do cliente vem ligada por padrão.
+const isMonthly = info => !!PLAN_QUOTA[String(info?.plano || "").toLowerCase()];
 function quotaOf(cl, posts) {
   const lim = PLAN_QUOTA[String(cl.info?.plano || "").toLowerCase()] || Number(cl.info?.cota) || 0;
   const mo = spNow().date.slice(0, 7);
@@ -1703,6 +1705,16 @@ async function route(req, parts) {
     if (m === "PUT") { const st = { capacidade: Math.max(0, Math.min(2000, parseInt(body.capacidade, 10) || 0)) }; await setJ("settings", st); return json({ settings: st }); }
   }
 
+  // Clientes que já existem: liga a aprovação só para os que o Léo escolher na tela Clientes (grava só o campo, cliente por cliente)
+  if (a === "admin" && b === "aprovacao" && m === "POST") {
+    needAdmin(me);
+    const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 100) : [];
+    if (!ids.length) fail(400, "Escolha ao menos um cliente.");
+    const out = [];
+    for (const id of ids) { try { const x = await mutItem("clients", id, k => { k.info = { ...(k.info || {}), aprovacao: "sim" }; }, "Cliente não encontrado."); out.push(x); } catch { /* cliente apagado no meio: segue */ } }
+    return json({ clients: out });
+  }
+
   if (a === "admin" && b === "relatorios" && m === "GET") {
     needAdmin(me);
     const mo = spNow().date.slice(0, 7);
@@ -1844,7 +1856,9 @@ async function route(req, parts) {
           zid = free._id;
         }
         if (!zid) fail(502, "A Zernio não devolveu o perfil criado.");
-        const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now(), status: "ativo", info: cleanInfo(body.info, CLIENT_FIELDS) };
+        const info = cleanInfo(body.info, CLIENT_FIELDS);
+        if (!info.aprovacao && isMonthly(info)) info.aprovacao = "sim"; // cliente novo do plano mensal: aprovação ligada, a menos que o cadastro diga "nao"
+        const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now(), status: "ativo", info };
         await saveClient(cl);
         return json({ client: cl });
       }
@@ -2096,9 +2110,14 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const events = (await getJ("agenda", [])).filter(ev => ev.cid === cl.id && ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5);
       const pend = posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).map(p => ({ id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "" }));
       const mo = now.date.slice(0, 7);
-      const rel = await getJ(`relatorio/${cl.id}/${mo}`, null) || await getJ(`feedback/${cl.id}/30`, null);
+      // relatório: o do mês; se o deste mês não tem texto (mês sem posts ou erro da IA), mostra o último que tiver
+      const prevMo = (() => { const [y, mm] = mo.split("-").map(Number); return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, "0")}`; })();
+      let rel = null;
+      for (const k of [`relatorio/${cl.id}/${mo}`, `relatorio/${cl.id}/${prevMo}`, `feedback/${cl.id}/30`]) { const r = await getJ(k, null); if (r && r.text) { rel = r; break; } }
+      const pubs = posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
+        .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
       const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb }));
-      return json({ quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, relatorio: rel && rel.text ? { text: rel.text, at: rel.at } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
+      return json({ quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: rel.text, at: rel.at, mes: rel.mes || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
     }
 
     if (c === "ads") {
