@@ -6,6 +6,8 @@
 //   OPENAI_API_KEY  chave da API da OpenAI (ChatGPT), usada só para gerar imagens de posts e capas
 //   OPENAI_IMAGE_MODEL (opcional, padrão gpt-image-2.5-flare) · OPENAI_IMAGE_QUALITY (opcional, padrão medium)
 //   IMG_DAILY_LIMIT (opcional, padrão 30) máximo de imagens geradas por dia, somando todos os clientes
+//   GEMINI_API_KEY  chave da API do Gemini (Google), usada só para analisar vídeos
+//   GEMINI_MODEL (opcional, padrão gemini-3.8-flash) · VID_DAILY_LIMIT (opcional, padrão 20) análises de vídeo por dia, somando todos os clientes
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 
@@ -435,6 +437,8 @@ async function results(cl, days) {
       networks: [...new Set(plats.map(p => p.platform).concat(x.platform ? [x.platform] : []))],
       url: plats.find(p => p.platformPostUrl)?.platformPostUrl || x.platformPostUrl || null,
       thumb: x.mediaItems?.[0]?.thumbnail || x.thumbnailUrl || null,
+      video: (x.mediaItems || []).find(mi => mi && /^https:/i.test(mi.url || "") && (mi.type === "video" || /\.(mp4|mov)(\?|$)/i.test(mi.url)))?.url || null,
+      zid: x._id || x.id || null,
       m, er: erOf(m),
     };
   });
@@ -513,6 +517,73 @@ function imgErro(job) {
   if (/verif/i.test(e)) return "A OpenAI pede a verificação da organização para gerar imagens. Faça em platform.openai.com → Settings → Organization → General.";
   if (/safety|moderation|content_policy|rejected/i.test(e + job.code)) return "A OpenAI recusou essa descrição por segurança. Mude o texto e tente de novo.";
   return "A OpenAI não conseguiu gerar agora (" + e.slice(0, 120) + "). Tente de novo.";
+}
+
+// ---------- análise de vídeo com o Gemini (Google) ----------
+// O Gemini só assiste vídeos. Textos e roteiros continuam com o Claude, anúncios com a Meta, imagens com o ChatGPT.
+const GEMINI_MODEL = () => env("GEMINI_MODEL") || "gemini-3.8-flash";
+const presKey = u => "presigned/" + crypto.createHash("sha256").update(String(u)).digest("hex").slice(0, 32);
+function vidCtx(cl) {
+  const i = cl.info || {};
+  return [`Marca: "${cl.name}"${i.segmento ? " (" + String(i.segmento).slice(0, 80) + ")" : ""}${i.cidade ? ", de " + String(i.cidade).slice(0, 60) : ""}.`,
+    i.publico && "Público: " + String(i.publico).slice(0, 200),
+    i.tom && "Tom de voz da marca: " + String(i.tom).slice(0, 200),
+    i.evitar && "A marca evita: " + String(i.evitar).slice(0, 200),
+    isLegal(cl) && "Cliente da advocacia: aponte qualquer coisa no vídeo que fira o Provimento 205/2021 da OAB (promessa de resultado, sensacionalismo, oferta de serviço, ostentação)."].filter(Boolean).join("\n");
+}
+function vidReviewPrompt(cl, o) {
+  return `Você é o editor-chefe da LND Produções, produtora de vídeo do Rio de Janeiro. Assista ao vídeo inteiro (som e imagem) antes de opinar.
+É um vídeo curto vertical (Reels, TikTok, Shorts) que ainda NÃO foi publicado. Revise como um editor exigente que quer o vídeo performando.
+${vidCtx(cl)}
+${o.titulo ? "Pauta: " + String(o.titulo).slice(0, 120) : ""}
+${o.roteiro ? "Roteiro previsto (resumo): " + String(o.roteiro).replace(/\s+/g, " ").slice(0, 800) : ""}
+${o.contexto ? "Observação da equipe: " + String(o.contexto).slice(0, 400) : ""}
+
+Analise com atenção:
+1. O gancho dos primeiros 3 segundos: prende ou a pessoa rola a tela? O que aparece e o que é dito.
+2. Trechos arrastados: pausas, repetições, explicação longa, cenas paradas. Dê o tempo (MM:SS) de início e fim.
+3. Texto na tela e legendas: erros de português, texto que some rápido demais, texto cobrindo o rosto.
+4. Áudio: volume, ruído, música competindo com a fala.
+5. Final: tem chamada para ação clara?
+
+Responda em português do Brasil, frases curtas e práticas, sem jargão. Use tempos no formato MM:SS.
+Devolva APENAS JSON válido neste formato:
+{"nota":0-10,"pronto_para_publicar":true|false,"resumo":"2 frases","gancho":{"nota":0-10,"o_que_acontece":"...","problema":"...","sugestao":"..."},"trechos_arrastados":[{"inicio":"MM:SS","fim":"MM:SS","motivo":"...","sugestao":"..."}],"texto_na_tela":"...","audio":"...","final":"...","pontos_fortes":["..."],"ajustes":["até 5, do mais importante para o menos"]}`;
+}
+function vidPatternsPrompt(cl, vids, days) {
+  return `Você é o estrategista de conteúdo da LND Produções. Os ${vids.length} vídeos enviados, na ordem, são os que mais tiveram alcance da marca nos últimos ${days} dias. Assista a todos (som e imagem).
+${vidCtx(cl)}
+Números de cada vídeo, na mesma ordem:
+${vids.map((v, i) => `Vídeo ${i + 1}: ${v.label}`).join("\n")}
+
+Descubra o que esses vídeos têm em comum e que explica o desempenho: tipo de gancho nos primeiros 3 segundos, duração, ritmo de cortes, quem aparece, enquadramento, texto na tela, música, assunto e formato.
+Depois sugira pautas novas que repitam esse padrão para a mesma marca.
+Responda em português do Brasil, frases curtas e práticas, sem jargão.
+Devolva APENAS JSON válido neste formato:
+{"resumo":"2 frases","em_comum":["..."],"ganchos":[{"video":1,"gancho":"o que acontece nos 3 primeiros segundos"}],"duracao_e_ritmo":"...","formato":"...","o_que_evitar":["..."],"pautas":[{"titulo":"...","gancho":"primeira frase ou cena","por_que":"..."}]}
+Traga de 3 a 5 pautas.`;
+}
+function vidErro(job) {
+  const e = String(job.error || ""), all = e + " " + job.code;
+  if (job.etapa === "download") return e + " Confira se o arquivo do vídeo ainda existe.";
+  if (job.http === 401 || job.http === 403 || /API_KEY_INVALID|api key not valid|PERMISSION_DENIED/i.test(all)) return "A chave do Gemini (GEMINI_API_KEY) não foi aceita pelo Google. Confira a chave em aistudio.google.com e no Netlify.";
+  if (job.http === 429 || /RESOURCE_EXHAUSTED|quota|billing/i.test(all)) return "A conta do Gemini atingiu o limite de uso ou está sem faturamento ativo. Veja em aistudio.google.com.";
+  if (job.http === 404 || /not found|NOT_FOUND/i.test(all)) return "O modelo " + (job.model || GEMINI_MODEL()) + " não está liberado para esta chave. Ajuste GEMINI_MODEL no Netlify.";
+  if (/SAFETY|PROHIBITED|BLOCK/i.test(all)) return "O Gemini recusou analisar esse vídeo por segurança.";
+  return "O Gemini não conseguiu analisar agora (" + e.slice(0, 140) + "). Tente de novo.";
+}
+async function vidQueue(req, cl, me, data) {
+  if (me.role === "cliente") fail(403, "Só a equipe LND pode usar a análise de vídeo.");
+  if (!env("GEMINI_API_KEY")) fail(503, "A análise de vídeo ainda não foi configurada (GEMINI_API_KEY no Netlify).");
+  const lim = parseInt(env("VID_DAILY_LIMIT"), 10) || 20, dia = spNow().date;
+  const usadas = await mutJ("vidcount/" + dia, { n: 0 }, v => { if (v.n >= lim) return -1; v.n++; return v.n; });
+  if (usadas < 0) fail(429, `Limite de ${lim} análises de vídeo por dia atingido. Amanhã libera de novo (ou aumente VID_DAILY_LIMIT no Netlify).`);
+  const jobId = crypto.randomUUID();
+  await setJ("vidjob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, by: me.name, ...data });
+  const base = env("URL") || new URL(req.url).origin;
+  const r0 = await fetch(base + "/.netlify/functions/video-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("vid-" + jobId) }, body: JSON.stringify({ jobId }) });
+  if (!r0.ok && r0.status !== 202) { await mutJ("vidcount/" + dia, { n: 0 }, v => { v.n = Math.max(0, v.n - 1); }); fail(502, "Não consegui iniciar a análise agora. Tente de novo."); }
+  return { queued: true, jobId, hoje: usadas, limite: lim };
 }
 
 // IA em segundo plano: devolve na hora se terminar em ~7 s; senão o navegador consulta /ia/<jobId>.
@@ -1146,7 +1217,7 @@ async function route(req, parts) {
 
   if (a === "bootstrap" && m === "GET") {
     const users = await getJ("users", []);
-    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), pagamento: !!env("MP_ACCESS_TOKEN"), mpModo: (env("MP_ACCESS_TOKEN").startsWith("TEST-") ? "teste" : env("MP_ACCESS_TOKEN") ? "producao" : null) });
+    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), gemini: !!env("GEMINI_API_KEY"), pagamento: !!env("MP_ACCESS_TOKEN"), mpModo: (env("MP_ACCESS_TOKEN").startsWith("TEST-") ? "teste" : env("MP_ACCESS_TOKEN") ? "producao" : null) });
   }
 
   if (a === "setup" && m === "POST") {
@@ -1369,7 +1440,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY") });
+    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), gemini: !!env("GEMINI_API_KEY") });
   }
 
   if (a === "notif") {
@@ -1549,6 +1620,20 @@ async function route(req, parts) {
     } catch (err) { return json({ ok: false, model, error: "Sem resposta da OpenAI." }); }
   }
 
+  if (a === "admin" && b === "gemini" && m === "GET") {
+    needAdmin(me);
+    const model = GEMINI_MODEL();
+    if (!env("GEMINI_API_KEY")) return json({ ok: false, model, error: "GEMINI_API_KEY ainda não foi colocada no Netlify." });
+    try {
+      // Só consulta os dados do modelo: não envia vídeo nem texto, então não gasta nada
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model), { headers: { "x-goog-api-key": env("GEMINI_API_KEY") }, signal: AbortSignal.timeout(8000) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) return json({ ok: true, model, nome: String(j.displayName || "").slice(0, 80) });
+      const msg = String(j.error?.message || "erro " + r.status);
+      return json({ ok: false, model, error: (r.status === 400 || r.status === 401 || r.status === 403) && /key|permission|denied/i.test(msg + j.error?.status) ? "Chave não aceita pelo Google." : r.status === 404 ? "A chave funciona, mas o modelo " + model + " não foi encontrado. Ajuste GEMINI_MODEL." : r.status === 429 ? "Limite de uso da conta do Gemini atingido." : msg.slice(0, 160) });
+    } catch (err) { return json({ ok: false, model, error: "Sem resposta do Google." }); }
+  }
+
   if (a === "admin" && b === "overview" && m === "GET") {
     needAdmin(me);
     const now = spNow(), month = now.date.slice(0, 7);
@@ -1667,6 +1752,7 @@ async function route(req, parts) {
       const ct = String(body.contentType || "");
       if (!/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime))$/.test(ct)) fail(400, "Formato não aceito. Use JPG, PNG, WebP, MP4 ou MOV.");
       const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: String(body.filename || "midia").slice(0, 120), contentType: ct }) });
+      if (ct.startsWith("video/") && j.publicUrl) await setJ(presKey(j.publicUrl), { at: Date.now(), cid: cl.id });
       return json({ uploadUrl: j.uploadUrl, publicUrl: j.publicUrl });
     }
 
@@ -1727,6 +1813,51 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       const b64 = await getStore({ name: "lnd-imagens", consistency: "strong" }).get(job.dataKey);
       if (!b64) return json({ status: "erro", error: "A imagem expirou (fica guardada 3 dias). Gere de novo." });
       return json({ status: "ok", image: "data:image/jpeg;base64," + b64, size: job.size, model: job.model });
+    }
+    if (c === "video" && !d && m === "GET") {
+      if (me.role === "cliente") fail(403, "Só a equipe LND pode ver as análises de vídeo.");
+      return json({ historico: await getJ("vidhist/" + cl.id, []), gemini: !!env("GEMINI_API_KEY") });
+    }
+    if (c === "video" && d === "revisar" && m === "POST") {
+      let url = "", post = null, card = null;
+      if (body.postId) {
+        post = (await getJ("posts/" + cl.id, [])).find(x => x.id === body.postId);
+        if (!post) fail(404, "Post não encontrado.");
+        if (post.kind !== "video" || !post.mediaUrl) fail(400, "Esse post não é um vídeo.");
+        url = post.mediaUrl;
+      } else {
+        url = String(body.mediaUrl || "");
+        const rec = /^https:\/\//i.test(url) ? await getJ(presKey(url), null) : null;
+        if (!rec || rec.cid !== cl.id || Date.now() - rec.at > 7 * 864e5) fail(400, "Envie o vídeo pelo sistema antes de pedir a análise.");
+      }
+      const cardId = String(body.cardId || post?.cardId || "");
+      if (cardId) card = (await getJ("board/" + cl.id, [])).find(x => x.id === cardId) || null;
+      const titulo = card?.title || String(body.titulo || "").slice(0, 120) || (post ? (post.caption || "").split("\n")[0].slice(0, 80) : "");
+      return json(await vidQueue(req, cl, me, { kind: "revisao", videos: [{ url, label: titulo }], postId: post?.id || null, cardId: card?.id || null, titulo,
+        prompt: vidReviewPrompt(cl, { titulo, roteiro: card?.script || "", contexto: body.contexto }) }));
+    }
+    if (c === "video" && d === "padroes" && m === "POST") {
+      const days = [30, 90].includes(+body.days) ? +body.days : 30;
+      const r = await results(cl, days), local = await getJ("posts/" + cl.id, []);
+      const reach = p => p.m.views || p.m.impressions || p.m.reach;
+      const seen = new Set(), vids = [];
+      for (const p of [...r.top, ...r.posts].sort((a, b) => reach(b) - reach(a))) {
+        if (seen.has(p.id) || !reach(p)) continue; seen.add(p.id);
+        const lp = local.find(x => x.zernioPostId && x.zernioPostId === p.zid && x.kind === "video" && x.mediaUrl);
+        const url = p.video || lp?.mediaUrl;
+        if (!url) continue;
+        vids.push({ url, label: `${p.date.split("-").reverse().join("/")} · ${p.networks.join("/")} · ${reach(p)} visualizações, ${p.m.likes} curtidas, ${p.m.comments} comentários, ${p.m.shares} compartilhamentos, ${p.m.saves} salvamentos, engajamento ${p.er}% · legenda: ${(p.caption || "").split("\n")[0].slice(0, 100)}` });
+        if (vids.length >= 3) break;
+      }
+      if (vids.length < 2) fail(400, `Preciso de pelo menos 2 vídeos com resultados nos últimos ${days} dias para comparar.`);
+      return json(await vidQueue(req, cl, me, { kind: "padroes", days, videos: vids, titulo: `Melhores vídeos dos últimos ${days} dias`, prompt: vidPatternsPrompt(cl, vids, days) }));
+    }
+    if (c === "video" && d && m === "GET") {
+      const job = await getJ("vidjob/" + d, null);
+      if (!job || job.clientId !== cl.id) fail(404, "Análise não encontrada.");
+      if (job.status === "pendente" || job.status === "rodando") return json(Date.now() - job.at > 14 * 60e3 ? { status: "erro", error: "O Gemini não respondeu. Tente de novo." } : { status: "aguardando", fase: job.fase || "" });
+      if (job.status === "erro") { await logAiError("Vídeo (Gemini): " + job.error); return json({ status: "erro", error: vidErro(job) }); }
+      return json({ status: "ok", kind: job.kind, result: job.result, model: job.model, tokens: job.tokens, titulo: job.titulo || "", at: job.doneAt });
     }
     if (c === "autoreply") {
       if (m === "GET") {
@@ -1804,7 +1935,8 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const days = [7, 30, 90].includes(+new URL(req.url).searchParams.get("days")) ? +new URL(req.url).searchParams.get("days") : 30;
       const r = await results(cl, days);
       const fb = await getJ(`feedback/${cl.id}/${days}`, null);
-      return json({ results: r, feedback: fb && fb.to === r.to ? fb : null });
+      const pad = me.role === "cliente" ? null : await getJ("vidpad/" + cl.id, null);
+      return json({ results: r, feedback: fb && fb.to === r.to ? fb : null, padroes: pad });
     }
     if (c === "results" && d === "feedback" && m === "POST") {
       const days = [7, 30, 90].includes(+body.days) ? +body.days : 30;
