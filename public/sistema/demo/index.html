@@ -28,8 +28,8 @@ button{cursor:pointer}
 .ghost{background:transparent;border:1px solid #444;color:#fff;border-radius:10px;height:44px;padding:0 14px}
 main{max-width:920px;margin:0 auto;padding:16px max(3vw,12px) 80px;display:grid;gap:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:6px}
-.tab{border:1px solid transparent;background:none;border-radius:11px;min-height:48px;font-weight:600;font-size:15px;color:var(--mut)}
+.tabs{display:flex;gap:6px;padding:6px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tab{flex:1 0 auto;border:1px solid transparent;background:none;border-radius:11px;min-height:48px;padding:0 12px;font-weight:600;font-size:15px;color:var(--mut);white-space:nowrap}
 .tab[aria-selected=true]{background:var(--ink);color:var(--bg)}
 .pad{padding:16px}
 h1{font-size:clamp(24px,4vw,34px);line-height:1.08;margin:0 0 4px;text-wrap:balance}
@@ -104,6 +104,17 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .toast.show{display:flex}
 .toast button{background:none;border:0;color:#ff6b5e;font-weight:700}
 .note{font-size:13px;color:var(--mut);text-align:center}
+.cm{border-top:1px solid var(--line);padding:12px 16px;display:grid;gap:6px}
+.cm .who{display:flex;gap:8px;align-items:center;font-weight:700}.cm .who small{font-weight:500;color:var(--mut)}
+.sug{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px}
+.sug em{display:block;font-style:normal;font-size:12px;color:var(--mut);margin-bottom:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:0 16px 16px}
+.kpi{border:1px solid var(--line);border-radius:14px;padding:12px}.kpi b{display:block;font-size:26px;line-height:1.1}.kpi small{color:var(--ok);font-weight:700}
+.hbar{display:grid;grid-template-columns:90px minmax(0,1fr) 70px;gap:10px;align-items:center;padding:6px 16px;font-size:14px}
+.hbar span i{display:block;height:12px;border-radius:6px;background:var(--red)}
+.phone{max-width:340px;margin:0 auto 16px;border:8px solid #111;border-radius:28px;background:var(--card);overflow:hidden}
+.phone .ph{background:#075e54;color:#fff;padding:10px 14px;font-weight:700;font-size:14px}
+.phone .pb{padding:14px;display:grid;gap:10px}
 @media(max-width:600px){.opts{grid-template-columns:minmax(0,1fr)}.tab{font-size:13px}.day{font-size:15px;border-radius:9px}.wk,.grid{gap:4px;padding-inline:6px}.mhead h2{font-size:19px}}
 @media(prefers-reduced-motion:no-preference){.panel{animation:up .22s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}}}
 </style>
@@ -117,6 +128,9 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 <main>
   <nav class="card tabs" role="tablist">
     <button class="tab" role="tab" data-v="cal">Calendário</button>
+    <button class="tab" role="tab" data-v="inbox">Caixa de entrada</button>
+    <button class="tab" role="tab" data-v="apr">Aprovação</button>
+    <button class="tab" role="tab" data-v="res">Resultados</button>
     <button class="tab" role="tab" data-v="hist">Histórico</button>
     <button class="tab" role="tab" data-v="acc">Contas</button>
     <button class="tab" role="tab" data-v="types">Horários</button>
@@ -130,7 +144,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 
 <script>
 {
-const NETS=[['ig','Instagram','#c13584'],['fb','Facebook','#1877f2'],['tt','TikTok','#222'],['yt','YouTube','#e00000'],['in','LinkedIn','#0a66c2'],['pi','Pinterest','#bd081c'],['x','X','#333'],['th','Threads','#555'],['gm','Google Meu Negócio','#1e8e3e'],['kw','Kwai','#ff7a00'],['bs','Bluesky','#1185fe']];
+const NETS=[['ig','Instagram','#c13584'],['fb','Facebook','#1877f2'],['tt','TikTok','#222'],['yt','YouTube','#e00000'],['in','LinkedIn','#0a66c2'],['pi','Pinterest','#bd081c'],['x','X','#333'],['th','Threads','#555']];
 const NET=Object.fromEntries(NETS.map(n=>[n[0],n]));
 const MES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const SEM=['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
@@ -155,9 +169,9 @@ const TEAM=['Leo LND','Ricardo LND','Clara LND','Gabi LND'];
 
 function seed(){
   const S={cur:'estrela',view:'cal',filter:'all',hfilter:'all',month:null,clients:[
-    {id:'estrela',name:'Estrela Móveis',accounts:accs([3,3,2,2,2,1,1,1,2,1,1],'estrelamoveis')},
-    {id:'patrao',name:'Patrão dos Imóveis',accounts:accs([1,1,1,1,0,0,0,0,1,0,0],'patraodosimoveis')},
-    {id:'lnd',name:'LND Produções',accounts:accs([1,1,1,1,1,0,0,0,1,0,0],'lndproducoes.rj')}],
+    {id:'estrela',name:'Estrela Móveis',accounts:accs([3,3,2,2,2,1,1,1],'estrelamoveis')},
+    {id:'patrao',name:'Patrão dos Imóveis',accounts:accs([1,1,1,1,0,0,0,0],'patraodosimoveis')},
+    {id:'lnd',name:'LND Produções',accounts:accs([1,1,1,1,1,0,0,1],'lndproducoes.rj')}],
    types:{estrela:[{id:'com',name:'Comercial',slots:['08:00','09:00','11:00','14:00','17:00']},{id:'cmp',name:'Complementar',slots:['10:00','19:00']}],
           patrao:[{id:'com',name:'Imóvel',slots:['09:00','18:00']},{id:'cmp',name:'Dica',slots:['12:00']}],
           lnd:[{id:'com',name:'Autoridade',slots:['12:00']},{id:'cmp',name:'Bastidores',slots:['19:00']}]},
@@ -183,9 +197,9 @@ function mk(c,t,k,s,cap,thumb,kind,author){
   return {id:uid(),client:c.id,type:t.id,date:k,time:s,caption:cap,thumb,kind,author,created:cr.getTime(),status:'agendada',dest:c.accounts.filter(a=>a.on).map(a=>({a:a.id,net:a.net,h:a.handle,ok:null}))};
 }
 let S;
-try{S=JSON.parse(localStorage.getItem('lnd-pub-v1'))}catch(e){}
+try{S=JSON.parse(localStorage.getItem('lnd-pub-v2'))}catch(e){}
 if(!S||!S.clients)S=seed();
-const save=()=>{try{localStorage.setItem('lnd-pub-v1',JSON.stringify(S))}catch(e){}};
+const save=()=>{try{localStorage.setItem('lnd-pub-v2',JSON.stringify(S))}catch(e){}};
 if(!S.month){const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
 
 const client=()=>S.clients.find(c=>c.id===S.cur)||S.clients[0];
@@ -278,6 +292,27 @@ function vCal(){
    <div class="wk">${SEM.map(s=>`<div>${s}</div>`).join('')}</div><div class="grid">${cells.join('')}</div></section>`;
 }
 
+const CMTS=[['Ana Paula','Amei! Quanto custa?','pergunta'],['Marcos Vinícius','😍😍😍','elogio'],['Juliana R.','Vocês entregam em Niterói?','pergunta'],['@carol.decor','Marca a @bia aqui, olha que lindo','marcação'],['Roberto','Comprei e veio com defeito, ninguém responde','reclamação'],['Fernanda','Tem em outra cor?','pergunta']];
+function inbox(){const c=client();S.inbox=S.inbox||{};if(!S.inbox[c.id])S.inbox[c.id]=CMTS.map((x,i)=>({id:'c'+i,autor:x[0],texto:x[1],kind:x[2],net:i%3===1?'fb':'ig',st:'novo'}));return S.inbox[c.id]}
+function sugOf(m){const n=m.autor.replace('@','').split(' ')[0];return m.kind==='reclamação'?null:m.kind==='elogio'?'Que bom que gostou, '+n+'! 💛':m.kind==='marcação'?'Obrigado por marcar! Vem conhecer de perto 😉':'Oi, '+n+'! Te chamamos no direct com todos os detalhes. 😉'}
+function vInbox(){const L=inbox(),ab=!!(S.autoR||{})[S.cur];
+  return `<section class="card"><div class="pad"><h1>Caixa de entrada</h1><p class="mut">Comentários e directs de todas as redes num lugar só. A IA sugere a resposta no tom da marca; você responde com um toque.</p>
+   <div class="row" style="margin-top:8px"><b style="flex:1">Resposta automática com IA ${ab?'· ligada':'· desligada'}</b><button class="btn ${ab?'':'red'}" data-ar="1">${ab?'Desligar':'Ligar'}</button></div><p class="mut" style="margin:4px 0 0">Ligada, a IA responde sozinha elogios, emojis e perguntas de preço (convidando para o direct). Reclamações ficam para você.</p></div>
+   ${L.map(m=>{const sg=sugOf(m);return `<div class="cm"><div class="who"><span class="badge" style="width:28px;height:28px;font-size:10px;border-radius:8px;background:${NET[m.net][2]}">${m.net.toUpperCase()}</span>${esc(m.autor)} <small>· ${esc(m.kind)}</small></div><div>${esc(m.texto)}</div>
+    ${m.st==='respondido'?`<div class="mut">✓ Respondido: ${esc(m.resp)}</div>`:sg?`<div class="sug"><em>Resposta sugerida pela IA</em>${esc(sg)}</div><div class="row"><button class="btn red" data-rp="${m.id}">Responder</button><button class="btn" data-rpe="${m.id}">Editar</button></div>`:`<div class="sug" style="border-color:var(--warn)"><em>Para você</em>A IA não responde reclamações. Responda pessoalmente.</div><div class="row"><button class="btn" data-rpe="${m.id}">Responder</button></div>`}</div>`}).join('')}</section>`}
+function vApr(){const c=client(),P=S.posts.filter(p=>p.client===S.cur&&p.status==='agendada').sort((a,b)=>at(a.date,a.time)-at(b.date,b.time)).slice(0,3);S.apr=S.apr||{};
+  const p=P[0];const d=p&&S.apr[p.id];
+  return `<section class="card"><div class="pad"><h1>Aprovação por link</h1><p class="mut">O dono da empresa aprova cada post pelo WhatsApp, sem login e sem senha. O post só sai depois do “Aprovar”.</p></div>
+   ${p?`<div class="pad" style="padding-top:0"><div class="row"><b style="flex:1">${esc(p.caption.slice(0,70))}${p.caption.length>70?'…':''}</b><button class="btn" data-cp="1">Copiar link de aprovação</button></div><p class="mut">${esc(br(p.date))} às ${p.time} · ${esc(tname(p.type))}</p></div>
+   <div class="phone"><div class="ph">WhatsApp · ${esc(c.name)}</div><div class="pb"><div class="mut">Toque no link para ver o post antes de publicar:</div><div class="post"><div class="ptop"><div class="thumb">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:'POST'}</div><div><div class="cap">${esc(p.caption)}</div><div class="meta">${esc(br(p.date))} · ${p.time}</div></div></div></div>
+   ${d?`<div class="st"><span class="dot ${d==='aprovado'?'d-publicada':'d-ressalva'}"></span>${d==='aprovado'?'Aprovado. Vai ao ar no horário.':'Ajuste pedido. A equipe recebe o aviso.'}</div>`:`<div class="row"><button class="btn red" data-apv="${p.id}|aprovado" style="flex:1">Aprovar</button><button class="btn" data-apv="${p.id}|ajuste" style="flex:1">Pedir ajuste</button></div>`}</div></div>`:'<div class="empty">Nenhum post esperando aprovação.</div>'}</section>`}
+function vRes(){const c=client(),pub=S.posts.filter(p=>p.client===S.cur&&p.status!=='agendada');const h=hash(c.id);
+  const per=NETS.map(([id,nm])=>{const n=pub.reduce((s,p)=>s+(p.dest.some(d=>d.net===id)?(hash(p.id+id)%900+120):0),0);return [nm,n]}).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+  const views=per.reduce((s,x)=>s+x[1],0),reach=Math.round(views*.62),eng=Math.round(views*.071),fol=Math.round(views*.004)+h%20,mx=per[0]?.[1]||1,f=n=>n.toLocaleString('pt-BR');
+  return `<section class="card"><div class="pad"><h1>Resultados</h1><p class="mut">Últimos 30 dias de ${esc(c.name)}, somando todas as redes. Todo mês sai um relatório pronto para ler, com o plano do mês seguinte.</p></div>
+   <div class="kpis"><div class="kpi"><span class="mut">Visualizações</span><b>${f(views)}</b><small>▲ ${12+h%25}%</small></div><div class="kpi"><span class="mut">Alcance</span><b>${f(reach)}</b><small>▲ ${8+h%19}%</small></div><div class="kpi"><span class="mut">Interações</span><b>${f(eng)}</b><small>▲ ${5+h%15}%</small></div><div class="kpi"><span class="mut">Novos seguidores</span><b>${f(fol)}</b><small>▲ ${3+h%11}%</small></div></div>
+   <div class="pad" style="padding-top:0"><h2>Visualizações por rede</h2></div>${per.map(([nm,n])=>`<div class="hbar"><b>${esc(nm)}</b><span><i style="width:${Math.max(4,Math.round(n/mx*100))}%"></i></span><span class="mut">${f(n)}</span></div>`).join('')||'<div class="empty">Publique algo para ver os resultados.</div>'}
+   <div class="pad"><div class="sug"><em>Relatório do mês · resumo da IA</em>Os vídeos de bastidores e de produto em destaque tiveram o melhor alcance. Plano do próximo mês: manter 2 vídeos por dia no horário das 17h e testar perguntas no gancho dos 3 primeiros segundos.</div></div></section>`}
 function vHist(){
   const P=S.posts.filter(p=>p.client===S.cur&&p.status!=='agendada'&&(S.hfilter==='all'||p.status===S.hfilter)).sort((a,b)=>at(b.date,b.time)-at(a.date,a.time)).slice(0,60);
   const all=S.posts.filter(p=>p.client===S.cur&&p.status!=='agendada');
@@ -303,7 +338,7 @@ function vTypes(){
 function render(){
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}</option>`).join('');
   document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===S.view));
-  $('view').innerHTML={cal:vCal,hist:vHist,acc:vAcc,types:vTypes}[S.view]();
+  $('view').innerHTML=({cal:vCal,inbox:vInbox,apr:vApr,res:vRes,hist:vHist,acc:vAcc,types:vTypes}[S.view]||vCal)();
   if(openDay)openSheet(openDay);
 }
 
@@ -338,6 +373,11 @@ document.addEventListener('click',e=>{
     if(ds.a==='now'){const n=new Date();p.date=key(n);p.time=pad(n.getHours())+':'+pad(n.getMinutes());settle(p);p.status='publicada';p.dest.forEach(d=>d.ok=true);toast('Publicada agora em '+p.dest.length+' destinos')}
     if(ds.a==='retry'){p.dest.forEach(d=>d.ok=true);p.status='publicada';toast('Falha reenviada · todos os destinos publicados')}
     save();render()}
+  else if(ds.ar){S.autoR=S.autoR||{};S.autoR[S.cur]=!S.autoR[S.cur];save();render();toast(S.autoR[S.cur]?'Resposta automática ligada (simulação)':'Resposta automática desligada')}
+  else if(ds.rp){const m=inbox().find(x=>x.id===ds.rp);m.st='respondido';m.resp=sugOf(m);save();render();toast('Resposta enviada (simulação)')}
+  else if(ds.rpe){const m=inbox().find(x=>x.id===ds.rpe);dialog(`<h2>Responder ${esc(m.autor)}</h2><p class="mut">${esc(m.texto)}</p><label class="f">Sua resposta<input name="r" required value="${esc(sugOf(m)||'')}"></label>`,fd=>{m.st='respondido';m.resp=String(fd.get('r'));toast('Resposta enviada (simulação)')})}
+  else if(ds.cp){toast('Link copiado. Na versão real ele vai pelo WhatsApp para o dono aprovar.')}
+  else if(ds.apv){const[id,dc]=ds.apv.split('|');S.apr=S.apr||{};S.apr[id]=dc;save();render();toast(dc==='aprovado'?'Post aprovado':'Ajuste pedido à equipe')}
   else if(ds.acc){const a=client().accounts.find(x=>x.id===ds.acc);a.on=!a.on;save();render();toast((a.on?'Reativada ':'Pausada ')+a.handle)}
   else if(ds.conn){const n=NET[ds.conn];dialog(`<h2>Conectar ${esc(n[1])}</h2><p class="mut">Na versão final esta etapa abre o login oficial da rede (OAuth). Aqui, informe o perfil para simular.</p><label class="f">Perfil<input name="h" required placeholder="@perfil"></label>`,fd=>{let h=String(fd.get('h')).trim();if(!h.startsWith('@'))h='@'+h;client().accounts.push({id:uid(),net:ds.conn,handle:h,on:true});toast(n[1]+' conectado: '+h)})}
   else if(ds.rs){const[t,s]=ds.rs.split('|');const T=types().find(x=>x.id===t);T.slots=T.slots.filter(x=>x!==s);save();render()}

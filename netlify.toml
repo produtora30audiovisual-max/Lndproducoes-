@@ -22,6 +22,18 @@
     Cache-Control = "public, max-age=604800"
     X-Robots-Tag = "noindex"
 
+# Imagens e vídeos da home: o nome do arquivo muda quando o conteúdo muda, então o navegador pode guardar por 1 ano
+# (quem volta ao site não baixa de novo, o que economiza banda e créditos do Netlify)
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/lnd-intro-*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
 # Segurança: força HTTPS no navegador e corrige qualquer recurso http:// para https://
 [[headers]]
   for = "/*"

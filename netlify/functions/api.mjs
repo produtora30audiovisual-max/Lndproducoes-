@@ -534,7 +534,7 @@ const DEFAULT_PACKAGES = [
   { id: "videocast", cat: "contrato", venda: "proposta", name: "LND Videocast para Empresas", desc: "Gravação de episódios em vídeo com 3 câmeras, áudio profissional, edição completa e cortes para as redes. Contrato de prestação de serviço próprio, por temporada ou por episódio.", price: 3500, kind: "avulso", active: true },
 ];
 const TERMS_VERSION = "2026-12-04";
-const PKG_VER = 2, RESET_V2 = new Set(["social-media", "videocast", "foto-produto", "whatsapp-ia"]), DROPPED = new Set(["foto-produto"]);
+const PKG_VER = 2, RESET_V2 = new Set(["social-media", "videocast", "foto-produto", "whatsapp-ia"]), DROPPED = new Set(["foto-produto", "automacao"]); // "automacao": cópia antiga do LND Automação Essencial (mesmo nome e preço do "auto-essencial")
 const DEF_BY_ID = Object.fromEntries(DEFAULT_PACKAGES.map(p => [p.id, p]));
 const getPackages = async () => {
   let saved = await getJ("packages", null);
@@ -1046,6 +1046,24 @@ async function route(req, parts) {
     return json({ ok: true });
   }
 
+  // Formulário "Fale com a LND" da home: o contato entra direto em Vendas → Leads
+  if (a === "contato" && m === "POST") {
+    if (String(body.site || "")) return json({ ok: true }); // campo armadilha: robô
+    const nome = String(body.nome || "").trim().slice(0, 80), empresa = String(body.empresa || "").trim().slice(0, 100), whatsapp = String(body.numero || body.whatsapp || "").trim().slice(0, 30);
+    const email = String(body.email || "").trim().slice(0, 120), mensagem = String(body.mensagem || "").trim().slice(0, 1500);
+    if (nome.length < 3 || (!e164(whatsapp) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) fail(400, "Informe seu nome e um WhatsApp com DDD ou e-mail.");
+    if (body.aceite !== true) fail(400, "Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
+    const lead = await mutJ("leads", [], arr => {
+      if (arr.filter(x => x.at > Date.now() - 3600e3).length >= 30) throw new HttpError(429, "Muitos pedidos agora. Tente de novo mais tarde.");
+      const dup = arr.find(x => x.tipo === "contato" && onlyDigits(x.whatsapp) === onlyDigits(whatsapp) && x.mensagem === mensagem && x.at > Date.now() - 86400e3);
+      if (dup) return dup;
+      const l = { id: "ld" + uid(8), at: Date.now(), tipo: "contato", nome, empresa, whatsapp, email, mensagem, status: "novo", origem: String(body.origem || "site").slice(0, 40), termsVersion: TERMS_VERSION };
+      arr.push(l); if (arr.length > 500) arr.splice(0, arr.length - 500); return l;
+    });
+    if (lead.at > Date.now() - 5000) await notify({ kind: "lead", view: "sales", title: "Novo contato pelo site", text: `${nome}${empresa ? " · " + empresa : ""}${whatsapp ? " · WhatsApp " + whatsapp : ""}${mensagem ? " · " + mensagem.slice(0, 120) : ""}` });
+    return json({ ok: true });
+  }
+
   // Conferência diária das assinaturas: garante as renovações mesmo se um aviso do Mercado Pago se perder
   if (a === "internal" && b === "assinaturas" && m === "POST") {
     if (!(await cronOk(req, "cron-assinaturas"))) fail(403, "Proibido.");
@@ -1145,7 +1163,7 @@ async function route(req, parts) {
   if (a === "admin" && b === "leads") {
     needAdmin(me);
     if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse() });
-    if (c && m === "PUT") { let out; await mutJ("leads", [], arr => { const l = arr.find(x => x.id === c); if (!l) throw new HttpError(404, "Pedido não encontrado."); if (["novo", "contatado", "ativado", "descartado"].includes(body.status)) l.status = body.status; if (body.nota !== undefined) l.nota = String(body.nota).slice(0, 500); out = l; }); return json({ lead: out }); }
+    if (c && m === "PUT") { let out; await mutJ("leads", [], arr => { const l = arr.find(x => x.id === c); if (!l) throw new HttpError(404, "Pedido não encontrado."); if (["novo", "contatado", "ativado", "fechado", "descartado"].includes(body.status)) l.status = body.status; if (body.nota !== undefined) l.nota = String(body.nota).slice(0, 500); out = l; }); return json({ lead: out }); }
   }
 
   if (a === "pin" && m === "POST") {
