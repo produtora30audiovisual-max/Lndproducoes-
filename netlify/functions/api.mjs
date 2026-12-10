@@ -39,6 +39,29 @@ async function mutJ(key, def, fn) {
   }
   throw new HttpError(409, "Outra pessoa salvou ao mesmo tempo. Tente de novo.");
 }
+// Listas (agenda, esteira, posts, pedidos, usuários...): mexe só num item, em cima da versão mais nova da lista.
+// fn pode rodar mais de uma vez se houver conflito, então não faz chamadas externas dentro dela.
+async function mutItem(key, id, fn, msg = "Item não encontrado.") {
+  return mutJ(key, [], arr => { const x = arr.find(y => y.id === id); if (!x) throw new HttpError(404, msg); const r = fn(x, arr); return r === undefined ? x : r; });
+}
+const addItem = (key, item, max = 0) => mutJ(key, [], arr => { arr.push(item); if (max && arr.length > max) arr.splice(0, arr.length - max); });
+const delItem = (key, id) => mutJ(key, [], arr => { const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); });
+const snap = o => JSON.parse(JSON.stringify(o ?? null));
+function diffOf(before, after) {
+  const set = {}, del = [];
+  for (const k of Object.keys(after)) if (JSON.stringify(after[k]) !== JSON.stringify(before[k])) set[k] = after[k];
+  for (const k of Object.keys(before)) if (!(k in after)) del.push(k);
+  return { set, del };
+}
+// Para quando o item foi alterado depois de uma chamada externa (Zernio, Mercado Pago): grava só os campos que mudaram,
+// sem desfazer o que outra pessoa salvou no meio. Item apagado no meio não volta.
+async function patchList(key, before, after) {
+  const old = new Map((before || []).map(x => [x.id, x])), ch = [];
+  for (const x of after || []) { const b = old.get(x.id); if (!b) continue; const d = diffOf(b, x); if (Object.keys(d.set).length || d.del.length) ch.push([x.id, d]); }
+  if (!ch.length) return;
+  await mutJ(key, [], arr => { for (const [id, d] of ch) { const x = arr.find(y => y.id === id); if (!x) continue; Object.assign(x, d.set); for (const k of d.del) delete x[k]; } });
+}
+const patchItem = (key, before, after) => patchList(key, [before], [after]);
 
 class HttpError extends Error { constructor(s, m) { super(m); this.status = s; } }
 const fail = (s, m) => { throw new HttpError(s, m); };
@@ -58,7 +81,10 @@ const mins = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; 
 // ---------- sessão e PIN ----------
 async function secret() {
   let s = await getJ("secret", null);
-  if (!s) { s = { v: crypto.randomBytes(32).toString("hex") }; await setJ("secret", s); }
+  if (!s) { // primeira vez: se duas chamadas chegarem juntas, fica valendo a chave que gravou primeiro
+    await store().setJSON("secret", { v: crypto.randomBytes(32).toString("hex") }, { onlyIfNew: true });
+    s = await getJ("secret", null);
+  }
   return s.v;
 }
 const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString("hex");
@@ -612,16 +638,24 @@ async function iaResult(cl, job, jobId) {
     return { status: "ok", feedback: fb };
   }
   if (job.kind === "roteiro") {
-    const k = "board/" + cl.id, cards = await getJ(k, []), i = cards.findIndex(x => x.id === job.cardId);
-    if (i < 0) return { status: "erro", error: "Card não encontrado." };
-    if (!job.saved) { cards[i].script = text.slice(0, 6000); if (cards[i].stage === "pauta") cards[i].stage = "roteiro"; cards[i].updated = Date.now(); await setJ(k, cards); job.saved = true; await setJ("iajob/" + jobId, job); }
-    return { status: "ok", card: cards[i] };
+    const k = "board/" + cl.id;
+    if (!job.saved) {
+      let cd; try { cd = await mutItem(k, job.cardId, c => { c.script = text.slice(0, 6000); if (c.stage === "pauta") c.stage = "roteiro"; c.updated = Date.now(); }); } catch { return { status: "erro", error: "Card não encontrado." }; }
+      job.saved = true; await setJ("iajob/" + jobId, job);
+      return { status: "ok", card: cd };
+    }
+    const cd = (await getJ(k, [])).find(x => x.id === job.cardId);
+    return cd ? { status: "ok", card: cd } : { status: "erro", error: "Card não encontrado." };
   }
   if (job.kind === "legenda-card") {
-    const k = "board/" + cl.id, cards = await getJ(k, []), i = cards.findIndex(x => x.id === job.cardId);
-    if (i < 0) return { status: "erro", error: "Card não encontrado." };
-    if (!job.saved) { cards[i].caption = capOut(text); cards[i].updated = Date.now(); await setJ(k, cards); job.saved = true; await setJ("iajob/" + jobId, job); }
-    return { status: "ok", card: cards[i] };
+    const k = "board/" + cl.id;
+    if (!job.saved) {
+      let cd; try { cd = await mutItem(k, job.cardId, c => { c.caption = capOut(text); c.updated = Date.now(); }); } catch { return { status: "erro", error: "Card não encontrado." }; }
+      job.saved = true; await setJ("iajob/" + jobId, job);
+      return { status: "ok", card: cd };
+    }
+    const cd = (await getJ(k, [])).find(x => x.id === job.cardId);
+    return cd ? { status: "ok", card: cd } : { status: "erro", error: "Card não encontrado." };
   }
   if (job.kind === "pautas") {
     const m0 = text.match(/\[[\s\S]*\]/);
@@ -735,13 +769,14 @@ async function syncMpPayment(payId) {
   const all = await getJ("orders", []);
   const o = all.find(x => x.id === pay.external_reference);
   if (!o) return null;
+  const before = snap(o);
   o.mpStatus = pay.status;
   if (pay.status === "approved" && Math.abs(Number(pay.transaction_amount) - Number(o.amount)) < 0.01) {
     const d = String(pay.date_approved || "").slice(0, 10) || spNow().date;
     if (o.mode === "assinatura") await applySubCharge(o, { date: d, method: PAY_NAMES[pay.payment_type_id] || "Cartão de crédito", paymentId: String(pay.id), amount: Number(pay.transaction_amount) });
     else await markPaid(o, { date: d, method: PAY_NAMES[pay.payment_type_id] || PAY_NAMES[pay.payment_method_id] || "Mercado Pago", paymentId: String(pay.id), amount: Number(pay.transaction_amount) });
   } else if (["rejected", "cancelled", "refunded", "charged_back"].includes(pay.status) && o.status !== "pago") o.status = "cancelado";
-  await saveOrder(o);
+  await patchItem("orders", before, o);
   return o;
 }
 const pubOrder = o => ({ id: o.id, status: o.status, pkgName: o.pkgName, amount: o.amount, period: o.period || null, receipt: o.receipt?.status || null, name: o.buyer.name.split(" ")[0], mode: o.mode || "unico", subStatus: o.subStatus || null });
@@ -773,10 +808,11 @@ async function syncPreapproval(id) {
   const all = await getJ("orders", []);
   const o = all.find(x => x.mpPreapprovalId === pa.id || x.id === pa.external_reference);
   if (!o) return null;
+  const before = snap(o);
   if (pa.status === "cancelled" && o.subStatus && o.subStatus !== "cancelled") await notify({ kind: "venda", view: "sales", title: `Assinatura cancelada: ${o.pkgName}`, text: `${o.buyer.name} (${o.buyer.whatsapp}) cancelou ou teve a assinatura encerrada no Mercado Pago.` });
   o.mpPreapprovalId = pa.id; o.subStatus = pa.status; o.nextCharge = String(pa.next_payment_date || "").slice(0, 10) || null;
   if (pa.status === "cancelled" && o.status === "aguardando") o.status = "cancelado";
-  await saveOrder(o);
+  await patchItem("orders", before, o);
   return o;
 }
 async function syncAuthorizedPayment(id) {
@@ -785,11 +821,12 @@ async function syncAuthorizedPayment(id) {
   const all = await getJ("orders", []);
   const o = all.find(x => (ap.preapproval_id && x.mpPreapprovalId === ap.preapproval_id) || (ap.external_reference && x.id === ap.external_reference));
   if (!o) return null;
+  const before = snap(o);
   if (ap.payment?.status === "approved") {
     await applySubCharge(o, { date: String(ap.debit_date || ap.date_created || "").slice(0, 10) || spNow().date, method: "Cartão de crédito (assinatura)", paymentId: String(ap.payment.id || ap.id), amount: Number(ap.transaction_amount) || o.amount });
     o.subStatus = "authorized";
   }
-  await saveOrder(o);
+  await patchItem("orders", before, o);
   return o;
 }
 
@@ -805,9 +842,7 @@ async function adsConnections(cl) {
   return all.filter(a => ADS_SOCIAL[a.platform]).map(a => ({ ...a, kind: ADS_SOCIAL[a.platform] }));
 }
 async function adsLog(cl, me, action, detail) {
-  const k = "ads-log/" + cl.id, log = await getJ(k, []);
-  log.push({ at: Date.now(), by: me.name, action, ...detail });
-  await setJ(k, log.slice(-300));
+  await addItem("ads-log/" + cl.id, { at: Date.now(), by: me.name, action, ...detail }, 300);
 }
 async function adsSpentThisMonth(cl) {
   const log = await getJ("ads-log/" + cl.id, []), mo = spNow().date.slice(0, 7);
@@ -967,7 +1002,8 @@ async function quotaAlert(cl, q) {
   const mo = spNow().date.slice(0, 7), k = `quota-aviso/${cl.id}/${mo}`;
   try {
     if (await getJ(k, null)) return;
-    await setJ(k, { at: Date.now(), usados: q.usados, limite: q.limite });
+    const w = await store().setJSON(k, { at: Date.now(), usados: q.usados, limite: q.limite }, { onlyIfNew: true });
+    if (w && w.modified === false) return; // outra gravação chegou primeiro: o aviso já saiu
     await notify({ kind: "cota", cid: cl.id, view: "cal", title: `Cota de ${cl.name} passou de 80%`, text: `${q.usados} de ${q.limite} vídeos do ${q.plano || "plano"} usados neste mês. Bom momento para oferecer vídeos avulsos ou o próximo plano.` });
     const to = e164(cl.info?.telefone || ""), key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_COTA");
     if (to && key && tpl) {
@@ -1228,7 +1264,7 @@ async function route(req, parts) {
     if (!name || !validPin(body.pin)) fail(400, "Informe um nome e um PIN de 4 a 8 números.");
     const salt = uid(16);
     const u = { id: uid(), name, role: "admin", clients: [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), lastLogin: Date.now() };
-    await setJ("users", [u]);
+    await mutJ("users", [], all => { if (all.length) throw new HttpError(409, "O primeiro acesso já foi feito."); all.push(u); });
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ user: pubUser(u) }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
   }
@@ -1297,7 +1333,7 @@ async function route(req, parts) {
       const pa = await r.json().catch(() => ({}));
       if (!r.ok || !pa.init_point) { console.error("MP preapproval", r.status, pa.message); fail(502, pa.message && /email/i.test(pa.message) ? "Use um e-mail diferente do e-mail da conta da LND no Mercado Pago." : "Não foi possível abrir a assinatura agora. Tente pagar só este mês ou fale com a LND."); }
       o.mpPreapprovalId = pa.id; o.subStatus = pa.status || "pending";
-      orders.push(o); await setJ("orders", orders);
+      await addItem("orders", o);
       return json({ url: pa.init_point, id });
     }
     const r = await fetch("https://api.mercadopago.com/checkout/preferences", {
@@ -1316,7 +1352,7 @@ async function route(req, parts) {
     const pref = await r.json().catch(() => ({}));
     if (!r.ok || !pref.init_point) { console.error("MP preference", r.status, pref.message); fail(502, "Não foi possível abrir o pagamento agora. Tente de novo."); }
     o.mpPreferenceId = pref.id;
-    orders.push(o); await setJ("orders", orders);
+    await addItem("orders", o);
     return json({ url: pref.init_point, id });
   }
 
@@ -1352,6 +1388,7 @@ async function route(req, parts) {
     if (m === "GET") return json({ item: pubApproval(cl, p) });
     if (m === "POST") {
       if (!["aprovacao", "ajuste"].includes(p.status)) return json({ item: pubApproval(cl, p) });
+      const before = snap(p);
       const who = String(body.name || "Cliente").trim().slice(0, 60) || "Cliente";
       if (body.decision === "ajuste") {
         const note = String(body.note || "").trim().slice(0, 600);
@@ -1360,7 +1397,7 @@ async function route(req, parts) {
       } else if (body.decision === "aprovar") {
         await approveAndSchedule(cl, posts, p, who + " (link)");
       } else fail(400, "Decisão inválida.");
-      await savePost(cl.id, p);
+      await patchItem(key, before, p);
       await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${who} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${who} aprovou. Publicação em ${brDate(p.date)} às ${p.time}.` });
       return json({ item: pubApproval(cl, p) });
     }
@@ -1509,10 +1546,8 @@ async function route(req, parts) {
   if (a === "pin" && m === "POST") {
     if (!checkPin(body.current, me)) fail(401, "PIN atual incorreto.");
     if (!validPin(body.next)) fail(400, "O novo PIN precisa ter de 4 a 8 números.");
-    const users = await getJ("users", []);
-    const u = users.find(x => x.id === me.id);
-    u.salt = uid(16); u.pinHash = hashPin(body.next, u.salt); u.ver++;
-    await setJ("users", users);
+    const salt = uid(16), pinHash = hashPin(body.next, salt);
+    const u = await mutItem("users", me.id, x => { x.salt = salt; x.pinHash = pinHash; x.ver++; }, "Usuário não encontrado.");
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ ok: true }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
   }
@@ -1523,17 +1558,18 @@ async function route(req, parts) {
     const orders = await getJ("orders", []);
     const o = orders.find(x => x.id === c);
     if (!o) fail(404, "Pedido não encontrado.");
+    const before = snap(o);
     if (d === "receipt" && m === "POST") {
       if (o.status !== "pago") fail(400, "O pedido ainda não foi pago.");
       o.receiptTries = (o.receiptTries || 0) + 1;
       const r = await sendReceipt(o);
       o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
-      await setJ("orders", orders);
+      await patchItem("orders", before, o);
       return json({ order: { ...o, waLink: waLink(o) } });
     }
     if (d === "paid" && m === "POST") {
       await markPaid(o, { date: spNow().date, method: String(body.method || "Pix direto").slice(0, 40) });
-      await setJ("orders", orders);
+      await patchItem("orders", before, o);
       return json({ order: { ...o, waLink: waLink(o) } });
     }
     if (d === "sync" && m === "POST" && o.mpPaymentId) { const s2 = await syncMpPayment(o.mpPaymentId); return json({ order: { ...(s2 || o), waLink: waLink(s2 || o) } }); }
@@ -1542,10 +1578,10 @@ async function route(req, parts) {
       const tok = env("MP_ACCESS_TOKEN");
       const r = await fetch("https://api.mercadopago.com/preapproval/" + encodeURIComponent(o.mpPreapprovalId), { method: "PUT", headers: { Authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ status: "cancelled" }) });
       if (!r.ok) fail(502, "O Mercado Pago não cancelou a assinatura. Tente de novo ou cancele pelo painel do Mercado Pago.");
-      const fresh = await getJ("orders", []); const o2 = fresh.find(x => x.id === o.id); o2.subStatus = "cancelled"; o2.subCancelledAt = Date.now(); await setJ("orders", fresh);
+      const o2 = await mutItem("orders", o.id, x => { x.subStatus = "cancelled"; x.subCancelledAt = Date.now(); }, "Pedido não encontrado.");
       return json({ order: { ...o2, waLink: o2.status === "pago" ? waLink(o2) : null } });
     }
-    if (d === "cancel" && m === "POST") { if (o.status === "pago") fail(400, "Pedido pago não pode ser cancelado aqui; faça o estorno no Mercado Pago."); o.status = "cancelado"; await setJ("orders", orders); return json({ order: o }); }
+    if (d === "cancel" && m === "POST") { const o2 = await mutItem("orders", o.id, x => { if (x.status === "pago") throw new HttpError(400, "Pedido pago não pode ser cancelado aqui; faça o estorno no Mercado Pago."); x.status = "cancelado"; }, "Pedido não encontrado."); return json({ order: o2 }); }
   }
 
   if (a === "admin" && b === "packages" && m === "PUT") {
@@ -1567,10 +1603,15 @@ async function route(req, parts) {
     if (!b && m === "GET") return json({ events: mine.filter(ev => me.role !== "cliente" || canClient(me, ev.cid)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)) });
     if (me.role === "cliente") fail(403, "Só a equipe LND pode editar a agenda.");
     const avisa = async (ev, novo) => { const cn = ev.cid ? ((await getJ("clients", [])).find(x => x.id === ev.cid)?.name || "") : "interna"; await notify({ kind: "agenda", cid: ev.cid || null, view: "agenda", title: (novo ? "Nova diária: " : "Diária alterada: ") + ev.title + (cn ? " · " + cn : ""), text: `${ev.date.split("-").reverse().join("/")} às ${ev.time}${ev.local ? " · " + ev.local : ""}${ev.equipe ? " · equipe: " + ev.equipe : ""} · ${ev.status}. No sistema, toque em "Google Agenda" ou "iPhone/Outlook" para pôr na sua agenda.` }); };
-    if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); all.push(ev); await setJ("agenda", all); await avisa(ev, true); return json({ event: ev }); }
+    if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); await addItem("agenda", ev); await avisa(ev, true); return json({ event: ev }); }
     const i = all.findIndex(ev => ev.id === b); if (i < 0) fail(404, "Evento não encontrado.");
-    if (m === "PUT") { const old = all[i]; all[i] = cleanEvent(body, all[i]); await setJ("agenda", all); if (["date", "time", "local", "equipe", "status"].some(f => old[f] !== all[i][f])) await avisa(all[i], false); return json({ event: all[i] }); }
-    if (m === "DELETE") { all.splice(i, 1); await setJ("agenda", all); return json({ ok: true }); }
+    if (m === "PUT") {
+      let old, ev;
+      await mutJ("agenda", [], arr => { const j = arr.findIndex(x => x.id === b); if (j < 0) throw new HttpError(404, "Evento não encontrado."); old = arr[j]; arr[j] = ev = cleanEvent(body, arr[j]); });
+      if (["date", "time", "local", "equipe", "status"].some(f => old[f] !== ev[f])) await avisa(ev, false);
+      return json({ event: ev });
+    }
+    if (m === "DELETE") { await delItem("agenda", b); return json({ ok: true }); }
   }
 
   if (a === "admin" && b === "settings") {
@@ -1668,31 +1709,32 @@ async function route(req, parts) {
     if (m === "POST" && !b) {
       const name = String(body.name || "").trim().slice(0, 40);
       if (!name || !validPin(body.pin)) fail(400, "Informe um nome e um PIN de 4 a 8 números.");
-      if (users.some(x => x.active !== false && x.name.toLowerCase() === name.toLowerCase())) fail(409, "Já existe um usuário com esse nome.");
       const salt = uid(16);
       const u = { id: uid(), name, role: ["admin", "equipe", "cliente"].includes(body.role) ? body.role : "equipe", clients: Array.isArray(body.clients) ? body.clients : [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), info: cleanInfo(body.info, USER_FIELDS) };
-      users.push(u); await setJ("users", users);
+      await mutJ("users", [], all => { if (all.some(x => x.active !== false && x.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, "Já existe um usuário com esse nome."); all.push(u); });
       return json({ user: pubUser(u) });
     }
-    const u = users.find(x => x.id === b);
-    if (!u) fail(404, "Usuário não encontrado.");
+    if (!users.some(x => x.id === b)) fail(404, "Usuário não encontrado.");
     if (m === "PUT") {
-      if (body.role && u.id !== me.id) u.role = ["admin", "equipe", "cliente"].includes(body.role) ? body.role : u.role;
-      if (Array.isArray(body.clients)) u.clients = body.clients;
-      if (body.info) u.info = cleanInfo(body.info, USER_FIELDS);
-      if (body.name) {
-        const nn = String(body.name).trim().slice(0, 40);
-        if (users.some(x => x.id !== u.id && x.active !== false && x.name.toLowerCase() === nn.toLowerCase())) fail(409, "Já existe um usuário com esse nome.");
-        if (nn) u.name = nn;
-      }
-      if (body.pin) { if (!validPin(body.pin)) fail(400, "PIN de 4 a 8 números."); u.salt = uid(16); u.pinHash = hashPin(body.pin, u.salt); u.ver++; }
-      if (body.reset2fa === true) { delete u.totp; delete u.totpPending; }
-      await setJ("users", users);
+      if (body.pin && !validPin(body.pin)) fail(400, "PIN de 4 a 8 números.");
+      const salt = body.pin ? uid(16) : null, pinHash = body.pin ? hashPin(body.pin, salt) : null;
+      const u = await mutItem("users", b, (u, all) => {
+        if (body.role && u.id !== me.id) u.role = ["admin", "equipe", "cliente"].includes(body.role) ? body.role : u.role;
+        if (Array.isArray(body.clients)) u.clients = body.clients;
+        if (body.info) u.info = cleanInfo(body.info, USER_FIELDS);
+        if (body.name) {
+          const nn = String(body.name).trim().slice(0, 40);
+          if (all.some(x => x.id !== u.id && x.active !== false && x.name.toLowerCase() === nn.toLowerCase())) throw new HttpError(409, "Já existe um usuário com esse nome.");
+          if (nn) u.name = nn;
+        }
+        if (body.pin) { u.salt = salt; u.pinHash = pinHash; u.ver++; }
+        if (body.reset2fa === true) { delete u.totp; delete u.totpPending; }
+      }, "Usuário não encontrado.");
       return json({ user: pubUser(u) });
     }
     if (m === "DELETE") {
-      if (u.id === me.id) fail(400, "Você não pode remover o próprio acesso.");
-      u.active = false; u.ver++; await setJ("users", users);
+      if (b === me.id) fail(400, "Você não pode remover o próprio acesso.");
+      await mutItem("users", b, u => { u.active = false; u.ver++; }, "Usuário não encontrado.");
       return json({ ok: true });
     }
   }
@@ -1728,13 +1770,15 @@ async function route(req, parts) {
 
     if (!c) {
       if (m === "PUT") {
-        if (Array.isArray(body.types)) cl.types = body.types.slice(0, 12).map(t => ({ id: String(t.id || "t" + uid(5)).slice(0, 20), name: String(t.name || "Tipo").slice(0, 24), slots: (t.slots || []).filter(s => /^\d\d:\d\d$/.test(s)).slice(0, 24) }));
-        if (Array.isArray(body.paused)) cl.paused = body.paused.map(String);
-        if (body.name && isAdmin(me)) cl.name = String(body.name).trim().slice(0, 60) || cl.name;
-        if (body.info && isAdmin(me)) cl.info = cleanInfo(body.info, CLIENT_FIELDS);
-        if (body.status && isAdmin(me) && STATUS_CLI.includes(body.status)) cl.status = body.status;
-        await saveClient(cl);
-        return json({ client: cl });
+        const types = Array.isArray(body.types) ? body.types.slice(0, 12).map(t => ({ id: String(t.id || "t" + uid(5)).slice(0, 20), name: String(t.name || "Tipo").slice(0, 24), slots: (t.slots || []).filter(s => /^\d\d:\d\d$/.test(s)).slice(0, 24) })) : null;
+        const out = await mutItem("clients", cl.id, x => {
+          if (types) x.types = types;
+          if (Array.isArray(body.paused)) x.paused = body.paused.map(String);
+          if (body.name && isAdmin(me)) x.name = String(body.name).trim().slice(0, 60) || x.name;
+          if (body.info && isAdmin(me)) x.info = cleanInfo(body.info, CLIENT_FIELDS);
+          if (body.status && isAdmin(me) && STATUS_CLI.includes(body.status)) x.status = body.status;
+        }, "Cliente não encontrado.");
+        return json({ client: out });
       }
     }
 
@@ -1866,9 +1910,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       }
       if (m === "PUT") {
         if (!canSpend(me)) fail(403, "Só a equipe LND pode ligar ou desligar as respostas automáticas.");
-        const clients = await getJ("clients", []), x = clients.find(k => k.id === cl.id);
-        x.autoReply = { on: body.on === true, by: me.name, at: Date.now() };
-        await setJ("clients", clients);
+        const x = await mutItem("clients", cl.id, k => { k.autoReply = { on: body.on === true, by: me.name, at: Date.now() }; }, "Cliente não encontrado.");
         return json({ on: x.autoReply.on });
       }
     }
@@ -1955,12 +1997,12 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!d && m === "GET") return json({ cards, stages: STAGES });
       if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
       if (d === "ideas" && m === "POST") { const n = Math.min(8, Math.max(3, parseInt(body.n, 10) || 5)); return json(await aiQueue(req, cl, "pautas", ideasPrompt(cl, n), 1400, { n })); }
-      if (!d && m === "POST") { const cd = cleanCard(body); cards.push(cd); await setJ(k, cards); return json({ card: cd }); }
+      if (!d && m === "POST") { const cd = cleanCard(body); await addItem(k, cd); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
       if (e === "script" && m === "POST") return json(await aiQueue(req, cl, "roteiro", scriptPrompt(cl, cards[i]), 1800, { cardId: cards[i].id }));
       if (e === "caption" && m === "POST") { if (!String(cards[i].script || "").trim()) fail(400, "Escreva ou gere o roteiro antes da legenda."); return json(await aiQueue(req, cl, "legenda-card", cardCaptionPrompt(cl, cards[i]), 1200, { cardId: cards[i].id })); }
-      if (!e && m === "PUT") { cards[i] = cleanCard(body, cards[i]); await setJ(k, cards); return json({ card: cards[i] }); }
-      if (!e && m === "DELETE") { cards.splice(i, 1); await setJ(k, cards); return json({ ok: true }); }
+      if (!e && m === "PUT") { let cd; await mutJ(k, [], arr => { const j = arr.findIndex(x => x.id === d); if (j < 0) throw new HttpError(404, "Card não encontrado."); arr[j] = cd = cleanCard(body, arr[j]); }); return json({ card: cd }); }
+      if (!e && m === "DELETE") { await delItem(k, d); return json({ ok: true }); }
     }
 
     if (c === "portal" && m === "GET") {
@@ -2049,9 +2091,9 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (body.confirm !== true) fail(400, "Confirme o investimento antes de enviar.");
         const { amount, dur } = boostAmounts(body);
         await checkVerba(cl, amount);
-        const posts = await getJ("posts/" + cl.id, []);
+        const posts = await getJ("posts/" + cl.id, []), orig = snap(posts);
         const prep = await prepBoost(cl, body, posts, await adsConnections(cl), amount, dur);
-        if (prep.p.platforms?.length) await setJ("posts/" + cl.id, posts); // guarda os ids das redes buscados
+        if (prep.p.platforms?.length) await patchList("posts/" + cl.id, orig, posts); // guarda os ids das redes buscados
         const jobId = await startBoostJob(req, cl, me, prep, amount, dur, "boost-" + prep.p.id + "-" + amount + "-" + dur + "-" + String(body.nonce || "").slice(0, 20));
         return json({ ok: true, queued: true, jobId, message: "Enviando para a " + (prep.con.kind === "meta" ? "Meta" : "TikTok") + "…" });
       }
@@ -2063,10 +2105,10 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (!body.postA || !body.postB || body.postA === body.postB) fail(400, "Escolha dois vídeos diferentes.");
         const { amount, dur } = boostAmounts(body);
         await checkVerba(cl, amount * 2);
-        const posts = await getJ("posts/" + cl.id, []), cons = await adsConnections(cl);
+        const posts = await getJ("posts/" + cl.id, []), orig = snap(posts), cons = await adsConnections(cl);
         const pa = await prepBoost(cl, { ...body, postId: body.postA }, posts, cons, amount, dur);
         const pb = await prepBoost(cl, { ...body, postId: body.postB }, posts, cons, amount, dur);
-        await setJ("posts/" + cl.id, posts);
+        await patchList("posts/" + cl.id, orig, posts);
         const testId = uid(8), nonce = String(body.nonce || "").slice(0, 20);
         const label = x => (x.p.caption || "vídeo").split("\n")[0].slice(0, 60);
         pa.payload.name = `LND · ${cl.name} · Teste A · ${label(pa).slice(0, 30)}`; pb.payload.name = `LND · ${cl.name} · Teste B · ${label(pb).slice(0, 30)}`;
@@ -2093,10 +2135,8 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           return json({ status: "erro", error });
         }
         if (!job.recorded) {
-          const posts = await getJ("posts/" + cl.id, []);
-          const p = posts.find(x => x.id === job.postId);
           await adsLog(cl, { id: job.byId, name: job.by }, "impulsionar", { postId: job.postId, amount: job.amount, days: job.dur, goal: job.goal, onde: job.ondeTxt, platform: job.kind, adId: job.result?.adId || null, campaignId: job.result?.campaignId || null, publico: job.audience || null, testId: job.testId || null });
-          if (p) { p.boosts = (p.boosts || []).concat({ at: Date.now(), amount: job.amount, days: job.dur, by: job.by, platform: job.kind, onde: job.ondeTxt }); await setJ("posts/" + cl.id, posts); }
+          await mutJ("posts/" + cl.id, [], arr => { const p = arr.find(x => x.id === job.postId); if (p) p.boosts = (p.boosts || []).concat({ at: Date.now(), amount: job.amount, days: job.dur, by: job.by, platform: job.kind, onde: job.ondeTxt }); });
           job.recorded = true; await setJ("boostjob/" + e, job);
         }
         if (job.testId) await abSide(cl, job.testId, job.side, { status: "ok", adId: job.result?.adId || null, campaignId: job.result?.campaignId || null });
@@ -2136,7 +2176,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const key = "posts/" + cl.id;
       let posts = await getJ(key, []);
       if (!d && m === "GET") {
-        const now = spNow(); let changed = false, n = 0;
+        const now = spNow(), orig = snap(posts); let changed = false, n = 0;
         for (const p of posts) {
           if (n >= 15) break;
           const due = (p.date + " " + p.time) <= (now.date + " " + now.time);
@@ -2147,7 +2187,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
             p.checked = Date.now(); changed = true;
           }
         }
-        if (changed) await setJ(key, posts);
+        if (changed) await patchList(key, orig, posts); // só o que veio da Zernio, sem apagar o que outra pessoa salvou
         const month = new URL(req.url).searchParams.get("month");
         const out = posts.filter(p => p.status !== "cancelada" && (!month || p.date.startsWith(month) || month === "all"));
         return json({ posts: out, now, quota: quotaOf(cl, posts) });
@@ -2174,7 +2214,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         } else {
           await zPublish(cl, p, !!body.publishNow);
         }
-        posts = await getJ(key, []); posts.push(p); await setJ(key, posts);
+        posts = await addItem(key, p);
         let card = null;
         if (p.cardId) { // o card da esteira que virou post anda sozinho: vai para Aprovação (ou Publicado, se não precisa de aprovação)
           try { await mutJ("board/" + cl.id, [], cards => { const cd = cards.find(x => x.id === p.cardId); if (!cd) return; cd.postId = p.id; cd.stage = p.status === "aprovacao" ? "aprovacao" : "publicado"; if (!cd.caption) cd.caption = p.caption; cd.updated = Date.now(); card = cd; }); } catch { /* o post já foi criado; o card fica como estava */ }
@@ -2189,32 +2229,36 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Só dá para editar a legenda antes da aprovação.");
         const cap = String(body.caption || "").trim().slice(0, 2200);
         if (!cap) fail(400, "A legenda está vazia.");
-        p.caption = cap; p.captionBy = "manual"; if (p.status === "ajuste") p.status = "aprovacao";
-        await setJ(key, posts);
-        return json({ post: p });
+        const out = await mutItem(key, p.id, x => {
+          if (!["aprovacao", "ajuste"].includes(x.status)) throw new HttpError(400, "Só dá para editar a legenda antes da aprovação.");
+          x.caption = cap; x.captionBy = "manual"; if (x.status === "ajuste") x.status = "aprovacao";
+        }, "Publicação não encontrada.");
+        return json({ post: out });
       }
       if (e === "decide" && m === "POST") {
         if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Esta publicação não está aguardando aprovação.");
+        const before = snap(p);
         if (body.decision === "ajuste") { p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note: String(body.note || "").slice(0, 600), decidedAt: Date.now(), by: me.name }; }
         else await approveAndSchedule(cl, posts, p, me.name);
-        await savePost(cl.id, p);
+        await patchItem(key, before, p);
         if (me.role === "cliente") await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${me.name} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${me.name} aprovou pelo sistema. Publicação em ${brDate(p.date)} às ${p.time}.` });
         return json({ post: p });
       }
       if (!e && m === "DELETE" && ["aprovacao", "ajuste"].includes(p.status)) {
-        p.status = "cancelada"; await setJ(key, posts); return json({ ok: true });
+        await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada."); return json({ ok: true });
       }
       if (!e && m === "DELETE") {
         if (p.status !== "agendada") fail(400, "Só dá para remover publicações agendadas.");
         if (p.zernioPostId) await z("/posts/" + p.zernioPostId, { method: "DELETE" });
-        p.status = "cancelada"; await setJ(key, posts);
+        await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada.");
         return json({ ok: true });
       }
       if (e === "retry" && m === "POST") {
         if (!p.zernioPostId) fail(400, "Publicação sem vínculo na Zernio.");
+        const before = snap(p);
         const j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST" });
         applyZ(p, j.post || j); p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
-        await setJ(key, posts);
+        await patchItem(key, before, p);
         return json({ post: p });
       }
     }

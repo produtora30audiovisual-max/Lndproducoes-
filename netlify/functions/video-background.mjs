@@ -112,7 +112,15 @@ export default async (req) => {
   const resumo = { id: jobId, kind: job.kind, at: job.doneAt, by: job.by, titulo: job.titulo || "", postId: job.postId || null, cardId: job.cardId || null, days: job.days || null, videos: job.videos.map(v => ({ label: v.label || "" })), result: job.result, model };
   try {
     if (job.kind === "padroes") await store().setJSON("vidpad/" + job.clientId, resumo);
-    const hk = "vidhist/" + job.clientId, h = (await store().get(hk, { type: "json" })) || [];
-    h.unshift(resumo); await store().setJSON(hk, h.slice(0, 20));
+    // histórico: grava só se ninguém mudou no meio (duas análises terminando juntas não apagam uma à outra)
+    const hk = "vidhist/" + job.clientId;
+    for (let i = 0; i < 6; i++) {
+      const cur = await store().getWithMetadata(hk, { type: "json" });
+      const h = (Array.isArray(cur?.data) ? cur.data : []).filter(x => x.id !== jobId);
+      h.unshift(resumo);
+      const w = await store().setJSON(hk, h.slice(0, 20), cur?.etag ? { onlyIfMatch: cur.etag } : { onlyIfNew: true });
+      if (!w || w.modified !== false) break;
+      await sleep(40 + Math.random() * 160);
+    }
   } catch {}
 };
