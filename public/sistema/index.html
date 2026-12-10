@@ -649,6 +649,7 @@ function postHTML(p,inSheet){
    <div class="cap">${esc(p.caption)}</div>
    <div class="st"><span class="dot d-${esc(p.status)}"></span>${esc(stLabel(p))}</div>
    <div class="meta">⚡ Automático · <b>${esc(tname(p.type).toUpperCase())}</b> · ${esc(p.author)} · ${new Date(p.created).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${inSheet?'':' · '+esc(br(p.date))+' '+esc(p.time)}</div></div></div>
+   ${p.cardId&&S.me?.role!=='cliente'?`<div class="meta" style="margin:0 12px 10px">📋 Da pauta <b>${esc(p.cardTitle||'da esteira')}</b> <button class="link" data-opencard="${esc(p.cardId)}">Abrir pauta</button>${p.script?`<details style="margin-top:6px"><summary>Ver roteiro</summary><div style="white-space:pre-wrap;margin-top:6px">${esc(p.script)}</div></details>`:''}</div>`:''}
    ${p.status==='ajuste'&&p.approval?.note?`<div class="warnbox" style="margin:0 12px 10px">Ajuste pedido: ${esc(p.approval.note)}</div>`:''}
    <div class="bar"><i style="width:${pct}%"></i></div>
    <div class="pfoot"><b>${tot} destinos</b><span class="sp"></span>
@@ -834,14 +835,18 @@ function vSales(){
    <form id="pkForm">${V.packages.map(p=>`<div class="pk" data-pid="${esc(p.id)}"><label class="f">Nome<input name="name" value="${esc(p.name)}" maxlength="60"></label><label class="f">Preço (R$)<input name="price" inputmode="decimal" value="${esc(String(p.price).replace('.',','))}"></label><label class="f">Tipo<select name="kind"><option value="mensal" ${p.kind==='mensal'?'selected':''}>Mensal</option><option value="avulso" ${p.kind==='avulso'?'selected':''}>Avulso</option></select></label><label class="chk" style="padding:0 0 10px"><input type="checkbox" name="active" ${p.active?'checked':''}> No site</label><label class="f">Venda<select name="venda"><option value="online">Pagamento online</option><option value="proposta" ${p.venda==='proposta'?'selected':''}>Contrato à parte (pedir proposta)</option></select></label><label class="f">Grupo no site<select name="cat">${PCATS.map(([k,l])=>`<option value="${k}" ${(p.cat||'outros')===k?'selected':''}>${l}</option>`).join('')}</select></label><label class="f" style="grid-column:1/-1">Descrição<textarea name="desc" maxlength="420" style="min-height:70px">${esc(p.desc)}</textarea></label></div>`).join('')}
    <div class="p16"><button class="btn red">Salvar pacotes</button></div></form></section>`+leadsHTML();
 }
-const STG=[['pauta','Pauta'],['roteiro','Roteiro'],['captacao','Captação'],['edicao','Edição'],['aprovacao','Aprovação'],['publicado','Publicado']];
+const STG=[['pauta','Pauta'],['roteiro','Roteiro'],['captacao','Captação'],['edicao','Edição'],['aprovacao','Aprovação'],['agendado','Agendado'],['publicado','Publicado']];
+const PST={agendada:'agendado',aprovacao:'aguardando aprovação do cliente',ajuste:'cliente pediu ajuste',publicada:'publicado',ressalva:'publicado com ressalva',falhou:'falhou ao publicar',cancelada:'cancelado'};
+/* post ligado à pauta: miniatura, situação, data e botão para abrir no calendário */
+function cardPostBox(v){if(!v.postId)return '';const p=v.post||S.posts?.find(x=>x.id===v.postId);if(!p)return '<div class="qbar"><b>Post ligado a esta pauta.</b> Abra o Calendário para ver.</div>';
+  return `<div class="qbar" style="display:flex;gap:10px;align-items:center"><div class="thumb" style="width:48px;height:48px;flex:none">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:''}</div><div style="flex:1"><b>Post ligado: ${esc(PST[p.status]||p.status)}</b><div class="mut">${esc(br(p.date))} às ${esc(p.time)} · leva o roteiro e a legenda desta pauta</div></div><button type="button" class="btn" data-gopost="${esc(p.date)}">Ver post</button></div>`}
 const waNum=t=>String(t||'').replace(/\D/g,'').replace(/^(?!55)/,'55');
 const apvLink=p=>location.origin+'/aprovar/?t='+encodeURIComponent(p.approval?.token||'');
 function vBoard(){
   const B=S.board,c=client(),edit=S.me?.role!=='cliente';
   if(!B)return '<section class="card"><div class="p16"><h1 class="t">Produção</h1></div><div class="empty">Carregando esteira…</div></section>';
   return `<section class="card"><div class="p16"><h1 class="t">Produção</h1>${edit?'<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px"><button class="btn" data-ideas style="flex:1 1 140px">✨ Sugerir pautas</button><button class="btn red" data-newcard style="flex:1 1 140px">+ Nova pauta</button></div>':''}<p class="mut">Esteira de ${esc(c.name)}: da pauta à publicação. Toque num card para abrir, mover de etapa ou gerar o roteiro com IA.</p></div>
-   <div class="kan">${STG.map(([k,l])=>{const L=B.filter(x=>x.stage===k);return `<div class="col"><h3>${l}<span class="mut">${L.length}</span></h3>${L.map(x=>`<button class="kc" data-card="${esc(x.id)}"><b>${esc(x.title)}</b><span class="mut">${esc([x.owner,x.due&&x.due.split('-').reverse().slice(0,2).join('/')].filter(Boolean).join(' · ')||'sem responsável')}${x.script?' · roteiro ✓':''}</span></button>`).join('')||'<span class="mut">—</span>'}</div>`}).join('')}</div></section>`;
+   <div class="kan">${STG.map(([k,l])=>{const L=B.filter(x=>x.stage===k);return `<div class="col"><h3>${l}<span class="mut">${L.length}</span></h3>${L.map(x=>`<button class="kc" data-card="${esc(x.id)}"><b>${esc(x.title)}</b><span class="mut">${esc([x.owner,x.due&&x.due.split('-').reverse().slice(0,2).join('/')].filter(Boolean).join(' · ')||'sem responsável')}${x.script?' · roteiro ✓':''}${x.post?' · post '+esc(x.post.date.split('-').reverse().slice(0,2).join('/'))+' '+esc(x.post.time):''}</span></button>`).join('')||'<span class="mut">—</span>'}</div>`}).join('')}</div></section>`;
 }
 function cardDialog(cd){
   const edit=S.me?.role!=='cliente';const v=cd||{stage:'pauta'};
@@ -854,7 +859,8 @@ function cardDialog(cd){
    <label class="f">Roteiro<textarea name="script" maxlength="6000" style="height:220px">${esc(v.script||'')}</textarea></label>
    ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdAI">✨ ${v.script?'Reescrever':'Gerar'} roteiro com IA</button><button type="button" class="link" id="cdDel">Excluir pauta</button></div>`:''}
    <label class="f">Legenda do post<textarea name="caption" maxlength="2200" style="height:140px" placeholder="Gere a partir do roteiro ou escreva aqui">${esc(v.caption||'')}</textarea></label>
-   ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdCap">✨ ${v.caption?'Reescrever':'Gerar'} legenda do roteiro</button>${v.postId?'<span class="mut">Post já criado a partir deste card ✓</span>':'<button type="button" class="btn red" id="cdPost">📤 Virar post</button><button type="button" class="btn" id="cdImg">🖼️ Capa com o ChatGPT</button>'}<button type="button" class="btn" id="cdVid">🎬 Revisar vídeo (Gemini)</button></div><div class="aerr" id="cdErr"></div>`:''}`,
+   ${cd?cardPostBox(v):''}
+   ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdCap">✨ ${v.caption?'Reescrever':'Gerar'} legenda do roteiro</button>${v.postId?'':'<button type="button" class="btn red" id="cdPost">📤 Virar post</button><button type="button" class="btn" id="cdImg">🖼️ Capa com o ChatGPT</button>'}<button type="button" class="btn" id="cdVid">🎬 Revisar vídeo (Gemini)</button></div><div class="aerr" id="cdErr"></div>`:''}`,
   async fd=>{if(!edit)return;const body=Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(fd.get(k)||'')]));
     if(cd){const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body});Object.assign(cd,j.card)}else{const j=await api(`clients/${S.cur}/board`,{method:'POST',body});S.board.push(j.card)}toast('Pauta salva')});
   if(!edit)$('dlg').querySelector('.red').hidden=true;
@@ -890,7 +896,7 @@ function vAgenda(){
   const row=e=>{const d=pk(e.date);return `<div class="ev"><div class="dt">${d.getDate()}<small>${MES[d.getMonth()].slice(0,3)} · ${SEM[d.getDay()].toLowerCase()}</small></div><div><div class="row"><b style="flex:1">${esc(e.title)}${e.cid?' · '+esc(nm[e.cid]||''):''}</b><span class="role">${esc(e.status)}</span></div>
     <div class="mut">${esc(e.time)}${e.end?'–'+esc(e.end):''}${e.local?' · '+esc(e.local):''}</div>${e.equipe?`<div class="mut">Equipe: ${esc(e.equipe)}</div>`:''}${e.equipamento?`<div class="mut">Equipamento: ${esc(e.equipamento)}</div>`:''}${e.notas?`<div class="mut">${esc(e.notas)}</div>`:''}
     <div class="row"><button class="btn" data-evedit="${esc(e.id)}">Editar</button>${e.status!=='cancelada'?`${linkBtn(gcalUrl(e,nm[e.cid]),'📅 Google Agenda')}<button class="btn" data-evics="${esc(e.id)}">📅 iPhone/Outlook</button>`:''}${e.cid&&S.clients.find(c=>c.id===e.cid)?.info?.telefone?`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="https://wa.me/${waNum(S.clients.find(c=>c.id===e.cid).info.telefone)}?text=${encodeURIComponent(`Olá! Passando para confirmar nossa diária de captação da LND Produções: ${e.date.split('-').reverse().join('/')} às ${e.time}${e.local?', em '+e.local:''}. Tudo certo por aí? 🎬`)}">Lembrar cliente</a>`:''}</div></div></div>`};
-  return `<section class="card"><div class="p16 row"><div style="flex:1"><h1 class="t">Agenda de diárias</h1><p class="mut">Captações de todos os clientes, com equipe e equipamento.</p></div><button class="btn red" data-newev>+ Nova diária</button></div>
+  return `<section class="card"><div class="p16 row"><div style="flex:1"><h1 class="t">Agenda de diárias</h1><p class="mut">Captações de todos os clientes, com equipe e equipamento.</p></div><button class="btn" data-calfeed>🔗 Minha agenda no Google</button><button class="btn red" data-newev>+ Nova diária</button></div>
    ${up.map(row).join('')||'<div class="empty">Nenhuma diária marcada.</div>'}</section>
    ${past.length?`<section class="card"><div class="p16"><h2>Últimas diárias</h2></div>${past.map(row).join('')}</section>`:''}`;
 }
@@ -901,6 +907,22 @@ function gcalUrl(e,cn){const [a,b]=evTimes(e);return 'https://calendar.google.co
 function evIcs(e,cn){const [a,b]=evTimes(e),x=t=>String(t||'').replace(/\\/g,'\\\\').replace(/[,;]/g,m=>'\\'+m).replace(/\n/g,'\\n');
   const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//LND Producoes//Agenda//PT','BEGIN:VEVENT','UID:'+e.id+'@producoeslnd.com.br','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z','DTSTART;TZID=America/Sao_Paulo:'+a,'DTEND;TZID=America/Sao_Paulo:'+b,'SUMMARY:'+x(e.title+(cn?' · '+cn:'')),'LOCATION:'+x(e.local),'DESCRIPTION:'+x(evDesc(e,cn)),'BEGIN:VALARM','TRIGGER:-PT12H','ACTION:DISPLAY','DESCRIPTION:'+x(e.title),'END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
   const url=URL.createObjectURL(new Blob([ics],{type:'text/calendar'})),l=document.createElement('a');l.href=url;l.download='diaria-'+e.date+'.ics';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)}
+/* assinatura: as diárias entram sozinhas no Google Agenda (ou iPhone/Outlook) de quem grava, sem login do Google */
+async function calFeedDialog(){
+  let st;try{st=await api('minha-agenda')}catch(e){toast(e.message);return}
+  const gUrl=u=>'https://calendar.google.com/calendar/r?cid='+encodeURIComponent(u.replace(/^https:/,'webcal:'));
+  const draw=()=>{const f=$('dlg');if(!f)return;$('cfBody').innerHTML=st.url?`<label class="f">Seu link (não compartilhe: quem tiver o link vê as diárias)<input id="cfUrl" readonly value="${esc(st.url)}"></label>
+     <div class="row"><a class="btn red" style="display:grid;place-items:center;text-decoration:none" target="_blank" rel="noopener" href="${esc(gUrl(st.url))}">Adicionar ao Google Agenda</a><button type="button" class="btn" id="cfCopy">Copiar link</button><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="${esc(st.url.replace(/^https:/,'webcal:'))}">iPhone / Outlook</a></div>
+     <p class="mut">Se o botão não abrir, no Google Agenda do computador vá em <b>Outras agendas → + → Do URL</b> e cole o link. Depois de adicionada, cada diária nova ou alterada aparece sozinha. O Google atualiza agendas assinadas por conta própria e pode levar algumas horas; para pôr uma diária na hora, use o botão "Google Agenda" dela.</p>
+     <div class="row"><button type="button" class="link" id="cfNew">Trocar link (o antigo para de funcionar)</button><button type="button" class="link" id="cfOff">Desligar</button></div>`
+    :`<p class="mut">Crie seu link pessoal e adicione uma vez no Google Agenda. Depois disso as diárias entram sozinhas.</p><button type="button" class="btn red" id="cfMake">Criar meu link</button>`;
+    const go=async(acao)=>{try{st=await api('minha-agenda',{method:'POST',body:{acao,todas:f.elements['todas'].value==='1'}});draw()}catch(e){$('dErr').textContent=e.message}};
+    if($('cfMake'))$('cfMake').onclick=()=>go('criar');if($('cfNew'))$('cfNew').onclick=()=>go('trocar');if($('cfOff'))$('cfOff').onclick=()=>go('desligar');
+    if($('cfCopy'))$('cfCopy').onclick=async()=>{try{await navigator.clipboard.writeText(st.url);toast('Link copiado')}catch(e){$('cfUrl').select()}};
+    f.elements['todas'].onchange=()=>{if(st.url)go('')}};
+  dialog(`<h2>Minha agenda no Google</h2><label class="f">Quais diárias entram<select name="todas"><option value="0" ${st.todas?'':'selected'}>Só as que têm meu nome (${esc(st.nome)}) no campo Equipe</option><option value="1" ${st.todas?'selected':''}>Todas as diárias da LND</option></select></label><div id="cfBody"></div>`,async()=>{});
+  const sb=$('dlg').querySelector('button.red');if(sb)sb.hidden=true;const cx=$('dlg').querySelector('[data-close]');if(cx)cx.textContent='Fechar';draw();
+}
 function evDialog(ev){
   const v=ev||{date:key(new Date()),time:'09:00',status:'a confirmar',cid:S.cur||''};
   dialog(`<h2>${ev?'Editar diária':'Nova diária'}</h2>
@@ -1265,6 +1287,9 @@ document.addEventListener('click',async e=>{
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.leadf){S.leadF=ds.leadf;render()}
   else if(ds.cancelcard){S.fromCard=null;render()}
+  else if('calfeed' in ds)calFeedDialog();
+  else if(ds.gopost){const d=pk(ds.gopost);closeSheet();S.view='cal';S.month=[d.getFullYear(),d.getMonth()];await refresh();openDay(ds.gopost)}
+  else if(ds.opencard){const id=ds.opencard;closeSheet();S.view='board';await refresh();const cd=(S.board||[]).find(x=>x.id===id);if(cd)cardDialog(cd);else toast('Pauta não encontrada (pode ter sido excluída).')}
   else if(ds.evics){const ev=(S.agenda||[]).find(x=>x.id===ds.evics);if(ev)evIcs(ev,(S.clients.find(c=>c.id===ev.cid)||{}).name||'')}
   else if(ds.autor){if(ds.autor==='on'&&!confirm('Ligar a resposta automática? A IA vai responder sozinha comentários simples nas redes deste cliente.'))return;const j=await api(`clients/${S.cur}/autoreply`,{method:'PUT',body:{on:ds.autor==='on'}});S.autoR={...(S.autoR||{}),on:j.on};render();toast(j.on?'Resposta automática ligada. A primeira rodada acontece em até 30 min (das 8h às 21h30).':'Resposta automática desligada.')}
   else if(ds.ibpost)openPostComments(S.inbox.list.find(x=>x.id===ds.ibpost));

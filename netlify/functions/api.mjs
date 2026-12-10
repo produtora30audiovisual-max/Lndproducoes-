@@ -1031,7 +1031,22 @@ function addMinutes(t, n) { const x = mins(t) + n; return String(Math.floor(x / 
 const pubApproval = (cl, p) => ({ client: cl.name, caption: p.caption, mediaUrl: p.mediaUrl, kind: p.kind, thumb: p.thumb, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", decision: p.approval?.decision || null, type: (cl.types.find(t => t.id === p.type) || {}).name || "" });
 
 // ---------- esteira de produção ----------
-const STAGES = ["pauta", "roteiro", "captacao", "edicao", "aprovacao", "publicado"];
+const STAGES = ["pauta", "roteiro", "captacao", "edicao", "aprovacao", "agendado", "publicado"];
+// O card da esteira acompanha o post ligado a ele: aprovação, agendado, publicado. Post cancelado solta o card (volta para Edição).
+const CARD_STAGE_OF = { aprovacao: "aprovacao", ajuste: "aprovacao", agendada: "agendado", falhou: "agendado", ressalva: "publicado", publicada: "publicado" };
+async function syncCard(cl, p, opt = {}) {
+  if (!p?.cardId) return null;
+  let out = null;
+  try {
+    await mutJ("board/" + cl.id, [], cards => {
+      const cd = cards.find(x => x.id === p.cardId); if (!cd) return;
+      if (p.status === "cancelada") { if (cd.postId !== p.id) return; delete cd.postId; if (["aprovacao", "agendado", "publicado"].includes(cd.stage)) cd.stage = "edicao"; }
+      else { cd.postId = p.id; const st = CARD_STAGE_OF[p.status]; if (st) cd.stage = st; if (opt.caption && !cd.caption) cd.caption = p.caption; }
+      cd.updated = Date.now(); out = cd;
+    });
+  } catch (err) { console.error("syncCard", err); }
+  return out;
+}
 function cleanCard(c0, prev = {}) {
   const st = STAGES.includes(c0.stage) ? c0.stage : (prev.stage || "pauta");
   return { ...prev, id: prev.id || "k" + uid(8), title: String(c0.title ?? prev.title ?? "Nova pauta").trim().slice(0, 120) || "Nova pauta", stage: st,
@@ -1092,6 +1107,56 @@ function cleanEvent(e0, prev = {}) {
     local: String(e0.local ?? prev.local ?? "").slice(0, 200), equipe: String(e0.equipe ?? prev.equipe ?? "").slice(0, 200),
     equipamento: String(e0.equipamento ?? prev.equipamento ?? "").slice(0, 300), notas: String(e0.notas ?? prev.notas ?? "").slice(0, 1000),
     status: ["confirmada", "a confirmar", "realizada", "cancelada"].includes(e0.status) ? e0.status : (prev.status || "a confirmar"), updated: Date.now() };
+}
+// ---------- diárias no Google Agenda de quem grava: assinatura por link secreto (sem login do Google, sem chave) ----------
+const semAcento = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+function nameIn(equipe, name) { // "Ricardo, Gabi e Rafinha" contém "Ricardo"? (sem acento, palavra inteira)
+  const eq = " " + semAcento(equipe).replace(/[^a-z0-9]+/g, " ") + " ";
+  const full = semAcento(name).replace(/[^a-z0-9]+/g, " ").trim(); if (!full) return false;
+  const first = full.split(" ")[0];
+  return eq.includes(" " + full + " ") || (first.length >= 3 && eq.includes(" " + first + " "));
+}
+const calAllOf = u => u.calAll ?? isAdmin(u);
+function spToUtc(date, time) { // hora de São Paulo -> instante UTC (usa o fuso real, caso volte o horário de verão)
+  const [y, mo, d] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number);
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const off = new Intl.DateTimeFormat("en-US", { timeZone: TZ, timeZoneName: "longOffset" }).formatToParts(new Date(guess)).find(x => x.type === "timeZoneName")?.value || "GMT-03:00";
+  const mm = /GMT([+-])(\d{1,2}):?(\d{2})?/.exec(off);
+  const offMin = mm ? (mm[1] === "-" ? -1 : 1) * (Number(mm[2]) * 60 + Number(mm[3] || 0)) : 0;
+  return new Date(guess - offMin * 60000);
+}
+const icsDate = dt => dt.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+const icsEsc = t => String(t || "").replace(/\\/g, "\\\\").replace(/[,;]/g, x => "\\" + x).replace(/\r?\n/g, "\\n");
+function icsFold(line) { // linhas de no máximo 75 bytes, como pede o formato de agenda
+  if (Buffer.byteLength(line) <= 75) return line;
+  const out = []; let cur = "", n = 0;
+  for (const ch of line) { const l = Buffer.byteLength(ch); if (n + l > (out.length ? 74 : 75)) { out.push(cur); cur = ""; n = 0; } cur += ch; n += l; }
+  out.push(cur); return out.join("\r\n ");
+}
+const calUrl = (req, u) => u.calToken ? new URL(req.url).origin + "/api/agenda-feed/" + u.calToken + ".ics" : null;
+async function agendaFeed(req, raw) {
+  const tok = String(raw || "").replace(/\.ics$/i, "");
+  const nf = () => new Response("Link de agenda inválido ou desligado.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+  if (!/^[A-Za-z0-9_-]{24,64}$/.test(tok)) return nf();
+  const u = (await getJ("users", [])).find(x => x.active !== false && x.role !== "cliente" && typeof x.calToken === "string" && x.calToken.length === tok.length && crypto.timingSafeEqual(Buffer.from(x.calToken), Buffer.from(tok)));
+  if (!u) return nf();
+  const todas = calAllOf(u), since = addDays(spNow().date, -60), origin = new URL(req.url).origin;
+  const cls = Object.fromEntries((await getJ("clients", [])).map(c => [c.id, c.name]));
+  const evs = (await getJ("agenda", [])).filter(ev => ev.date >= since && ev.status !== "cancelada" && (todas || nameIn(ev.equipe, u.name)));
+  const stamp = icsDate(new Date());
+  const L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LND Producoes//Diarias//PT", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "X-WR-CALNAME:" + icsEsc(todas ? "LND · Diárias" : "LND · Diárias de " + u.name), "X-WR-TIMEZONE:" + TZ, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"];
+  for (const ev of evs) {
+    const st = spToUtc(ev.date, ev.time), en = ev.end && ev.end > ev.time ? spToUtc(ev.date, ev.end) : new Date(st.getTime() + 4 * 3600e3);
+    const cn = ev.cid ? (cls[ev.cid] || "") : "";
+    const desc = [cn && "Cliente: " + cn, ev.equipe && "Equipe: " + ev.equipe, ev.equipamento && "Equipamento: " + ev.equipamento, ev.notas, "Status: " + ev.status, "Sistema LND: " + origin + "/sistema/"].filter(Boolean).join("\n");
+    L.push("BEGIN:VEVENT", "UID:" + ev.id + "@producoeslnd.com.br", "DTSTAMP:" + stamp, "LAST-MODIFIED:" + icsDate(new Date(ev.updated || Date.now())),
+      "DTSTART:" + icsDate(st), "DTEND:" + icsDate(en), "SUMMARY:" + icsEsc((ev.status === "a confirmar" ? "(a confirmar) " : "") + ev.title + (cn ? " · " + cn : "")),
+      ...(ev.local ? ["LOCATION:" + icsEsc(ev.local)] : []), "DESCRIPTION:" + icsEsc(desc), "STATUS:" + (ev.status === "a confirmar" ? "TENTATIVE" : "CONFIRMED"), "TRANSP:OPAQUE",
+      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc(ev.title), "TRIGGER:-PT12H", "END:VALARM", "END:VEVENT");
+  }
+  L.push("END:VCALENDAR");
+  return new Response(L.map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "private, max-age=600", "content-disposition": 'inline; filename="lnd-diarias.ics"', "x-robots-tag": "noindex" } });
 }
 // ---------- relatório mensal automático ----------
 async function monthlyReportStep() {
@@ -1398,6 +1463,7 @@ async function route(req, parts) {
         await approveAndSchedule(cl, posts, p, who + " (link)");
       } else fail(400, "Decisão inválida.");
       await patchItem(key, before, p);
+      await syncCard(cl, p);
       await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${who} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${who} aprovou. Publicação em ${brDate(p.date)} às ${p.time}.` });
       return json({ item: pubApproval(cl, p) });
     }
@@ -1471,6 +1537,9 @@ async function route(req, parts) {
     if (got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) fail(403, "Proibido.");
     return json(await monthlyReportStep());
   }
+
+  // agenda de diárias assinada no Google Agenda / iPhone / Outlook: o link secreto da pessoa é a chave
+  if (a === "agenda-feed" && b && m === "GET") return agendaFeed(req, b);
 
   // daqui em diante, só com sessão
   const me = await currentUser(req);
@@ -1597,12 +1666,26 @@ async function route(req, parts) {
     return json({ packages: await getPackages() });
   }
 
+  if (a === "minha-agenda") { // link pessoal para assinar as diárias no Google Agenda
+    if (me.role === "cliente") fail(403, "Só a equipe LND tem agenda de diárias.");
+    if (m === "GET") return json({ url: calUrl(req, me), todas: calAllOf(me), nome: me.name });
+    if (m === "POST") {
+      const acao = String(body.acao || "");
+      const u = await mutItem("users", me.id, x => {
+        if (acao === "desligar") { delete x.calToken; return; }
+        if (acao === "trocar" || !x.calToken) x.calToken = uid(32);
+        if (typeof body.todas === "boolean") x.calAll = body.todas;
+      }, "Usuário não encontrado.");
+      return json({ url: calUrl(req, u), todas: calAllOf(u), nome: u.name });
+    }
+  }
+
   if (a === "agenda") {
     const all = await getJ("agenda", []);
     const mine = all.filter(ev => isAdmin(me) || (me.role === "equipe" ? true : canClient(me, ev.cid)) ).filter(ev => isAdmin(me) || canClient(me, ev.cid) || me.role === "equipe");
     if (!b && m === "GET") return json({ events: mine.filter(ev => me.role !== "cliente" || canClient(me, ev.cid)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)) });
     if (me.role === "cliente") fail(403, "Só a equipe LND pode editar a agenda.");
-    const avisa = async (ev, novo) => { const cn = ev.cid ? ((await getJ("clients", [])).find(x => x.id === ev.cid)?.name || "") : "interna"; await notify({ kind: "agenda", cid: ev.cid || null, view: "agenda", title: (novo ? "Nova diária: " : "Diária alterada: ") + ev.title + (cn ? " · " + cn : ""), text: `${ev.date.split("-").reverse().join("/")} às ${ev.time}${ev.local ? " · " + ev.local : ""}${ev.equipe ? " · equipe: " + ev.equipe : ""} · ${ev.status}. No sistema, toque em "Google Agenda" ou "iPhone/Outlook" para pôr na sua agenda.` }); };
+    const avisa = async (ev, novo) => { const cn = ev.cid ? ((await getJ("clients", [])).find(x => x.id === ev.cid)?.name || "") : "interna"; await notify({ kind: "agenda", cid: ev.cid || null, view: "agenda", title: (novo ? "Nova diária: " : "Diária alterada: ") + ev.title + (cn ? " · " + cn : ""), text: `${ev.date.split("-").reverse().join("/")} às ${ev.time}${ev.local ? " · " + ev.local : ""}${ev.equipe ? " · equipe: " + ev.equipe : ""} · ${ev.status}. Quem assinou "Minha agenda no Google" recebe sozinho; os outros podem tocar em "Google Agenda" na diária.` }); };
     if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); await addItem("agenda", ev); await avisa(ev, true); return json({ event: ev }); }
     const i = all.findIndex(ev => ev.id === b); if (i < 0) fail(404, "Evento não encontrado.");
     if (m === "PUT") {
@@ -1994,7 +2077,10 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
 
     if (c === "board") {
       const k = "board/" + cl.id, cards = await getJ(k, []);
-      if (!d && m === "GET") return json({ cards, stages: STAGES });
+      if (!d && m === "GET") { // cada card mostra o post ligado a ele (data, hora, situação)
+        const byId = new Map((cards.some(x => x.postId) ? await getJ("posts/" + cl.id, []) : []).map(p => [p.id, p]));
+        return json({ cards: cards.map(cd => { const p = cd.postId && byId.get(cd.postId); return p ? { ...cd, post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } } : cd; }), stages: STAGES });
+      }
       if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
       if (d === "ideas" && m === "POST") { const n = Math.min(8, Math.max(3, parseInt(body.n, 10) || 5)); return json(await aiQueue(req, cl, "pautas", ideasPrompt(cl, n), 1400, { n })); }
       if (!d && m === "POST") { const cd = cleanCard(body); await addItem(k, cd); return json({ card: cd }); }
@@ -2187,7 +2273,11 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
             p.checked = Date.now(); changed = true;
           }
         }
-        if (changed) await patchList(key, orig, posts); // só o que veio da Zernio, sem apagar o que outra pessoa salvou
+        if (changed) {
+          await patchList(key, orig, posts); // só o que veio da Zernio, sem apagar o que outra pessoa salvou
+          const was = new Map(orig.map(x => [x.id, x.status]));
+          for (const p of posts) if (p.cardId && was.get(p.id) !== p.status) await syncCard(cl, p); // publicou: o card vai para Publicado
+        }
         const month = new URL(req.url).searchParams.get("month");
         const out = posts.filter(p => p.status !== "cancelada" && (!month || p.date.startsWith(month) || month === "all"));
         return json({ posts: out, now, quota: quotaOf(cl, posts) });
@@ -2206,6 +2296,10 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const captionBy = body.captionBy === "ia" ? "ia" : "manual";
         if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
         const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
+        if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
+          const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
+          if (cd0) { p.cardTitle = String(cd0.title || "").slice(0, 120); if (String(cd0.script || "").trim()) p.script = String(cd0.script).slice(0, 6000); } else p.cardId = null;
+        }
         const needApproval = cl.info?.aprovacao === "sim" && !body.publishNow && !body.skipApproval;
         if (needApproval) {
           const token = crypto.randomBytes(18).toString("base64url");
@@ -2215,10 +2309,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           await zPublish(cl, p, !!body.publishNow);
         }
         posts = await addItem(key, p);
-        let card = null;
-        if (p.cardId) { // o card da esteira que virou post anda sozinho: vai para Aprovação (ou Publicado, se não precisa de aprovação)
-          try { await mutJ("board/" + cl.id, [], cards => { const cd = cards.find(x => x.id === p.cardId); if (!cd) return; cd.postId = p.id; cd.stage = p.status === "aprovacao" ? "aprovacao" : "publicado"; if (!cd.caption) cd.caption = p.caption; cd.updated = Date.now(); card = cd; }); } catch { /* o post já foi criado; o card fica como estava */ }
-        }
+        const card = await syncCard(cl, p, { caption: true }); // o card anda sozinho: Aprovação, Agendado ou Publicado
         const quota = quotaOf(cl, posts);
         if (quota.limite && quota.usados / quota.limite >= 0.8) await quotaAlert(cl, quota);
         return json({ post: p, quota, card });
@@ -2241,16 +2332,18 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (body.decision === "ajuste") { p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note: String(body.note || "").slice(0, 600), decidedAt: Date.now(), by: me.name }; }
         else await approveAndSchedule(cl, posts, p, me.name);
         await patchItem(key, before, p);
+        await syncCard(cl, p);
         if (me.role === "cliente") await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${me.name} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${me.name} aprovou pelo sistema. Publicação em ${brDate(p.date)} às ${p.time}.` });
         return json({ post: p });
       }
       if (!e && m === "DELETE" && ["aprovacao", "ajuste"].includes(p.status)) {
-        await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada."); return json({ ok: true });
+        await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada."); await syncCard(cl, { ...p, status: "cancelada" }); return json({ ok: true });
       }
       if (!e && m === "DELETE") {
         if (p.status !== "agendada") fail(400, "Só dá para remover publicações agendadas.");
         if (p.zernioPostId) await z("/posts/" + p.zernioPostId, { method: "DELETE" });
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada.");
+        await syncCard(cl, { ...p, status: "cancelada" });
         return json({ ok: true });
       }
       if (e === "retry" && m === "POST") {
@@ -2259,6 +2352,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST" });
         applyZ(p, j.post || j); p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
+        if (p.status !== before.status) await syncCard(cl, p);
         return json({ post: p });
       }
     }
