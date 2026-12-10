@@ -250,6 +250,9 @@ try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 let tt;
 function toast(m,ms=4500){$('tmsg').textContent=m;$('toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('show'),ms)}
 
+async function iaWait(j,b,label){if(j.status==='erro')throw new Error(j.error);if(!j.jobId||j.status==='ok')return j;const t0=Date.now();
+  while(true){await new Promise(ok=>setTimeout(ok,2000));if(b)b.textContent=(label||'A IA está escrevendo…')+' '+Math.round((Date.now()-t0)/1000)+'s';const r=await api(`clients/${S.cur}/ia/${j.jobId}`);
+    if(r.status==='ok')return r;if(r.status==='erro')throw new Error(r.error);if(Date.now()-t0>150000)throw new Error('A IA demorou demais. Tente de novo.')}}
 async function api(p,o={}){
   const r=await fetch('/api/'+p,{method:o.method||'GET',headers:o.body?{'content-type':'application/json'}:{},body:o.body?JSON.stringify(o.body):undefined,credentials:'same-origin'});
   const j=await r.json().catch(()=>({}));
@@ -663,13 +666,13 @@ function cardDialog(cd){
     if(cd){const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body});Object.assign(cd,j.card)}else{const j=await api(`clients/${S.cur}/board`,{method:'POST',body});S.board.push(j.card)}toast('Pauta salva')});
   if(!edit)$('dlg').querySelector('.red').hidden=true;
   if(cd&&edit){
-    $('cdAI').onclick=async()=>{const b=$('cdAI');b.disabled=true;b.textContent='Escrevendo roteiro…';try{const j=await api(`clients/${S.cur}/board/${cd.id}/script`,{method:'POST',body:{}});Object.assign(cd,j.card);$('dlg').script.value=j.card.script;$('dlg').stage.value=j.card.stage}catch(e){$('dErr').textContent=e.message}b.disabled=false;b.textContent='✨ Reescrever roteiro com IA'};
+    $('cdAI').onclick=async()=>{const b=$('cdAI');b.disabled=true;b.textContent='Escrevendo roteiro…';try{const j=await iaWait(await api(`clients/${S.cur}/board/${cd.id}/script`,{method:'POST',body:{}}),b,'Escrevendo roteiro…');Object.assign(cd,j.card);$('dlg').script.value=j.card.script;$('dlg').stage.value=j.card.stage}catch(e){$('dErr').textContent=e.message}b.disabled=false;b.textContent='✨ Reescrever roteiro com IA'};
     $('cdDel').onclick=async()=>{await api(`clients/${S.cur}/board/${cd.id}`,{method:'DELETE'});S.board=S.board.filter(x=>x!==cd);closeSheet();render();toast('Pauta excluída')};
   }
 }
 async function ideasDialog(){
   toast('A IA está pensando nas pautas…',30000);
-  let ideas;try{ideas=(await api(`clients/${S.cur}/board/ideas`,{method:'POST',body:{n:6}})).ideas}catch(e){toast(e.message,8000);return}
+  let ideas;try{toast('A IA está pensando nas pautas…',60000);ideas=(await iaWait(await api(`clients/${S.cur}/board/ideas`,{method:'POST',body:{n:6}}))).ideas;$('toast').classList.remove('show')}catch(e){toast(e.message,8000);return}
   $('toast').classList.remove('show');
   dialog(`<h2>Pautas sugeridas pela IA</h2><p class="mut">Marque as que quer colocar na esteira.</p>${ideas.map((x,i)=>`<label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="i" value="${i}" checked><span><b>${esc(x.title)}</b><br><span class="mut">Gancho: ${esc(x.hook||'')}<br>${esc(x.why||'')}</span></span></label>`).join('')}`,
   async fd=>{for(const i of fd.getAll('i')){const x=ideas[+i];const j=await api(`clients/${S.cur}/board`,{method:'POST',body:{title:x.title,notes:'Gancho: '+(x.hook||'')+'\n'+(x.why||''),stage:'pauta'}});S.board.push(j.card)}toast('Pautas adicionadas')});
@@ -1057,7 +1060,7 @@ document.addEventListener('click',async e=>{
   else if(ds.boost){const p=S.posts.find(x=>x.id===ds.boost);if(!S.adsAcc){try{S.adsAcc=await api(`clients/${S.cur}/ads/accounts`)}catch(e){toast(e.message);return}}boostDialog(p)}
   else if('iatest' in ds){b.disabled=true;b.textContent='Testando…';S.iaTest=await api('admin/ia');render()}
   else if(ds.days){S.days=+ds.days;await refresh()}
-  else if('fb' in ds){b.disabled=true;b.textContent='Escrevendo…';const j=await api(`clients/${S.cur}/results/feedback`,{method:'POST',body:{days:S.days}});S.res.feedback=j.feedback;render()}
+  else if('fb' in ds){b.disabled=true;b.textContent='Escrevendo…';try{const j=await iaWait(await api(`clients/${S.cur}/results/feedback`,{method:'POST',body:{days:S.days}}),b,'Escrevendo…');S.res.feedback=j.feedback;render()}catch(e){b.disabled=false;b.textContent='Gerar feedback';toast(e.message,8000)}}
   else if('copyfb' in ds){await navigator.clipboard.writeText($('fbText').textContent);toast('Texto copiado')}
   else if(ds.receipt||ds.markpaid||ds.cancelorder){b.disabled=true;const id=ds.receipt||ds.markpaid||ds.cancelorder;const act=ds.receipt?'receipt':ds.markpaid?'paid':'cancel';const j=await api(`admin/sales/${id}/${act}`,{method:'POST',body:{}});const i=S.sales.orders.findIndex(o=>o.id===id);S.sales.orders[i]={...S.sales.orders[i],...j.order};render();toast(act==='receipt'?(j.order.receipt?.status==='enviado'?'Recibo enviado no WhatsApp':'Não enviado: '+(j.order.receipt?.why||'')):act==='paid'?'Venda marcada como paga':'Pedido cancelado')}
   else if('newclient' in ds)clientDialog(null);

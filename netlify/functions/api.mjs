@@ -426,9 +426,7 @@ async function results(cl, days) {
     posts: posts.slice(0, 60),
   };
 }
-async function feedbackText(cl, r) {
-  const key = env("ANTHROPIC_API_KEY");
-  if (!key) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+function feedbackPrompt(cl, r) {
   const fmt = p => `- ${p.date} | ${p.networks.join("/")} | views ${p.m.views}, impressões ${p.m.impressions}, alcance ${p.m.reach}, curtidas ${p.m.likes}, comentários ${p.m.comments}, compartilhamentos ${p.m.shares}, salvamentos ${p.m.saves}, engajamento ${p.er}% | legenda: ${p.caption.split("\n")[0].slice(0, 120)}`;
   const i = cl.info || {};
   const prompt = `Você é o estrategista de conteúdo da LND Produções. Escreva um feedback de resultados para o cliente ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}, referente a ${r.from.split("-").reverse().join("/")} a ${r.to.split("-").reverse().join("/")}.
@@ -450,7 +448,48 @@ Escreva em português do Brasil, para enviar ao cliente pelo WhatsApp, com estas
 3. O que pode melhorar.
 4. Três ações práticas para o próximo período.
 Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até 1.800 caracteres, sem markdown pesado (pode usar *negrito* do WhatsApp nos títulos).`;
-  return claude([{ type: "text", text: prompt }], 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
+  return prompt;
+}
+async function feedbackText(cl, r) {
+  if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+  return claude([{ type: "text", text: feedbackPrompt(cl, r) }], 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
+}
+// IA em segundo plano: devolve na hora se terminar em ~7 s; senão o navegador consulta /ia/<jobId>.
+async function aiQueue(req, cl, kind, prompt, maxTokens, extra = {}) {
+  if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+  const jobId = crypto.randomUUID();
+  await setJ("iajob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, kind, prompt, models: AI_MODELS(), maxTokens, ...extra });
+  const base = env("URL") || new URL(req.url).origin;
+  const r0 = await fetch(base + "/.netlify/functions/ia-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("ia-" + jobId) }, body: JSON.stringify({ jobId }) });
+  if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar a IA agora. Tente de novo.");
+  const tw = Date.now();
+  while (Date.now() - tw < 7000) {
+    await new Promise(ok => setTimeout(ok, 800));
+    const jj = await getJ("iajob/" + jobId, null);
+    if (jj && (jj.status === "ok" || jj.status === "erro")) return iaResult(cl, jj, jobId);
+  }
+  return { status: "aguardando", jobId };
+}
+async function iaResult(cl, job, jobId) {
+  if (job.status === "pendente" || job.status === "rodando") return Date.now() - job.at > 4 * 60e3 ? { status: "erro", error: "A IA não respondeu. Tente de novo." } : { status: "aguardando", jobId };
+  if (job.status === "erro") { await logAiError((job.kind || "IA") + ": " + job.error); return { status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }; }
+  const text = String(job.text || "").trim();
+  if (job.kind === "feedback") {
+    const fb = { text, to: job.to, from: job.from, at: job.doneAt || Date.now(), by: job.by };
+    if (!job.saved) { await setJ(`feedback/${cl.id}/${job.days}`, fb); job.saved = true; await setJ("iajob/" + jobId, job); }
+    return { status: "ok", feedback: fb };
+  }
+  if (job.kind === "roteiro") {
+    const k = "board/" + cl.id, cards = await getJ(k, []), i = cards.findIndex(x => x.id === job.cardId);
+    if (i < 0) return { status: "erro", error: "Card não encontrado." };
+    if (!job.saved) { cards[i].script = text.slice(0, 6000); if (cards[i].stage === "pauta") cards[i].stage = "roteiro"; cards[i].updated = Date.now(); await setJ(k, cards); job.saved = true; await setJ("iajob/" + jobId, job); }
+    return { status: "ok", card: cards[i] };
+  }
+  if (job.kind === "pautas") {
+    const m0 = text.match(/\[[\s\S]*\]/);
+    try { return { status: "ok", ideas: JSON.parse(m0 ? m0[0] : text).slice(0, job.n || 6) }; } catch { return { status: "erro", error: "A IA respondeu num formato inesperado. Tente de novo." }; }
+  }
+  return { status: "ok", text };
 }
 
 // ---------- vendas (Mercado Pago + recibo no WhatsApp pela Bird) ----------
@@ -696,22 +735,20 @@ function cleanCard(c0, prev = {}) {
     script: String(c0.script ?? prev.script ?? "").slice(0, 6000), notes: String(c0.notes ?? prev.notes ?? "").slice(0, 2000),
     updated: Date.now(), created: prev.created || Date.now() };
 }
-async function aiIdeas(cl, n) {
+function ideasPrompt(cl, n) {
   const i = cl.info || {};
   const prompt = `Você é o estrategista de conteúdo da LND Produções. Sugira ${n} pautas de vídeos curtos (Reels/TikTok) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", em " + i.cidade : ""}.
 ${i.tom ? "Tom da marca: " + i.tom + "\n" : ""}${i.obs ? "Sobre o cliente: " + i.obs + "\n" : ""}Misture: quebra de crença, bastidores, prova/resultado, produto/serviço em destaque e conteúdo que gera comentário.
 Responda SOMENTE com JSON válido, uma lista de objetos {"title": "título curto da pauta", "hook": "frase de gancho dos 3 primeiros segundos", "why": "por que funciona, 1 frase"}. Sem texto fora do JSON.`;
-  const t = await claude([{ type: "text", text: prompt }], 1200, AI_MODELS()[0], 9000);
-  const m0 = t.match(/\[[\s\S]*\]/);
-  try { return JSON.parse(m0 ? m0[0] : t).slice(0, n); } catch { fail(502, "A IA respondeu num formato inesperado. Tente de novo."); }
+  return prompt;
 }
-async function aiScript(cl, card) {
+function scriptPrompt(cl, card) {
   const i = cl.info || {};
   const prompt = `Você é o roteirista da LND Produções. Escreva o roteiro de um vídeo curto (30 a 60 segundos) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}.
 Pauta: ${card.title}${card.notes ? "\nObservações: " + card.notes : ""}${i.tom ? "\nTom da marca: " + i.tom : ""}${i.cta ? "\nChamada para ação: " + i.cta : ""}
 Estrutura em takes: TAKE 1 gancho (3 s) · TAKE 2 problema · TAKE 3 consequência · TAKE 4 nova perspectiva · TAKE 5 solução/autoridade · TAKE 6 CTA.
 Para cada take: fala (o que dizer), imagem (o que gravar/B-roll) e texto na tela. Linguagem falada, extrovertida e profissional. Não invente preços ou números. Português do Brasil, sem markdown pesado.`;
-  return claude([{ type: "text", text: prompt }], 1400, AI_MODELS()[0], 9500);
+  return prompt;
 }
 // ---------- agenda de diárias ----------
 function cleanEvent(e0, prev = {}) {
@@ -1430,20 +1467,22 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const days = [7, 30, 90].includes(+body.days) ? +body.days : 30;
       const r = await results(cl, days);
       if (!r.count) fail(400, "Ainda não há publicações com resultados nesse período.");
-      const text = await feedbackText(cl, r);
-      const fb = { text, to: r.to, from: r.from, at: Date.now(), by: me.name };
-      await setJ(`feedback/${cl.id}/${days}`, fb);
-      return json({ feedback: fb });
+      return json(await aiQueue(req, cl, "feedback", feedbackPrompt(cl, r), 1600, { days, to: r.to, from: r.from, by: me.name }));
+    }
+    if (c === "ia" && d && m === "GET") {
+      const job = await getJ("iajob/" + d, null);
+      if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
+      return json(await iaResult(cl, job, d));
     }
 
     if (c === "board") {
       const k = "board/" + cl.id, cards = await getJ(k, []);
       if (!d && m === "GET") return json({ cards, stages: STAGES });
       if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
-      if (d === "ideas" && m === "POST") { const ideas = await aiIdeas(cl, Math.min(8, Math.max(3, parseInt(body.n, 10) || 5))); return json({ ideas }); }
+      if (d === "ideas" && m === "POST") { const n = Math.min(8, Math.max(3, parseInt(body.n, 10) || 5)); return json(await aiQueue(req, cl, "pautas", ideasPrompt(cl, n), 1400, { n })); }
       if (!d && m === "POST") { const cd = cleanCard(body); cards.push(cd); await setJ(k, cards); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
-      if (e === "script" && m === "POST") { cards[i].script = await aiScript(cl, cards[i]); if (cards[i].stage === "pauta") cards[i].stage = "roteiro"; cards[i].updated = Date.now(); await setJ(k, cards); return json({ card: cards[i] }); }
+      if (e === "script" && m === "POST") return json(await aiQueue(req, cl, "roteiro", scriptPrompt(cl, cards[i]), 1800, { cardId: cards[i].id }));
       if (!e && m === "PUT") { cards[i] = cleanCard(body, cards[i]); await setJ(k, cards); return json({ card: cards[i] }); }
       if (!e && m === "DELETE") { cards.splice(i, 1); await setJ(k, cards); return json({ ok: true }); }
     }
