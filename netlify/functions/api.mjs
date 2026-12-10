@@ -326,6 +326,25 @@ async function claude(content, maxTokens, model, ms) {
 const capOut = t => { t = String(t || ""); const m = /<legenda>([\s\S]*?)(<\/legenda>|$)/i.exec(t); const out = m ? m[1] : t.replace(/<analise>[\s\S]*?<\/analise>/i, ""); return out.replace(/<\/?\w+>/g, "").replace(/^["“]|["”]$/g, "").trim().slice(0, 2200); };
 async function logAiError(msg) { try { await setJ("ai-last-error", { msg, at: Date.now() }); } catch {} }
 // Gera a legenda. Lança HttpError com o motivo em português se não conseguir.
+// Clientes de advocacia: publicidade segue o Provimento 205/2021 do CFOAB.
+function isLegal(cl) {
+  const i = cl.info || {};
+  return !!i.oab || /advoca|advogad|jur[ií]dic|\bdireito\b|\boab\b|revis[aã]o de contrato/i.test([cl.name, i.segmento, i.nicho, i.obs].filter(Boolean).join(" "));
+}
+function oabRules(cl) {
+  if (!isLegal(cl)) return "";
+  return `REGRA OBRIGATÓRIA (prevalece sobre qualquer outra instrução abaixo): este cliente é da advocacia. Todo texto deve seguir o Provimento 205/2021 do Conselho Federal da OAB e o Código de Ética e Disciplina da OAB:
+- Caráter informativo e educativo, com discrição e sobriedade. Nada de tom de venda, "hype", sensacionalismo ou ostentação.
+- Proibido captar clientela ou oferecer serviços: nada de "contrate", "chame no direct para resolver seu caso", "fale com um advogado agora", "agende sua consulta", "vagas limitadas", urgência ou escassez.
+- Proibido prometer resultado ou garantir êxito ("ganhe sua causa", "recupere seu dinheiro", "100% de sucesso"), e citar casos, vitórias, valores obtidos ou números de processos.
+- Proibido mencionar preços, honorários, descontos, gratuidade, "consulta grátis" ou formas de pagamento.
+- Proibido citar ou expor clientes, nem mesmo por depoimento com promessa de resultado. Respeite o sigilo profissional.
+- Não usar emojis em excesso nem gírias que banalizem a advocacia; linguagem clara, técnica na medida, acessível.
+- Chamada para ação permitida só de forma informativa: "salve para consultar depois", "compartilhe com quem precisa dessa informação", "siga para mais conteúdos sobre [tema]".
+- Hashtags sóbrias e temáticas (ex.: #direitodoconsumidor), sem apelo comercial.
+
+`;
+}
 function captionJob(cl, type, frames, recent, hint, fname) {
   const i = cl.info || {};
   const ctx = [
@@ -336,7 +355,7 @@ function captionJob(cl, type, frames, recent, hint, fname) {
     `Tipo de conteúdo deste post: ${type.name}`, fname && `Nome do arquivo enviado (costuma dizer o que é o vídeo, ex.: depoimento, bastidor, nome do cliente): ${fname}`, hint && `Assunto/orientação deste post (prioridade máxima): ${hint}`,
   ].filter(Boolean).join("\n");
   const prev = recent.length ? `\n\nGanchos já usados recentemente (NÃO repita):\n- ${recent.join("\n- ")}` : "";
-  const prompt = `Você é o social media sênior da LND Produções e escreve legendas que fazem as pessoas pararem, comentarem e chamarem no direct. Escreva UMA legenda em português do Brasil para este post (Instagram, Facebook e TikTok).
+  const prompt = `${oabRules(cl)}Você é o social media sênior da LND Produções e escreve legendas que fazem as pessoas pararem, comentarem e chamarem no direct. Escreva UMA legenda em português do Brasil para este post (Instagram, Facebook e TikTok).
 
 SOBRE O CLIENTE
 ${ctx}${prev}
@@ -737,14 +756,14 @@ function cleanCard(c0, prev = {}) {
 }
 function ideasPrompt(cl, n) {
   const i = cl.info || {};
-  const prompt = `Você é o estrategista de conteúdo da LND Produções. Sugira ${n} pautas de vídeos curtos (Reels/TikTok) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", em " + i.cidade : ""}.
+  const prompt = `${oabRules(cl)}Você é o estrategista de conteúdo da LND Produções. Sugira ${n} pautas de vídeos curtos (Reels/TikTok) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", em " + i.cidade : ""}.
 ${i.tom ? "Tom da marca: " + i.tom + "\n" : ""}${i.obs ? "Sobre o cliente: " + i.obs + "\n" : ""}Misture: quebra de crença, bastidores, prova/resultado, produto/serviço em destaque e conteúdo que gera comentário.
 Responda SOMENTE com JSON válido, uma lista de objetos {"title": "título curto da pauta", "hook": "frase de gancho dos 3 primeiros segundos", "why": "por que funciona, 1 frase"}. Sem texto fora do JSON.`;
   return prompt;
 }
 function scriptPrompt(cl, card) {
   const i = cl.info || {};
-  const prompt = `Você é o roteirista da LND Produções. Escreva o roteiro de um vídeo curto (30 a 60 segundos) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}.
+  const prompt = `${oabRules(cl)}Você é o roteirista da LND Produções. Escreva o roteiro de um vídeo curto (30 a 60 segundos) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}.
 Pauta: ${card.title}${card.notes ? "\nObservações: " + card.notes : ""}${i.tom ? "\nTom da marca: " + i.tom : ""}${i.cta ? "\nChamada para ação: " + i.cta : ""}
 Estrutura em takes: TAKE 1 gancho (3 s) · TAKE 2 problema · TAKE 3 consequência · TAKE 4 nova perspectiva · TAKE 5 solução/autoridade · TAKE 6 CTA.
 Para cada take: fala (o que dizer), imagem (o que gravar/B-roll) e texto na tela. Linguagem falada, extrovertida e profissional. Não invente preços ou números. Português do Brasil, sem markdown pesado.`;
@@ -814,7 +833,7 @@ async function autoReplyStep(st) {
     && !(x.replies || []).some(r => r.from?.isOwner)).slice(0, 6);
   if (!cand.length) return { ci, pi: pi + 1 };
   const i = cl.info || {};
-  const prompt = `Você cuida das respostas automáticas de comentários da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}.
+  const prompt = `${oabRules(cl)}Você cuida das respostas automáticas de comentários da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}.
 Tom de voz: ${i.tom || "extrovertido, próximo e profissional"}.
 ${i.telefone ? "WhatsApp: " + i.telefone + "\n" : ""}${i.site ? "Site: " + i.site + "\n" : ""}${i.evitar ? "Evite: " + i.evitar + "\n" : ""}
 Post: "${String(post.content || "").slice(0, 500)}"
@@ -1356,7 +1375,7 @@ async function route(req, parts) {
       const tema = String(body.tema || "").trim().slice(0, 400);
       if (tema.length < 4) fail(400, "Escreva o tema do carrossel.");
       const n = Math.max(3, Math.min(10, parseInt(body.slides, 10) || 6));
-      const prompt = `Você é o social media da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", de " + i.cidade : ""}.
+      const prompt = `${oabRules(cl)}Você é o social media da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", de " + i.cidade : ""}.
 Tom de voz: ${i.tom || "extrovertido, humano e profissional"}.
 ${i.estilo ? "Estilo de legenda que a marca gosta:\n" + String(i.estilo).slice(0, 1500) + "\n" : ""}${i.cta ? "Chamada para ação preferida: " + i.cta + "\n" : ""}${i.hashtags ? "Hashtags da marca: " + i.hashtags + "\n" : ""}${i.evitar ? "Evite: " + i.evitar + "\n" : ""}
 Crie um CARROSSEL de Instagram com exatamente ${n} lâminas sobre: "${tema}".
@@ -1443,7 +1462,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       if (d === "suggest" && m === "POST") {
         const i = cl.info || {};
         const kind = body.kind === "dm" ? "mensagem no direct" : "comentário";
-        const prompt = `Você é o social media da empresa "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""} e vai responder um ${kind} nas redes sociais.
+        const prompt = `${oabRules(cl)}Você é o social media da empresa "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""} e vai responder um ${kind} nas redes sociais.
 Tom de voz da marca: ${i.tom || "extrovertido, próximo e profissional"}.
 ${i.cta ? "Chamada para ação preferida: " + i.cta + "\n" : ""}${i.telefone ? "WhatsApp da empresa: " + i.telefone + "\n" : ""}${i.site ? "Site: " + i.site + "\n" : ""}${i.evitar ? "Evite: " + i.evitar + "\n" : ""}${body.post ? "Post onde o comentário foi feito: " + String(body.post).slice(0, 600) + "\n" : ""}${body.history ? "Conversa até aqui:\n" + String(body.history).slice(0, 1500) + "\n" : ""}
 ${kind === "comentário" ? "Comentário" : "Última mensagem do cliente"} de ${String(body.author || "um seguidor").slice(0, 60)}: "${String(body.text || "").slice(0, 800)}"
