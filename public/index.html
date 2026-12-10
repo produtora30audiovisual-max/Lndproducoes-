@@ -3,7 +3,10 @@
 <head>
 <!-- Google tag (Google Ads AW-11419112040) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-11419112040"></script>
-<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-11419112040');</script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-11419112040');
+/* Conversão "Contato" do Google Ads: ação "Contato (2)" criada no Google Ads em 11/12 */
+window.LND_GADS_CONTATO='AW-11419112040/HuCtCP2S7MkdEOikh8Uq';
+window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_CONTATO&&window.LND_GADS_CONTATO.indexOf('ROTULO_')<0){gtag('event','conversion',{send_to:window.LND_GADS_CONTATO,event_label:origem||'contato'});}}catch(_){}};</script>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -975,8 +978,15 @@
       'Número: ' + v('f_numero') + '\n' +
       'Empresa: ' + (v('f_empresa') || 'Não informado') + '\n' +
       'Mensagem: ' + v('f_msg');
+    window.lndConversaoContato && window.lndConversaoContato('formulario');
     window.open('https://wa.me/5521970131471?text=' + encodeURIComponent(texto), '_blank');
   });
+
+  /* clique em qualquer botão de WhatsApp conta como contato no Google Ads */
+  document.addEventListener('click', function(e){
+    var a = e.target.closest && e.target.closest('a[href*="wa.me/"]');
+    if (a && a.id !== 'pixWa') window.lndConversaoContato && window.lndConversaoContato('whatsapp');
+  }, true);
 })();
 </script>
 <script>
