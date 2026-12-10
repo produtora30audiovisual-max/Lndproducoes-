@@ -1,3 +1,8 @@
+# CRÉDITOS DO NETLIFY (plano Personal, 1000 créditos por ciclo):
+# cada publicação de produção (push ou merge no main) custa 15 créditos.
+# Junte as mudanças numa branch e publique em lote no main (de preferência 1 vez por dia).
+# Deploy Previews e branch deploys não custam créditos.
+
 [build]
   publish = "public"
 
