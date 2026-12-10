@@ -34,7 +34,7 @@ export default async (req) => {
       job.status = "erro"; job.httpStatus = r.status;
       job.error = String(j.error?.message || j.error || j.message || j.raw || "") + (pe.error_user_msg ? " — " + pe.error_user_msg : "");
     } else {
-      job.status = "ok"; job.result = { message: j.message || null, warnings: j.warnings || [], adId: j.ad?.platformAdId || j.ad?._id || null };
+      job.status = "ok"; job.result = { message: j.message || null, warnings: j.warnings || [], adId: j.ad?.platformAdId || j.ad?._id || null, campaignId: j.ad?.platformCampaignId || null };
     }
   } catch (e) {
     job.status = "erro"; job.error = "Falha de conexão com a Zernio: " + String(e.message || e).slice(0, 200);

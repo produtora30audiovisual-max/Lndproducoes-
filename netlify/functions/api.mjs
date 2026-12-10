@@ -445,7 +445,7 @@ async function results(cl, days) {
     posts: posts.slice(0, 60),
   };
 }
-function feedbackPrompt(cl, r, plano) {
+function feedbackPrompt(cl, r, plano, ads) {
   const fmt = p => `- ${p.date} | ${p.networks.join("/")} | views ${p.m.views}, impressões ${p.m.impressions}, alcance ${p.m.reach}, curtidas ${p.m.likes}, comentários ${p.m.comments}, compartilhamentos ${p.m.shares}, salvamentos ${p.m.saves}, engajamento ${p.er}% | legenda: ${p.caption.split("\n")[0].slice(0, 120)}`;
   const i = cl.info || {};
   const prompt = `Você é o estrategista de conteúdo da LND Produções. Escreva um feedback de resultados para o cliente ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}, referente a ${r.from.split("-").reverse().join("/")} a ${r.to.split("-").reverse().join("/")}.
@@ -460,11 +460,15 @@ Posts com maior engajamento:
 ${r.topEr.map(fmt).join("\n") || "- nenhum"}
 Posts mais fracos:
 ${r.low.map(fmt).join("\n") || "- nenhum"}
-
+${ads ? `
+Anúncios pagos no período (${ads.from.split("-").reverse().join("/")} a ${ads.to.split("-").reverse().join("/")}, ${ads.campanhas} campanha(s) com gasto):
+Investido R$ ${ads.gasto.toLocaleString("pt-BR")}, alcance somado das campanhas ${ads.alcance}, impressões ${ads.impressoes}, cliques ${ads.cliques}${ads.custoPorClique ? " (R$ " + ads.custoPorClique.toLocaleString("pt-BR") + " por clique)" : ""}, resultados ${ads.resultados}${ads.custoPorResultado ? " (R$ " + ads.custoPorResultado.toLocaleString("pt-BR") + " por resultado)" : ""}${ads.melhor ? ". Campanha com menor custo por resultado: " + ads.melhor : ""}.
+` : ""}
 Escreva em português do Brasil, para enviar ao cliente pelo WhatsApp, com estas partes curtas:
 1. Resumo do período em 2 ou 3 frases, com os números que importam.
 2. O que funcionou melhor e por quê (cite os posts pelo assunto).
-3. O que pode melhorar.
+3. O que pode melhorar.${ads ? `
+*Anúncios*: um parágrafo curto com quanto foi investido, quantas pessoas foram alcançadas, os resultados e o custo por resultado, e uma recomendação para o próximo mês.` : ""}
 ${plano ? `4. *Plano para ${plano.mes}*: 3 a 5 itens objetivos para o mês que começa, ligando o que funcionou aos próximos conteúdos (formatos, temas, horários, ganchos). Use as informações do plano abaixo quando houver; não prometa quantidades acima do plano.
 
 Informações para o plano de ${plano.mes}:
@@ -475,9 +479,9 @@ Informações para o plano de ${plano.mes}:
 Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até ${plano ? "2.400" : "1.800"} caracteres, sem markdown pesado (pode usar *negrito* do WhatsApp nos títulos).`;
   return prompt;
 }
-async function feedbackText(cl, r, plano) {
+async function feedbackText(cl, r, plano, ads) {
   if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
-  return claude([{ type: "text", text: feedbackPrompt(cl, r, plano) }], plano ? 1900 : 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
+  return claude([{ type: "text", text: feedbackPrompt(cl, r, plano, ads) }], plano ? 1900 : 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
 }
 // IA em segundo plano: devolve na hora se terminar em ~7 s; senão o navegador consulta /ia/<jobId>.
 async function aiQueue(req, cl, kind, prompt, maxTokens, extra = {}) {
@@ -708,6 +712,119 @@ async function adsSpentThisMonth(cl) {
 }
 const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "clicks", "engagement", "conversions"]) a[k] = (a[k] || 0) + (Number(r?.[k]) || 0); return a; };
 
+// ---------- impulsionamento: montagem do pedido para a Zernio ----------
+// Objetivos do painel. "messages" = anúncio que abre conversa no Direct (Meta paga por conversa iniciada).
+// Na Zernio isso é goal "engagement" + callToAction de mensagem (INSTAGRAM_MESSAGE no Instagram, MESSAGE_PAGE no Messenger).
+const BOOST_GOALS = ["messages", "engagement", "video_views", "traffic", "awareness", "lead_generation"];
+const GOAL_PT = { messages: "Mensagens no Direct", engagement: "Engajamento", video_views: "Visualizações do vídeo", traffic: "Visitas", awareness: "Alcance", lead_generation: "Cadastros" };
+function boostAmounts(body) {
+  const amount = Math.round(Number(body.amount) * 100) / 100, dur = Math.max(1, Math.min(30, parseInt(body.days, 10) || 0));
+  if (!(amount >= 5)) fail(400, "Valor mínimo de R$ 5.");
+  return { amount, dur };
+}
+async function checkVerba(cl, amount) {
+  const verba = verbaOf(cl);
+  if (!verba) fail(400, cl.info?.verba ? `Não entendi a verba mensal "${cl.info.verba}". Em Clientes → Editar cadastro, escreva só o número, ex.: 50` : "Defina a verba mensal de anúncios em Clientes → Editar cadastro (campo \"Verba mensal máxima de anúncios\") antes de impulsionar.");
+  const spent = await adsSpentThisMonth(cl);
+  if (spent + amount > verba) fail(400, `Passa da verba do mês: já foram R$ ${spent.toLocaleString("pt-BR")} em impulsos de R$ ${verba.toLocaleString("pt-BR")}.`);
+}
+async function prepBoost(cl, body, posts, cons, amount, dur) {
+  const p = posts.find(x => x.id === body.postId);
+  if (!p || !p.zernioPostId) fail(404, "Publicação não encontrada.");
+  if (p.status !== "publicada" && p.status !== "ressalva") fail(400, "Só dá para impulsionar posts já publicados.");
+  const con = cons.find(a => a.id === body.accountId);
+  if (!con || con.kind === "google") fail(400, "Escolha uma conta de anúncios da Meta ou do TikTok.");
+  const avisos = [];
+  let goal = BOOST_GOALS.includes(body.goal) ? body.goal : (con.kind === "meta" ? "messages" : "engagement");
+  if (con.kind !== "meta" && goal === "messages") { goal = "engagement"; avisos.push("O TikTok não tem anúncio de mensagem. Usei Engajamento."); }
+  if (con.kind === "meta" && goal === "traffic") { goal = "engagement"; avisos.push("Post do Instagram não tem link, então a Meta não aceita \"Visitas ao site\". Usei Engajamento."); }
+  // Público automático (Advantage+ da Meta): a Meta procura sozinha quem tem mais chance de responder.
+  // Os locais escolhidos continuam valendo como limite; a idade vira só uma sugestão, então mandamos 18 a 65.
+  const auto = con.kind === "meta" && body.audience !== "manual";
+  let ageMin = Math.max(18, Math.min(65, parseInt(body.ageMin, 10) || 18)), ageMax = Math.max(ageMin, Math.min(65, parseInt(body.ageMax, 10) || 65));
+  if (auto) { ageMin = 18; ageMax = 65; }
+  const start = spNow().date, end = addDays(start, dur);
+  const payload = {
+    postId: p.zernioPostId, accountId: con.id, adAccountId: String(body.adAccountId || ""),
+    name: `LND · ${cl.name} · ${(p.caption || "post").split("\n")[0].slice(0, 40)}`, goal: goal === "messages" ? "engagement" : goal,
+    budget: { amount, type: "lifetime" }, schedule: { startDate: start, endDate: end },
+    targeting: { ageMin, ageMax, countries: ["BR"] },
+  };
+  if (!payload.adAccountId) fail(400, "Escolha a conta de anúncio.");
+  if (con.kind === "meta") payload.targeting.advantageAudience = auto;
+  const locs = (Array.isArray(body.locations) ? body.locations : []).slice(0, 10).filter(l => l && /^[\w-]{1,40}$/.test(String(l.id)) && ["city", "region"].includes(l.type));
+  if (locs.length) {
+    const raio = Math.max(17, Math.min(80, parseInt(body.radius, 10) || 17));
+    const cities = locs.filter(l => l.type === "city").map(l => ({ key: String(l.id), radius: raio, distanceUnit: "kilometer" }));
+    const regions = locs.filter(l => l.type === "region").map(l => ({ key: String(l.id) }));
+    delete payload.targeting.countries; // Meta recusa país junto com cidades/estados dele
+    if (cities.length) payload.targeting.cities = cities;
+    if (regions.length) payload.targeting.regions = regions;
+  }
+  const ondeTxt = locs.length ? locs.map(l => String(l.name || l.id).slice(0, 40)).join(", ") : "Brasil";
+  let pick = null;
+  if (con.kind === "meta") {
+    // conexões da Meta por login empresarial não aceitam o id da Zernio: manda o id do post na rede
+    let plats = p.platforms || [];
+    if (!plats.some(x => x.pid)) { try { const zj = await z("/posts/" + p.zernioPostId); applyZ(p, zj.post || zj); plats = p.platforms || []; } catch { /* segue com o que tem */ } }
+    pick = plats.find(x => x.platform === "instagram" && x.pid) || plats.find(x => x.platform === "facebook" && x.pid) || null;
+    if (pick) { delete payload.postId; payload.platformPostId = String(pick.pid); }
+  }
+  if (goal === "messages") {
+    // sem link: o botão do anúncio abre a conversa. A Meta otimiza para conversas iniciadas.
+    if (pick?.platform === "facebook") { payload.callToAction = "MESSAGE_PAGE"; avisos.push("Este post é do Facebook: as mensagens chegam no Messenger da Página, não no Direct."); }
+    else payload.callToAction = "INSTAGRAM_MESSAGE";
+  }
+  return { p, con, payload, goal, auto, ondeTxt, avisos };
+}
+async function startBoostJob(req, cl, me, prep, amount, dur, idem, extra = {}) {
+  if (!env("ZERNIO_API_KEY")) fail(503, "A chave da Zernio ainda não foi configurada no Netlify.");
+  const jobId = crypto.randomUUID();
+  await setJ("boostjob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, postId: prep.p.id, by: me.name, byId: me.id,
+    amount, dur, goal: prep.goal, audience: prep.con.kind === "meta" ? (prep.auto ? "automático" : "manual") : null, ondeTxt: prep.ondeTxt, kind: prep.con.kind, avisos: prep.avisos, payload: prep.payload, idem, ...extra });
+  const base = env("URL") || new URL(req.url).origin;
+  const r0 = await fetch(base + "/.netlify/functions/boost-background", { method: "POST",
+    headers: { "Content-Type": "application/json", "x-job-key": await cronKey("boost-" + jobId) }, body: JSON.stringify({ jobId }) });
+  if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar o impulsionamento agora. Tente de novo em instantes.");
+  return jobId;
+}
+async function abSide(cl, testId, side, patch) {
+  try { await mutJ("ads-tests/" + cl.id, [], arr => { const t = arr.find(x => x.id === testId); if (t && t[side]) Object.assign(t[side], patch); }); } catch (err) { console.error("abSide", err); }
+}
+// Junta cada teste A/B com os números das campanhas e aponta o vencedor quando os dois lados já gastaram.
+function abCompare(tests, camps) {
+  const byId = Object.fromEntries((camps || []).map(c => [String(c.id), c]));
+  return (tests || []).slice().reverse().map(t => {
+    const side = s => { const c = s.campaignId ? byId[String(s.campaignId)] : null; const m = c?.m || null;
+      return { ...s, campStatus: c?.status || null, m, cpr: m && m.conversions ? Math.round(m.spend / m.conversions * 100) / 100 : null }; };
+    const a = side(t.a || {}), b = side(t.b || {});
+    let winner = null, criterio = null;
+    if (a.m && b.m && a.m.spend > 0 && b.m.spend > 0) {
+      if (a.m.conversions > 0 || b.m.conversions > 0) {
+        criterio = "custo por resultado";
+        winner = !a.m.conversions ? "b" : !b.m.conversions ? "a" : a.cpr <= b.cpr ? "a" : "b";
+      } else {
+        criterio = "pessoas alcançadas por real";
+        winner = (a.m.reach / a.m.spend) >= (b.m.reach / b.m.spend) ? "a" : "b";
+      }
+    }
+    return { ...t, a, b, winner, criterio };
+  });
+}
+// Números de anúncio dos últimos 30 dias, somando as campanhas do cliente (para o relatório do dia 1º)
+async function adsMonthSummary(cl) {
+  const to = spNow().date, from = addDays(to, -29);
+  const j = await z(`/ads/campaigns?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&source=all&limit=100&status=not_deleted`);
+  const camps = (j.campaigns || []).map(x => ({ name: x.campaignName || "Campanha", m: x.metrics || {} })).filter(x => (+x.m.spend || 0) > 0);
+  if (!camps.length) return null;
+  const t = { spend: 0, impressions: 0, reach: 0, clicks: 0, conversions: 0 };
+  for (const c of camps) for (const k of Object.keys(t)) t[k] += Number(c.m[k]) || 0;
+  const r2 = x => Math.round(x * 100) / 100;
+  return { from, to, campanhas: camps.length, gasto: r2(t.spend), impressoes: t.impressions, alcance: t.reach, cliques: t.clicks, resultados: t.conversions,
+    custoPorResultado: t.conversions ? r2(t.spend / t.conversions) : null, custoPorClique: t.clicks ? r2(t.spend / t.clicks) : null,
+    melhor: camps.filter(c => +c.m.conversions > 0).sort((a, b) => (a.m.spend / a.m.conversions) - (b.m.spend / b.m.conversions))[0]?.name || null };
+}
+
 // ---------- publicar na Zernio, aprovação e cotas ----------
 async function zPublish(cl, p, now) {
   let accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
@@ -855,8 +972,9 @@ async function monthlyReportStep() {
         agendadas: posts.filter(p => p.date.startsWith(mo) && ["agendada", "aprovacao"].includes(p.status)).length,
         diarias: agenda.filter(ev => ev.cid === cl.id && ev.date.startsWith(mo) && ev.status !== "cancelada").map(ev => ev.date.split("-").reverse().slice(0, 2).join("/") + " " + ev.title).slice(0, 6),
         pautas: board.filter(cd => ["pauta", "roteiro", "captacao", "edicao"].includes(cd.stage)).map(cd => cd.title).slice(0, 8) };
-      const text = await feedbackText(cl, r, plano);
-      rep0 = { mes: mo, at: Date.now(), text, enviado: false, plano: true };
+      const ads = await adsMonthSummary(cl).catch(() => null); // números de anúncio; sem conta de anúncio, o relatório segue sem eles
+      const text = await feedbackText(cl, r, plano, ads);
+      rep0 = { mes: mo, at: Date.now(), text, enviado: false, plano: true, ads };
     } catch (err) { await setJ(k, { mes: mo, at: Date.now(), erro: err.message, tentativas: (prev?.tentativas || (prev ? 1 : 0)) + 1 }); continue; }
     const to = e164(cl.info?.telefone || ""), key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_RELATORIO");
     if (to && key && tpl) {
@@ -872,6 +990,55 @@ async function monthlyReportStep() {
     return { feito: cl.name, restante: true };
   }
   return { feito: null, restante: false };
+}
+
+// ---------- alerta de anúncio parado ----------
+// Roda 3 vezes por dia. Avisa a equipe (painel + WhatsApp da equipe) quando:
+// a conta de anúncios fica sem forma de pagamento ou indisponível; uma campanha é reprovada, tem erro ou problema apontado pela Meta;
+// ou uma campanha ativa há mais de 1 dia não gastou nada desde ontem (costuma ser saldo pré-pago acabado ou cartão recusado).
+// Cada problema gera no máximo 1 aviso a cada 3 dias.
+async function adsWatchStep() {
+  const now = Date.now(), to = spNow().date, from = addDays(to, -1), out = [];
+  const clients = (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo" && c.zernioProfileId);
+  for (const cl of clients) {
+    let cons; try { cons = await adsConnections(cl); } catch { continue; }
+    if (!cons.length) continue;
+    const k = "ads-watch/" + cl.id, st = await getJ(k, { first: {}, sent: {} }), issues = [];
+    for (const a of cons) {
+      try {
+        const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`);
+        for (const x of j.accounts || []) {
+          const nome = x.name || x.id;
+          if (x.billingStatus === "missing") issues.push({ key: "conta-pag-" + x.id, title: `Conta de anúncios sem pagamento: ${nome}`, text: `A conta de anúncios de ${cl.name} está sem forma de pagamento. Os anúncios não rodam até alguém cadastrar ou recarregar no Gerenciador de Anúncios.` });
+          else if (x.selectable === false || x.unusableReason) issues.push({ key: "conta-off-" + x.id, title: `Conta de anúncios indisponível: ${nome}`, text: `A conta de anúncios de ${cl.name} está indisponível${x.unusableReason ? " (" + String(x.unusableReason).slice(0, 160) + ")" : ""}. Confira no Gerenciador de Anúncios.` });
+        }
+      } catch { /* conta sem acesso agora: tenta na próxima rodada */ }
+    }
+    let camps = [];
+    try { camps = (await z(`/ads/campaigns?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&source=all&limit=100&status=not_deleted`)).campaigns || []; } catch { continue; }
+    const seen = {};
+    for (const x of camps) {
+      const id = String(x.platformCampaignId || x._id || ""), nome = x.campaignName || "Campanha";
+      if (!id) continue;
+      const issue = (Array.isArray(x.campaignIssuesInfo) ? x.campaignIssuesInfo : []).find(i => i && Object.keys(i).length);
+      if (x.status === "rejected" || x.reviewStatus === "rejected") issues.push({ key: "rep-" + id, title: `Anúncio reprovado: ${nome}`, text: `A Meta reprovou um anúncio de ${cl.name}. Ele não roda até ser corrigido.` });
+      else if (x.status === "error" || x.reviewStatus === "with_issues" || issue) issues.push({ key: "prob-" + id, title: `Anúncio com problema: ${nome}`, text: `Um anúncio de ${cl.name} está com problema${issue ? ": " + String(issue.error_summary || issue.error_message || issue.message || "").slice(0, 200) : ""}. Pode parar de rodar.` });
+      if (x.status === "active") {
+        seen[id] = st.first[id] || now;
+        if (now - seen[id] > 864e5 && !(Number(x.metrics?.spend) > 0))
+          issues.push({ key: "parada-" + id, title: `Anúncio parado: ${nome}`, text: `Um anúncio de ${cl.name} está ativo, mas não gastou nada desde ontem. Costuma ser saldo da conta acabado, cartão recusado ou reprovação. Confira no Gerenciador de Anúncios.` });
+      }
+    }
+    st.first = seen;
+    for (const i of issues) {
+      if (st.sent[i.key] && now - st.sent[i.key] < 3 * 864e5) continue;
+      await notify({ kind: "anuncio", cid: cl.id, view: "ads", title: i.title, text: i.text });
+      st.sent[i.key] = now; out.push(cl.name + ": " + i.title);
+    }
+    for (const [kk, t] of Object.entries(st.sent)) if (now - t > 14 * 864e5) delete st.sent[kk];
+    await setJ(k, st);
+  }
+  return { avisos: out };
 }
 
 // ---------- rotas ----------
@@ -1148,6 +1315,10 @@ async function route(req, parts) {
   if (a === "internal" && b === "autoreply" && m === "POST") {
     if (!(await cronOk(req, "cron-autoreply"))) fail(403, "Proibido.");
     return json(await autoReplyStep(body));
+  }
+  if (a === "internal" && b === "anuncios" && m === "POST") {
+    if (!(await cronOk(req, "cron-anuncios"))) fail(403, "Proibido.");
+    return json(await adsWatchStep());
   }
   if (a === "internal" && b === "backup" && m === "POST") {
     if (!(await cronOk(req, "cron-backup"))) fail(403, "Proibido.");
@@ -1647,7 +1818,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         }));
         if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
         const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r }));
-        return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me) });
+        return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
       }
       if (d === "campaigns" && e && (m === "PUT" || m === "POST")) {
         if (!canSpend(me)) fail(403, "Só a equipe LND pode alterar campanhas.");
@@ -1676,59 +1847,38 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (d === "boost" && m === "POST") {
         if (!canSpend(me)) fail(403, "Só a equipe LND pode impulsionar posts.");
         if (body.confirm !== true) fail(400, "Confirme o investimento antes de enviar.");
+        const { amount, dur } = boostAmounts(body);
+        await checkVerba(cl, amount);
         const posts = await getJ("posts/" + cl.id, []);
-        const p = posts.find(x => x.id === body.postId);
-        if (!p || !p.zernioPostId) fail(404, "Publicação não encontrada.");
-        if (p.status !== "publicada" && p.status !== "ressalva") fail(400, "Só dá para impulsionar posts já publicados.");
-        const cons = await adsConnections(cl);
-        const con = cons.find(a => a.id === body.accountId);
-        if (!con || con.kind === "google") fail(400, "Escolha uma conta de anúncios da Meta ou do TikTok.");
-        const amount = Math.round(Number(body.amount) * 100) / 100, dur = Math.max(1, Math.min(30, parseInt(body.days, 10) || 0));
-        if (!(amount >= 5)) fail(400, "Valor mínimo de R$ 5.");
-        const verba = verbaOf(cl);
-        if (!verba) fail(400, cl.info?.verba ? `Não entendi a verba mensal "${cl.info.verba}". Em Clientes → Editar cadastro, escreva só o número, ex.: 50` : "Defina a verba mensal de anúncios em Clientes → Editar cadastro (campo \"Verba mensal máxima de anúncios\") antes de impulsionar.");
-        const spent = await adsSpentThisMonth(cl);
-        if (spent + amount > verba) fail(400, `Passa da verba do mês: já foram R$ ${spent.toLocaleString("pt-BR")} em impulsos de R$ ${verba.toLocaleString("pt-BR")}.`);
-        const goal = ["engagement", "traffic", "awareness", "video_views", "lead_generation"].includes(body.goal) ? body.goal : "engagement";
-        const ageMin = Math.max(18, Math.min(65, parseInt(body.ageMin, 10) || 18)), ageMax = Math.max(ageMin, Math.min(65, parseInt(body.ageMax, 10) || 65));
-        const start = spNow().date, end = addDays(start, dur);
-        const payload = {
-          postId: p.zernioPostId, accountId: con.id, adAccountId: String(body.adAccountId || ""),
-          name: `LND · ${cl.name} · ${(p.caption || "post").split("\n")[0].slice(0, 40)}`, goal,
-          budget: { amount, type: "lifetime" }, schedule: { startDate: start, endDate: end },
-          targeting: { ageMin, ageMax, countries: ["BR"] },
-        };
-        const locs = (Array.isArray(body.locations) ? body.locations : []).slice(0, 10).filter(l => l && /^[\w-]{1,40}$/.test(String(l.id)) && ["city", "region"].includes(l.type));
-        if (locs.length) {
-          const raio = Math.max(17, Math.min(80, parseInt(body.radius, 10) || 17));
-          const cities = locs.filter(l => l.type === "city").map(l => ({ key: String(l.id), radius: raio, distanceUnit: "kilometer" }));
-          const regions = locs.filter(l => l.type === "region").map(l => ({ key: String(l.id) }));
-          delete payload.targeting.countries; // Meta recusa país junto com cidades/estados dele
-          if (cities.length) payload.targeting.cities = cities;
-          if (regions.length) payload.targeting.regions = regions;
-        }
-        const ondeTxt = locs.length ? locs.map(l => String(l.name || l.id).slice(0, 40)).join(", ") : "Brasil";
-        if (!payload.adAccountId) fail(400, "Escolha a conta de anúncio.");
-        const avisos = [];
-        if (con.kind === "meta" && payload.goal === "traffic") { payload.goal = "engagement"; avisos.push("Post do Instagram não tem link, então a Meta não aceita \"Visitas ao site\". Usei Engajamento."); }
-        if (con.kind === "meta") {
-          // conexões da Meta por login empresarial não aceitam o id da Zernio: manda o id do post na rede
-          let plats = p.platforms || [];
-          if (!plats.some(x => x.pid)) { try { const zj = await z("/posts/" + p.zernioPostId); applyZ(p, zj.post || zj); plats = p.platforms || []; } catch { /* segue com o que tem */ } }
-          const pick = plats.find(x => x.platform === "instagram" && x.pid) || plats.find(x => x.platform === "facebook" && x.pid);
-          if (pick) { delete payload.postId; payload.platformPostId = String(pick.pid); }
-        }
-        if (!env("ZERNIO_API_KEY")) fail(503, "A chave da Zernio ainda não foi configurada no Netlify.");
-        if (p.platforms?.length) await setJ("posts/" + cl.id, posts); // guarda os ids das redes buscados acima
-        const jobId = crypto.randomUUID();
-        await setJ("boostjob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, postId: p.id, by: me.name, byId: me.id,
-          amount, dur, goal: payload.goal, ondeTxt, kind: con.kind, avisos, payload,
-          idem: "boost-" + p.id + "-" + amount + "-" + dur + "-" + String(body.nonce || "").slice(0, 20) });
-        const base = env("URL") || new URL(req.url).origin;
-        const r0 = await fetch(base + "/.netlify/functions/boost-background", { method: "POST",
-          headers: { "Content-Type": "application/json", "x-job-key": await cronKey("boost-" + jobId) }, body: JSON.stringify({ jobId }) });
-        if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar o impulsionamento agora. Tente de novo em instantes.");
-        return json({ ok: true, queued: true, jobId, message: "Enviando para a " + (con.kind === "meta" ? "Meta" : "TikTok") + "…" });
+        const prep = await prepBoost(cl, body, posts, await adsConnections(cl), amount, dur);
+        if (prep.p.platforms?.length) await setJ("posts/" + cl.id, posts); // guarda os ids das redes buscados
+        const jobId = await startBoostJob(req, cl, me, prep, amount, dur, "boost-" + prep.p.id + "-" + amount + "-" + dur + "-" + String(body.nonce || "").slice(0, 20));
+        return json({ ok: true, queued: true, jobId, message: "Enviando para a " + (prep.con.kind === "meta" ? "Meta" : "TikTok") + "…" });
+      }
+      // Teste A/B: a Zernio não tem teste A/B nativo. O sistema cria dois impulsionamentos iguais (mesma verba, dias, público e objetivo),
+      // um para cada vídeo, e compara os resultados lado a lado na aba Tráfego.
+      if (d === "abtest" && m === "POST") {
+        if (!canSpend(me)) fail(403, "Só a equipe LND pode impulsionar posts.");
+        if (body.confirm !== true) fail(400, "Confirme o investimento antes de enviar.");
+        if (!body.postA || !body.postB || body.postA === body.postB) fail(400, "Escolha dois vídeos diferentes.");
+        const { amount, dur } = boostAmounts(body);
+        await checkVerba(cl, amount * 2);
+        const posts = await getJ("posts/" + cl.id, []), cons = await adsConnections(cl);
+        const pa = await prepBoost(cl, { ...body, postId: body.postA }, posts, cons, amount, dur);
+        const pb = await prepBoost(cl, { ...body, postId: body.postB }, posts, cons, amount, dur);
+        await setJ("posts/" + cl.id, posts);
+        const testId = uid(8), nonce = String(body.nonce || "").slice(0, 20);
+        const label = x => (x.p.caption || "vídeo").split("\n")[0].slice(0, 60);
+        pa.payload.name = `LND · ${cl.name} · Teste A · ${label(pa).slice(0, 30)}`; pb.payload.name = `LND · ${cl.name} · Teste B · ${label(pb).slice(0, 30)}`;
+        const ja = await startBoostJob(req, cl, me, pa, amount, dur, `ab-${testId}-a-${nonce}`, { testId, side: "a" });
+        const jb = await startBoostJob(req, cl, me, pb, amount, dur, `ab-${testId}-b-${nonce}`, { testId, side: "b" });
+        await mutJ("ads-tests/" + cl.id, [], arr => {
+          arr.push({ id: testId, at: Date.now(), by: me.name, amount, days: dur, goal: pa.goal, audience: pa.auto ? "auto" : "manual", onde: pa.ondeTxt,
+            a: { postId: pa.p.id, caption: label(pa), thumb: pa.p.thumb || null, jobId: ja, status: "enviando" },
+            b: { postId: pb.p.id, caption: label(pb), thumb: pb.p.thumb || null, jobId: jb, status: "enviando" } });
+          if (arr.length > 30) arr.splice(0, arr.length - 30);
+        });
+        return json({ ok: true, queued: true, testId, jobs: [ja, jb], message: "Enviando os dois vídeos para a Meta…" });
       }
       if (d === "boost" && e && m === "GET") {
         const job = await getJ("boostjob/" + e, null);
@@ -1737,14 +1887,19 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           if (Date.now() - job.at > 15 * 60e3) return json({ status: "erro", error: "A Meta não respondeu a tempo. Confira no Gerenciador de Anúncios antes de tentar de novo." });
           return json({ status: "aguardando" });
         }
-        if (job.status === "erro") return json({ status: "erro", error: job.httpStatus === 401 ? "A chave da Zernio é inválida." : ptZ(String(job.error || ""), job.httpStatus || 502) });
+        if (job.status === "erro") {
+          const error = job.httpStatus === 401 ? "A chave da Zernio é inválida." : ptZ(String(job.error || ""), job.httpStatus || 502);
+          if (job.testId) await abSide(cl, job.testId, job.side, { status: "erro", error });
+          return json({ status: "erro", error });
+        }
         if (!job.recorded) {
           const posts = await getJ("posts/" + cl.id, []);
           const p = posts.find(x => x.id === job.postId);
-          await adsLog(cl, { id: job.byId, name: job.by }, "impulsionar", { postId: job.postId, amount: job.amount, days: job.dur, goal: job.goal, onde: job.ondeTxt, platform: job.kind, adId: job.result?.adId || null });
+          await adsLog(cl, { id: job.byId, name: job.by }, "impulsionar", { postId: job.postId, amount: job.amount, days: job.dur, goal: job.goal, onde: job.ondeTxt, platform: job.kind, adId: job.result?.adId || null, campaignId: job.result?.campaignId || null, publico: job.audience || null, testId: job.testId || null });
           if (p) { p.boosts = (p.boosts || []).concat({ at: Date.now(), amount: job.amount, days: job.dur, by: job.by, platform: job.kind, onde: job.ondeTxt }); await setJ("posts/" + cl.id, posts); }
           job.recorded = true; await setJ("boostjob/" + e, job);
         }
+        if (job.testId) await abSide(cl, job.testId, job.side, { status: "ok", adId: job.result?.adId || null, campaignId: job.result?.campaignId || null });
         return json({ status: "ok", message: job.result?.message || "Impulsionamento criado.", warnings: (job.avisos || []).concat(job.result?.warnings || []), amount: job.amount });
       }
       if (d === "log" && m === "GET") return json({ log: (await getJ("ads-log/" + cl.id, [])).slice(-50).reverse() });

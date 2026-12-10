@@ -543,6 +543,10 @@ function vAds(){
   ${(D.timeline||[]).length?`<section class="card"><div class="p16"><h2>Investimento por dia</h2></div><div class="bars">${D.timeline.slice(-14).map(r=>`<div class="brow"><span>${esc(r.date.slice(8,10)+'/'+r.date.slice(5,7))}</span><span class="btrack"><i style="width:${Math.round((r.spend||0)/max*100)}%"></i></span><span class="num">${brl(r.spend||0)}</span></div>`).join('')}</div></section>`:''}
   <section class="card"><div class="p16"><h2>Contas de anúncio</h2><p class="mut">Conecte com o login de quem administra a conta de anúncios do cliente. A Meta exige uma Página do Facebook.</p></div>
    ${Object.entries(ADS).map(([k,[nm,col,sub]])=>{const L=cons.filter(x=>x.kind===k);return `<div class="net"><span class="badge" style="background:${col}">${nm.split(' ')[0].slice(0,2).toUpperCase()}</span><div><b>${nm}</b> <span class="mut">· ${sub}</span><div class="mut">${L.length?L.map(x=>x.error?esc(x.error):(x.adAccounts.map(a=>esc(a.name||a.id)+(a.billing==='missing'?' (sem forma de pagamento)':'')+(a.usable?'':' (indisponível'+(a.reason?': '+esc(a.reason):'')+')')).join(', ')||'Nenhuma conta de anúncio liberada')).join(' · '):'Não conectada'}</div></div>${A?.podeGastar?`<button class="btn" data-adsconn="${k}">${L.length?'Reconectar':'Conectar'}</button>`:''}</div>`}).join('')}</section>
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Teste entre dois vídeos</h2><p class="mut">Mesma verba, mesmos dias e mesmo público para os dois. Depois de rodar, o sistema mostra qual trouxe resultado mais barato.</p></div>${D.podeGastar?'<button class="btn" data-abtest="1">Testar dois vídeos</button>':''}</div>
+   ${(D.tests||[]).map(t=>{const sd=(x,k)=>{const m=x.m;const st=x.status==='erro'?'<span style="color:var(--bad)">não criado: '+esc(x.error||'erro')+'</span>':!m?'<span class="mut">'+(x.status==='enviando'?'enviando para a Meta':'aguardando números')+'</span>':`<b class="num">${brl(m.spend)}</b> · <span class="num">${fmtN(m.reach)}</span> pessoas · <span class="num">${fmtN(m.conversions)}</span> resultados${x.cpr?' · '+brl(x.cpr)+' cada':''}`;
+     return `<div class="row" style="align-items:flex-start"><div class="thumb">${x.thumb?`<img src="${esc(x.thumb)}" alt="">`:''}</div><div style="flex:1"><b>Vídeo ${k.toUpperCase()}${t.winner===k?' · <span style="color:var(--ok)">vencedor</span>':''}</b><div class="mut">${esc(x.caption||'')}</div><div class="mut">${st}</div></div></div>`};
+     return `<div class="cli"><div class="mut">${esc(new Date(t.at).toLocaleDateString('pt-BR'))} · ${brl(t.amount)} para cada vídeo · ${t.days} dias · ${t.audience==='auto'?'público automático':'público manual'} · ${esc(t.onde||'Brasil')}</div>${sd(t.a,'a')}${sd(t.b,'b')}<div class="mut">${t.winner?'Comparado por '+esc(t.criterio)+'.':'O vencedor aparece quando os dois vídeos tiverem gasto.'}</div></div>`}).join('')||'<div class="empty">Nenhum teste ainda.</div>'}</section>
   <section class="card"><div class="p16"><h2>Campanhas</h2></div>
    ${D.campaigns.map(cp=>{const st=STA[cp.status]||[cp.status||'—','var(--mut)'];const k=platKind(cp.platform);const bud=cp.budget?.amount?brl(cp.budget.amount)+(cp.budget.type==='lifetime'?' total':'/dia'):'—';return `<div class="cli"><div class="row"><b style="flex:1">${esc(cp.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
      <div class="mut">${esc(ADS[k][0])}${cp.adAccountName?' · '+esc(cp.adAccountName):''} · orçamento ${esc(bud)}</div>
@@ -555,10 +559,7 @@ function boostDialog(p){
   const opts=cons.flatMap(x=>x.adAccounts.filter(a=>a.usable).map(a=>`<option value="${esc(x.id)}|${esc(a.id)}">${esc(ADS[x.kind][0])} · ${esc(a.name||a.id)}</option>`)).join('');
   dialog(`<h2>Impulsionar post</h2><div class="row"><div class="thumb">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:''}</div><span class="cap" style="flex:1">${esc(p.caption)}</span></div>
    <label class="f">Conta de anúncio<select name="acc">${opts}</select></label>
-   <div class="opts" style="padding:0"><label class="f">Objetivo<select name="goal"><option value="engagement">Engajamento</option><option value="video_views">Visualizações do vídeo</option><option value="traffic">Visitas ao perfil/site</option><option value="awareness">Alcance</option></select></label>
-   <label class="f">Investimento total (R$)<input name="amount" inputmode="decimal" required placeholder="Ex.: 100"></label>
-   <label class="f">Duração (dias)<input name="days" type="number" min="1" max="30" value="5" required></label>
-   <label class="f">Idade<span class="row"><input name="ageMin" type="number" min="18" max="65" value="18" style="width:80px"> até <input name="ageMax" type="number" min="18" max="65" value="65" style="width:80px"></span></label></div>
+   ${boostFields('Investimento total (R$)')}
    <div class="f" style="display:grid;gap:6px"><b>Onde mostrar</b>
     <div class="row"><input id="locQ" placeholder="Digite uma cidade ou estado (ex.: Rio de Janeiro)" autocomplete="off" style="flex:1"><label class="f" style="margin:0">Raio (km)<input name="radius" type="number" min="17" max="80" value="17" style="width:80px"></label></div>
     <div id="locRes" class="mut"></div><div id="locSel" class="chips"></div>
@@ -566,7 +567,7 @@ function boostDialog(p){
    <p class="mut">${S.adsAcc?.verba?`Verba do mês: ${brl(S.adsAcc.verba)} (já usado em impulsos: ${brl(S.adsAcc.gastoImpulsos)}).`:''}</p>
    <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo o investimento, cobrado na conta de anúncios do cliente.</label>`,
   async fd=>{const [accountId,adAccountId]=String(fd.get('acc')).split('|');const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));
-    const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
+    const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),audience:fd.get('audience'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
     let r=j;
     if(j.queued){const b=$('dlg').querySelector('.red');const t0=Date.now();
       while(true){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
@@ -577,6 +578,22 @@ function boostDialog(p){
         if(Date.now()-t0>180000){b.textContent='Impulsionar';throw new Error('Ainda processando na Meta. Confira na aba Tráfego daqui a alguns minutos, antes de tentar de novo.')}}}
     (p.boosts||(p.boosts=[])).push({amount});if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount;toast((r.message||'Impulsionamento criado.')+(r.warnings?.length?' Aviso: '+r.warnings[0]:''),8000)});
   const b=$('dlg').querySelector('.red');b.textContent='Impulsionar';
+  locWire();
+}
+// Campos comuns de impulsionamento e teste A/B: objetivo, público, valor, dias e idade
+function boostFields(valLabel){
+  return `<div class="opts" style="padding:0"><label class="f">Objetivo<select name="goal"><option value="messages">Mensagens no Direct (recomendado)</option><option value="engagement">Engajamento</option><option value="video_views">Visualizações do vídeo</option><option value="traffic">Visitas ao perfil/site</option><option value="awareness">Alcance</option></select></label>
+   <label class="f">Público<select name="audience"><option value="auto">Automático da Meta (recomendado)</option><option value="manual">Manual: só a idade e os locais que eu escolher</option></select></label>
+   <label class="f">${valLabel}<input name="amount" inputmode="decimal" required placeholder="Ex.: 100"></label>
+   <label class="f">Duração (dias)<input name="days" type="number" min="1" max="30" value="5" required></label>
+   <label class="f" data-ages hidden>Idade<span class="row"><input name="ageMin" type="number" min="18" max="65" value="18" style="width:80px"> até <input name="ageMax" type="number" min="18" max="65" value="65" style="width:80px"></span></label></div>
+   <p class="mut" id="goalInfo" style="margin:0"></p>`;
+}
+const GOAL_INFO={messages:'O botão do anúncio abre uma conversa no Direct. A Meta procura quem tem mais chance de mandar mensagem e a resposta automática do sistema continua atendendo.',engagement:'A Meta procura quem tem mais chance de curtir, comentar e salvar.',video_views:'A Meta procura quem assiste vídeos até o fim. Bom para apresentar a marca.',traffic:'Leva as pessoas para o perfil ou site.',awareness:'Mostra o post para o maior número de pessoas pelo menor preço, sem buscar quem responde.'};
+function locWire(){
+  const f=$('dlg'),info=()=>{const g=f.querySelector('[name=goal]').value,au=f.querySelector('[name=audience]').value;f.querySelector('[data-ages]').hidden=au==='auto';
+    $('goalInfo').textContent=(GOAL_INFO[g]||'')+(au==='auto'?' Público automático: a Meta encontra sozinha quem tem mais chance de responder, sempre dentro dos locais escolhidos.':'')};
+  f.querySelector('[name=goal]').onchange=info;f.querySelector('[name=audience]').onchange=info;info();
   S.locSel=[];let tmr=null;
   const drawSel=()=>{$('locSel').innerHTML=S.locSel.map((l,k)=>`<button type="button" class="chip" aria-pressed="true" data-locdel="${k}">${esc(l.name)} ✕</button>`).join('');$('locInfo').textContent=S.locSel.length?'O anúncio aparece só nesses locais'+(S.locSel.some(l=>l.type==='city')?' (cidades com o raio escolhido).':'.'):'Nenhum local escolhido: o anúncio vai para o Brasil todo.'};
   $('locSel').onclick=e=>{const x=e.target.closest('[data-locdel]');if(!x)return;e.stopPropagation();S.locSel.splice(+x.dataset.locdel,1);drawSel()};
@@ -587,6 +604,40 @@ function boostDialog(p){
         $('locRes').innerHTML=j.results.length?j.results.map((r,k)=>`<button type="button" class="chip" data-locadd="${k}">${esc(r.name)}${r.path?' · '+esc(r.path):''} <span class="mut">(${r.type==='city'?'cidade':'estado'})</span></button>`).join(' '):'Nada encontrado.'}
       catch(err){$('locRes').textContent=err.message}},350)};
   $('locRes').onclick=e=>{const x=e.target.closest('[data-locadd]');if(!x)return;e.stopPropagation();const r=S.locRes[+x.dataset.locadd];if(r&&!S.locSel.some(l=>l.id===r.id)&&S.locSel.length<10)S.locSel.push(r);$('locQ').value='';$('locRes').innerHTML='';drawSel()};
+}
+async function abDialog(){
+  const cons=(S.adsAcc?.connections||[]).filter(x=>x.kind==='meta'&&x.adAccounts?.some(a=>a.usable));
+  if(!cons.length){toast('Conecte uma conta de anúncios da Meta com forma de pagamento para testar.',7000);return}
+  const all=(await api(`clients/${S.cur}/posts?month=all`)).posts.filter(p=>['publicada','ressalva'].includes(p.status));
+  if(all.length<2){toast('Precisa de pelo menos dois posts publicados para testar.',7000);return}
+  const popts=all.slice().reverse().slice(0,60).map(p=>`<option value="${esc(p.id)}">${esc(p.date.split('-').reverse().join('/'))} · ${esc((p.caption||'').split('\n')[0].slice(0,60))}</option>`).join('');
+  const opts=cons.flatMap(x=>x.adAccounts.filter(a=>a.usable).map(a=>`<option value="${esc(x.id)}|${esc(a.id)}">${esc(ADS[x.kind][0])} · ${esc(a.name||a.id)}</option>`)).join('');
+  dialog(`<h2>Testar dois vídeos</h2><p class="mut">O sistema cria dois impulsionamentos iguais, um para cada vídeo. A Zernio, que liga o sistema à Meta, não tem teste A/B oficial, então a comparação aparece nesta aba.</p>
+   <label class="f">Vídeo A<select name="postA">${popts}</select></label>
+   <label class="f">Vídeo B<select name="postB">${popts}</select></label>
+   <label class="f">Conta de anúncio<select name="acc">${opts}</select></label>
+   ${boostFields('Investimento por vídeo (R$)')}
+   <div class="f" style="display:grid;gap:6px"><b>Onde mostrar</b>
+    <div class="row"><input id="locQ" placeholder="Digite uma cidade ou estado (ex.: Rio de Janeiro)" autocomplete="off" style="flex:1"><label class="f" style="margin:0">Raio (km)<input name="radius" type="number" min="17" max="80" value="17" style="width:80px"></label></div>
+    <div id="locRes" class="mut"></div><div id="locSel" class="chips"></div>
+    <p class="mut" id="locInfo" style="margin:0">Nenhum local escolhido: o anúncio vai para o Brasil todo.</p></div>
+   <p class="mut">${S.adsAcc?.verba?`Verba do mês: ${brl(S.adsAcc.verba)} (já usado em impulsos: ${brl(S.adsAcc.gastoImpulsos)}). O teste gasta o dobro do valor por vídeo.`:''}</p>
+   <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo o investimento dos dois vídeos, cobrado na conta de anúncios do cliente.</label>`,
+  async fd=>{const [accountId,adAccountId]=String(fd.get('acc')).split('|');const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));
+    if(fd.get('postA')===fd.get('postB'))throw new Error('Escolha dois vídeos diferentes.');
+    const j=await api(`clients/${S.cur}/ads/abtest`,{method:'POST',body:{postA:fd.get('postA'),postB:fd.get('postB'),accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),audience:fd.get('audience'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
+    const b=$('dlg').querySelector('.red'),t0=Date.now(),res={};
+    while(Object.keys(res).length<2){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
+      await new Promise(ok=>setTimeout(ok,3000));
+      for(const id of j.jobs){if(res[id])continue;const r=await api(`clients/${S.cur}/ads/boost/${id}`);if(r.status==='ok'||r.status==='erro')res[id]=r}
+      if(Date.now()-t0>180000)break}
+    const R=Object.values(res),ok=R.filter(r=>r.status==='ok').length;b.textContent='Testar';
+    if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount*ok;
+    if(ok<2){const er=R.find(r=>r.status==='erro');toast(ok?'Só um dos vídeos foi criado'+(er?': '+er.error:'.')+' Confira na aba Tráfego.':(er?er.error:'Ainda processando na Meta. Confira na aba Tráfego daqui a alguns minutos.'),10000)}
+    else toast('Teste criado: os dois vídeos estão em análise na Meta.',8000);
+    await refresh()});
+  $('dlg').querySelector('.red').textContent='Testar';$('dlg').querySelector('[name=postB]').selectedIndex=1;
+  locWire();
 }
 function campDialog(act,cp){
   if(act==='budget'){
@@ -1080,6 +1131,7 @@ document.addEventListener('click',async e=>{
   else if('runrel' in ds){b.disabled=true;b.textContent='Gerando…';const j=await api('admin/relatorios/rodar',{method:'POST',body:{}});toast(j.feito?'Relatório gerado: '+j.feito+(j.restante?' (toque de novo para o próximo)':''):'Todos os relatórios do mês já estão prontos.',7000);S.rels=await api('admin/relatorios');render()}
   else if(ds.adsconn){b.disabled=true;const j=await api(`clients/${S.cur}/ads/connect/${ds.adsconn}`);if(j.alreadyConnected){toast('Já conectada usando a conta da rede social.');await refresh()}else location.href=j.authUrl}
   else if(ds.camp){const cp=S.ads.campaigns.find(x=>x.id===ds.cid);campDialog(ds.camp==='pause'?'paused':ds.camp,cp)}
+  else if(ds.abtest){if(!S.adsAcc){try{S.adsAcc=await api(`clients/${S.cur}/ads/accounts`)}catch(e){toast(e.message);return}}await abDialog()}
   else if(ds.boost){const p=S.posts.find(x=>x.id===ds.boost);if(!S.adsAcc){try{S.adsAcc=await api(`clients/${S.cur}/ads/accounts`)}catch(e){toast(e.message);return}}boostDialog(p)}
   else if('iatest' in ds){b.disabled=true;b.textContent='Testando…';S.iaTest=await api('admin/ia');render()}
   else if(ds.days){S.days=+ds.days;await refresh()}
