@@ -3,6 +3,9 @@
 // Variáveis de ambiente (Netlify → Project configuration → Environment variables):
 //   ZERNIO_API_KEY  chave da API da Zernio
 //   SETUP_CODE      código usado uma única vez para criar o primeiro administrador
+//   OPENAI_API_KEY  chave da API da OpenAI (ChatGPT), usada só para gerar imagens de posts e capas
+//   OPENAI_IMAGE_MODEL (opcional, padrão gpt-image-2.5-flare) · OPENAI_IMAGE_QUALITY (opcional, padrão medium)
+//   IMG_DAILY_LIMIT (opcional, padrão 30) máximo de imagens geradas por dia, somando todos os clientes
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 
@@ -483,6 +486,35 @@ async function feedbackText(cl, r, plano, ads) {
   if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
   return claude([{ type: "text", text: feedbackPrompt(cl, r, plano, ads) }], plano ? 1900 : 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
 }
+// ---------- imagens com a OpenAI (ChatGPT) ----------
+// O ChatGPT só gera imagens. Textos continuam com o Claude e anúncios com a Meta.
+const IMG_SIZES = { quadrado: "1024x1024", retrato: "1024x1280", vertical: "1008x1792", paisagem: "1536x1024" };
+const isLnd = cl => /\blnd\b/i.test(cl.name || "");
+function imgPrompt(cl, body) {
+  const i = cl.info || {};
+  const desc = String(body.descricao || "").trim().slice(0, 1000);
+  const cores = String(body.cores || "").trim().slice(0, 120) || (isLnd(cl) ? "preto e vermelho (#FF0000)" : "");
+  const formato = { quadrado: "quadrada (feed)", retrato: "vertical 4:5 (feed do Instagram)", vertical: "vertical 9:16 (stories, capa de Reels)", paisagem: "horizontal" }[body.formato] || "quadrada (feed)";
+  return [
+    `Crie uma imagem ${formato} para um post de rede social da marca "${cl.name}"${i.segmento ? " (" + String(i.segmento).slice(0, 80) + ")" : ""}${i.cidade ? ", de " + String(i.cidade).slice(0, 60) : ""}.`,
+    `O que a imagem deve mostrar: ${desc}`,
+    cores && `Paleta de cores da marca: ${cores}. Use essas cores com destaque na composição, luz e objetos.`,
+    isLnd(cl) && "Estética da LND Produções: cinematográfica, premium, contraste alto, fundo escuro, detalhes em vermelho, cara de bastidor de produtora de vídeo.",
+    "Fotografia realista ou arte de alta qualidade, com cara de campanha profissional. Deixe espaço livre na parte de baixo para a legenda e a logo.",
+    "Não desenhe logotipos, marcas, selos nem marcas d'água. A logo oficial da marca é colocada depois, por cima, pela equipe.",
+    body.comTexto ? "Só use texto escrito se a descrição pedir, em português do Brasil, curto e sem erros." : "Não escreva nenhum texto, letra ou número na imagem.",
+    "Não mostre pessoas reais conhecidas."
+  ].filter(Boolean).join("\n");
+}
+function imgErro(job) {
+  const e = String(job.error || "");
+  if (job.http === 401) return "A chave da OpenAI (OPENAI_API_KEY) é inválida. Gere outra em platform.openai.com e atualize no Netlify.";
+  if (/billing|quota|insufficient|credit|limit.*reached/i.test(e + job.code)) return "A conta da OpenAI está sem saldo ou atingiu o limite de gastos. Veja em platform.openai.com → Billing.";
+  if (/verif/i.test(e)) return "A OpenAI pede a verificação da organização para gerar imagens. Faça em platform.openai.com → Settings → Organization → General.";
+  if (/safety|moderation|content_policy|rejected/i.test(e + job.code)) return "A OpenAI recusou essa descrição por segurança. Mude o texto e tente de novo.";
+  return "A OpenAI não conseguiu gerar agora (" + e.slice(0, 120) + "). Tente de novo.";
+}
+
 // IA em segundo plano: devolve na hora se terminar em ~7 s; senão o navegador consulta /ia/<jobId>.
 async function aiQueue(req, cl, kind, prompt, maxTokens, extra = {}) {
   if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
@@ -1114,7 +1146,7 @@ async function route(req, parts) {
 
   if (a === "bootstrap" && m === "GET") {
     const users = await getJ("users", []);
-    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), pagamento: !!env("MP_ACCESS_TOKEN"), mpModo: (env("MP_ACCESS_TOKEN").startsWith("TEST-") ? "teste" : env("MP_ACCESS_TOKEN") ? "producao" : null) });
+    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), pagamento: !!env("MP_ACCESS_TOKEN"), mpModo: (env("MP_ACCESS_TOKEN").startsWith("TEST-") ? "teste" : env("MP_ACCESS_TOKEN") ? "producao" : null) });
   }
 
   if (a === "setup" && m === "POST") {
@@ -1337,7 +1369,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY") });
+    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY") });
   }
 
   if (a === "notif") {
@@ -1505,6 +1537,18 @@ async function route(req, parts) {
     catch (err) { return json({ ok: false, model: AI_MODELS()[0], error: err.message, last }); }
   }
 
+  if (a === "admin" && b === "imagem" && m === "GET") {
+    needAdmin(me);
+    const model = env("OPENAI_IMAGE_MODEL") || "gpt-image-2.5-flare";
+    if (!env("OPENAI_API_KEY")) return json({ ok: false, model, error: "OPENAI_API_KEY ainda não foi colocada no Netlify." });
+    try {
+      const r = await fetch("https://api.openai.com/v1/models/" + encodeURIComponent(model), { headers: { authorization: "Bearer " + env("OPENAI_API_KEY") }, signal: AbortSignal.timeout(8000) });
+      if (r.ok) return json({ ok: true, model });
+      const j = await r.json().catch(() => ({}));
+      return json({ ok: false, model, error: r.status === 401 ? "Chave inválida." : r.status === 404 ? "A chave funciona, mas o modelo " + model + " não está liberado para esta conta." : (j.error?.message || "erro " + r.status).slice(0, 160) });
+    } catch (err) { return json({ ok: false, model, error: "Sem resposta da OpenAI." }); }
+  }
+
   if (a === "admin" && b === "overview" && m === "GET") {
     needAdmin(me);
     const now = spNow(), month = now.date.slice(0, 7);
@@ -1659,6 +1703,30 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       const slides = (Array.isArray(j.slides) ? j.slides : []).slice(0, 10).map(x => ({ titulo: String(x.titulo || "").slice(0, 90), texto: String(x.texto || "").slice(0, 240) })).filter(x => x.titulo || x.texto);
       if (slides.length < 2) return json({ status: "erro", error: "A IA não montou as lâminas. Tente de novo." });
       return json({ status: "ok", slides, legenda: String(j.legenda || "").slice(0, 2200) });
+    }
+    if (c === "imagem" && !d && m === "POST") {
+      if (me.role === "cliente") fail(403, "Só a equipe LND pode gerar imagens.");
+      if (!env("OPENAI_API_KEY")) fail(503, "O gerador de imagens ainda não foi configurado (OPENAI_API_KEY no Netlify).");
+      if (String(body.descricao || "").trim().length < 4) fail(400, "Descreva a imagem que você quer.");
+      const formato = IMG_SIZES[body.formato] ? body.formato : "quadrado";
+      const lim = parseInt(env("IMG_DAILY_LIMIT"), 10) || 30, dia = spNow().date;
+      const usadas = await mutJ("imgcount/" + dia, { n: 0 }, v => { if (v.n >= lim) return -1; v.n++; return v.n; });
+      if (usadas < 0) fail(429, `Limite de ${lim} imagens por dia atingido. Amanhã libera de novo (ou aumente IMG_DAILY_LIMIT no Netlify).`);
+      const jobId = crypto.randomUUID();
+      await setJ("imgjob/" + jobId, { status: "pendente", at: Date.now(), clientId: cl.id, by: me.name, formato, size: IMG_SIZES[formato], prompt: imgPrompt(cl, { ...body, formato }) });
+      const base = env("URL") || new URL(req.url).origin;
+      const r0 = await fetch(base + "/.netlify/functions/imagem-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("img-" + jobId) }, body: JSON.stringify({ jobId }) });
+      if (!r0.ok && r0.status !== 202) fail(502, "Não consegui iniciar o gerador de imagens agora. Tente de novo.");
+      return json({ queued: true, jobId, hoje: usadas, limite: lim });
+    }
+    if (c === "imagem" && d && m === "GET") {
+      const job = await getJ("imgjob/" + d, null);
+      if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
+      if (job.status === "pendente" || job.status === "rodando") return json(Date.now() - job.at > 6 * 60e3 ? { status: "erro", error: "A OpenAI não respondeu. Tente de novo." } : { status: "aguardando" });
+      if (job.status === "erro") { await logAiError("Imagem (OpenAI): " + job.error); return json({ status: "erro", error: imgErro(job) }); }
+      const b64 = await getStore({ name: "lnd-imagens", consistency: "strong" }).get(job.dataKey);
+      if (!b64) return json({ status: "erro", error: "A imagem expirou (fica guardada 3 dias). Gere de novo." });
+      return json({ status: "ok", image: "data:image/jpeg;base64," + b64, size: job.size, model: job.model });
     }
     if (c === "autoreply") {
       if (m === "GET") {

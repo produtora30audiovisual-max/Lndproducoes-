@@ -299,7 +299,7 @@ async function boot(){
 }
 async function start(silent){
   const j=await api('me',{auth:silent});
-  S.me=j.user;S.clients=j.clients;S.zernio=j.zernio;S.ia=j.ia;
+  S.me=j.user;S.clients=j.clients;S.zernio=j.zernio;S.ia=j.ia;S.imagem=j.imagem;
   if(!S.clients.find(c=>c.id===S.cur))S.cur=S.clients[0]?.id||null;
   $('auth').hidden=true;$('app').hidden=false;
   $('newClient').hidden=S.me.role!=='admin';
@@ -500,6 +500,77 @@ async function openCarousel(){
       if(j.queued){const t0=Date.now(),id=j.jobId;while(true){await new Promise(ok=>setTimeout(ok,2500));b.textContent='A IA está escrevendo as lâminas… '+Math.round((Date.now()-t0)/1000)+'s';j=await api(`clients/${S.cur}/carousel/${id}`);if(j.status==='ok')break;if(j.status==='erro')throw new Error(j.error);if(Date.now()-t0>150000)throw new Error('A IA demorou demais. Tente de novo.')}}
       st.slides=j.slides;st.legenda=j.legenda;editor();b.textContent='Gerar de novo'}
     catch(e){$('crE').textContent=e.message;b.textContent='Gerar lâminas e legenda'}b.disabled=false};
+}
+
+/* ---------- imagem com o ChatGPT (OpenAI) ---------- */
+const IMG_FMT={quadrado:{n:'Quadrado 1:1 (feed)',w:1080,h:1080},retrato:{n:'Retrato 4:5 (feed)',w:1080,h:1350},vertical:{n:'Vertical 9:16 (stories e capa de Reels)',w:1080,h:1920}};
+function imgCompose(cv,img,logo,fmt,pos){
+  const F=IMG_FMT[fmt]||IMG_FMT.quadrado,ctx=cv.getContext('2d');cv.width=F.w;cv.height=F.h;
+  const s=Math.max(F.w/img.naturalWidth,F.h/img.naturalHeight);ctx.drawImage(img,(F.w-img.naturalWidth*s)/2,(F.h-img.naturalHeight*s)/2,img.naturalWidth*s,img.naturalHeight*s);
+  if(logo&&pos!=='sem'){ // logo original do cliente, só redimensionada (nunca redesenhada)
+    const M=Math.round(F.w*.05),w=Math.round(F.w*.2),h=Math.round(logo.naturalHeight*w/logo.naturalWidth),
+      x=pos.endsWith('esq')?M:F.w-M-w,y=pos.startsWith('topo')?M:F.h-M-h;ctx.drawImage(logo,x,y,w,h)}
+}
+const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('Não consegui abrir a imagem.'));i.src=src});
+async function openImage(opt={}){
+  const T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários.');return}
+  const c=client(),lnd=/\blnd\b/i.test(c.name),lkey='lnd-logo-'+c.id;let logoSrc=null;try{logoSrc=localStorage.getItem(lkey)}catch{}
+  const st={img:null,logo:null,busy:false};S.openDay=null;
+  $('panel').innerHTML=`<div class="phead"><div><h2>Imagem com o ChatGPT</h2><div class="mut">${esc(c.name)}${opt.card?' · pauta "'+esc(opt.card.title)+'"':''}</div></div><button class="sq" id="giX" aria-label="Fechar">✕</button></div>
+  <div class="p16" style="display:grid;gap:12px">
+   ${S.imagem?'':'<div class="warnbox">O gerador ainda não tem a chave da OpenAI no Netlify (OPENAI_API_KEY). Dá para montar o pedido, mas a imagem só sai depois que a chave for colocada.</div>'}
+   <label class="f">O que a imagem deve mostrar?<textarea id="giDesc" maxlength="1000" style="height:100px" placeholder="Ex.: sala de estar moderna com o sofá Nave cinza, luz de fim de tarde entrando pela janela">${esc(opt.desc||'')}</textarea></label>
+   <div class="row" style="flex-wrap:wrap;gap:10px"><label class="f">Formato<select id="giFmt">${Object.entries(IMG_FMT).map(([k,v])=>`<option value="${k}" ${k===(opt.card?'vertical':'retrato')?'selected':''}>${v.n}</option>`).join('')}</select></label>
+    <label class="f" style="flex:1">Cores da marca<input id="giCores" maxlength="120" value="${esc(lnd?'preto e vermelho':'')}" placeholder="Ex.: amarelo e cinza"></label></div>
+   <label class="chk"><input type="checkbox" id="giTxt"> Pode ter texto escrito na imagem (só se você pedir na descrição)</label>
+   <button class="btn red" id="giGen">Gerar imagem</button><div class="aerr" id="giE"></div><div id="giEd"></div>
+   <div class="mut" style="font-size:.85rem">Cada imagem gerada é cobrada pela OpenAI. O ChatGPT não desenha a logo: a logo original entra por cima, como você enviar.</div></div>`;
+  $('sheet').classList.add('open');
+  $('giX').onclick=()=>{$('sheet').classList.remove('open');render()};
+  if(logoSrc){try{st.logo=await loadImg(logoSrc)}catch{st.logo=null}}
+  const redraw=()=>{const cv=$('giCv');if(cv&&st.img)imgCompose(cv,st.img,st.logo,$('giFmt').value,$('giPos').value)};
+  const editor=()=>{
+    $('giEd').innerHTML=`<canvas id="giCv" style="width:100%;max-width:360px;border-radius:8px;border:1px solid #ddd;display:block;margin:0 auto"></canvas>
+     <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:10px"><label class="f" style="flex:1">Logo original (PNG)<input type="file" id="giLogo" accept="image/png,image/webp,image/jpeg"></label>
+      <label class="f">Posição da logo<select id="giPos"><option value="base-dir">Embaixo, direita</option><option value="base-esq">Embaixo, esquerda</option><option value="topo-dir">Em cima, direita</option><option value="topo-esq">Em cima, esquerda</option><option value="sem">Sem logo</option></select></label></div>
+     <div class="mut" style="font-size:.85rem">${st.logo?'Usando a logo guardada neste aparelho para '+esc(c.name)+'.':'Envie o arquivo original da logo (de preferência PNG com fundo transparente). Fica guardado neste aparelho para as próximas.'}</div>
+     <label class="f">Legenda<textarea id="giLeg" maxlength="2200" style="height:180px" placeholder="Toque em Gerar legenda ou escreva aqui">${esc(opt.caption||'')}</textarea></label>
+     <div class="row"><button class="btn" id="giCap">✨ Gerar legenda (Claude)</button></div>
+     <label class="f">Classificar como<select id="giType">${T.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
+     <label class="chk"><input type="checkbox" id="giNow"> Publicar agora, sem esperar o horário</label>
+     <div class="row" style="flex-wrap:wrap"><button class="btn red" id="giGo">Agendar post</button><button class="btn" id="giDl">Baixar imagem</button><button class="btn" id="giAgain">Gerar outra</button></div>`;
+    redraw();
+    $('giFmt').onchange=$('giPos').onchange=redraw;
+    $('giLogo').onchange=async e=>{const f=e.target.files[0];if(!f)return;const src=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
+      try{st.logo=await loadImg(src);if(src.length<450000)try{localStorage.setItem(lkey,src)}catch{}redraw()}catch(err){$('giE').textContent=err.message}};
+    const blob=()=>new Promise(ok=>$('giCv').toBlob(ok,'image/jpeg',.92));
+    $('giDl').onclick=async()=>{const a=document.createElement('a');a.href=URL.createObjectURL(await blob());a.download=`imagem-${c.name.replace(/\W+/g,'-').toLowerCase()}.jpg`;a.click()};
+    $('giAgain').onclick=()=>$('giGen').click();
+    $('giCap').onclick=async()=>{const b=$('giCap');b.disabled=true;b.textContent='Escrevendo…';$('giE').textContent='';
+      try{const cv=$('giCv');$('giLeg').value=await aiCaption($('giType').value,{frames:[cv.toDataURL('image/jpeg',.78)]},($('giDesc').value||'').slice(0,300),'imagem-ia.jpg')}catch(e){$('giE').textContent=e.message}
+      b.disabled=false;b.textContent='✨ Gerar outra legenda'};
+    $('giGo').onclick=async()=>{if(st.busy)return;const leg=$('giLeg').value.trim();if(!leg){$('giE').textContent='Gere ou escreva a legenda antes de agendar.';return}
+      st.busy=true;const b=$('giGo');b.disabled=true;$('giE').textContent='';
+      try{b.textContent='Enviando a imagem…';const bl=await blob();
+        const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'imagem-ia.jpg',contentType:'image/jpeg'}});
+        const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':'image/jpeg'},body:bl});if(!up.ok)throw new Error('Falha ao enviar a imagem.');
+        const cv=$('giCv'),th=document.createElement('canvas');th.width=th.height=160;const k=Math.max(160/cv.width,160/cv.height);th.getContext('2d').drawImage(cv,(160-cv.width*k)/2,(160-cv.height*k)/2,cv.width*k,cv.height*k);
+        b.textContent='Agendando…';
+        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('giType').value,caption:leg,captionBy:'ia',mediaUrl:pre.publicUrl,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('giNow').checked,...(opt.card?{cardId:opt.card.id}:{})}});
+        S.posts.push(j.post);if(j.quota)S.quota=j.quota;if(j.card&&S.board){const x=S.board.find(y=>y.id===j.card.id);if(x)Object.assign(x,j.card)}
+        $('sheet').classList.remove('open');render();
+        toast(j.post.status==='aprovacao'?'Enviado para aprovação do cliente.':$('giNow').checked?'Publicando agora.':`Agendado: ${br(j.post.date)} ${j.post.time}`,7000);
+      }catch(e){$('giE').textContent=e.message}
+      st.busy=false;b.disabled=false;b.textContent='Agendar post'};
+  };
+  $('giGen').onclick=async()=>{if(st.busy)return;const b=$('giGen');b.disabled=true;$('giE').textContent='';st.busy=true;
+    try{let j=await api(`clients/${S.cur}/imagem`,{method:'POST',body:{descricao:$('giDesc').value,formato:$('giFmt').value,cores:$('giCores').value,comTexto:$('giTxt').checked}});
+      const t0=Date.now(),id=j.jobId;
+      while(true){b.textContent='O ChatGPT está criando a imagem… '+Math.round((Date.now()-t0)/1000)+'s';await new Promise(ok=>setTimeout(ok,3000));
+        j=await api(`clients/${S.cur}/imagem/${id}`);if(j.status==='ok')break;if(j.status==='erro')throw new Error(j.error);if(Date.now()-t0>300000)throw new Error('O ChatGPT demorou demais. Tente de novo.')}
+      st.img=await loadImg(j.image);if(!$('giCv'))editor();else redraw();
+    }catch(e){$('giE').textContent=e.message}
+    st.busy=false;b.disabled=false;b.textContent=st.img?'Gerar de novo':'Gerar imagem'};
 }
 
 /* ---------- telas ---------- */
@@ -715,7 +786,7 @@ function cardDialog(cd){
    <label class="f">Roteiro<textarea name="script" maxlength="6000" style="height:220px">${esc(v.script||'')}</textarea></label>
    ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdAI">✨ ${v.script?'Reescrever':'Gerar'} roteiro com IA</button><button type="button" class="link" id="cdDel">Excluir pauta</button></div>`:''}
    <label class="f">Legenda do post<textarea name="caption" maxlength="2200" style="height:140px" placeholder="Gere a partir do roteiro ou escreva aqui">${esc(v.caption||'')}</textarea></label>
-   ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdCap">✨ ${v.caption?'Reescrever':'Gerar'} legenda do roteiro</button>${v.postId?'<span class="mut">Post já criado a partir deste card ✓</span>':'<button type="button" class="btn red" id="cdPost">📤 Virar post</button>'}</div><div class="aerr" id="cdErr"></div>`:''}`,
+   ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdCap">✨ ${v.caption?'Reescrever':'Gerar'} legenda do roteiro</button>${v.postId?'<span class="mut">Post já criado a partir deste card ✓</span>':'<button type="button" class="btn red" id="cdPost">📤 Virar post</button><button type="button" class="btn" id="cdImg">🖼️ Capa com o ChatGPT</button>'}</div><div class="aerr" id="cdErr"></div>`:''}`,
   async fd=>{if(!edit)return;const body=Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(fd.get(k)||'')]));
     if(cd){const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body});Object.assign(cd,j.card)}else{const j=await api(`clients/${S.cur}/board`,{method:'POST',body});S.board.push(j.card)}toast('Pauta salva')});
   if(!edit)$('dlg').querySelector('.red').hidden=true;
@@ -727,6 +798,9 @@ function cardDialog(cd){
     if($('cdPost'))$('cdPost').onclick=async()=>{const f=$('dlg'),cap=f.elements['caption'].value.trim();if(!cap){$('cdErr').textContent='Gere ou escreva a legenda antes de virar post.';return}
       try{const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body:Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]))});Object.assign(cd,j.card)}catch(e){$('cdErr').textContent=e.message;return}
       S.fromCard={id:cd.id,title:cd.title,caption:cap};closeSheet();S.view='cal';await refresh();toast(`Agora escolha o vídeo de "${cd.title}". A legenda do card já está no campo.`,9000)};
+    if($('cdImg'))$('cdImg').onclick=async()=>{const f=$('dlg'),body=Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]));
+      try{const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body});Object.assign(cd,j.card)}catch(e){$('cdErr').textContent=e.message;return}
+      closeSheet();openImage({card:cd,desc:`Capa para o post "${cd.title}".${cd.script?' Assunto do vídeo: '+cd.script.replace(/\s+/g,' ').slice(0,400):''}`,caption:cd.caption||''})};
     $('cdDel').onclick=async()=>{await api(`clients/${S.cur}/board/${cd.id}`,{method:'DELETE'});S.board=S.board.filter(x=>x!==cd);closeSheet();render();toast('Pauta excluída')};
   }
 }
@@ -927,6 +1001,7 @@ function vPanel(){
   const dt=x=>x?br(x.date)+' '+x.time:'—';
   const ia=S.iaTest;
   return `<section class="card"><div class="p16 row"><div style="flex:1"><h2>IA das legendas</h2><p class="mut">${ia?(ia.ok?'Funcionando ('+esc(ia.model)+').':'Com problema: '+esc(ia.error)):'Teste se a IA está respondendo.'}${ia?.last?` Último erro: ${esc(ia.last.msg)} (${new Date(ia.last.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}).`:''}</p></div><button class="btn" data-iatest>Testar IA</button></div></section>
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Imagens com o ChatGPT</h2><p class="mut">${S.imgTest?(S.imgTest.ok?'Chave funcionando ('+esc(S.imgTest.model)+'). O teste não gera imagem e não gasta nada.':'Com problema: '+esc(S.imgTest.error)):'Confere se a chave da OpenAI está certa, sem gerar imagem e sem gastar nada.'}</p></div><button class="btn" data-imgtest>Testar chave</button></div></section>
   <section class="card"><div class="p16"><h1 class="t">Painel do administrador</h1><p class="mut">Visão geral de todos os clientes, contas e equipe · ${MES[+O.now.date.slice(5,7)-1]} ${O.now.date.slice(0,4)}</p></div>
    <div class="tiles"><div class="tile"><b>${C.length}</b><span>clientes</span></div><div class="tile"><b>${accs}</b><span>contas conectadas</span></div><div class="tile"><b>${U.length}</b><span>pessoas com acesso</span></div><div class="tile"><b>${sum('total')}</b><span>publicações no mês</span></div></div>
    ${(()=>{const tot=C.reduce((n,c)=>n+(c.quota?.limite||0),0),cap=O.settings?.capacidade||0;return `<div class="qbar"><b>Capacidade da equipe:</b> <span class="num">${tot} de ${cap}</span> vídeos/mês vendidos${cap&&tot>cap?' · <b style="color:var(--bad)">acima da capacidade</b>':cap?` · cabem mais ${cap-tot}`:''}<div class="btrack"><i style="width:${cap?Math.min(100,Math.round(tot/cap*100)):0}%"></i></div><form class="row" id="capForm" style="margin-top:8px"><label class="f" style="flex:1">Capacidade mensal (vídeos)<input type="number" min="0" max="2000" value="${cap}"></label><button class="btn" style="align-self:end">Salvar</button></form></div>`})()}
@@ -961,7 +1036,7 @@ function vCal(){
    ${S.fromCard?`<div class="p16" style="padding-top:0"><div class="qbar"><b>Post da pauta "${esc(S.fromCard.title)}"</b> · escolha o vídeo abaixo; a legenda do card já está no campo. <button class="link" data-cancelcard="1">Cancelar</button></div></div>`:''}
    <label class="chk"><input type="checkbox" id="pubnow"> Publicar agora, sem esperar o horário</label>
    <label class="drop" id="drop" for="file" ${S.busy?'style="pointer-events:none;opacity:.6"':''}><i>↑</i><strong>${S.busy?'Enviando…':'Toque para escolher fotos e vídeos'}</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label>
-   <div class="p16" style="padding-top:0"><button class="btn red" data-carousel="1" style="width:100%">✨ Criar carrossel com IA</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você dá o tema: a IA escreve as lâminas e a legenda, o sistema monta as artes com a identidade do cliente e agenda.</div></div></section>
+   <div class="p16" style="padding-top:0"><button class="btn red" data-carousel="1" style="width:100%">✨ Criar carrossel com IA</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você dá o tema: a IA escreve as lâminas e a legenda, o sistema monta as artes com a identidade do cliente e agenda.</div>${S.me?.role!=='cliente'?`<button class="btn" data-genimg="1" style="width:100%;margin-top:10px">🖼️ Criar imagem com o ChatGPT</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você descreve a cena: o ChatGPT gera a imagem nas cores da marca, o sistema põe a logo original por cima, o Claude escreve a legenda e o post é agendado.${S.imagem?'':' <b>Falta colocar a chave da OpenAI no Netlify.</b>'}</div>`:''}</div></section>
   <section class="card"><div class="mhead"><button class="sq" data-mo="-1" aria-label="Mês anterior">‹</button><h2>${MES[m]} ${y}</h2><button class="sq" data-mo="1" aria-label="Próximo mês">›</button><button class="btn" data-mo="0">Hoje</button></div>
    <div class="stats"><span><i class="dot d-agendada"></i>${cnt('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${cnt('publicada')} publicadas</span><span><i class="dot d-ressalva"></i>${cnt('ressalva')} com ressalva</span>${cnt('aprovacao')+cnt('ajuste')?`<span><i class="dot d-aprovacao"></i>${cnt('aprovacao')+cnt('ajuste')} em aprovação</span>`:''}${cnt('falhou')?`<span><i class="dot d-falhou"></i>${cnt('falhou')} falharam</span>`:''}</div>
    <div class="p16" style="padding-top:0"><div class="chips"><button class="chip" data-f="all" aria-pressed="${S.filter==='all'}">Todos os tipos</button>${T.map(t=>`<button class="chip" data-f="${esc(t.id)}" aria-pressed="${S.filter===t.id}">${esc(t.name)}</button>`).join('')}<button class="chip" data-v="types">✎ Editar tipos e horários</button></div></div>
@@ -1109,6 +1184,7 @@ document.addEventListener('click',async e=>{
   else if('bkp' in ds){b.disabled=true;b.textContent='Copiando…';const j=await api('admin/backups',{method:'POST',body:{}});S.backups=(await api('admin/backups')).backups;render();toast(`Cópia feita: ${j.keys} itens guardados`)}
   else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
   else if(ds.carousel)openCarousel();
+  else if(ds.genimg)openImage();
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.leadf){S.leadF=ds.leadf;render()}
   else if(ds.cancelcard){S.fromCard=null;render()}
@@ -1133,6 +1209,7 @@ document.addEventListener('click',async e=>{
   else if(ds.camp){const cp=S.ads.campaigns.find(x=>x.id===ds.cid);campDialog(ds.camp==='pause'?'paused':ds.camp,cp)}
   else if(ds.abtest){if(!S.adsAcc){try{S.adsAcc=await api(`clients/${S.cur}/ads/accounts`)}catch(e){toast(e.message);return}}await abDialog()}
   else if(ds.boost){const p=S.posts.find(x=>x.id===ds.boost);if(!S.adsAcc){try{S.adsAcc=await api(`clients/${S.cur}/ads/accounts`)}catch(e){toast(e.message);return}}boostDialog(p)}
+  else if('imgtest' in ds){b.disabled=true;b.textContent='Testando…';S.imgTest=await api('admin/imagem');render()}
   else if('iatest' in ds){b.disabled=true;b.textContent='Testando…';S.iaTest=await api('admin/ia');render()}
   else if(ds.days){S.days=+ds.days;await refresh()}
   else if('fb' in ds){b.disabled=true;b.textContent='Escrevendo…';try{const j=await iaWait(await api(`clients/${S.cur}/results/feedback`,{method:'POST',body:{days:S.days}}),b,'Escrevendo…');S.res.feedback=j.feedback;render()}catch(e){b.disabled=false;b.textContent='Gerar feedback';toast(e.message,8000)}}
