@@ -25,6 +25,7 @@ const ZERNIO = "https://zernio.com/api/v1";
 const SESSION_HOURS = 12;
 const MAX_TRIES = 5, LOCK_MIN = 15;
 const PLATFORMS = ["instagram", "facebook", "tiktok", "youtube", "linkedin", "threads", "pinterest", "twitter"];
+const PLN_NOME = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", threads: "Threads", pinterest: "Pinterest", twitter: "X" };
 // O Threads aceita no máximo 500 caracteres por post. Legenda maior vira uma versão curta só para o Threads:
 // primeiro tira as hashtags do fim; se ainda passar, corta no último fim de frase; senão, na última palavra com "…".
 // Conta em unidades de JS (emoji conta 2), o que fica abaixo do limite da Meta com folga.
@@ -1406,6 +1407,72 @@ async function monthlyReportStep() {
 // a conta de anúncios fica sem forma de pagamento ou indisponível; uma campanha é reprovada, tem erro ou problema apontado pela Meta;
 // ou uma campanha ativa há mais de 1 dia não gastou nada desde ontem (costuma ser saldo pré-pago acabado ou cartão recusado).
 // Cada problema gera no máximo 1 aviso a cada 3 dias.
+// ---------- fila de posts e tela "Hoje" da equipe ----------
+// Fila: posts agendados (ou esperando aprovação) para hoje e os próximos FILA_DIAS dias.
+const FILA_DIAS = 3;
+const FILA_ST = ["agendada", "aprovacao", "ajuste"];
+function filaOf(posts, now = spNow()) {
+  const ate = addDays(now.date, FILA_DIAS);
+  const vivos = posts.filter(p => p.status !== "cancelada");
+  const futuros = vivos.filter(p => FILA_ST.includes(p.status) && (p.date > now.date || (p.date === now.date && p.time >= now.time)))
+    .sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
+  const pubs = vivos.filter(p => ["publicada", "ressalva"].includes(p.status)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time));
+  return {
+    nos3dias: futuros.filter(p => p.date <= ate).length,
+    proxima: futuros[0] ? { date: futuros[0].date, time: futuros[0].time } : null,
+    ultima: pubs[0] ? { date: pubs[0].date, time: pubs[0].time } : null,
+    // cliente que publica: teve post nos últimos 30 dias ou tem post na fila (cliente novo, sem nada ainda, não gera aviso)
+    publica: futuros.length > 0 || pubs.some(p => p.date >= addDays(now.date, -30)),
+  };
+}
+const brDia = d => d ? d.split("-").reverse().slice(0, 2).join("/") : "";
+// Uma lista curta do que precisa da equipe hoje, cliente por cliente (só os clientes que a pessoa acessa).
+async function hojeDe(me) {
+  const now = spNow(), amanha = addDays(now.date, 1);
+  const clients = (await getJ("clients", [])).filter(cl => canClient(me, cl.id) && !["encerrado", "pausado"].includes(cl.status || "ativo"));
+  const agenda = (await getJ("agenda", [])).filter(ev => ev.status !== "cancelada" && (ev.date === now.date || ev.date === amanha) && (!ev.cid || canClient(me, ev.cid) || me.role === "equipe"));
+  const nomes = Object.fromEntries(clients.map(c => [c.id, c.name]));
+  const out = await Promise.all(clients.map(async cl => {
+    const posts = await getJ("posts/" + cl.id, []);
+    const f = filaOf(posts, now);
+    const stt = await getJ("autoreply/" + cl.id, { log: [] });
+    const paraVoce = (stt.log || []).filter(l => l.acao === "para você" && Date.now() - (l.at || 0) < 72 * 3600e3);
+    const itens = [];
+    const aprov = posts.filter(p => p.status === "aprovacao").length, ajuste = posts.filter(p => p.status === "ajuste").length;
+    const falhou = posts.filter(p => p.status === "falhou" && p.date >= addDays(now.date, -7)).length;
+    if (ajuste) itens.push({ nivel: 1, view: "cal", texto: `${ajuste} ${ajuste === 1 ? "post com pedido" : "posts com pedido"} de ajuste do cliente` });
+    if (falhou) itens.push({ nivel: 1, view: "hist", texto: `${falhou} ${falhou === 1 ? "post falhou" : "posts falharam"} ao publicar nos últimos 7 dias` });
+    if (f.publica && !f.nos3dias) itens.push({ nivel: 1, view: "cal", texto: f.proxima ? `Fila vazia até ${brDia(f.proxima.date)}: nada agendado nos próximos ${FILA_DIAS} dias` : `Fila vazia: nenhum post agendado${f.ultima ? " (último publicado em " + brDia(f.ultima.date) + ")" : ""}` });
+    if (paraVoce.length) itens.push({ nivel: 2, view: "inbox", texto: `${paraVoce.length} ${paraVoce.length === 1 ? "comentário" : "comentários"} que a IA deixou para a equipe responder` });
+    if (aprov) itens.push({ nivel: 2, view: "cal", texto: `${aprov} ${aprov === 1 ? "post esperando" : "posts esperando"} aprovação do cliente` });
+    return { id: cl.id, name: cl.name, itens, fila: f };
+  }));
+  return {
+    now,
+    clientes: out.sort((x, y) => (x.itens.length ? Math.min(...x.itens.map(i => i.nivel)) : 9) - (y.itens.length ? Math.min(...y.itens.map(i => i.nivel)) : 9) || x.name.localeCompare(y.name)),
+    diarias: agenda.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 8)
+      .map(ev => ({ id: ev.id, date: ev.date, time: ev.time, title: ev.title, cliente: ev.cid ? (nomes[ev.cid] || "") : "interna", local: ev.local || "", status: ev.status })),
+  };
+}
+// Uma vez por dia (de manhã): avisa a equipe quando um cliente que publica ficou sem posts na fila dos próximos dias.
+async function filaWatch() {
+  const now = spNow();
+  const clients = (await getJ("clients", [])).filter(cl => ["ativo", "teste"].includes(cl.status || "ativo"));
+  let avisos = 0;
+  for (const cl of clients) {
+    const f = filaOf(await getJ("posts/" + cl.id, []), now);
+    if (!f.publica || f.nos3dias) continue;
+    let novo = false;
+    await mutJ("fila-aviso", {}, mp => { novo = mp[cl.id] !== now.date; if (novo) mp[cl.id] = now.date; });
+    if (!novo) continue;
+    await notify({ kind: "fila", cid: cl.id, view: "cal", title: `${cl.name}: fila de posts vazia`,
+      text: f.proxima ? `Nada agendado nos próximos ${FILA_DIAS} dias. O próximo post está marcado para ${brDia(f.proxima.date)} às ${f.proxima.time}.`
+        : `Nenhum post agendado${f.ultima ? `. O último foi publicado em ${brDia(f.ultima.date)}` : ""}. Suba os próximos vídeos no Calendário.` });
+    avisos++;
+  }
+  return { clientes: clients.length, avisos };
+}
+
 async function adsWatchStep() {
   const now = Date.now(), to = spNow().date, from = addDays(to, -1), out = [];
   const clients = (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo" && c.zernioProfileId);
@@ -1511,8 +1578,15 @@ Devolva APENAS um JSON array, sem texto fora dele: [{"id":"...","acao":"responde
   }
   const lim = Date.now() - 30 * 864e5;
   for (const k of Object.keys(stt.done)) if (stt.done[k] < lim) delete stt.done[k];
+  const novosParaVoce = stt.log.filter(l => l.at >= t0 && l.acao === "para você");
   stt.log = stt.log.slice(-150);
   await setJ(key, stt);
+  // o que a IA não respondeu vai para o sino (e e-mail) da equipe, para não ficar parado na Caixa de entrada
+  if (novosParaVoce.length) {
+    const n = novosParaVoce.length, l0 = novosParaVoce[0];
+    await notify({ kind: "comentario", cid: cl.id, view: "inbox", title: `${cl.name}: ${n} ${n === 1 ? "comentário" : "comentários"} para a equipe responder`,
+      text: `${PLN_NOME[l0.rede] || l0.rede || "Rede"} · ${l0.autor ? l0.autor + ": " : ""}"${String(l0.texto || "").slice(0, 140)}"${n > 1 ? ` e mais ${n - 1}` : ""}. A IA não respondeu (${String(l0.motivo || "precisa de revisão").slice(0, 80)}).` });
+  }
   return { ci, pi: pi + 1 };
 }
 
@@ -1731,6 +1805,10 @@ async function route(req, parts) {
     if (!(await cronOk(req, "cron-anuncios"))) fail(403, "Proibido.");
     return json(await adsWatchStep());
   }
+  if (a === "internal" && b === "fila" && m === "POST") {
+    if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");
+    return json(await filaWatch());
+  }
   if (a === "internal" && b === "backup" && m === "POST") {
     if (!(await cronOk(req, "cron-backup"))) fail(403, "Proibido.");
     return json(await makeBackup("auto"));
@@ -1761,6 +1839,11 @@ async function route(req, parts) {
     const seen = (await getJ(seenK, { at: 0 })).at;
     const items = (await getJ("notif", [])).filter(n => canSeeNotif(me, n)).reverse().slice(0, 60);
     return json({ items, unread: items.filter(n => n.at > seen).length, seen });
+  }
+
+  if (a === "hoje" && m === "GET") {
+    if (me.role === "cliente") fail(403, "Só a equipe LND tem a tela Hoje.");
+    return json(await hojeDe(me));
   }
 
   if (a === "2fa") {
@@ -2323,10 +2406,10 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
     if (c === "board") {
       const k = "board/" + cl.id, cards = await getJ(k, []);
       if (!d && m === "GET") { // cada card mostra o post ligado a ele (data, hora, situação)
-        const allP = (cards.some(x => x.postId) || me.role === "cliente") ? await getJ("posts/" + cl.id, []) : [];
+        const allP = await getJ("posts/" + cl.id, []);
         const byId = new Map(allP.map(p => [p.id, p]));
         const out = cards.map(cd => { const p = cd.postId && byId.get(cd.postId); return p ? { ...cd, post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } } : cd; });
-        if (me.role === "cliente") { // o cliente vê os vídeos do mês na esteira, mesmo os que não nasceram de uma pauta
+        { // equipe e cliente veem os vídeos do mês na esteira, mesmo os que subiram direto pelo Calendário (sem pauta)
           const mo = spNow().date.slice(0, 7), linked = new Set(cards.map(x => x.postId).filter(Boolean));
           const stg = { aprovacao: "aprovacao", ajuste: "aprovacao", agendada: "agendado", publicada: "publicado", ressalva: "publicado" };
           for (const p of allP) if (p.date.startsWith(mo) && stg[p.status] && !linked.has(p.id))

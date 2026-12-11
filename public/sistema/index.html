@@ -314,6 +314,7 @@ async function start(silent){
   if(q.get('conectado')){S.view='acc';toast((NET[q.get('conectado')]?.[0]||'Rede')+' conectada. Confira a conta na lista.');history.replaceState(null,'','/sistema/')}
   if(S.me.role==='admin'&&!q.get('conectado'))S.view='panel';
   else if(S.me.role==='cliente')S.view='portal';
+  else if(S.me.role==='equipe'&&!q.get('conectado')&&!q.get('anuncios'))S.view='hoje';
   await refresh();
 }
 
@@ -331,11 +332,12 @@ async function refresh(){
   if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{const [o,r]=await Promise.all([api('admin/overview'),api('admin/relatorios')]);S.ov=o;S.rels=r}catch(e){toast(e.message)}render();return}
   if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro'),api('admin/backups')]);S.fin=f;S.backups=b.backups;S.drive=b.drive}catch(e){toast(e.message)}render();return}
+  if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}render();return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
   try{
-    if(['cal','hist'].includes(S.view)){const j=await api(`clients/${S.cur}/posts?month=all`);S.posts=j.posts;S.now=j.now;S.quota=j.quota}
+    if(['cal','hist'].includes(S.view)){const cur=S.cur;const j=await api(`clients/${cur}/posts?month=all`);if(S.cur===cur){S.posts=j.posts;S.now=j.now;S.quota=j.quota;S.postsCli=cur}}
     if(S.view==='board'){S.board=null;render();S.board=(await api(`clients/${S.cur}/board`)).cards}
     if(S.view==='inbox'){const t=S.inbox?.tab||'comentarios';S.inbox={tab:t,list:null,err:null};render();api(`clients/${S.cur}/autoreply`).then(j=>{S.autoR=j;if(S.view==='inbox')render()}).catch(()=>{});if(!S.accounts||S.accCli!==S.cur)api(`clients/${S.cur}/accounts`).then(j=>{S.accounts=j.accounts;S.paused=j.paused;S.accCli=S.cur;if(S.view==='inbox')render()}).catch(()=>{});try{S.inbox.list=t==='comentarios'?(await api(`clients/${S.cur}/inbox/comments`)).posts:(await api(`clients/${S.cur}/inbox/conversations`)).conversations}catch(e){S.inbox.err=e.message}}
     if(S.view==='portal'){S.portal=null;render();S.portal=await api(`clients/${S.cur}/portal`)}
@@ -907,7 +909,7 @@ const apvLink=p=>location.origin+'/aprovar/?t='+encodeURIComponent(p.approval?.t
 function vBoard(){
   const B=S.board,c=client(),edit=S.me?.role!=='cliente';
   if(!B)return '<section class="card"><div class="p16"><h1 class="t">Produção</h1></div><div class="empty">Carregando esteira…</div></section>';
-  return `<section class="card"><div class="p16"><h1 class="t">Produção</h1>${edit?'<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px"><button class="btn" data-ideas style="flex:1 1 140px">✨ Sugerir pautas</button><button class="btn red" data-newcard style="flex:1 1 140px">+ Nova pauta</button></div>':''}<p class="mut">${edit?`Esteira de ${esc(c.name)}: da pauta à publicação. Toque num card para abrir, mover de etapa ou gerar o roteiro com IA.`:`Seus vídeos com a LND, da pauta à publicação. Os vídeos deste mês aparecem nas etapas Aprovação, Agendado e Publicado. Toque num card para ver.`}</p></div>
+  return `<section class="card"><div class="p16"><h1 class="t">Produção</h1>${edit?'<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px"><button class="btn" data-ideas style="flex:1 1 140px">✨ Sugerir pautas</button><button class="btn red" data-newcard style="flex:1 1 140px">+ Nova pauta</button></div>':''}<p class="mut">${edit?`Esteira de ${esc(c.name)}: da pauta à publicação. Toque num card para abrir, mover de etapa ou gerar o roteiro com IA. Os vídeos do mês que subiram direto pelo Calendário aparecem como "vídeo do mês".`:`Seus vídeos com a LND, da pauta à publicação. Os vídeos deste mês aparecem nas etapas Aprovação, Agendado e Publicado. Toque num card para ver.`}</p></div>
    <div class="kan">${STG.map(([k,l])=>{const L=B.filter(x=>x.stage===k);return `<div class="col"><h3>${l}<span class="mut">${L.length}</span></h3>${L.map(x=>`<button class="kc" ${x.auto?`data-gopost="${esc(x.post.date)}"`:`data-card="${esc(x.id)}"`}><b>${esc(x.title)}</b><span class="mut">${esc([x.owner,x.due&&x.due.split('-').reverse().slice(0,2).join('/')].filter(Boolean).join(' · ')||(x.auto?'vídeo do mês':'sem responsável'))}${x.script?' · roteiro ✓':''}${x.post?' · post '+esc(x.post.date.split('-').reverse().slice(0,2).join('/'))+' '+esc(x.post.time):''}</span></button>`).join('')||'<span class="mut">—</span>'}</div>`}).join('')}</div></section>`;
 }
 function cardDialog(cd){
@@ -950,6 +952,21 @@ async function ideasDialog(){
   dialog(`<h2>Pautas sugeridas pela IA</h2><p class="mut">Marque as que quer colocar na esteira.</p>${ideas.map((x,i)=>`<label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="i" value="${i}" checked><span><b>${esc(x.title)}</b><br><span class="mut">Gancho: ${esc(x.hook||'')}<br>${esc(x.why||'')}</span></span></label>`).join('')}`,
   async fd=>{for(const i of fd.getAll('i')){const x=ideas[+i];const j=await api(`clients/${S.cur}/board`,{method:'POST',body:{title:x.title,notes:'Gancho: '+(x.hook||'')+'\n'+(x.why||''),stage:'pauta'}});S.board.push(j.card)}toast('Pautas adicionadas')});
   $('dlg').querySelector('.red').textContent='Adicionar à esteira';
+}
+/* Hoje: o que precisa da equipe hoje, de todos os clientes que a pessoa acessa */
+function vHoje(){
+  const H=S.hoje;
+  const head='<div class="p16"><h1 class="t">Hoje</h1><p class="mut">O que precisa da equipe agora, em todos os clientes. Toque num item para abrir a tela certa.</p></div>';
+  if(!H)return `<section class="card">${head}<div class="empty">Carregando…</div></section>`;
+  if(H.error)return `<section class="card">${head}<div class="warnbox" style="margin:0 16px 16px">${esc(H.error)}</div></section>`;
+  const C=H.clientes||[],pend=C.filter(c=>c.itens.length),ok=C.filter(c=>!c.itens.length);
+  const nItens=pend.reduce((n,c)=>n+c.itens.length,0);
+  const dia=k=>k===H.now.date?'hoje':'amanhã';
+  const diarias=(H.diarias||[]).length?`<section class="card"><div class="p16"><h2>Diárias de hoje e amanhã</h2></div>${H.diarias.map(ev=>`<div class="p16" style="border-top:1px solid var(--line,#e5e5e5)"><b>${esc(dia(ev.date))} às ${esc(ev.time)}</b> · ${esc(ev.title)}${ev.cliente?' · '+esc(ev.cliente):''}<div class="mut">${esc([ev.local,ev.status].filter(Boolean).join(' · '))}</div></div>`).join('')}<div class="p16" style="padding-top:0"><button class="btn" data-v="agenda">Abrir a Agenda</button></div></section>`:'';
+  return `<section class="card">${head}<div class="p16" style="padding-top:0"><b>${nItens?`${nItens} ${nItens===1?'item precisa':'itens precisam'} de você`:'Nada pendente agora'}</b>${ok.length?`<span class="mut"> · ${ok.length} ${ok.length===1?'cliente em dia':'clientes em dia'}</span>`:''}</div>
+   ${pend.map(c=>`<div class="p16" style="border-top:1px solid var(--line,#e5e5e5)"><b style="font-size:16px">${esc(c.name)}</b>${c.itens.map(i=>`<button class="nt" style="display:block;width:100%;text-align:left;margin-top:8px" data-open="${esc(c.id)}" data-to="${esc(i.view)}"><b style="color:${i.nivel===1?'var(--red)':'inherit'}">${i.nivel===1?'⚠️ ':''}${esc(i.texto)}</b></button>`).join('')}</div>`).join('')}
+   ${ok.length?`<div class="p16" style="border-top:1px solid var(--line,#e5e5e5)"><span class="mut">Em dia: ${ok.map(c=>esc(c.name)+(c.fila.proxima?' (próximo post '+esc(br(c.fila.proxima.date))+')':'')).join(', ')}</span></div>`:''}
+   ${!C.length?'<div class="empty">Nenhum cliente liberado para você ainda. Peça acesso a um administrador.</div>':''}</section>${diarias}`;
 }
 function vAgenda(){
   const E=S.agenda;const nm=Object.fromEntries(S.clients.map(c=>[c.id,c.name]));
@@ -1097,7 +1114,7 @@ function vTut(){
 async function pollNotif(){try{const j=await api('notif');S.notif=j;$('bellN').hidden=!j.unread;$('bellN').textContent=j.unread>9?'9+':j.unread}catch(e){}}
 function notifDialog(){
   const N=S.notif||{items:[],seen:0};
-  $('panel').innerHTML=`<div class="phead"><div><h2>Avisos</h2><div class="mut">Aprovações, ajustes, vendas e pedidos de teste</div></div><button class="sq" data-close aria-label="Fechar">✕</button></div><div class="p16" style="padding-top:0">${N.items.map(n=>`<button class="nt ${n.at>N.seen?'new':''}" data-nt="${esc(n.id)}"><b>${esc(n.title)}</b><span>${esc(n.text)}</span><span class="mut">${new Date(n.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></button>`).join('')||'<div class="empty">Nenhum aviso ainda.</div>'}</div>`;
+  $('panel').innerHTML=`<div class="phead"><div><h2>Avisos</h2><div class="mut">${S.me?.role==='admin'?'Aprovações, ajustes, comentários, fila de posts, diárias, vendas e pedidos de teste':'Aprovações, ajustes, comentários, fila de posts e diárias'}</div></div><button class="sq" data-close aria-label="Fechar">✕</button></div><div class="p16" style="padding-top:0">${N.items.map(n=>`<button class="nt ${n.at>N.seen?'new':''}" data-nt="${esc(n.id)}"><b>${esc(n.title)}</b><span>${esc(n.text)}</span><span class="mut">${new Date(n.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></button>`).join('')||'<div class="empty">Nenhum aviso ainda.</div>'}</div>`;
   $('sheet').classList.add('open');
   api('notif/visto',{method:'POST',body:{}}).then(()=>{$('bellN').hidden=true;if(S.notif)S.notif.unread=0}).catch(()=>{});
 }
@@ -1216,7 +1233,7 @@ function vCal(){
    <label class="drop" id="drop" for="file" ${S.busy?'style="pointer-events:none;opacity:.6"':''}><i>↑</i><strong>${S.busy?'Enviando…':'Toque para escolher fotos e vídeos'}</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label>
    ${isCli()?'':`<div class="p16" style="padding-top:0"><button class="btn red" data-carousel="1" style="width:100%">✨ Criar carrossel com IA</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você dá o tema: a IA escreve as lâminas e a legenda, o sistema monta as artes com a identidade do cliente e agenda.</div><button class="btn" data-genimg="1" style="width:100%;margin-top:10px">🖼️ Criar imagem com o ChatGPT</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você descreve a cena: o ChatGPT gera a imagem nas cores da marca, o sistema põe a logo original por cima, o Claude escreve a legenda e o post é agendado.${S.imagem?'':' <b>Falta colocar a chave da OpenAI no Netlify.</b>'}</div><button class="btn" data-genvid="1" style="width:100%;margin-top:10px">🎬 Revisar vídeo com o Gemini</button><div class="mut" style="font-size:.85rem;margin-top:6px">Antes de publicar: o Gemini assiste ao vídeo e aponta gancho fraco, trechos arrastados e o que ajustar.${S.gemini?'':' <b>Falta colocar a chave do Gemini no Netlify.</b>'}</div></div>`}</section>`}
   <section class="card"><div class="mhead"><button class="sq" data-mo="-1" aria-label="Mês anterior">‹</button><h2>${MES[m]} ${y}</h2><button class="sq" data-mo="1" aria-label="Próximo mês">›</button><button class="btn" data-mo="0">Hoje</button></div>
-   <div class="stats"><span><i class="dot d-agendada"></i>${cnt('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${cnt('publicada')} publicadas</span>${cnt('ressalva')?`<span><i class="dot d-ressalva"></i>${cnt('ressalva')} com ressalva</span>`:''}${cnt('aprovacao')+cnt('ajuste')?`<span><i class="dot d-aprovacao"></i>${cnt('aprovacao')+cnt('ajuste')} em aprovação</span>`:''}${cnt('falhou')?`<span><i class="dot d-falhou"></i>${cnt('falhou')} falharam</span>`:''}</div>
+   ${S.postsCli!==S.cur?'<div class="stats"><span class="mut">Carregando posts…</span></div>':''}<div class="stats" ${S.postsCli!==S.cur?'hidden':''}><span><i class="dot d-agendada"></i>${cnt('agendada')} agendadas</span><span><i class="dot d-publicada"></i>${cnt('publicada')} publicadas</span>${cnt('ressalva')?`<span><i class="dot d-ressalva"></i>${cnt('ressalva')} com ressalva</span>`:''}${cnt('aprovacao')+cnt('ajuste')?`<span><i class="dot d-aprovacao"></i>${cnt('aprovacao')+cnt('ajuste')} em aprovação</span>`:''}${cnt('falhou')?`<span><i class="dot d-falhou"></i>${cnt('falhou')} falharam</span>`:''}</div>
    <div class="p16" style="padding-top:0"><div class="chips"><button class="chip" data-f="all" aria-pressed="${S.filter==='all'}">Todos os tipos</button>${T.map(t=>`<button class="chip" data-f="${esc(t.id)}" aria-pressed="${S.filter===t.id}">${esc(t.name)}</button>`).join('')}${canOp()?'<button class="chip" data-v="types">✎ Editar tipos e horários</button>':''}</div></div>
    ${S.quota?.limite?`<div class="qbar"><b>${esc(S.quota.plano||'Plano')}:</b> <span class="num">${S.quota.usados} de ${S.quota.limite}</span> vídeos usados neste mês${S.quota.usados>S.quota.limite?' · <b style="color:var(--bad)">acima do plano</b>':S.quota.usados/S.quota.limite>=0.8?' · <b style="color:var(--warn)">passou de 80%</b>':''}<div class="btrack"><i style="width:${Math.min(100,Math.round(S.quota.usados/S.quota.limite*100))}%;${S.quota.usados>S.quota.limite?'background:var(--bad)':''}"></i></div></div>`:''}
    <div class="sum"><b>${inM.length}</b> publicações no mês · ${esc(c.name)}</div>
@@ -1237,7 +1254,7 @@ function vAcc(){
 function vTypes(){
   return `<section class="card"><div class="p16"><h1 class="t">Tipos e horários</h1><p class="mut">Renomeie os tipos, acrescente ou exclua horários e crie novos tipos. Horário de Brasília. Uma mídia nova ocupa o próximo horário livre do tipo dela. Os posts já agendados não mudam.</p></div>
    ${types().map(t=>`<div class="typ"><form class="row" data-rn="${esc(t.id)}"><label class="f" style="flex:1">Nome do tipo<input value="${esc(t.name)}" required maxlength="24"></label><button class="btn" style="align-self:end">Salvar nome</button></form>
-   <div class="row" style="margin-top:8px"><span class="mut" style="flex:1">${t.slots.length} horários por dia · toque num horário para excluir</span><button class="link" data-rt="${esc(t.id)}">Excluir tipo</button></div>
+   <div class="row" style="margin-top:8px"><span class="mut" style="flex:1">${t.slots.length} ${t.slots.length===1?'horário':'horários'} por dia · toque num horário para excluir (o sistema pede confirmação)</span><button class="link" data-rt="${esc(t.id)}">Excluir tipo</button></div>
    <div class="slots">${[...t.slots].sort().map(s=>`<button data-rs="${esc(t.id)}|${s}" aria-label="Remover ${s}">${s} ✕</button>`).join('')}</div>
    <form class="row" data-as="${esc(t.id)}" style="margin-top:10px"><label class="f" style="flex:1">Novo horário<input type="time" required></label><button class="btn" style="align-self:end">Adicionar</button></form></div>`).join('')}
    <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
@@ -1317,14 +1334,14 @@ function render(){
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
-  if(S.me?.role!=='cliente')T.splice(1,0,['agenda','Agenda']);
+  if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda']);T.unshift(['hoje','Hoje'])}
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','fin','sales','team','clients','agenda','tut'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','clients','agenda','tut'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
-  if(!S.cur&&!['panel','fin','sales','team','clients','agenda','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','sales','team','clients','agenda','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -1451,10 +1468,10 @@ document.addEventListener('input',e=>thHint(e.target));document.addEventListener
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','fin','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
-setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)api(`clients/${S.cur}/posts?month=all`).then(j=>{S.posts=j.posts;S.now=j.now;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{})},90000);
+setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)(cur=>api(`clients/${cur}/posts?month=all`).then(j=>{if(S.cur!==cur)return;S.posts=j.posts;S.now=j.now;S.postsCli=cur;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{}))(S.cur)},90000);
 boot();
 }
 </script>
