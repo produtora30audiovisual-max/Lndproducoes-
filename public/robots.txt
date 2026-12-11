@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /sistema/
+Disallow: /aprovar/
+Disallow: /api/
+
+Sitemap: https://producoeslnd.com.br/sitemap.xml

@@ -53,3 +53,39 @@
   to = "https://producoeslnd.com.br/:splat"
   status = 301
   force = true
+
+# Links do site antigo (blog e contato) levam para a página certa em vez de dar erro
+[[redirects]]
+  from = "/post/*"
+  to = "/#servicos"
+  status = 301
+
+[[redirects]]
+  from = "/blog"
+  to = "/#servicos"
+  status = 301
+
+[[redirects]]
+  from = "/blog/*"
+  to = "/#servicos"
+  status = 301
+
+[[redirects]]
+  from = "/contatos"
+  to = "/#contato"
+  status = 301
+
+[[redirects]]
+  from = "/contato"
+  to = "/#contato"
+  status = 301
+
+[[redirects]]
+  from = "/sitemaps.xml"
+  to = "/sitemap.xml"
+  status = 301
+
+[[redirects]]
+  from = "/apple-touch-icon-precomposed.png"
+  to = "/apple-touch-icon.png"
+  status = 301

@@ -197,12 +197,22 @@ const totpOk = (secretB32, code) => { const c = String(code || "").replace(/\D/g
 const bstore = () => getStore({ name: "lnd-backup", consistency: "strong" });
 async function makeBackup(tag) {
   const st = store(); const { blobs } = await st.list(); const data = {};
-  for (const b of blobs) { if (b.key === "secret" || b.key.startsWith("tries/")) continue; try { data[b.key] = await st.get(b.key, { type: "json" }); } catch {} }
+  for (const b of blobs) { if (b.key === "secret" || b.key.startsWith("tries/") || b.key.startsWith("rescache/")) continue; try { data[b.key] = await st.get(b.key, { type: "json" }); } catch {} }
   const n = spNow(); const name = `${n.date}_${n.time.replace(":", "h")}_${tag}`;
   await bstore().setJSON(name, { at: Date.now(), keys: Object.keys(data).length, data });
   const names = (await bstore().list()).blobs.map(x => x.key).sort();
   for (const old of names.slice(0, Math.max(0, names.length - 12))) await bstore().delete(old);
-  return { name, keys: Object.keys(data).length };
+  const drive = await sendToDrive(name);
+  return { name, keys: Object.keys(data).length, drive };
+}
+// Cópia extra no Google Drive (só quando DRIVE_BACKUP_URL e DRIVE_BACKUP_TOKEN estão no Netlify). Roda em segundo plano.
+async function sendToDrive(name) {
+  if (!env("DRIVE_BACKUP_URL") || !env("DRIVE_BACKUP_TOKEN")) return false;
+  try {
+    const base = env("URL"); if (!base) return false;
+    const r0 = await fetch(base + "/.netlify/functions/drive-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("drive-" + name) }, body: JSON.stringify({ name }) });
+    return r0.ok || r0.status === 202;
+  } catch (err) { console.error("drive", err); return false; }
 }
 const cronKey = async tag => crypto.createHmac("sha256", await secret()).update(tag).digest("hex");
 const cronOk = async (req, tag) => { const want = await cronKey(tag), got = req.headers.get("x-cron-key") || ""; return got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)); };
@@ -520,6 +530,19 @@ async function results(cl, days) {
     low: [...posts].filter(p => reach(p) > 0).sort((a, b) => reach(a) - reach(b)).slice(0, 3),
     posts: posts.slice(0, 60),
   };
+}
+// Resultados guardados por cliente e período: a tela abre na hora com o último número salvo
+// e o navegador pede a versão nova em segundo plano. Um só registro por cliente/período (não é lista).
+const RES_FRESH = 10 * 60e3;
+async function resultsCached(cl, days, { fresh = false, maxAge = RES_FRESH } = {}) {
+  const k = `rescache/${cl.id}/${days}`;
+  if (!fresh) {
+    const c = await getJ(k, null);
+    if (c?.r && (maxAge === Infinity || Date.now() - c.at < maxAge)) return { ...c.r, cachedAt: c.at, stale: Date.now() - c.at >= RES_FRESH };
+  }
+  const r = await results(cl, days), at = Date.now();
+  try { await setJ(k, { at, r }); } catch (err) { console.error("rescache", err); }
+  return { ...r, cachedAt: at, stale: false };
 }
 function feedbackPrompt(cl, r, plano, ads) {
   const fmt = p => `- ${p.date} | ${p.networks.join("/")} | views ${p.m.views}, impressões ${p.m.impressions}, alcance ${p.m.reach}, curtidas ${p.m.likes}, comentários ${p.m.comments}, compartilhamentos ${p.m.shares}, salvamentos ${p.m.saves}, engajamento ${p.er}% | legenda: ${p.caption.split("\n")[0].slice(0, 120)}`;
@@ -1658,7 +1681,7 @@ async function route(req, parts) {
 
   if (a === "admin" && b === "backups") {
     needAdmin(me);
-    if (!c && m === "GET") return json({ backups: (await bstore().list()).blobs.map(x => x.key).sort().reverse() });
+    if (!c && m === "GET") return json({ backups: (await bstore().list()).blobs.map(x => x.key).sort().reverse(), drive: { ligado: !!(env("DRIVE_BACKUP_URL") && env("DRIVE_BACKUP_TOKEN")), ultima: await getJ("drivebackup", null) } });
     if (!c && m === "POST") return json(await makeBackup("manual"));
     if (c && m === "GET") {
       const d2 = await bstore().get(decodeURIComponent(c), { type: "json" });
@@ -2073,7 +2096,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
     }
     if (c === "video" && d === "padroes" && m === "POST") {
       const days = [30, 90].includes(+body.days) ? +body.days : 30;
-      const r = await results(cl, days), local = await getJ("posts/" + cl.id, []);
+      const r = await resultsCached(cl, days, { maxAge: 30 * 60e3 }), local = await getJ("posts/" + cl.id, []);
       const reach = p => p.m.views || p.m.impressions || p.m.reach;
       const seen = new Set(), vids = [];
       for (const p of [...r.top, ...r.posts].sort((a, b) => reach(b) - reach(a))) {
@@ -2165,15 +2188,17 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
     }
 
     if (c === "results" && m === "GET") {
-      const days = [7, 30, 90].includes(+new URL(req.url).searchParams.get("days")) ? +new URL(req.url).searchParams.get("days") : 30;
-      const r = await results(cl, days);
+      const q = new URL(req.url).searchParams;
+      const days = [7, 30, 90].includes(+q.get("days")) ? +q.get("days") : 30;
+      // ?cache=1: devolve o último número guardado (de qualquer idade) na hora; ?fresh=1: busca na Zernio e guarda
+      const r = await resultsCached(cl, days, q.get("fresh") === "1" ? { fresh: true } : q.get("cache") === "1" ? { maxAge: Infinity } : {});
       const fb = await getJ(`feedback/${cl.id}/${days}`, null);
       const pad = me.role === "cliente" ? null : await getJ("vidpad/" + cl.id, null);
       return json({ results: r, feedback: fb && fb.to === r.to ? fb : null, padroes: pad });
     }
     if (c === "results" && d === "feedback" && m === "POST") {
       const days = [7, 30, 90].includes(+body.days) ? +body.days : 30;
-      const r = await results(cl, days);
+      const r = await resultsCached(cl, days);
       if (!r.count) fail(400, "Ainda não há publicações com resultados nesse período.");
       return json(await aiQueue(req, cl, "feedback", feedbackPrompt(cl, r), 1600, { days, to: r.to, from: r.from, by: me.name }));
     }
