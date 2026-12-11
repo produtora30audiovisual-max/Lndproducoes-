@@ -8,6 +8,7 @@
 //   IMG_DAILY_LIMIT (opcional, padrão 30) máximo de imagens geradas por dia, somando todos os clientes
 //   GEMINI_API_KEY  chave da API do Gemini (Google), usada só para analisar vídeos
 //   GEMINI_MODEL (opcional, padrão gemini-3.8-flash) · VID_DAILY_LIMIT (opcional, padrão 20) análises de vídeo por dia, somando todos os clientes
+//   HOOK_MIN (opcional, padrão 6) nota mínima do gancho (0 a 10, dada pelo Gemini) para um vídeo poder ser impulsionado
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 
@@ -231,7 +232,8 @@ async function z(path, opts = {}) {
     const userMsg = pe.error_user_msg || pe.error_user_title || pe.message;
     if (userMsg && /budget|orçamento|minimum|mínimo/i.test(String(j.error?.message || j.message || "") + userMsg))
       fail(400, "A Meta recusou o valor: " + String(userMsg).slice(0, 300) + " Aumente o investimento ou diminua os dias.");
-    fail(r.status === 401 ? 503 : 502, ptZ(String(j.error?.message || j.error || j.message || "") + (userMsg ? " — " + userMsg : ""), r.status));
+    const code = typeof j.error === "object" && j.error?.code ? j.error.code + ": " : "";
+    fail(r.status === 401 ? 503 : 502, ptZ(code + String(j.error?.message || j.error || j.message || "") + (userMsg ? " — " + userMsg : ""), r.status));
   }
   return j;
 }
@@ -242,6 +244,7 @@ const PT = [
   [/payment method.*more than (\d+) accounts?/i, m => `O plano atual permite só ${m[1]} contas conectadas. Para conectar mais, cadastre um cartão e escolha um plano na Zernio (zernio.com → Billing).`],
   [/payment method|upgrade|plan limit|subscription|billing|quota/i, () => "Limite do plano da Zernio atingido. Cadastre um cartão ou aumente o plano em zernio.com → Billing."],
   [/invalid api key|unauthori[sz]ed|api key/i, () => "A chave da Zernio é inválida ou foi apagada. Gere uma nova e atualize ZERNIO_API_KEY no Netlify."],
+  [/invalid_resource_state|not (yet )?synced|still (lists|has) (ad ?groups|ad ?sets|ads)/i, () => "A plataforma ainda não liberou a exclusão: a campanha não terminou de sincronizar ou ainda tem conjuntos e anúncios lá. Tente de novo em alguns minutos ou exclua no Gerenciador de Anúncios."],
   [/rate limit|too many requests/i, () => "Muitas solicitações seguidas para a Zernio. Aguarde um minuto e tente de novo."],
   [/cannot be referenced from this connection|not an Instagram media this connection can read/i, () => "Este post foi publicado numa conta que não está ligada à conta de anúncios (ex.: @leovideomaker.lnd). Impulsione um post publicado pela conta da empresa ligada ao Meta Ads (ex.: @lndproducoes.rj)."],
   [/token.*expired|reconnect|re-?authori[sz]e|session expired/i, () => "A conexão com uma das redes expirou. Vá em Contas e conecte essa rede de novo."],
@@ -571,10 +574,26 @@ Analise com atenção:
 3. Texto na tela e legendas: erros de português, texto que some rápido demais, texto cobrindo o rosto.
 4. Áudio: volume, ruído, música competindo com a fala.
 5. Final: tem chamada para ação clara?
+6. Em algum momento o vídeo (fala ou texto na tela) pede para a pessoa chamar no Direct ou mandar mensagem?
+Nota do gancho: 0 a 10, onde 6 quer dizer que segura boa parte do público nos 3 primeiros segundos; abaixo de 6, a maioria rola a tela.
 
 Responda em português do Brasil, frases curtas e práticas, sem jargão. Use tempos no formato MM:SS.
 Devolva APENAS JSON válido neste formato:
-{"nota":0-10,"pronto_para_publicar":true|false,"resumo":"2 frases","gancho":{"nota":0-10,"o_que_acontece":"...","problema":"...","sugestao":"..."},"trechos_arrastados":[{"inicio":"MM:SS","fim":"MM:SS","motivo":"...","sugestao":"..."}],"texto_na_tela":"...","audio":"...","final":"...","pontos_fortes":["..."],"ajustes":["até 5, do mais importante para o menos"]}`;
+{"nota":0-10,"pronto_para_publicar":true|false,"resumo":"2 frases","gancho":{"nota":0-10,"o_que_acontece":"...","problema":"...","sugestao":"..."},"trechos_arrastados":[{"inicio":"MM:SS","fim":"MM:SS","motivo":"...","sugestao":"..."}],"texto_na_tela":"...","audio":"...","final":"...","pontos_fortes":["..."],"ajustes":["até 5, do mais importante para o menos"],"pede_direct":true|false}`;
+}
+// Checagem rápida só do gancho, usada como trava antes de impulsionar (mesma régua de nota da revisão completa)
+function vidHookPrompt(cl, o) {
+  return `Você é o editor-chefe da LND Produções, produtora de vídeo do Rio de Janeiro. Este vídeo curto vertical (Reels, TikTok, Shorts) vai virar ANÚNCIO pago.
+${vidCtx(cl)}
+${o.legenda ? "Legenda do post: " + String(o.legenda).replace(/\s+/g, " ").slice(0, 600) : ""}
+
+Julgue SÓ os 3 primeiros segundos: o que aparece e o que é dito, e se isso faz um desconhecido parar de rolar a tela.
+Abertura que fala da própria marca, se apresenta ou começa devagar perde gente. Abertura que mostra a dor ou o desejo de quem assiste segura.
+Nota do gancho: 0 a 10, onde 6 quer dizer que segura boa parte do público nos 3 primeiros segundos; abaixo de 6, a maioria rola a tela.
+Depois veja o vídeo inteiro só para responder: em algum momento a fala ou o texto na tela pede para a pessoa chamar no Direct ou mandar mensagem?
+Responda em português do Brasil, frases curtas e práticas, sem jargão.
+Devolva APENAS JSON válido neste formato:
+{"nota":0-10,"o_que_acontece":"o que aparece e o que é dito nos 3 primeiros segundos","problema":"...","sugestao":"como abrir o vídeo para segurar mais gente","pede_direct":true|false}`;
 }
 function vidPatternsPrompt(cl, vids, days) {
   return `Você é o estrategista de conteúdo da LND Produções. Os ${vids.length} vídeos enviados, na ordem, são os que mais tiveram alcance da marca nos últimos ${days} dias. Assista a todos (som e imagem).
@@ -853,6 +872,11 @@ const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "cl
 // ---------- impulsionamento: montagem do pedido para a Zernio ----------
 // Objetivos do painel. "messages" = anúncio que abre conversa no Direct (Meta paga por conversa iniciada).
 // Na Zernio isso é goal "engagement" + callToAction de mensagem (INSTAGRAM_MESSAGE no Instagram, MESSAGE_PAGE no Messenger).
+const LND_AGE = [25, 54];
+const HOOK_MIN = () => { const n = parseInt(env("HOOK_MIN"), 10); return n >= 0 && n <= 10 ? n : 6; };
+const hookKey = (cid, pid) => "gancho/" + cid + "/" + pid;
+// Legenda que pede para chamar no Direct (ou Messenger, em post do Facebook)
+const CTA_DIRECT = /\b(direct|dm|inbox|messenger|mensagem|mensagens|msg)\b|me chama|chama a gente|chama no|chama aqui|chame no|manda um oi|mande um oi|fala com a gente|fale com a gente|me escreve|escreva pra gente/i;
 const BOOST_GOALS = ["messages", "engagement", "video_views", "traffic", "awareness", "lead_generation"];
 const GOAL_PT = { messages: "Mensagens no Direct", engagement: "Engajamento", video_views: "Visualizações do vídeo", traffic: "Visitas", awareness: "Alcance", lead_generation: "Cadastros" };
 function boostAmounts(body) {
@@ -878,9 +902,22 @@ async function prepBoost(cl, body, posts, cons, amount, dur) {
   if (con.kind === "meta" && goal === "traffic") { goal = "engagement"; avisos.push("Post do Instagram não tem link, então a Meta não aceita \"Visitas ao site\". Usei Engajamento."); }
   // Público automático (Advantage+ da Meta): a Meta procura sozinha quem tem mais chance de responder.
   // Os locais escolhidos continuam valendo como limite; a idade vira só uma sugestão, então mandamos 18 a 65.
-  const auto = con.kind === "meta" && body.audience !== "manual";
-  let ageMin = Math.max(18, Math.min(65, parseInt(body.ageMin, 10) || 18)), ageMax = Math.max(ageMin, Math.min(65, parseInt(body.ageMax, 10) || 65));
-  if (auto) { ageMin = 18; ageMax = 65; }
+  // LND: quem compra tem de 25 a 54 anos. Por isso o padrão da LND é público manual com essa idade (limite firme).
+  // No automático a Meta só respeita a idade mínima (até 25); a máxima vira sugestão, então mandamos 65.
+  const lnd = isLnd(cl), defMin = lnd ? LND_AGE[0] : 18, defMax = lnd ? LND_AGE[1] : 65;
+  const auto = con.kind === "meta" && (body.audience ? body.audience !== "manual" : !lnd);
+  let ageMin = Math.max(18, Math.min(65, parseInt(body.ageMin, 10) || defMin)), ageMax = Math.max(ageMin, Math.min(65, parseInt(body.ageMax, 10) || defMax));
+  if (auto) { ageMin = lnd ? LND_AGE[0] : 18; ageMax = 65; }
+  // Trava de gancho: vídeo só vira anúncio depois que o Gemini dá nota aos 3 primeiros segundos, e a nota precisa chegar no mínimo.
+  const hook = await getJ(hookKey(cl.id, p.id), null);
+  if (p.kind === "video") {
+    const min = HOOK_MIN();
+    if (!hook || typeof hook.nota !== "number") fail(400, `Antes de impulsionar, o Gemini precisa dar nota ao gancho (3 primeiros segundos) deste vídeo. Use o botão "Checar gancho com o Gemini".`);
+    if (hook.nota < min) fail(400, `Gancho fraco: nota ${hook.nota}/10 do Gemini, e o mínimo para impulsionar é ${min}. Quem não para nos 3 primeiros segundos não vê o resto.${hook.sugestao ? " Sugestão: " + String(hook.sugestao).slice(0, 220) : ""} Impulsione outro vídeo ou regrave a abertura.`);
+  }
+  // Objetivo de mensagem só funciona se o post pede para chamar no Direct (na legenda ou no próprio vídeo)
+  if (goal === "messages" && !CTA_DIRECT.test(p.caption || "") && hook?.pedeDirect !== true)
+    fail(400, `Com o objetivo "Mensagens no Direct", o post precisa pedir para chamar no Direct, e nem a legenda nem o vídeo pedem isso. Escolha outro objetivo (ex.: Engajamento) ou impulsione um post que peça, como "Me chama no Direct com a palavra SISTEMA".`);
   const start = spNow().date, end = addDays(start, dur);
   const payload = {
     postId: p.zernioPostId, accountId: con.id, adAccountId: String(body.adAccountId || ""),
@@ -1977,6 +2014,14 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       return json(await vidQueue(req, cl, me, { kind: "revisao", videos: [{ url, label: titulo }], postId: post?.id || null, cardId: card?.id || null, titulo,
         prompt: vidReviewPrompt(cl, { titulo, roteiro: card?.script || "", contexto: body.contexto }) }));
     }
+    if (c === "video" && d === "gancho" && m === "POST") {
+      const post = (await getJ("posts/" + cl.id, [])).find(x => x.id === body.postId);
+      if (!post) fail(404, "Post não encontrado.");
+      if (post.kind !== "video" || !post.mediaUrl) fail(400, "Esse post não é um vídeo.");
+      const titulo = (post.caption || "").split("\n")[0].slice(0, 80);
+      return json(await vidQueue(req, cl, me, { kind: "gancho", videos: [{ url: post.mediaUrl, label: titulo }], postId: post.id, cardId: post.cardId || null, titulo,
+        prompt: vidHookPrompt(cl, { legenda: post.caption }) }));
+    }
     if (c === "video" && d === "padroes" && m === "POST") {
       const days = [30, 90].includes(+body.days) ? +body.days : 30;
       const r = await results(cl, days), local = await getJ("posts/" + cl.id, []);
@@ -2179,6 +2224,14 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           await adsLog(cl, me, body.status === "active" ? "ativar" : "pausar", { campaignId: e, name: body.name || "" });
           return json({ ok: true, result: j });
         }
+        if (act === "delete") {
+          // Exclusão não tem volta: a plataforma apaga a campanha com os conjuntos e anúncios dela.
+          if (String(body.typed || "").trim().toUpperCase() !== "EXCLUIR") fail(400, "Digite EXCLUIR para confirmar a exclusão.");
+          if (!plat) fail(400, "Plataforma da campanha não informada.");
+          const j = await z(`/ads/campaigns/${encodeURIComponent(e)}`, { method: "DELETE", body: JSON.stringify({ platform: plat, accountId: body.accountId }) });
+          await adsLog(cl, me, "excluir", { campaignId: e, name: body.name || "", platform: plat });
+          return json({ ok: true, deleted: j.deleted !== false, result: j });
+        }
         if (act === "budget") {
           const amount = Math.round(Number(body.amount) * 100) / 100, type = body.type === "lifetime" ? "lifetime" : "daily";
           if (!(amount > 0)) fail(400, "Informe um valor maior que zero.");
@@ -2246,6 +2299,10 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         }
         if (job.testId) await abSide(cl, job.testId, job.side, { status: "ok", adId: job.result?.adId || null, campaignId: job.result?.campaignId || null });
         return json({ status: "ok", message: job.result?.message || "Impulsionamento criado.", warnings: (job.avisos || []).concat(job.result?.warnings || []), amount: job.amount });
+      }
+      if (d === "gancho" && e && m === "GET") {
+        const h = await getJ(hookKey(cl.id, e), null), min = HOOK_MIN();
+        return json({ min, gemini: !!env("GEMINI_API_KEY"), gancho: h, ok: !!h && typeof h.nota === "number" && h.nota >= min });
       }
       if (d === "log" && m === "GET") return json({ log: (await getJ("ads-log/" + cl.id, [])).slice(-50).reverse() });
     }

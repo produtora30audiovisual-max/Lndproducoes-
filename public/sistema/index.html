@@ -689,7 +689,31 @@ function vAds(){
    ${D.campaigns.map(cp=>{const st=STA[cp.status]||[cp.status||'—','var(--mut)'];const k=platKind(cp.platform);const bud=cp.budget?.amount?brl(cp.budget.amount)+(cp.budget.type==='lifetime'?' total':'/dia'):'—';return `<div class="cli"><div class="row"><b style="flex:1">${esc(cp.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
      <div class="mut">${esc(ADS[k][0])}${cp.adAccountName?' · '+esc(cp.adAccountName):''} · orçamento ${esc(bud)}</div>
      <div class="mut"><b class="num">${brl(cp.m.spend)}</b> investidos · <span class="num">${fmtN(cp.m.impressions)}</span> impressões · <span class="num">${fmtN(cp.m.clicks)}</span> cliques · <span class="num">${fmtN(cp.m.conversions)}</span> resultados</div>
-     ${D.podeGastar&&cp.accountId?`<div class="row">${cp.status==='active'?`<button class="btn" data-camp="pause" data-cid="${esc(cp.id)}">Pausar</button>`:['paused'].includes(cp.status)?`<button class="btn" data-camp="active" data-cid="${esc(cp.id)}">Ativar</button>`:''}<button class="btn" data-camp="budget" data-cid="${esc(cp.id)}">Alterar orçamento</button></div>`:''}</div>`}).join('')||'<div class="empty">Nenhuma campanha no período. Conecte uma conta de anúncio ou impulsione um post publicado no Calendário.</div>'}</section>`;
+     ${D.podeGastar&&cp.accountId?`<div class="row">${cp.status==='active'?`<button class="btn" data-camp="pause" data-cid="${esc(cp.id)}">Pausar</button>`:['paused'].includes(cp.status)?`<button class="btn" data-camp="active" data-cid="${esc(cp.id)}">Ativar</button>`:''}<button class="btn" data-camp="budget" data-cid="${esc(cp.id)}">Alterar orçamento</button><button class="btn" data-camp="delete" data-cid="${esc(cp.id)}" style="color:var(--bad)">Excluir campanha</button></div>`:''}</div>`}).join('')||'<div class="empty">Nenhuma campanha no período. Conecte uma conta de anúncio ou impulsione um post publicado no Calendário.</div>'}</section>`;
+}
+/* trava de gancho: vídeo só vira anúncio com nota do Gemini para os 3 primeiros segundos */
+const CTA_DIRECT=/\b(direct|dm|inbox|messenger|mensagem|mensagens|msg)\b|me chama|chama a gente|chama no|chama aqui|chame no|manda um oi|mande um oi|fala com a gente|fale com a gente|me escreve|escreva pra gente/i;
+function hookRowHTML(p,h,label){
+  if(!p||p.kind!=='video')return '';
+  const nm=label?`<b>${esc(label)}:</b> `:'';
+  if(!h)return `<div class="mut">${nm}Buscando a nota do gancho…</div>`;
+  const g=h.gancho,min=h.min;
+  if(!g)return `<div class="warnbox" style="margin:0">${nm}Falta a nota do gancho. O Gemini assiste ao vídeo e dá nota aos 3 primeiros segundos; o mínimo para impulsionar é ${min}/10.${h.gemini?'':' <b>Falta a chave do Gemini no Netlify.</b>'}<div class="row" style="margin-top:8px"><button type="button" class="btn" data-hookchk="${esc(p.id)}">Checar gancho com o Gemini</button></div></div>`;
+  if(h.ok)return `<div class="mut" style="color:var(--ok)">${nm}✓ Gancho nota <b class="num">${esc(g.nota)}/10</b> no Gemini (mínimo ${min}).</div>`;
+  return `<div class="warnbox" style="margin:0;color:var(--bad)">${nm}Gancho fraco: nota <b class="num">${esc(g.nota)}/10</b> no Gemini, e o mínimo para impulsionar é ${min}. Este vídeo não pode ser impulsionado.${g.problema?'<br>'+esc(g.problema):''}${g.sugestao?'<br><b>Sugestão:</b> '+esc(g.sugestao):''}<div class="row" style="margin-top:8px"><button type="button" class="btn" data-hookchk="${esc(p.id)}">Checar de novo</button></div></div>`;
+}
+async function hookLoad(pid){S.hooks=S.hooks||{};try{S.hooks[pid]=await api(`clients/${S.cur}/ads/gancho/${encodeURIComponent(pid)}`)}catch(e){S.hooks[pid]={min:6,gemini:true,gancho:null,ok:false}}return S.hooks[pid]}
+// Desenha o estado do gancho dos posts escolhidos e trava o botão de enviar enquanto algum vídeo não passar
+function hookWire(getPosts){
+  const box=$('hookBox');if(!box)return;S.hooks=S.hooks||{};
+  const draw=()=>{const ps=getPosts();box.innerHTML=ps.map(([p,l])=>hookRowHTML(p,S.hooks[p?.id],l)).join('');
+    const bad=ps.some(([p])=>p&&p.kind==='video'&&!S.hooks[p.id]?.ok);const b=$('dlg')?.querySelector('.red');if(b&&!b.dataset.busy)b.disabled=bad;S.locInfo?.()};
+  const load=async()=>{draw();await Promise.all(getPosts().filter(([p])=>p&&p.kind==='video'&&!S.hooks[p.id]).map(([p])=>hookLoad(p.id)));draw()};
+  box.onclick=async e=>{const x=e.target.closest('[data-hookchk]');if(!x)return;e.stopPropagation();const pid=x.dataset.hookchk;x.disabled=true;
+    try{const j=await api(`clients/${S.cur}/video/gancho`,{method:'POST',body:{postId:pid}});const r=await vidWait(j,x);await hookLoad(pid);
+      if(typeof r.result?.nota!=='number'&&!S.hooks[pid]?.gancho)throw new Error('O Gemini não devolveu a nota. Tente de novo.');draw()}
+    catch(err){x.disabled=false;x.textContent='Checar gancho com o Gemini';toast(err.message,9000)}};
+  load();return {draw,load};
 }
 function boostDialog(p){
   const cons=(S.adsAcc?.connections||[]).filter(x=>x.kind!=='google'&&x.adAccounts?.some(a=>a.usable));
@@ -697,7 +721,9 @@ function boostDialog(p){
   const opts=cons.flatMap(x=>x.adAccounts.filter(a=>a.usable).map(a=>`<option value="${esc(x.id)}|${esc(a.id)}">${esc(ADS[x.kind][0])} · ${esc(a.name||a.id)}</option>`)).join('');
   dialog(`<h2>Impulsionar post</h2><div class="row"><div class="thumb">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:''}</div><span class="cap" style="flex:1">${esc(p.caption)}</span></div>
    <label class="f">Conta de anúncio<select name="acc">${opts}</select></label>
+   <div id="hookBox" style="display:grid;gap:6px"></div>
    ${boostFields('Investimento total (R$)')}
+   <div class="mut" id="ctaWarn" style="color:var(--bad);margin:0"></div>
    <div class="f" style="display:grid;gap:6px"><b>Onde mostrar</b>
     <div class="row"><input id="locQ" placeholder="Digite uma cidade ou estado (ex.: Rio de Janeiro)" autocomplete="off" style="flex:1"><label class="f" style="margin:0">Raio (km)<input name="radius" type="number" min="17" max="80" value="17" style="width:80px"></label></div>
     <div id="locRes" class="mut"></div><div id="locSel" class="chips"></div>
@@ -707,7 +733,7 @@ function boostDialog(p){
   async fd=>{const [accountId,adAccountId]=String(fd.get('acc')).split('|');const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));
     const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),audience:fd.get('audience'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
     let r=j;
-    if(j.queued){const b=$('dlg').querySelector('.red');const t0=Date.now();
+    if(j.queued){const b=$('dlg').querySelector('.red');b.dataset.busy='1';const t0=Date.now();
       while(true){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
         await new Promise(ok=>setTimeout(ok,3000));
         r=await api(`clients/${S.cur}/ads/boost/${j.jobId}`);
@@ -716,21 +742,26 @@ function boostDialog(p){
         if(Date.now()-t0>180000){b.textContent='Impulsionar';throw new Error('Ainda processando na Meta. Confira na aba Tráfego daqui a alguns minutos, antes de tentar de novo.')}}}
     (p.boosts||(p.boosts=[])).push({amount});if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount;toast((r.message||'Impulsionamento criado.')+(r.warnings?.length?' Aviso: '+r.warnings[0]:''),8000)});
   const b=$('dlg').querySelector('.red');b.textContent='Impulsionar';
-  locWire();
+  S.boostPost=p;locWire();hookWire(()=>[[p,'']]);
 }
 // Campos comuns de impulsionamento e teste A/B: objetivo, público, valor, dias e idade
+const isLndCli=()=>/\blnd\b/i.test(client()?.name||'');
 function boostFields(valLabel){
+  const lnd=isLndCli();
   return `<div class="opts" style="padding:0"><label class="f">Objetivo<select name="goal"><option value="messages">Mensagens no Direct (recomendado)</option><option value="engagement">Engajamento</option><option value="video_views">Visualizações do vídeo</option><option value="traffic">Visitas ao perfil/site</option><option value="awareness">Alcance</option></select></label>
-   <label class="f">Público<select name="audience"><option value="auto">Automático da Meta (recomendado)</option><option value="manual">Manual: só a idade e os locais que eu escolher</option></select></label>
+   <label class="f">Público<select name="audience">${lnd?'<option value="manual" selected>Padrão da LND: 25 a 54 anos (recomendado)</option><option value="auto">Automático da Meta</option>':'<option value="auto">Automático da Meta (recomendado)</option><option value="manual">Manual: só a idade e os locais que eu escolher</option>'}</select></label>
    <label class="f">${valLabel}<input name="amount" inputmode="decimal" required placeholder="Ex.: 100"></label>
    <label class="f">Duração (dias)<input name="days" type="number" min="1" max="30" value="5" required></label>
-   <label class="f" data-ages hidden>Idade<span class="row"><input name="ageMin" type="number" min="18" max="65" value="18" style="width:80px"> até <input name="ageMax" type="number" min="18" max="65" value="65" style="width:80px"></span></label></div>
+   <label class="f" data-ages hidden>Idade<span class="row"><input name="ageMin" type="number" min="18" max="65" value="${lnd?25:18}" style="width:80px"> até <input name="ageMax" type="number" min="18" max="65" value="${lnd?54:65}" style="width:80px"></span></label></div>
    <p class="mut" id="goalInfo" style="margin:0"></p>`;
 }
 const GOAL_INFO={messages:'O botão do anúncio abre uma conversa no Direct. A Meta procura quem tem mais chance de mandar mensagem e a resposta automática do sistema continua atendendo.',engagement:'A Meta procura quem tem mais chance de curtir, comentar e salvar.',video_views:'A Meta procura quem assiste vídeos até o fim. Bom para apresentar a marca.',traffic:'Leva as pessoas para o perfil ou site.',awareness:'Mostra o post para o maior número de pessoas pelo menor preço, sem buscar quem responde.'};
 function locWire(){
   const f=$('dlg'),info=()=>{const g=f.querySelector('[name=goal]').value,au=f.querySelector('[name=audience]').value;f.querySelector('[data-ages]').hidden=au==='auto';
-    $('goalInfo').textContent=(GOAL_INFO[g]||'')+(au==='auto'?' Público automático: a Meta encontra sozinha quem tem mais chance de responder, sempre dentro dos locais escolhidos.':'')};
+    const lnd=isLndCli(),bp=S.boostPost,cta=g!=='messages'?'':bp?(CTA_DIRECT.test(bp.caption||'')||S.hooks?.[bp.id]?.gancho?.pedeDirect?'':' Atenção: a legenda deste post não pede para chamar no Direct. O sistema bloqueia o impulso com esse objetivo; escolha outro objetivo ou outro post.'):' Com esse objetivo, os dois posts precisam pedir para chamar no Direct (na legenda ou no vídeo).';
+    $('goalInfo').textContent=(GOAL_INFO[g]||'')+(au==='auto'?(lnd?' No automático a Meta respeita só a idade mínima (25 anos); a máxima vira sugestão.':' Público automático: a Meta encontra sozinha quem tem mais chance de responder, sempre dentro dos locais escolhidos.'):lnd?' Padrão da LND: 25 a 54 anos, a idade de quem compra.':'')+($('ctaWarn')?'':cta);
+    const w=$('ctaWarn');if(w)w.textContent=cta.trim()};
+  S.locInfo=info;
   f.querySelector('[name=goal]').onchange=info;f.querySelector('[name=audience]').onchange=info;info();
   S.locSel=[];let tmr=null;
   const drawSel=()=>{$('locSel').innerHTML=S.locSel.map((l,k)=>`<button type="button" class="chip" aria-pressed="true" data-locdel="${k}">${esc(l.name)} ✕</button>`).join('');$('locInfo').textContent=S.locSel.length?'O anúncio aparece só nesses locais'+(S.locSel.some(l=>l.type==='city')?' (cidades com o raio escolhido).':'.'):'Nenhum local escolhido: o anúncio vai para o Brasil todo.'};
@@ -753,6 +784,7 @@ async function abDialog(){
   dialog(`<h2>Testar dois vídeos</h2><p class="mut">O sistema cria dois impulsionamentos iguais, um para cada vídeo. A Zernio, que liga o sistema à Meta, não tem teste A/B oficial, então a comparação aparece nesta aba.</p>
    <label class="f">Vídeo A<select name="postA">${popts}</select></label>
    <label class="f">Vídeo B<select name="postB">${popts}</select></label>
+   <div id="hookBox" style="display:grid;gap:6px"></div>
    <label class="f">Conta de anúncio<select name="acc">${opts}</select></label>
    ${boostFields('Investimento por vídeo (R$)')}
    <div class="f" style="display:grid;gap:6px"><b>Onde mostrar</b>
@@ -764,7 +796,7 @@ async function abDialog(){
   async fd=>{const [accountId,adAccountId]=String(fd.get('acc')).split('|');const amount=Number(String(fd.get('amount')).replace(/\./g,'').replace(',','.'));
     if(fd.get('postA')===fd.get('postB'))throw new Error('Escolha dois vídeos diferentes.');
     const j=await api(`clients/${S.cur}/ads/abtest`,{method:'POST',body:{postA:fd.get('postA'),postB:fd.get('postB'),accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),audience:fd.get('audience'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
-    const b=$('dlg').querySelector('.red'),t0=Date.now(),res={};
+    const b=$('dlg').querySelector('.red'),t0=Date.now(),res={};b.dataset.busy='1';
     while(Object.keys(res).length<2){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
       await new Promise(ok=>setTimeout(ok,3000));
       for(const id of j.jobs){if(res[id])continue;const r=await api(`clients/${S.cur}/ads/boost/${id}`);if(r.status==='ok'||r.status==='erro')res[id]=r}
@@ -775,9 +807,21 @@ async function abDialog(){
     else toast('Teste criado: os dois vídeos estão em análise na Meta.',8000);
     await refresh()});
   $('dlg').querySelector('.red').textContent='Testar';$('dlg').querySelector('[name=postB]').selectedIndex=1;
-  locWire();
+  S.boostPost=null;locWire();
+  const f=$('dlg'),pick=n=>all.find(x=>x.id===f.querySelector(`[name=${n}]`).value);
+  const hw=hookWire(()=>[[pick('postA'),'Vídeo A'],[pick('postB'),'Vídeo B']]);
+  f.querySelector('[name=postA]').addEventListener('change',()=>hw?.load());f.querySelector('[name=postB]').addEventListener('change',()=>hw?.load());
 }
 function campDialog(act,cp){
+  if(act==='delete'){
+    dialog(`<h2>Excluir campanha</h2><p>${esc(cp.name)}</p><p class="mut">${esc(ADS[platKind(cp.platform)]?.[0]||'')}${cp.adAccountName?' · '+esc(cp.adAccountName):''}</p>
+     <div class="warnbox" style="margin:0;color:var(--bad)"><b>A exclusão não tem volta.</b> A campanha é apagada na conta de anúncios junto com os conjuntos e anúncios dela, e os números dela deixam de aparecer aqui. Se a ideia é só parar de gastar, use Pausar.</div>
+     <label class="f">Digite EXCLUIR para confirmar<input name="typed" autocomplete="off" required placeholder="EXCLUIR"></label>
+     <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Entendo que a campanha excluída não volta.</label>`,
+    async fd=>{if(String(fd.get('typed')).trim().toUpperCase()!=='EXCLUIR')throw new Error('Digite EXCLUIR para confirmar.');
+      await api(`clients/${S.cur}/ads/campaigns/${encodeURIComponent(cp.id)}/delete`,{method:'POST',body:{platform:cp.platform,accountId:cp.accountId,name:cp.name,typed:fd.get('typed'),confirm:fd.get('ok')==='on'}});toast('Campanha excluída');await refresh()});
+    $('dlg').querySelector('.red').textContent='Excluir';return;
+  }
   if(act==='budget'){
     dialog(`<h2>Alterar orçamento</h2><p class="mut">${esc(cp.name)} · atual ${cp.budget?.amount?brl(cp.budget.amount)+(cp.budget.type==='lifetime'?' total':'/dia'):'não informado'}</p>
      <div class="opts" style="padding:0"><label class="f">Novo valor (R$)<input name="amount" inputmode="decimal" required></label><label class="f">Tipo<select name="type"><option value="daily">Por dia</option><option value="lifetime">Total da campanha</option></select></label></div>

@@ -99,7 +99,7 @@ export default async (req) => {
       files.push(await subir(buf, mime, "lnd-" + jobId.slice(0, 8) + "-" + (i + 1)));
     }
     job.fase = "O Gemini está assistindo"; await store().setJSON(key, job);
-    const { out, tokens } = await analisar(files, job.prompt, job.kind === "revisao" ? 2 : 1, model);
+    const { out, tokens } = await analisar(files, job.prompt, job.kind === "revisao" || job.kind === "gancho" ? 2 : 1, model);
     Object.assign(job, { status: "ok", result: out, tokens, model, segundos: files.reduce((n, f) => n + Math.min(MAX_SEG, dur(f)), 0) });
   } catch (e) {
     Object.assign(job, { status: "erro", error: String(e.message || e).slice(0, 300), code: e.code || "", http: e.http || 0, etapa: e.etapa || "" });
@@ -107,6 +107,15 @@ export default async (req) => {
   }
   for (const f of files) if (f.name) await apagar(f.name);
   job.doneAt = Date.now(); delete job.prompt; delete job.fase;
+  if (job.status === "ok") {
+    // Nota do gancho guardada por post: é a trava que libera (ou não) o impulsionamento
+    const n0 = job.kind === "gancho" ? job.result?.nota : job.kind === "revisao" ? job.result?.gancho?.nota : null;
+    const nota = typeof n0 === "string" && /^\d+([.,]\d+)?$/.test(n0.trim()) ? +n0.trim().replace(",", ".") : n0;
+    if (job.postId && typeof nota === "number") {
+      const g = job.kind === "gancho" ? job.result : job.result.gancho || {};
+      try { await store().setJSON("gancho/" + job.clientId + "/" + job.postId, { nota, at: job.doneAt, jobId, kind: job.kind, by: job.by, o_que_acontece: g.o_que_acontece || "", problema: g.problema || "", sugestao: g.sugestao || "", pedeDirect: job.result?.pede_direct === true, model }); } catch {}
+    }
+  }
   await store().setJSON(key, job);
   if (job.status !== "ok") return;
   const resumo = { id: jobId, kind: job.kind, at: job.doneAt, by: job.by, titulo: job.titulo || "", postId: job.postId || null, cardId: job.cardId || null, days: job.days || null, videos: job.videos.map(v => ({ label: v.label || "" })), result: job.result, model };
