@@ -334,6 +334,7 @@ async function refresh(){
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro'),api('admin/backups')]);S.fin=f;S.backups=b.backups;S.drive=b.drive}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}render();return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
+  if(S.view==='avulsos'&&S.me?.role!=='cliente'){S.orc=null;render();await orcCarregar();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
   try{
@@ -1334,14 +1335,14 @@ function render(){
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
-  if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda']);T.unshift(['hoje','Hoje'])}
+  if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],['avulsos','Vídeos avulsos']);T.unshift(['hoje','Hoje'])}
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','clients','agenda','tut'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','clients','agenda','avulsos','tut'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
-  if(!S.cur&&!['panel','hoje','fin','sales','team','clients','agenda','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','sales','team','clients','agenda','avulsos','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -1359,6 +1360,128 @@ function dialog(html,onsub){
   $('dlg').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.red');b.disabled=true;try{await onsub(new FormData(e.target));closeSheet();render()}catch(err){$('dErr').textContent=err.message}b.disabled=false};
   $('dlg').querySelector('input')?.focus();
 }
+
+/* ---------- Vídeos avulsos: orçamento com transporte (rota + tarifa estilo Uber) e alimentação (McOferta), PDF no layout da LND ---------- */
+const ORC_TIPOS={captacao:'Só captação',captacao_edicao:'Captação e edição'};
+const ORC_ST={rascunho:'Rascunho',enviado:'Enviado',aprovado:'Aprovado',recusado:'Recusado'};
+const onum=v=>{if(typeof v==='number')return isFinite(v)?v:0;const s=String(v??'').trim().replace(/[^\d,.-]/g,'');if(!s)return 0;const n=Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s);return isFinite(n)?n:0};
+const r2o=v=>Math.round(v*100)/100;
+const qtdV=n=>n===1?'1 vídeo editado':n+' vídeos editados';
+const tipoOp=op=>ORC_TIPOS[op.tipo]+(op.tipo==='captacao_edicao'&&op.videos?' · '+qtdV(op.videos):'');
+function orcCalc(o,v){const t=v.tarifa,cor=x=>(onum(x.km)||onum(x.min))?Math.max(t.minimo,(t.base+onum(x.km)*t.km+onum(x.min)*t.min)*t.mult):0;
+  const ida=r2o(cor(o.ida)),volta=r2o(cor(o.volta)),transporte=r2o((ida+volta)*onum(o.carros)*onum(o.diarias)),alimentacao=r2o(v.bigMac*onum(o.pessoas)*onum(o.refeicoes)*onum(o.diarias)),logistica=r2o(transporte+alimentacao);
+  const arr=x=>v.arredondar?Math.ceil(r2o(x)/v.arredondar-1e-9)*v.arredondar:r2o(x),sp=onum(o.sinalPct);
+  return {corridaIda:ida,corridaVolta:volta,transporte,alimentacao,logistica,opcoes:o.opcoes.map(op=>{const total=arr(onum(op.servico)+(o.incluirLogistica?logistica:0)),sinal=r2o(total*sp/100);return {total,sinal,saldo:r2o(total-sinal)}})}}
+const orcValoresHoje=()=>{const c=S.orc.config;return {tarifa:{...c.tarifa},bigMac:c.bigMac,arredondar:c.arredondar,pix:c.pix,nota:c.nota,alteracoesGratis:c.alteracoesGratis,alteracaoValor:c.alteracaoValor}};
+function vAvulsos(){
+  const O=S.orc;
+  if(!O)return '<section class="card"><div class="p16"><h1 class="t">Vídeos avulsos</h1></div><div class="empty">Carregando…</div></section>';
+  if(O.error)return `<section class="card"><div class="p16"><h1 class="t">Vídeos avulsos</h1></div><div class="warnbox">${esc(O.error)}</div></section>`;
+  const c=O.config,avisos=[];
+  if(!c.bigMac)avisos.push('Preencha em <b>Valores</b> o preço do McOferta Big Mac. Sem ele a alimentação fica em R$ 0.');
+  if(!c.origem)avisos.push('Preencha em <b>Valores</b> o endereço de onde a equipe sai, para calcular a rota.');
+  if(!O.mapas)avisos.push('A rota ainda não é calculada sozinha: digite os km e os minutos da ida e da volta. Para ligar o cálculo pelo Google Maps, o admin põe a chave GOOGLE_MAPS_API_KEY no Netlify.');
+  if(!c.pix)avisos.push(O.admin?'A linha do Pix não sai no PDF até você preencher a chave em <b>Valores</b>.':'A linha do Pix só sai no PDF depois que o admin preencher a chave em Valores.');
+  const row=o=>`<div class="p16" style="border-top:1px solid var(--line)"><div class="row"><b style="flex:1">${esc(o.projeto)}${o.contratante?' · '+esc(o.contratante):''}</b>
+    <select data-orcst="${esc(o.id)}" aria-label="Situação do orçamento" style="height:36px;border:1px solid var(--line);border-radius:8px;background:var(--card)">${Object.entries(ORC_ST).map(([k,l])=>`<option value="${k}" ${o.status===k?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="mut">${o.dataGravacao?'Gravação '+esc(o.dataGravacao.split('-').reverse().join('/')):'Gravação a confirmar'}${o.local?' · '+esc(o.local):''} · ${o.pessoas} ${o.pessoas===1?'pessoa':'pessoas'} · ${o.diarias} ${o.diarias===1?'diária':'diárias'}</div>
+    ${o.opcoes.map((op,i)=>`<div class="mut">Opção ${i+1} · ${esc(tipoOp(op))}: <b>${brl(o.calc.opcoes[i].total)}</b></div>`).join('')}
+    <div class="mut">Transporte ${brl(o.calc.transporte)} · Alimentação ${brl(o.calc.alimentacao)}${o.incluirLogistica?' (dentro do valor)':' (fora do valor)'}</div>
+    <div class="row" style="margin-top:6px"><button class="btn red" data-orcpdf="${esc(o.id)}">Baixar PDF</button>${navigator.canShare?`<button class="btn" data-orcshare="${esc(o.id)}">Enviar PDF</button>`:''}<button class="btn" data-orcedit="${esc(o.id)}">Editar</button><button class="btn" data-orcdup="${esc(o.id)}">Duplicar</button><button class="btn" data-orcdel="${esc(o.id)}" style="color:var(--bad)">Excluir</button></div></div>`;
+  return `<section class="card"><div class="p16 row"><div style="flex:1"><h1 class="t">Vídeos avulsos</h1><p class="mut">Orçamento com transporte pela rota e alimentação pelo McOferta Big Mac. Gera o PDF pronto para o cliente.</p></div><button class="btn" data-orccfg>Valores</button><button class="btn red" data-orcnew>+ Novo orçamento</button></div>
+    ${avisos.map(a=>`<div class="warnbox">${a}</div>`).join('')}
+    ${O.orcamentos.map(row).join('')||'<div class="empty">Nenhum orçamento ainda.</div>'}</section>`;
+}
+const orcNovo=()=>{const c=S.orc.config;return {contratante:'',projeto:'',subtitulo:'',servico:'',emissao:key(new Date()),validade:c.validade,dataGravacao:'',horario:'',local:'',endereco:'',pessoas:1,diarias:1,refeicoes:c.refeicoes,carros:1,ida:{km:'',min:''},volta:{km:'',min:''},rota:'manual',incluirLogistica:true,detalharLogistica:false,sinalPct:c.sinalPct,nota:'',obsInterna:'',status:'rascunho',
+  opcoes:[{tipo:'captacao',titulo:'Captação sem edição',servico:'',videos:0,itens:[]},{tipo:'captacao_edicao',titulo:'Captação + edição',servico:'',videos:1,itens:[]}]}};
+function orcLer(){const f=$('orcF');if(!f)return S.orcDraft;const g=n=>f.elements[n]?.value??'',ck=n=>!!f.elements[n]?.checked,d=S.orcDraft;
+  Object.assign(d,{contratante:g('contratante'),projeto:g('projeto'),subtitulo:g('subtitulo'),servico:g('servico'),emissao:g('emissao'),validade:g('validade'),dataGravacao:g('dataGravacao'),horario:g('horario'),local:g('local'),endereco:g('endereco'),pessoas:g('pessoas'),diarias:g('diarias'),refeicoes:g('refeicoes'),carros:g('carros'),
+    ida:{km:g('idaKm'),min:g('idaMin')},volta:{km:g('voltaKm'),min:g('voltaMin')},incluirLogistica:ck('incluirLogistica'),detalharLogistica:ck('detalharLogistica'),sinalPct:g('sinalPct'),nota:g('nota'),obsInterna:g('obsInterna'),atualizarValores:ck('atualizarValores')});
+  d.opcoes=d.opcoes.map((op,i)=>({tipo:g('t'+i)||op.tipo,titulo:g('n'+i),servico:g('s'+i),videos:onum(g('v'+i))||0,itens:g('i'+i).split('\n').map(x=>x.trim()).filter(Boolean)}));return d}
+function orcPrev(){const d=orcLer(),v=S.orcVal(),c=orcCalc(d,v),el=$('orcPrev');if(!el)return;
+  el.innerHTML=`<div><b>Transporte:</b> ${brl(c.transporte)} <span class="mut">(corrida de ida ${brl(c.corridaIda)} + volta ${brl(c.corridaVolta)}, × ${onum(d.carros)} ${onum(d.carros)===1?'carro':'carros'} × ${onum(d.diarias)} ${onum(d.diarias)===1?'diária':'diárias'})</span></div>
+   <div><b>Alimentação:</b> ${brl(c.alimentacao)} <span class="mut">(McOferta ${brl(v.bigMac)} × ${onum(d.pessoas)} ${onum(d.pessoas)===1?'pessoa':'pessoas'} × ${onum(d.refeicoes)} ${onum(d.refeicoes)===1?'refeição':'refeições'} × ${onum(d.diarias)} ${onum(d.diarias)===1?'diária':'diárias'})</span></div>
+   <div><b>Transporte + alimentação:</b> ${brl(c.logistica)} ${d.incluirLogistica?'<span class="mut">(somado no valor de cada opção)</span>':'<span class="mut">(fora do valor)</span>'}</div>
+   ${d.opcoes.map((op,i)=>`<div><b>Opção ${i+1} · ${esc(tipoOp(op))}:</b> ${brl(c.opcoes[i].total)} <span class="mut">(sinal ${brl(c.opcoes[i].sinal)} · saldo ${brl(c.opcoes[i].saldo)})</span></div>`).join('')}
+   ${!v.bigMac?'<div class="mut">O preço do McOferta Big Mac está em branco em Valores.</div>':''}${d.opcoes.some(op=>op.tipo==='captacao_edicao')?`<div class="mut">Nas opções com edição o PDF traz: ${(v.alteracoesGratis??3)} ${(v.alteracoesGratis??3)===1?'alteração grátis':'alterações grátis'}, depois ${brl(v.alteracaoValor??25)} por alteração.</div>`:''}${v.arredondar?`<div class="mut">Valor final arredondado para cima, de R$ ${v.arredondar} em R$ ${v.arredondar}.</div>`:''}`}
+function orcEditor(o,dup){
+  const novo=!o||dup;S.orcDraft=JSON.parse(JSON.stringify(o||orcNovo()));if(dup){S.orcDraft.projeto=(o.projeto||'')+' (cópia)';S.orcDraft.status='rascunho';S.orcDraft.emissao=key(new Date())}
+  S.orcEdit=novo?null:o.id;S.orcBase=novo?null:o.valores;S.orcVal=()=>(!S.orcBase||S.orcDraft.atualizarValores)?orcValoresHoje():S.orcBase;orcDraw()}
+function orcDraw(){
+  const d=S.orcDraft,O=S.orc,inp=(n,l,v,t='text',x='')=>`<label class="f" ${x}>${l}<input name="${n}" type="${t==='dec'?'text':t}" value="${esc(v??'')}" ${t==='number'?'step="1" min="0" inputmode="numeric"':t==='dec'?'inputmode="decimal"':''}></label>`;
+  const mudou=S.orcBase&&JSON.stringify(S.orcBase)!==JSON.stringify(orcValoresHoje());
+  const ops=d.opcoes.map((op,i)=>`<div class="card p16" style="display:grid;gap:10px;background:var(--soft)"><div class="row"><b style="flex:1">Opção ${i+1}</b>${d.opcoes.length>1?`<button type="button" class="btn" data-orcrm="${i}">Tirar</button>`:''}</div>
+    <div class="row"><label class="f" style="flex:1">Tipo<select name="t${i}" data-orctipo>${Object.entries(ORC_TIPOS).map(([k,l])=>`<option value="${k}" ${op.tipo===k?'selected':''}>${l}</option>`).join('')}</select></label>
+    ${op.tipo==='captacao_edicao'?inp('v'+i,'Vídeos entregues',op.videos||1,'number','style="width:150px"'):''}</div>
+    ${inp('n'+i,'Nome da opção',op.titulo)}${inp('s'+i,'Valor do serviço (R$, sem transporte e alimentação)',op.servico,'dec')}
+    <label class="f">O que inclui (um item por linha)<textarea name="i${i}" style="height:90px" placeholder="Captação de 1h30 no local&#10;Imagens aéreas com drone">${esc((op.itens||[]).join('\n'))}</textarea></label></div>`).join('');
+  $('panel').innerHTML=`<div class="phead"><div><h2>${S.orcEdit?'Editar orçamento':'Novo orçamento'}</h2><div class="mut">Vídeo avulso</div></div><button class="sq" data-close aria-label="Fechar">✕</button></div>
+   <form class="p16" id="orcF" style="display:grid;gap:12px;padding-top:0" autocomplete="off">
+    <datalist id="orcCli">${S.clients.map(c=>`<option value="${esc(c.name)}">`).join('')}</datalist>
+    <label class="f">Contratante<input name="contratante" list="orcCli" value="${esc(d.contratante)}" required maxlength="100"></label>
+    ${inp('projeto','Título (ex.: Projeto Ricardo)',d.projeto)}${inp('subtitulo','Subtítulo (ex.: Orçamento de captação com drone, com duas opções)',d.subtitulo)}${inp('servico','Serviço (ex.: Captação com drone)',d.servico)}
+    <div class="row">${inp('emissao','Emissão',d.emissao,'date')}${inp('validade','Validade (dias)',d.validade,'number','style="width:130px"')}${inp('dataGravacao','Data da gravação (vazio = a confirmar)',d.dataGravacao,'date')}${inp('horario','Horário',d.horario,'time')}</div>
+    ${inp('local','Local (como aparece no PDF)',d.local)}
+    <label class="f">Endereço da gravação (para a rota)<input name="endereco" value="${esc(d.endereco)}" maxlength="200" placeholder="Rua, número, bairro, cidade"></label>
+    <h3 style="margin:6px 0 0">Equipe e transporte</h3>
+    <div class="row">${inp('pessoas','Pessoas na equipe',d.pessoas,'number','style="width:140px"')}${inp('diarias','Diárias',d.diarias,'number','style="width:110px"')}${inp('refeicoes','Refeições por pessoa/diária',d.refeicoes,'number','style="width:200px"')}${inp('carros','Carros por trecho',d.carros,'number','style="width:150px"')}</div>
+    <div class="row">${inp('idaKm','Ida (km)',d.ida.km,'dec','style="width:110px"')}${inp('idaMin','Ida (min)',d.ida.min,'number','style="width:110px"')}${inp('voltaKm','Volta (km)',d.volta.km,'dec','style="width:110px"')}${inp('voltaMin','Volta (min)',d.volta.min,'number','style="width:110px"')}
+     ${O.mapas?'<button type="button" class="btn" data-orcrota>Calcular rota</button>':''}</div>
+    <div class="mut">${O.mapas?`Sai de: ${esc(O.config.origem||'preencha em Valores')}. A rota vem do Google Maps, sem trânsito.`:'Digite km e minutos (pode olhar no Google Maps ou no app do Uber).'}</div>
+    <label class="chk" style="padding:0"><input type="checkbox" name="incluirLogistica" ${d.incluirLogistica?'checked':''}> Somar transporte e alimentação no valor de cada opção</label>
+    <label class="chk" style="padding:0"><input type="checkbox" name="detalharLogistica" ${d.detalharLogistica?'checked':''}> Mostrar transporte e alimentação como linhas no PDF</label>
+    ${mudou?`<label class="chk" style="padding:0"><input type="checkbox" name="atualizarValores" ${d.atualizarValores?'checked':''}> Usar os valores de hoje (Big Mac e tarifa mudaram desde que este orçamento foi feito)</label>`:''}
+    <h3 style="margin:6px 0 0">Opções para o cliente</h3>
+    ${ops}${d.opcoes.length<4?'<button type="button" class="btn" data-orcadd>+ Adicionar opção</button>':''}
+    <div class="row">${inp('sinalPct','Sinal (%)',d.sinalPct,'number','style="width:120px"')}</div>
+    <label class="f">Nota no fim do PDF (vazio = nota padrão)<textarea name="nota" placeholder="${esc(S.orc.config.nota)}">${esc(d.nota)}</textarea></label>
+    <label class="f">Observação interna (não sai no PDF)<textarea name="obsInterna">${esc(d.obsInterna)}</textarea></label>
+    <div class="card p16" id="orcPrev" style="display:grid;gap:4px"></div>
+    <div class="row"><button class="btn red" data-orcsave="1">Salvar</button><button class="btn" data-orcsave="pdf">Salvar e baixar PDF</button><button type="button" class="btn" data-close>Cancelar</button></div><div class="aerr" id="dErr"></div></form>`;
+  $('sheet').classList.add('open');
+  const f=$('orcF');f.oninput=()=>orcPrev();f.onchange=e=>{if(e.target.dataset.orctipo!==undefined){orcLer();const i=+e.target.name.slice(1);if(S.orcDraft.opcoes[i].tipo==='captacao_edicao'&&!S.orcDraft.opcoes[i].videos)S.orcDraft.opcoes[i].videos=1;orcDraw()}else orcPrev()};
+  f.onsubmit=async e=>{e.preventDefault();const pdf=e.submitter?.dataset.orcsave==='pdf';const bt=e.submitter;if(bt)bt.disabled=true;
+    try{const d=orcLer();const j=S.orcEdit?await api('avulsos/'+S.orcEdit,{method:'PUT',body:d}):await api('avulsos',{method:'POST',body:d});closeSheet();toast('Orçamento salvo');await orcCarregar();if(pdf)await orcPdf(j.orcamento.id,false)}catch(err){$('dErr').textContent=err.message}if(bt)bt.disabled=false};
+  orcPrev()}
+async function orcCarregar(){try{S.orc=await api('avulsos')}catch(e){S.orc={error:e.message}}if(S.view==='avulsos')render()}
+async function orcPdf(id,share){
+  const o=S.orc?.orcamentos?.find(x=>x.id===id);
+  const r=await fetch('/api/avulsos/'+encodeURIComponent(id)+'/pdf',{credentials:'same-origin'});
+  if(r.status===401){showAuth('Sua sessão expirou. Entre de novo.');return}
+  if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||'Não foi possível gerar o PDF.')}
+  const name=(r.headers.get('content-disposition')||'').match(/filename="([^"]+)"/)?.[1]||'Orcamento.pdf',blob=await r.blob();
+  if(share){const file=new File([blob],name,{type:'application/pdf'});if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],title:'Orçamento '+(o?.projeto||'')})}catch(e){}return}toast('Este aparelho não envia arquivos direto. O PDF foi baixado.')}
+  const url=URL.createObjectURL(blob),l=document.createElement('a');l.href=url;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(url),10000)}
+function orcCfgDialog(){
+  const c=S.orc.config,t=c.tarifa,adm=S.orc.admin,inp=(n,l,v,x='')=>`<label class="f" ${x}>${l}<input name="${n}" value="${esc(v??'')}" ${x.includes('number')?'inputmode="decimal"':''}></label>`;
+  dialog(`<h2>Valores dos orçamentos avulsos</h2>
+   <p class="mut">A tarifa é parecida com a do Uber: valor fixo + por km + por minuto, com um mínimo por corrida. Os números iniciais são um ponto de partida: compare com algumas corridas reais no app e ajuste. Orçamentos já feitos guardam os valores do dia em que foram feitos.</p>
+   ${inp('origem','Endereço de onde a equipe sai',c.origem)}
+   <div class="row">${inp('base','Valor fixo por corrida (R$)',t.base,'data-number style="width:180px"')}${inp('km','Por km (R$)',t.km,'data-number style="width:120px"')}${inp('min','Por minuto (R$)',t.min,'data-number style="width:140px"')}${inp('minimo','Corrida mínima (R$)',t.minimo,'data-number style="width:160px"')}${inp('mult','Multiplicador (1 = normal)',t.mult,'data-number style="width:190px"')}</div>
+   <div class="row">${inp('bigMac','McOferta Big Mac (R$)',c.bigMac||'','data-number style="width:190px"')}${inp('refeicoes','Refeições por pessoa/diária',c.refeicoes,'data-number style="width:200px"')}${inp('pessoasPorCarro','Pessoas por carro',c.pessoasPorCarro,'data-number style="width:150px"')}</div>
+   <div class="row">${inp('alteracoesGratis','Alterações grátis (opções com edição)',c.alteracoesGratis,'data-number style="width:260px"')}${inp('alteracaoValor','Valor por alteração extra (R$)',c.alteracaoValor,'data-number style="width:230px"')}</div>
+   <div class="row">${inp('validade','Validade padrão (dias)',c.validade,'data-number style="width:180px"')}${inp('sinalPct','Sinal padrão (%)',c.sinalPct,'data-number style="width:150px"')}
+    <label class="f">Arredondar o valor final<select name="arredondar">${[[0,'Não arredondar'],[5,'De R$ 5 em R$ 5'],[10,'De R$ 10 em R$ 10'],[50,'De R$ 50 em R$ 50'],[100,'De R$ 100 em R$ 100']].map(([v,l])=>`<option value="${v}" ${c.arredondar===v?'selected':''}>${l}</option>`).join('')}</select></label></div>
+   ${adm?`${inp('pix','Linha do Pix no PDF (ex.: chave CNPJ 00.000.000/0001-00 (banco))',c.pix)}<label class="f">Nota padrão no fim do PDF<textarea name="nota">${esc(c.nota)}</textarea></label>`:`<p class="mut">Pix: ${esc(c.pix||'não preenchido')}. Só o admin muda a chave Pix e a nota padrão.</p>`}
+   ${c.atualizado?`<p class="mut">Última mudança: ${esc(c.por||'')} em ${new Date(c.atualizado).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}.</p>`:''}`,
+   async fd=>{const g=n=>fd.get(n);const body={origem:g('origem'),tarifa:{base:g('base'),km:g('km'),min:g('min'),minimo:g('minimo'),mult:g('mult')},bigMac:g('bigMac'),refeicoes:g('refeicoes'),pessoasPorCarro:g('pessoasPorCarro'),validade:g('validade'),sinalPct:g('sinalPct'),arredondar:g('arredondar'),alteracoesGratis:g('alteracoesGratis'),alteracaoValor:g('alteracaoValor')};
+    if(adm){body.pix=g('pix');body.nota=g('nota')}const j=await api('avulsos/config',{method:'PUT',body});S.orc.config=j.config;toast('Valores salvos')})}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
+  try{
+    if(ds.orcnew!==undefined)orcEditor(null);
+    else if(ds.orccfg!==undefined)orcCfgDialog();
+    else if(ds.orcedit)orcEditor(S.orc.orcamentos.find(x=>x.id===ds.orcedit));
+    else if(ds.orcdup){const o=S.orc.orcamentos.find(x=>x.id===ds.orcdup);if(o)orcEditor(o,true)}
+    else if(ds.orcpdf||ds.orcshare){b.disabled=true;try{await orcPdf(ds.orcpdf||ds.orcshare,!!ds.orcshare)}finally{b.disabled=false}}
+    else if(ds.orcdel){const o=S.orc.orcamentos.find(x=>x.id===ds.orcdel);if(o&&confirm(`Excluir o orçamento "${o.projeto}"? Isso não tem volta.`)){await api('avulsos/'+o.id,{method:'DELETE'});toast('Orçamento excluído');await orcCarregar()}}
+    else if(ds.orcadd!==undefined){orcLer();if(S.orcDraft.opcoes.length<4)S.orcDraft.opcoes.push({tipo:'captacao_edicao',titulo:'',servico:'',videos:1,itens:[]});orcDraw()}
+    else if(ds.orcrm!==undefined){orcLer();S.orcDraft.opcoes.splice(+ds.orcrm,1);orcDraw()}
+    else if(ds.orcrota!==undefined){const d=orcLer();if(!d.endereco){$('dErr').textContent='Preencha o endereço da gravação.';return}b.disabled=true;b.textContent='Calculando…';
+      try{const j=await api('avulsos/rota',{method:'POST',body:{destino:d.endereco}});d.ida={km:j.ida.km,min:j.ida.min};d.volta={km:j.volta.km,min:j.volta.min};d.rota='google';orcDraw()}catch(err){$('dErr').textContent=err.message;b.disabled=false;b.textContent='Calcular rota'}}
+  }catch(err){toast(err.message)}
+});
+document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset?.orcst)return;try{await api('avulsos/'+t.dataset.orcst,{method:'PUT',body:{somenteStatus:true,status:t.value}});const o=S.orc.orcamentos.find(x=>x.id===t.dataset.orcst);if(o)o.status=t.value;toast('Situação atualizada')}catch(err){toast(err.message);render()}});
 
 /* ---------- eventos ---------- */
 document.addEventListener('change',async e=>{const t=e.target;if(t.dataset?.leadst){try{const j=await api('admin/leads/'+t.dataset.leadst,{method:'PUT',body:{status:t.value}});Object.assign(S.leads.find(x=>x.id===j.lead.id),j.lead);render();toast('Pedido atualizado')}catch(err){toast(err.message)}}});
@@ -1468,7 +1591,7 @@ document.addEventListener('input',e=>thHint(e.target));document.addEventListener
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','sales','team','clients','agenda','tut'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','sales','team','clients','agenda','avulsos','tut'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
 setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)(cur=>api(`clients/${cur}/posts?month=all`).then(j=>{if(S.cur!==cur)return;S.posts=j.posts;S.now=j.now;S.postsCli=cur;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{}))(S.cur)},90000);

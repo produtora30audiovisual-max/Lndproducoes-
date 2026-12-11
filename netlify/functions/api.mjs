@@ -11,9 +11,11 @@
 //   HOOK_MIN (opcional, padrão 6) nota mínima do gancho (0 a 10, dada pelo Gemini) para um vídeo poder ser impulsionado
 //   RESEND_API_KEY  chave da API da Resend (resend.com), usada para mandar os e-mails do sistema: recibo, avisos da equipe, relatório e aviso de cota
 //   EMAIL_FROM      remetente dos e-mails, ex.: LND Produções <avisos@producoeslnd.com.br> (o domínio precisa estar verificado na Resend)
+//   GOOGLE_MAPS_API_KEY (opcional) chave do Google Maps com a "Routes API" ligada: calcula km e tempo da rota nos orçamentos de vídeos avulsos (sem ela, a equipe digita km e minutos)
 //   EMAIL_REPLY_TO (opcional) e-mail que recebe as respostas dos clientes · EMAIL_TEST_TO (opcional) manda TODOS os e-mails só para este endereço, para testar
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
+import * as ORC from "../lib/orcamento.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -1983,6 +1985,57 @@ async function route(req, parts) {
       return json({ event: ev });
     }
     if (m === "DELETE") { await delItem("agenda", b); return json({ ok: true }); }
+  }
+
+  // Vídeos avulsos: orçamentos com transporte (rota + tarifa estilo Uber) e alimentação (McOferta Big Mac), com PDF no layout da LND. Só equipe e admin.
+  if (a === "avulsos") {
+    if (me.role === "cliente") fail(403, "Só a equipe LND faz orçamentos de vídeos avulsos.");
+    const cfgNow = async () => ({ ...ORC.DEFAULT_CONFIG(), ...(await getJ("avulsos-config", {})) });
+    if (!b && m === "GET") {
+      const list = (await getJ("avulsos", [])).slice().sort((x, y) => (y.updated || y.created) - (x.updated || x.created));
+      return json({ orcamentos: list.map(o => ({ ...o, calc: ORC.calcular(o, o.valores) })), config: await cfgNow(), mapas: !!env("GOOGLE_MAPS_API_KEY"), admin: isAdmin(me) });
+    }
+    if (b === "config" && m === "PUT") {
+      const cfg = await mutJ("avulsos-config", {}, cur => { const old = { ...ORC.DEFAULT_CONFIG(), ...cur }; const nx = ORC.cleanConfig(body, old, isAdmin(me)); for (const k of Object.keys(cur)) delete cur[k]; Object.assign(cur, nx, { atualizado: Date.now(), por: me.name }); });
+      return json({ config: cfg });
+    }
+    if (b === "rota" && m === "POST") {
+      const key = env("GOOGLE_MAPS_API_KEY");
+      if (!key) fail(400, "A estimativa automática da rota ainda não está ligada. Digite os km e os minutos da ida e da volta.");
+      const cfg = await cfgNow(), origem = String(body.origem || cfg.origem || "").trim().slice(0, 200), destino = String(body.destino || "").trim().slice(0, 200);
+      if (!origem) fail(400, "Preencha em Valores o endereço de onde a equipe sai.");
+      if (destino.length < 5) fail(400, "Preencha o endereço da gravação.");
+      const rot = await ORC.rotaGoogle(key, origem, destino).catch(err => { console.error("rota", err.message); fail(502, "O Google Maps não encontrou essa rota. Confira o endereço ou digite os km e minutos."); });
+      if (!rot.ida || !rot.volta) fail(404, "O Google Maps não encontrou essa rota. Confira o endereço ou digite os km e minutos.");
+      return json(rot);
+    }
+    const valoresAtuais = async () => ORC.valoresDe(await cfgNow());
+    if (!b && m === "POST") {
+      const cfg = await cfgNow();
+      const o = { ...ORC.cleanOrcamento(body, {}, cfg), id: uid(), created: Date.now(), updated: Date.now(), by: me.name, valores: ORC.valoresDe(cfg) };
+      if (!o.emissao) o.emissao = spNow().date;
+      if (o.cid) await getClient(me, o.cid);
+      await addItem("avulsos", o, 500);
+      return json({ orcamento: { ...o, calc: ORC.calcular(o, o.valores) } });
+    }
+    if (b && c === "pdf" && m === "GET") {
+      const o = (await getJ("avulsos", [])).find(x => x.id === b);
+      if (!o) fail(404, "Orçamento não encontrado.");
+      const pdf = ORC.pdfOrcamento(o, o.valores, ORC.calcular(o, o.valores));
+      return new Response(pdf, { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${ORC.nomeArquivo(o)}"`, "cache-control": "no-store" } });
+    }
+    if (b && !c && m === "PUT") {
+      const novos = body.atualizarValores === true ? await valoresAtuais() : null, cfg = await cfgNow();
+      if (body.cid) await getClient(me, String(body.cid));
+      const o = await mutItem("avulsos", b, x => {
+        if (body.somenteStatus) { if (ORC.STATUS_ORC.includes(body.status)) x.status = body.status; }
+        else { const keep = { id: x.id, created: x.created, by: x.by, valores: x.valores }; const nx = ORC.cleanOrcamento(body, x, cfg); for (const k of Object.keys(x)) delete x[k]; Object.assign(x, nx, keep); }
+        if (novos) x.valores = novos;
+        x.updated = Date.now(); x.updatedBy = me.name;
+      }, "Orçamento não encontrado.");
+      return json({ orcamento: { ...o, calc: ORC.calcular(o, o.valores) } });
+    }
+    if (b && !c && m === "DELETE") { await delItem("avulsos", b); return json({ ok: true }); }
   }
 
   if (a === "admin" && b === "settings") {
