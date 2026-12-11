@@ -9,6 +9,9 @@
 //   GEMINI_API_KEY  chave da API do Gemini (Google), usada só para analisar vídeos
 //   GEMINI_MODEL (opcional, padrão gemini-3.8-flash) · VID_DAILY_LIMIT (opcional, padrão 20) análises de vídeo por dia, somando todos os clientes
 //   HOOK_MIN (opcional, padrão 6) nota mínima do gancho (0 a 10, dada pelo Gemini) para um vídeo poder ser impulsionado
+//   RESEND_API_KEY  chave da API da Resend (resend.com), usada para mandar os e-mails do sistema: recibo, avisos da equipe, relatório e aviso de cota
+//   EMAIL_FROM      remetente dos e-mails, ex.: LND Produções <avisos@producoeslnd.com.br> (o domínio precisa estar verificado na Resend)
+//   EMAIL_REPLY_TO (opcional) e-mail que recebe as respostas dos clientes · EMAIL_TEST_TO (opcional) manda TODOS os e-mails só para este endereço, para testar
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 
@@ -127,18 +130,53 @@ const needAdmin = u => { if (!isAdmin(u)) fail(403, "Só administradores podem f
 async function notify(n) {
   const item = { id: uid(8), at: Date.now(), kind: n.kind || "info", title: String(n.title || "").slice(0, 120), text: String(n.text || "").slice(0, 600), cid: n.cid || null, view: n.view || null };
   try { await mutJ("notif", [], arr => { arr.push(item); if (arr.length > 300) arr.splice(0, arr.length - 300); }); } catch (err) { console.error("notif", err); }
-  try { await waTeam(item); } catch (err) { console.error("waTeam", err); }
+  try { await emailTeam(item); } catch (err) { console.error("emailTeam", err); }
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro"].includes(n.kind));
-async function waTeam(item) {
-  const key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_AVISO");
-  if (!key || !tpl) return;
-  const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && u.info?.telefone);
-  const to = [...new Set(users.map(u => e164(u.info.telefone)).filter(Boolean))].slice(0, 10);
-  const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
-  await Promise.all(to.map(t => fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "aviso-" + item.id + "-" + t },
-    body: JSON.stringify({ to: t, ...(env("BIRD_WA_FROM") ? { from: env("BIRD_WA_FROM") } : {}), template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: { titulo: item.title, texto: item.text.slice(0, 500) } } }) }).catch(() => null)));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email"].includes(n.kind));
+async function emailTeam(item) {
+  if (!emailOn()) return;
+  const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && isEmail(u.info?.email));
+  const to = [...new Set(users.map(u => u.info.email.trim().toLowerCase()))].slice(0, 10);
+  if (!to.length) return;
+  const link = (env("URL") || "") + "/sistema/";
+  const r = await sendEmail({ to, subject: "[LND] " + item.title, idem: "aviso-" + item.id,
+    text: `${item.title}\n\n${item.text}\n\nAbrir o sistema: ${link}\n\nVocê recebe este e-mail porque está na equipe do Sistema LND.` });
+  if (!r.ok) await emailFail("avisos", "Aviso da equipe por e-mail não saiu", `${r.why} (aviso: ${item.title})`);
+}
+
+// ---------- e-mail (Resend) ----------
+// Recibo, avisos da equipe, relatório e aviso de cota saem por aqui. Sem RESEND_API_KEY e EMAIL_FROM nada é enviado,
+// e o painel mostra o aviso de configuração. Falha de envio vira aviso no painel (só administradores), no máximo 1 a cada 6 horas por tipo.
+const isEmail = s => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(String(s || "").trim());
+const emailOn = () => !!(env("RESEND_API_KEY") && env("EMAIL_FROM"));
+const htmlEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// Texto do sistema (com *negrito* no estilo WhatsApp) em HTML simples para o e-mail
+const textHtml = t => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:600px">${htmlEsc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, "<br>")}</div>`;
+const plain = t => String(t).replace(/\*([^*\n]+)\*/g, "$1");
+async function sendEmail({ to, subject, text, idem }) {
+  let list = [].concat(to).map(x => String(x || "").trim()).filter(isEmail);
+  if (!list.length) return { ok: false, why: "Sem e-mail válido cadastrado.", semEmail: true };
+  if (!emailOn()) return { ok: false, why: "Envio de e-mail ainda não configurado (falta RESEND_API_KEY ou EMAIL_FROM no Netlify).", off: true };
+  if (env("EMAIL_TEST_TO")) { subject = `[teste: para ${list.join(", ")}] ${subject}`; list = [env("EMAIL_TEST_TO")]; }
+  const body = { from: env("EMAIL_FROM"), to: list, subject: String(subject).slice(0, 200), text: plain(text), html: textHtml(text) };
+  if (isEmail(env("EMAIL_REPLY_TO"))) body.reply_to = env("EMAIL_REPLY_TO");
+  try {
+    const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env("RESEND_API_KEY"), "content-type": "application/json", ...(idem ? { "Idempotency-Key": String(idem).slice(0, 256) } : {}) }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, why: "E-mail: " + (j.message || j.error?.message || j.name || "erro " + r.status) };
+    return { ok: true, id: j.id || null };
+  } catch (err) { return { ok: false, why: "Falha de conexão com o serviço de e-mail." }; }
+}
+async function emailFail(tipo, title, why) {
+  console.error("email", tipo, why);
+  try {
+    let go = false;
+    await mutJ("email-falhas", {}, m => { go = !m[tipo] || Date.now() - m[tipo] > 6 * 3600e3; if (go) m[tipo] = Date.now(); });
+    if (!go) return;
+    const item = { id: uid(8), at: Date.now(), kind: "email", title: String(title).slice(0, 120), text: String(why).slice(0, 600), cid: null, view: null };
+    await mutJ("notif", [], arr => { arr.push(item); if (arr.length > 300) arr.splice(0, arr.length - 300); }); // direto, sem notify(), para não mandar e-mail sobre e-mail
+  } catch (err) { console.error("emailFail", err); }
 }
 
 // ---------- verificação em 2 etapas (TOTP, apps como Google Authenticator) ----------
@@ -500,7 +538,7 @@ ${ads ? `
 Anúncios pagos no período (${ads.from.split("-").reverse().join("/")} a ${ads.to.split("-").reverse().join("/")}, ${ads.campanhas} campanha(s) com gasto):
 Investido R$ ${ads.gasto.toLocaleString("pt-BR")}, alcance somado das campanhas ${ads.alcance}, impressões ${ads.impressoes}, cliques ${ads.cliques}${ads.custoPorClique ? " (R$ " + ads.custoPorClique.toLocaleString("pt-BR") + " por clique)" : ""}, resultados ${ads.resultados}${ads.custoPorResultado ? " (R$ " + ads.custoPorResultado.toLocaleString("pt-BR") + " por resultado)" : ""}${ads.melhor ? ". Campanha com menor custo por resultado: " + ads.melhor : ""}.
 ` : ""}
-Escreva em português do Brasil, para enviar ao cliente pelo WhatsApp, com estas partes curtas:
+Escreva em português do Brasil, para enviar ao cliente por e-mail, com estas partes curtas:
 1. Resumo do período em 2 ou 3 frases, com os números que importam.
 2. O que funcionou melhor e por quê (cite os posts pelo assunto).
 3. O que pode melhorar.${ads ? `
@@ -512,7 +550,7 @@ Informações para o plano de ${plano.mes}:
 - Publicações já agendadas para o mês: ${plano.agendadas}
 - Diárias de captação marcadas: ${plano.diarias.length ? plano.diarias.join("; ") : "nenhuma ainda"}
 - Pautas na esteira de produção: ${plano.pautas.length ? plano.pautas.join("; ") : "nenhuma ainda"}` : "4. Três ações práticas para o próximo período."}
-Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até ${plano ? "2.400" : "1.800"} caracteres, sem markdown pesado (pode usar *negrito* do WhatsApp nos títulos).`;
+Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até ${plano ? "2.400" : "1.800"} caracteres, sem markdown pesado (pode usar *negrito* entre asteriscos nos títulos).`;
   return prompt;
 }
 async function feedbackText(cl, r, plano, ads) {
@@ -683,7 +721,7 @@ async function iaResult(cl, job, jobId) {
   return { status: "ok", text };
 }
 
-// ---------- vendas (Mercado Pago + recibo no WhatsApp pela Bird) ----------
+// ---------- vendas (Mercado Pago + recibo por e-mail) ----------
 // cat: grupo no site · venda: "online" (paga no site) ou "proposta" (contrato de prestação de serviço à parte)
 const DEFAULT_PACKAGES = [
   { id: "presenca", cat: "producao", name: "LND Presença", desc: "Até 15 vídeos/mês · até 1 diária de captação", price: 5900, kind: "mensal", active: true },
@@ -744,20 +782,10 @@ LND Produções · Sua marca precisa aparecer. A gente produz.`;
 }
 const waLink = o => `https://wa.me/${onlyDigits(o.buyer.whatsapp).replace(/^(?!55)/, "55")}?text=${encodeURIComponent(receiptText(o))}`;
 async function sendReceipt(o) {
-  const key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE"), from = env("BIRD_WA_FROM");
-  const to = e164(o.buyer.whatsapp);
-  if (!to) return { ok: false, why: "WhatsApp do cliente inválido." };
-  if (!key || !tpl) return { ok: false, why: "Envio automático ainda não configurado (Bird). Use o botão de WhatsApp." };
-  const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
-  const body = { to, template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: {
-    nome: o.buyer.name.split(" ")[0], pedido: o.id, pacote: o.pkgName, valor: brl(o.amount), periodo: o.period.label, data: brDate(o.paidDate) } } };
-  if (from) body.from = from;
-  try {
-    const r = await fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "recibo-" + o.id + "-" + (o.receiptTries || 0) }, body: JSON.stringify(body) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, why: "Bird: " + (j.error?.message || j.message || j.title || "erro " + r.status) };
-    return { ok: true, id: j.id || null };
-  } catch (err) { return { ok: false, why: "Falha de conexão com a Bird." }; }
+  if (!isEmail(o.buyer.email)) return { ok: false, why: "E-mail do cliente inválido." };
+  const r = await sendEmail({ to: o.buyer.email, subject: `Recibo LND Produções · pedido ${o.id}`, idem: "recibo-" + o.id + "-" + (o.receiptTries || 0), text: receiptText(o) });
+  if (!r.ok && !r.off) await emailFail("recibo", "Recibo por e-mail não saiu", `Pedido ${o.id} (${o.buyer.name}): ${r.why}`);
+  return r;
 }
 async function saveOrder(o) {
   await mutJ("orders", [], all => { const i = all.findIndex(x => x.id === o.id); if (i < 0) all.push(o); else all[i] = o; });
@@ -1036,21 +1064,25 @@ function quotaOf(cl, posts) {
   return { plano: cl.info?.plano || "", limite: lim, usados: used };
 }
 // Aviso de cota: quando o cliente passa de 80% dos vídeos do plano no mês, a equipe recebe um aviso (uma vez por mês)
-// e o cliente vê o alerta no "Meu plano". Se BIRD_WA_TEMPLATE_COTA estiver configurado, o cliente também recebe no WhatsApp.
+// e o cliente vê o alerta no "Meu plano". Com o e-mail configurado, o cliente também recebe por e-mail (o do cadastro).
 async function quotaAlert(cl, q) {
   const mo = spNow().date.slice(0, 7), k = `quota-aviso/${cl.id}/${mo}`;
   try {
     if (await getJ(k, null)) return;
     const w = await store().setJSON(k, { at: Date.now(), usados: q.usados, limite: q.limite }, { onlyIfNew: true });
     if (w && w.modified === false) return; // outra gravação chegou primeiro: o aviso já saiu
-    await notify({ kind: "cota", cid: cl.id, view: "cal", title: `Cota de ${cl.name} passou de 80%`, text: `${q.usados} de ${q.limite} vídeos do ${q.plano || "plano"} usados neste mês. Bom momento para oferecer vídeos avulsos ou o próximo plano.` });
-    const to = e164(cl.info?.telefone || ""), key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_COTA");
-    if (to && key && tpl) {
-      const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
-      const body = { to, template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: { nome: cl.info?.responsavel || cl.name, usados: String(q.usados), limite: String(q.limite), link: (env("URL") || "") + "/sistema/" } } };
-      if (env("BIRD_WA_FROM")) body.from = env("BIRD_WA_FROM");
-      await fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "cota-" + cl.id + "-" + mo }, body: JSON.stringify(body) }).catch(() => null);
+    let envio = "";
+    if (emailOn()) {
+      if (!isEmail(cl.info?.email)) envio = " O cliente não tem e-mail no cadastro, então não recebeu o aviso.";
+      else {
+        const nome = cl.info?.responsavel || cl.name;
+        const r = await sendEmail({ to: cl.info.email, idem: "cota-" + cl.id + "-" + mo, subject: `Você já usou ${q.usados} de ${q.limite} vídeos do seu plano`,
+          text: `Olá, ${nome}!\n\nNeste mês você já usou *${q.usados} de ${q.limite}* vídeos do ${q.plano || "seu plano"} com a LND Produções.\n\nSe quiser mais vídeos ainda este mês, fale com a gente: dá para incluir vídeos avulsos ou passar para o próximo plano.\n\nAcompanhe tudo no sistema: ${(env("URL") || "") + "/sistema/"}\n\nLND Produções`});
+        envio = r.ok ? " O cliente recebeu o aviso por e-mail." : " O aviso por e-mail ao cliente não saiu: " + r.why;
+        if (!r.ok) await emailFail("cota", "Aviso de cota por e-mail não saiu", `${cl.name}: ${r.why}`);
+      }
     }
+    await notify({ kind: "cota", cid: cl.id, view: "cal", title: `Cota de ${cl.name} passou de 80%`, text: `${q.usados} de ${q.limite} vídeos do ${q.plano || "plano"} usados neste mês. Bom momento para oferecer vídeos avulsos ou o próximo plano.${envio}` });
   } catch (err) { console.error("quotaAlert", err); }
 }
 async function approveAndSchedule(cl, posts, p, who) {
@@ -1198,6 +1230,18 @@ async function agendaFeed(req, raw) {
   return new Response(L.map(icsFold).join("\r\n") + "\r\n", { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "private, max-age=600", "content-disposition": 'inline; filename="lnd-diarias.ics"', "x-robots-tag": "noindex" } });
 }
 // ---------- relatório mensal automático ----------
+async function emailReport(cl, rep) {
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const nomeMes = MESES[+rep.mes.slice(5, 7) - 1] + " de " + rep.mes.slice(0, 4);
+  if (!isEmail(cl.info?.email)) { rep.enviado = false; rep.envio = { status: "sem-email", at: Date.now(), why: "Cliente sem e-mail no cadastro." }; return rep; }
+  rep.tentativasEmail = (rep.tentativasEmail || 0) + 1;
+  const r = await sendEmail({ to: cl.info.email, idem: "rel-" + cl.id + "-" + rep.mes + "-" + rep.tentativasEmail, subject: `Seu relatório de resultados · ${nomeMes} · LND Produções`,
+    text: `${rep.text}\n\nO relatório também fica no sistema: ${(env("URL") || "") + "/sistema/"}\n\nLND Produções` });
+  rep.enviado = r.ok;
+  rep.envio = r.ok ? { status: "enviado", at: Date.now(), para: cl.info.email } : { status: "falhou", at: Date.now(), why: r.why };
+  if (!r.ok) await emailFail("relatorio", "Relatório por e-mail não saiu", `${cl.name}: ${r.why}`);
+  return rep;
+}
 async function monthlyReportStep() {
   const mo = spNow().date.slice(0, 7);
   const clients = (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo" && c.zernioProfileId);
@@ -1219,16 +1263,7 @@ async function monthlyReportStep() {
       const text = await feedbackText(cl, r, plano, ads);
       rep0 = { mes: mo, at: Date.now(), text, enviado: false, plano: true, ads };
     } catch (err) { await setJ(k, { mes: mo, at: Date.now(), erro: err.message, tentativas: (prev?.tentativas || (prev ? 1 : 0)) + 1 }); continue; }
-    const to = e164(cl.info?.telefone || ""), key = env("BIRD_API_KEY"), tpl = env("BIRD_WA_TEMPLATE_RELATORIO");
-    if (to && key && tpl) {
-      try {
-        const base = env("BIRD_API_BASE") || "https://us1.platform.bird.com";
-        const body = { to, template: { slug: tpl, language: env("BIRD_WA_LANG") || "pt-BR", parameters: { nome: cl.info?.responsavel || cl.name, mes: mo.split("-").reverse().join("/"), link: (env("URL") || "") + "/sistema/" } } };
-        if (env("BIRD_WA_FROM")) body.from = env("BIRD_WA_FROM");
-        const r = await fetch(base + "/v1/whatsapp/messages", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "rel-" + cl.id + "-" + mo }, body: JSON.stringify(body) });
-        rep0.enviado = r.ok;
-      } catch { /* fica pendente */ }
-    }
+    if (emailOn()) await emailReport(cl, rep0);
     await setJ(k, rep0);
     return { feito: cl.name, restante: true };
   }
@@ -1236,7 +1271,7 @@ async function monthlyReportStep() {
 }
 
 // ---------- alerta de anúncio parado ----------
-// Roda 3 vezes por dia. Avisa a equipe (painel + WhatsApp da equipe) quando:
+// Roda 3 vezes por dia. Avisa a equipe (painel + e-mail da equipe) quando:
 // a conta de anúncios fica sem forma de pagamento ou indisponível; uma campanha é reprovada, tem erro ou problema apontado pela Meta;
 // ou uma campanha ativa há mais de 1 dia não gastou nada desde ontem (costuma ser saldo pré-pago acabado ou cartão recusado).
 // Cada problema gera no máximo 1 aviso a cada 3 dias.
@@ -1357,7 +1392,7 @@ async function route(req, parts) {
 
   if (a === "bootstrap" && m === "GET") {
     const users = await getJ("users", []);
-    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), gemini: !!env("GEMINI_API_KEY"), pagamento: !!env("MP_ACCESS_TOKEN"), mpModo: (env("MP_ACCESS_TOKEN").startsWith("TEST-") ? "teste" : env("MP_ACCESS_TOKEN") ? "producao" : null) });
+    return json({ setupNeeded: users.length === 0, setupEnabled: !!env("SETUP_CODE"), zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), gemini: !!env("GEMINI_API_KEY"), pagamento: !!env("MP_ACCESS_TOKEN"), email: emailOn(), mpModo: (env("MP_ACCESS_TOKEN").startsWith("TEST-") ? "teste" : env("MP_ACCESS_TOKEN") ? "producao" : null) });
   }
 
   if (a === "setup" && m === "POST") {
@@ -1585,7 +1620,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), gemini: !!env("GEMINI_API_KEY") });
+    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
 
   if (a === "notif") {
@@ -1662,7 +1697,7 @@ async function route(req, parts) {
 
   if (a === "admin" && b === "sales") {
     needAdmin(me);
-    if (!c && m === "GET") return json({ orders: (await getJ("orders", [])).slice().reverse().map(o => ({ ...o, waLink: o.status === "pago" ? waLink(o) : null })), packages: await getPackages(), mp: !!env("MP_ACCESS_TOKEN"), bird: !!(env("BIRD_API_KEY") && env("BIRD_WA_TEMPLATE")) });
+    if (!c && m === "GET") return json({ orders: (await getJ("orders", [])).slice().reverse().map(o => ({ ...o, waLink: o.status === "pago" ? waLink(o) : null })), packages: await getPackages(), mp: !!env("MP_ACCESS_TOKEN"), email: emailOn() });
     const orders = await getJ("orders", []);
     const o = orders.find(x => x.id === c);
     if (!o) fail(404, "Pedido não encontrado.");
@@ -1757,10 +1792,22 @@ async function route(req, parts) {
     const mo = spNow().date.slice(0, 7);
     const clients = await getJ("clients", []);
     const out = [];
-    for (const cl of clients) { const r = await getJ(`relatorio/${cl.id}/${mo}`, null); if (r) out.push({ cid: cl.id, name: cl.name, telefone: cl.info?.telefone || "", ...r }); }
+    for (const cl of clients) { const r = await getJ(`relatorio/${cl.id}/${mo}`, null); if (r) out.push({ cid: cl.id, name: cl.name, telefone: cl.info?.telefone || "", email: cl.info?.email || "", ...r }); }
     return json({ mes: mo, relatorios: out });
   }
   if (a === "admin" && b === "relatorios" && c === "rodar" && m === "POST") { needAdmin(me); return json(await monthlyReportStep()); }
+  if (a === "admin" && b === "relatorios" && c && d === "email" && m === "POST") {
+    needAdmin(me);
+    if (!emailOn()) fail(400, "O envio de e-mail ainda não foi configurado (RESEND_API_KEY e EMAIL_FROM no Netlify).");
+    const cl = (await getJ("clients", [])).find(x => x.id === c);
+    if (!cl) fail(404, "Cliente não encontrado.");
+    const k = `relatorio/${cl.id}/${spNow().date.slice(0, 7)}`, rep = await getJ(k, null);
+    if (!rep || !rep.text) fail(404, "Este cliente ainda não tem relatório pronto neste mês.");
+    await emailReport(cl, rep);
+    await setJ(k, rep);
+    if (!rep.enviado) fail(502, rep.envio?.why || "O e-mail não saiu.");
+    return json({ ok: true, para: rep.envio.para });
+  }
 
   if (a === "admin" && b === "mp" && m === "GET") {
     needAdmin(me);

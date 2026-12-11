@@ -69,7 +69,7 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
 <main>
   <section id="shop">
     <h1>Contrate a <em>LND</em></h1>
-    <p class="lead">Escolha o pacote, pague com Pix ou cartão pelo Mercado Pago e receba o recibo com o período contratado no seu WhatsApp. Depois do pagamento, nossa equipe chama você para agendar.</p>
+    <p class="lead">Escolha o pacote, pague com Pix ou cartão pelo Mercado Pago e receba o recibo com o período contratado no seu e-mail. Depois do pagamento, nossa equipe chama você para agendar.</p>
     <div id="grid"><p class="lead">Carregando pacotes…</p></div>
     <p class="note">Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte. Dúvidas antes de contratar? Fale com a gente no <a href="https://wa.me/5521970131471" target="_blank" rel="noopener">WhatsApp (21) 97013-1471</a>.</p>
   </section>
@@ -92,7 +92,7 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
     <label class="ace"><input type="checkbox" name="aceite" required> <span>Li e aceito os <a href="/termos/" target="_blank">Termos de Uso</a> e a <a href="/privacidade/" target="_blank">Política de Privacidade</a>.</span></label>
     <button class="btn" id="go">Ir para o pagamento</button>
     <p class="err" id="err" role="alert"></p>
-    <p class="small">Você será levado ao Mercado Pago para concluir o pagamento. O recibo chega no WhatsApp informado.</p>
+    <p class="small">Você será levado ao Mercado Pago para concluir o pagamento. O recibo chega no e-mail informado.</p>
   </form>
 </div>
 <script>
@@ -139,13 +139,13 @@ async function done(id){
   if(!o){d.innerHTML='<h1>Pedido não encontrado</h1><p class="lead">Fale com a gente no WhatsApp (21) 97013-1471.</p>';return}
   if(o.status==='pago'){
     try{window.fbq&&fbq('track','Lead',{value:o.amount,currency:'BRL',content_name:o.pkgName});}catch(_){}
-    d.innerHTML=`<div class="badge">✓</div><h1>${o.mode==='assinatura'?'Assinatura <em>ativa</em>':'Pagamento <em>confirmado</em>'}</h1><p class="lead" style="margin:0 auto">Obrigado, ${esc(o.name)}! ${o.receipt==='enviado'?'O recibo já foi enviado para o seu WhatsApp.':'O recibo será enviado para o seu WhatsApp.'}</p>
+    d.innerHTML=`<div class="badge">✓</div><h1>${o.mode==='assinatura'?'Assinatura <em>ativa</em>':'Pagamento <em>confirmado</em>'}</h1><p class="lead" style="margin:0 auto">Obrigado, ${esc(o.name)}! ${o.receipt==='enviado'?'O recibo já foi enviado para o seu e-mail.':'O recibo será enviado para o seu e-mail.'}</p>
     <div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)}<br><b>Valor:</b> ${brl(o.amount)}<br><b>Período contratado:</b> ${esc(o.period?.label||'')}${o.mode==='assinatura'?'<br><b>Renovação:</b> automática todo mês no cartão, com recibo no WhatsApp':''}</div>
     <p class="lead" style="margin:0 auto 24px">Nossa equipe vai falar com você para agendar o planejamento e a captação.</p><a class="btn" href="/">Voltar ao site</a>`;
   }else if(q.get('falhou')||o.status==='cancelado'){
     d.innerHTML=`<h1>Pagamento <em>não concluído</em></h1><p class="lead" style="margin:0 auto 24px">Nada foi cobrado. Você pode tentar de novo ou falar com a gente no WhatsApp.</p><a class="btn" href="/contratar/">Tentar de novo</a>`;
   }else{
-    d.innerHTML=`<h1>Pagamento <em>em análise</em></h1><p class="lead" style="margin:0 auto 24px">${o.mode==='assinatura'?'Sua assinatura foi registrada. Assim que o Mercado Pago aprovar a primeira cobrança no cartão, o recibo chega no seu WhatsApp.':'Assim que o Mercado Pago confirmar'} ${o.mode==='assinatura'?'':' (Pix costuma ser na hora; boleto leva até 2 dias úteis), o recibo com o período contratado chega no seu WhatsApp.'}</p><div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)} · ${brl(o.amount)}</div><a class="btn ghost" href="/">Voltar ao site</a>`;
+    d.innerHTML=`<h1>Pagamento <em>em análise</em></h1><p class="lead" style="margin:0 auto 24px">${o.mode==='assinatura'?'Sua assinatura foi registrada. Assim que o Mercado Pago aprovar a primeira cobrança no cartão, o recibo chega no seu e-mail.':'Assim que o Mercado Pago confirmar'} ${o.mode==='assinatura'?'':' (Pix costuma ser na hora; boleto leva até 2 dias úteis), o recibo com o período contratado chega no seu e-mail.'}</p><div class="box"><b>Pedido:</b> ${esc(o.id)}<br><b>Pacote:</b> ${esc(o.pkgName)} · ${brl(o.amount)}</div><a class="btn ghost" href="/">Voltar ao site</a>`;
   }
 }
 if(q.get('pedido'))done(q.get('pedido'));else load();
