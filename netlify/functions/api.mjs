@@ -11,7 +11,7 @@
 //   HOOK_MIN (opcional, padrão 6) nota mínima do gancho (0 a 10, dada pelo Gemini) para um vídeo poder ser impulsionado
 //   RESEND_API_KEY  chave da API da Resend (resend.com), usada para mandar os e-mails do sistema: recibo, avisos da equipe, relatório e aviso de cota
 //   EMAIL_FROM      remetente dos e-mails, ex.: LND Produções <avisos@producoeslnd.com.br> (o domínio precisa estar verificado na Resend)
-//   ORS_API_KEY (opcional) chave grátis do OpenRouteService (openrouteservice.org): calcula km e tempo da rota de carro nos orçamentos de vídeos avulsos
+//   ORS_API_KEY (opcional) chave grátis do OpenRouteService (HeiGIT, chamadas em api.heigit.org): calcula km e tempo da rota de carro nos orçamentos de vídeos avulsos
 //   GOOGLE_MAPS_API_KEY (opcional) chave do Google Maps com a "Routes API": usada só se não houver ORS_API_KEY. Sem nenhuma das duas, a equipe digita km e minutos
 //   EMAIL_REPLY_TO (opcional) e-mail que recebe as respostas dos clientes · EMAIL_TEST_TO (opcional) manda TODOS os e-mails só para este endereço, para testar
 import { getStore } from "@netlify/blobs";

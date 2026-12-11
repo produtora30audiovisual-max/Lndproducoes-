@@ -304,7 +304,8 @@ export async function rotaGoogle(key, origem, destino) {
 
 /* ---------- rota (OpenRouteService: grátis, chave em openrouteservice.org) ----------
    Acha o endereço de saída e o da gravação (geocode, só no Brasil, com preferência pelo Rio) e calcula km e minutos de carro. */
-const ORS = "https://api.openrouteservice.org";
+// Endereços novos da HeiGIT (api.openrouteservice.org foi desligado em nov/2026): rotas em /openrouteservice/v2, busca de endereço em /pelias/v1
+const HEIGIT = "https://api.heigit.org";
 export class RotaErro extends Error { constructor(tipo, msg) { super(msg); this.tipo = tipo; } }
 async function orsJson(url, opts, quem) {
   let r;
@@ -318,13 +319,13 @@ async function orsJson(url, opts, quem) {
 }
 export async function geocodeOrs(key, texto, quem) {
   const q = new URLSearchParams({ api_key: key, text: texto, "boundary.country": "BR", "focus.point.lat": "-22.91", "focus.point.lon": "-43.21", size: "1" });
-  const j = await orsJson(`${ORS}/geocode/search?${q}`, { headers: { accept: "application/json" } }, "geo");
+  const j = await orsJson(`${HEIGIT}/pelias/v1/search?${q}`, { headers: { accept: "application/json", Authorization: key } }, "geo");
   const f = j.features?.[0];
   if (!f?.geometry?.coordinates) throw new RotaErro("endereco", `Não achei o endereço ${quem}. Escreva com rua, número, bairro e cidade.`);
   return { coord: f.geometry.coordinates.slice(0, 2), nome: String(f.properties?.label || "").slice(0, 200) };
 }
 async function trechoOrs(key, a, b) {
-  const j = await orsJson(`${ORS}/v2/directions/driving-car`, { method: "POST", headers: { Authorization: key, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ coordinates: [a, b] }) }, "rota");
+  const j = await orsJson(`${HEIGIT}/openrouteservice/v2/directions/driving-car`, { method: "POST", headers: { Authorization: key, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ coordinates: [a, b] }) }, "rota");
   const s = j.routes?.[0]?.summary;
   if (!s) throw new RotaErro("rota", "Não achei um caminho de carro entre os dois endereços.");
   return { km: Math.round((s.distance || 0) / 100) / 10, min: Math.round((s.duration || 0) / 60) };
