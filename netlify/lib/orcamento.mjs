@@ -88,7 +88,6 @@ export function cleanOrcamento(b, old = {}, cfg) {
     ida: trecho(b.ida), volta: trecho(b.volta),
     rota: ["google", "manual"].includes(b.rota) ? b.rota : "manual",
     incluirLogistica: b.incluirLogistica !== false,
-    detalharLogistica: b.detalharLogistica === true,
     sinalPct: clamp(Math.round(num(b.sinalPct ?? c.sinalPct)), 0, 100),
     opcoes: (Array.isArray(b.opcoes) ? b.opcoes : []).slice(0, 4).map(cleanOpcao),
     nota: txt(b.nota, 600),
@@ -193,11 +192,10 @@ export function pdfOrcamento(o, v, calc) {
 
   // opções
   section(o.opcoes.length > 1 ? "ESCOLHA A SUA OPÇÃO" : "PROPOSTA");
-  const lg = o.detalharLogistica && o.incluirLogistica && calc.logistica > 0;
+  // Transporte e alimentação são informação interna da LND: nunca aparecem no PDF, só entram no valor de cada opção.
   o.opcoes.forEach((op, i) => {
     const ed = op.tipo === "captacao_edicao", regra = ed ? regraAlteracoes(v) : "";
     const bullets = [...(ed && op.videos ? [`Entrega: ${qtdVideos(op.videos)}`] : []), ...op.itens, ...(regra ? [regra] : [])];
-    if (lg) { const at = regra ? bullets.length - 1 : bullets.length, add = []; if (calc.transporte) add.push(`Transporte da equipe (ida e volta): ${brl(calc.transporte)}`); if (calc.alimentacao) add.push(`Alimentação da equipe: ${brl(calc.alimentacao)}`); bullets.splice(at, 0, ...add); }
     const bl = bullets.map(b => wrap(b, 9.5, false, CW - 50));
     const bodyH = bullets.length ? 12 + bl.reduce((a, x) => a + x.length * 13.5, 0) + 5 : 0;
     ensure(40 + bodyH + 18);

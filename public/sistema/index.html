@@ -1392,11 +1392,11 @@ function vAvulsos(){
     ${avisos.map(a=>`<div class="warnbox">${a}</div>`).join('')}
     ${O.orcamentos.map(row).join('')||'<div class="empty">Nenhum orçamento ainda.</div>'}</section>`;
 }
-const orcNovo=()=>{const c=S.orc.config;return {contratante:'',projeto:'',subtitulo:'',servico:'',emissao:key(new Date()),validade:c.validade,dataGravacao:'',horario:'',local:'',endereco:'',pessoas:1,diarias:1,refeicoes:c.refeicoes,carros:1,ida:{km:'',min:''},volta:{km:'',min:''},rota:'manual',incluirLogistica:true,detalharLogistica:false,sinalPct:c.sinalPct,nota:'',obsInterna:'',status:'rascunho',
+const orcNovo=()=>{const c=S.orc.config;return {contratante:'',projeto:'',subtitulo:'',servico:'',emissao:key(new Date()),validade:c.validade,dataGravacao:'',horario:'',local:'',endereco:'',pessoas:1,diarias:1,refeicoes:c.refeicoes,carros:1,ida:{km:'',min:''},volta:{km:'',min:''},rota:'manual',incluirLogistica:true,sinalPct:c.sinalPct,nota:'',obsInterna:'',status:'rascunho',
   opcoes:[{tipo:'captacao',titulo:'Captação sem edição',servico:'',videos:0,itens:[]},{tipo:'captacao_edicao',titulo:'Captação + edição',servico:'',videos:1,itens:[]}]}};
 function orcLer(){const f=$('orcF');if(!f)return S.orcDraft;const g=n=>f.elements[n]?.value??'',ck=n=>!!f.elements[n]?.checked,d=S.orcDraft;
   Object.assign(d,{contratante:g('contratante'),projeto:g('projeto'),subtitulo:g('subtitulo'),servico:g('servico'),emissao:g('emissao'),validade:g('validade'),dataGravacao:g('dataGravacao'),horario:g('horario'),local:g('local'),endereco:g('endereco'),pessoas:g('pessoas'),diarias:g('diarias'),refeicoes:g('refeicoes'),carros:g('carros'),
-    ida:{km:g('idaKm'),min:g('idaMin')},volta:{km:g('voltaKm'),min:g('voltaMin')},incluirLogistica:ck('incluirLogistica'),detalharLogistica:ck('detalharLogistica'),sinalPct:g('sinalPct'),nota:g('nota'),obsInterna:g('obsInterna'),atualizarValores:ck('atualizarValores')});
+    ida:{km:g('idaKm'),min:g('idaMin')},volta:{km:g('voltaKm'),min:g('voltaMin')},incluirLogistica:ck('incluirLogistica'),sinalPct:g('sinalPct'),nota:g('nota'),obsInterna:g('obsInterna'),atualizarValores:ck('atualizarValores')});
   d.opcoes=d.opcoes.map((op,i)=>({tipo:g('t'+i)||op.tipo,titulo:g('n'+i),servico:g('s'+i),videos:onum(g('v'+i))||0,itens:g('i'+i).split('\n').map(x=>x.trim()).filter(Boolean)}));return d}
 function orcPrev(){const d=orcLer(),v=S.orcVal(),c=orcCalc(d,v),el=$('orcPrev');if(!el)return;
   el.innerHTML=`<div><b>Transporte:</b> ${brl(c.transporte)} <span class="mut">(corrida de ida ${brl(c.corridaIda)} + volta ${brl(c.corridaVolta)}, × ${onum(d.carros)} ${onum(d.carros)===1?'carro':'carros'} × ${onum(d.diarias)} ${onum(d.diarias)===1?'diária':'diárias'})</span></div>
@@ -1428,8 +1428,7 @@ function orcDraw(){
     <div class="row">${inp('idaKm','Ida (km)',d.ida.km,'dec','style="width:110px"')}${inp('idaMin','Ida (min)',d.ida.min,'number','style="width:110px"')}${inp('voltaKm','Volta (km)',d.volta.km,'dec','style="width:110px"')}${inp('voltaMin','Volta (min)',d.volta.min,'number','style="width:110px"')}
      ${O.mapas?'<button type="button" class="btn" data-orcrota>Calcular rota</button>':''}</div>
     <div class="mut">${O.mapas?`Sai de: ${esc(O.config.origem||'preencha em Valores')}. A rota vem do Google Maps, sem trânsito.`:'Digite km e minutos (pode olhar no Google Maps ou no app do Uber).'}</div>
-    <label class="chk" style="padding:0"><input type="checkbox" name="incluirLogistica" ${d.incluirLogistica?'checked':''}> Somar transporte e alimentação no valor de cada opção</label>
-    <label class="chk" style="padding:0"><input type="checkbox" name="detalharLogistica" ${d.detalharLogistica?'checked':''}> Mostrar transporte e alimentação como linhas no PDF</label>
+    <label class="chk" style="padding:0"><input type="checkbox" name="incluirLogistica" ${d.incluirLogistica?'checked':''}> Somar transporte e alimentação no valor de cada opção (o cliente nunca vê esses valores no PDF)</label>
     ${mudou?`<label class="chk" style="padding:0"><input type="checkbox" name="atualizarValores" ${d.atualizarValores?'checked':''}> Usar os valores de hoje (Big Mac e tarifa mudaram desde que este orçamento foi feito)</label>`:''}
     <h3 style="margin:6px 0 0">Opções para o cliente</h3>
     ${ops}${d.opcoes.length<4?'<button type="button" class="btn" data-orcadd>+ Adicionar opção</button>':''}
