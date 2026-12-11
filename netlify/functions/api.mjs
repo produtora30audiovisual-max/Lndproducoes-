@@ -460,7 +460,9 @@ async function claude(content, maxTokens, model, ms) {
     throw new HttpError(502, "Falha de conexão com a IA.");
   } finally { clearTimeout(t); }
 }
-const capOut = t => { t = String(t || ""); const m = /<legenda>([\s\S]*?)(<\/legenda>|$)/i.exec(t); const out = m ? m[1] : t.replace(/<analise>[\s\S]*?<\/analise>/i, ""); return out.replace(/<\/?\w+>/g, "").replace(/^["“]|["”]$/g, "").trim().slice(0, 2200); };
+const capOut = t => { t = String(t || ""); const m = /<legenda>([\s\S]*?)(<\/legenda>|$)/i.exec(t); const out = m ? m[1] : t.replace(/<analise>[\s\S]*?<\/analise>/i, ""); return unwrapQ(out.replace(/<\/?\w+>/g, "").trim()).slice(0, 2200); };
+// tira aspas só quando elas embrulham o texto inteiro; a aspa de abertura do gancho ("Frase." 🎥) fica
+const unwrapQ = t => { const x = String(t || "").trim(); return /^["“][^"“”]*["”]$/.test(x) ? x.slice(1, -1).trim() : x; };
 async function logAiError(msg) { try { await setJ("ai-last-error", { msg, at: Date.now() }); } catch {} }
 // Gera a legenda. Lança HttpError com o motivo em português se não conseguir.
 // Clientes de advocacia: publicidade segue o Provimento 205/2021 do CFOAB.
@@ -574,16 +576,18 @@ async function results(cl, days) {
       url: plats.find(p => p.platformPostUrl)?.platformPostUrl || x.platformPostUrl || null,
       thumb: x.mediaItems?.[0]?.thumbnail || x.thumbnailUrl || null,
       video: (x.mediaItems || []).find(mi => mi && /^https:/i.test(mi.url || "") && (mi.type === "video" || /\.(mp4|mov)(\?|$)/i.test(mi.url)))?.url || null,
-      zid: x._id || x.id || null, story: isStory(x),
+      zid: x._id || x.id || null, pid: x.postId || x.latePostId || x.zernioPostId || null, urls: plats.map(p => p.platformPostUrl).concat(x.platformPostUrl || []).filter(Boolean), story: isStory(x),
       m, er: erOf(m),
     };
   });
   const nets = Object.entries(byNet).map(([platform, m]) => ({ platform, m, er: erOf(m) })).sort((a, b) => (b.m.views + b.m.impressions) - (a.m.views + a.m.impressions));
   const reach = p => p.m.views || p.m.impressions || p.m.reach;
-  const mine = new Set((await getJ("posts/" + cl.id, [])).map(p => p.zernioPostId).filter(Boolean));
+  // a Zernio lista um item por rede; os posts da LND são reconhecidos pelo id ou pelo link do post em cada rede
+  const sysP = await getJ("posts/" + cl.id, []), normU = u => String(u || "").replace(/^https?:\/\/(www\.|m\.)?/i, "").replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
+  const mine = new Set(sysP.map(p => p.zernioPostId).filter(Boolean)), mineU = new Set(sysP.flatMap(p => (p.platforms || []).map(x => normU(x.url))).filter(Boolean));
   return {
     from, to, days, count: posts.length, total, er: erOf(total), nets,
-    sistema: posts.filter(p => p.zid && mine.has(p.zid)).length, stories: posts.filter(p => p.story).length,
+    sistema: posts.filter(p => (p.lnd = mine.has(p.zid) || mine.has(p.pid) || p.urls.some(u => mineU.has(normU(u))))).length, porRede: true, stories: posts.filter(p => p.story).length,
     top: [...posts].sort((a, b) => reach(b) - reach(a)).slice(0, 5),
     topEr: [...posts].filter(p => !p.story && Math.max(p.m.views, p.m.impressions, p.m.reach) >= ER_MIN_BASE).sort((a, b) => b.er - a.er).slice(0, 5),
     low: [...posts].filter(p => reach(p) > 0).sort((a, b) => reach(a) - reach(b)).slice(0, 3),
@@ -604,11 +608,11 @@ async function resultsCached(cl, days, { fresh = false, maxAge = RES_FRESH } = {
   return { ...r, cachedAt: at, stale: false };
 }
 function feedbackPrompt(cl, r, plano, ads) {
-  const fmt = p => `- ${p.date} | ${p.networks.join("/")} | views ${p.m.views}, impressões ${p.m.impressions}, alcance ${p.m.reach}, curtidas ${p.m.likes}, comentários ${p.m.comments}, compartilhamentos ${p.m.shares}, salvamentos ${p.m.saves}, engajamento ${p.er}% | legenda: ${p.caption.split("\n")[0].slice(0, 120)}`;
+  const fmt = p => `- ${p.date} | ${p.networks.join("/")}${p.lnd ? " | post da LND" : r.porRede ? " | feito direto na rede" : ""} | views ${p.m.views}, impressões ${p.m.impressions}, alcance ${p.m.reach}, curtidas ${p.m.likes}, comentários ${p.m.comments}, compartilhamentos ${p.m.shares}, salvamentos ${p.m.saves}, engajamento ${p.er}% | legenda: ${p.caption.split("\n")[0].slice(0, 120)}`;
   const i = cl.info || {};
   const prompt = `Você é o estrategista de conteúdo da LND Produções. Escreva um feedback de resultados para o cliente ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}, referente a ${r.from.split("-").reverse().join("/")} a ${r.to.split("-").reverse().join("/")}.
 
-Números do período (${r.count} publicações):
+Números do período (${r.count} publicações, contando cada rede separado${r.porRede ? `; ${r.sistema} delas são posts que a LND publicou pelo sistema e as outras foram feitas direto nas redes pela própria marca` : ""}):
 Visualizações ${r.total.views}, impressões ${r.total.impressions}, alcance ${r.total.reach}, curtidas ${r.total.likes}, comentários ${r.total.comments}, compartilhamentos ${r.total.shares}, salvamentos ${r.total.saves}, cliques ${r.total.clicks}, novos seguidores ${r.total.follows}, engajamento médio ${r.er}%.
 Por rede:
 ${r.nets.map(n => `- ${n.platform}: views ${n.m.views}, impressões ${n.m.impressions}, curtidas ${n.m.likes}, comentários ${n.m.comments}, engajamento ${n.er}%`).join("\n") || "- sem dados por rede"}
@@ -634,7 +638,7 @@ Informações para o plano de ${plano.mes}:
 - Publicações já agendadas para o mês: ${plano.agendadas}
 - Diárias de captação marcadas: ${plano.diarias.length ? plano.diarias.join("; ") : "nenhuma ainda"}
 - Pautas na esteira de produção: ${plano.pautas.length ? plano.pautas.join("; ") : "nenhuma ainda"}` : "4. Três ações práticas para o próximo período."}
-Tom profissional, confiante e direto, sem exagero. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até ${plano ? "2.400" : "1.800"} caracteres, sem markdown pesado (pode usar *negrito* entre asteriscos nos títulos).`;
+Tom profissional, confiante e direto, sem exagero. Não diga "foram X posts" como se a LND tivesse feito todos; quando citar volume, deixe claro que conta cada rede e inclui posts feitos direto nas redes. Não critique legendas dos posts feitos fora do sistema como se fossem da LND. Use só os números acima; não invente dados nem compare com períodos que não foram informados. Se houver poucos dados, diga isso com clareza. Até ${plano ? "2.400" : "1.800"} caracteres, sem markdown pesado (pode usar *negrito* entre asteriscos nos títulos).`;
   return prompt;
 }
 async function feedbackText(cl, r, plano, ads) {
@@ -2241,7 +2245,9 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       if (!cl.zernioProfileId) fail(400, "Este cliente ainda não está ligado à Zernio.");
       if (d === "comments" && !e && m === "GET") {
         const j = await z(`/inbox/comments?profileId=${pid}&limit=30&view=summary` + (q.get("cursor") ? "&cursor=" + encodeURIComponent(q.get("cursor")) : ""));
-        return json({ posts: (j.data || []).map(x => ({ id: x.id, platform: x.platform, accountId: x.accountId, account: x.accountUsername, content: x.content, picture: x.picture, permalink: x.permalink, at: x.createdTime, comments: x.commentCount, likes: x.likeCount, isAd: !!x.isAd })), next: j.pagination?.nextCursor || null, failed: (j.meta?.failedAccounts || []).map(f => f.accountUsername || f.platform) });
+        // YouTube manda título + descrição, e a descrição costuma começar pelo mesmo título: tira a repetição
+        const dedupT = t => { t = String(t || ""); for (let n = Math.min(160, Math.floor(t.length / 2)); n >= 8; n--) { const a = t.slice(0, n).trim(); if (a.length >= 8 && /\s/.test(a) && t.slice(n).trimStart().startsWith(a)) return t.slice(n).trimStart(); } return t; };
+        return json({ posts: (j.data || []).map(x => ({ id: x.id, platform: x.platform, accountId: x.accountId, account: x.accountUsername, content: dedupT(x.content), picture: x.picture, permalink: x.permalink, at: x.createdTime, comments: x.commentCount, likes: x.likeCount, isAd: !!x.isAd })), next: j.pagination?.nextCursor || null, failed: (j.meta?.failedAccounts || []).map(f => f.accountUsername || f.platform) });
       }
       if (d === "comments" && e && !P5 && m === "GET") {
         const acc = q.get("accountId"); await needAcc(acc);
@@ -2324,7 +2330,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           const mo = spNow().date.slice(0, 7), linked = new Set(cards.map(x => x.postId).filter(Boolean));
           const stg = { aprovacao: "aprovacao", ajuste: "aprovacao", agendada: "agendado", publicada: "publicado", ressalva: "publicado" };
           for (const p of allP) if (p.date.startsWith(mo) && stg[p.status] && !linked.has(p.id))
-            out.push({ id: "post-" + p.id, auto: true, stage: stg[p.status], title: String(p.cardTitle || p.caption || "Vídeo").split("\n")[0].slice(0, 80), post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } });
+            out.push({ id: "post-" + p.id, auto: true, stage: stg[p.status], title: (t0 => !t0 || looksLikeFile(t0) || p.captionBy === "padrao" || t0.startsWith(cl.name + " ·") ? "Vídeo de " + p.date.split("-").reverse().slice(0, 2).join("/") : t0.slice(0, 80))(String(p.cardTitle || p.caption || "").split("\n")[0].trim()), post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } });
         }
         return json({ cards: out, stages: STAGES });
       }
