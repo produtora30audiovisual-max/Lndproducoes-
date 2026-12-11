@@ -10,11 +10,14 @@ const txt = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "
 export const brl = n => "R$ " + Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const brDate = k => /^\d{4}-\d{2}-\d{2}$/.test(k || "") ? k.split("-").reverse().join("/") : "";
 
-export const TIPOS = { captacao: "Só captação", captacao_edicao: "Captação e edição" };
+export const TIPOS = { captacao: "Só captação", captacao_edicao: "Captação e edição", edicao: "Edição avulsa" };
+export const temEdicao = op => op.tipo === "captacao_edicao" || op.tipo === "edicao";
+export const temCaptacao = op => op.tipo !== "edicao"; // edição avulsa: o cliente manda o material, sem equipe no local
 export const qtdVideos = n => n === 1 ? "1 vídeo editado" : `${n} vídeos editados`;
-export const tipoDe = op => TIPOS[op.tipo] + (op.tipo === "captacao_edicao" && op.videos ? " · " + qtdVideos(op.videos) : "");
+export const tipoDe = op => TIPOS[op.tipo] + (temEdicao(op) && op.videos ? " · " + qtdVideos(op.videos) : "");
 export const STATUS_ORC = ["rascunho", "enviado", "aprovado", "recusado"];
 export const NOTA_PADRAO = "Horas adicionais de captação e demandas fora do escopo são orçadas separadamente. Orçamento sujeito a confirmação de data, local e horário da gravação.";
+export const NOTA_EDICAO = "Demandas fora do escopo são orçadas separadamente."; // nota padrão quando o orçamento é só de edição
 
 /* ---------- valores que a equipe ajusta (aba Vídeos avulsos → Valores) ----------
    A tarifa é um ponto de partida parecido com a do Uber: a equipe compara com corridas reais e corrige. */
@@ -61,7 +64,7 @@ const cleanOpcao = (x, i) => ({
   tipo: TIPOS[x?.tipo] ? x.tipo : (i === 0 ? "captacao" : "captacao_edicao"),
   titulo: txt(x?.titulo, 80) || (TIPOS[x?.tipo] || `Opção ${i + 1}`),
   servico: clamp(r2(num(x?.servico)), 0, 1e7),
-  videos: x?.tipo === "captacao_edicao" ? clamp(Math.round(num(x?.videos)) || 1, 1, 200) : 0, // quantos vídeos editados o cliente recebe
+  videos: temEdicao({ tipo: x?.tipo }) ? clamp(Math.round(num(x?.videos)) || 1, 1, 200) : 0, // quantos vídeos editados o cliente recebe
   itens: (Array.isArray(x?.itens) ? x.itens : String(x?.itens || "").split("\n")).map(s => txt(s, 240)).filter(Boolean).slice(0, 12),
 });
 const trecho = x => ({ km: clamp(Math.round(num(x?.km) * 10) / 10, 0, 5000), min: clamp(Math.round(num(x?.min)), 0, 6000) });
@@ -79,6 +82,7 @@ export function cleanOrcamento(b, old = {}, cfg) {
     validade: clamp(Math.round(num(b.validade ?? c.validade)) || c.validade, 1, 365),
     dataGravacao: /^\d{4}-\d{2}-\d{2}$/.test(b.dataGravacao || "") ? b.dataGravacao : "",
     horario: /^\d{2}:\d{2}$/.test(b.horario || "") ? b.horario : "",
+    prazo: txt(b.prazo, 80), // prazo de entrega da edição (sai no PDF quando o orçamento é só de edição)
     local: txt(b.local, 120),
     endereco: txt(b.endereco, 200),
     pessoas,
@@ -115,7 +119,7 @@ export function calcular(o, v) {
   const alimentacao = r2(v.bigMac * o.pessoas * o.refeicoes * o.diarias);
   const logistica = r2(transporte + alimentacao);
   const arred = x => v.arredondar ? Math.ceil(r2(x) / v.arredondar - 1e-9) * v.arredondar : r2(x);
-  const opcoes = o.opcoes.map(op => { const total = arred(op.servico + (o.incluirLogistica ? logistica : 0)); const sinal = r2(total * o.sinalPct / 100); return { total, sinal, saldo: r2(total - sinal) }; });
+  const opcoes = o.opcoes.map(op => { const total = arred(op.servico + (o.incluirLogistica && temCaptacao(op) ? logistica : 0)); const sinal = r2(total * o.sinalPct / 100); return { total, sinal, saldo: r2(total - sinal) }; });
   return { corridaIda: ida, corridaVolta: volta, transporte, alimentacao, logistica, opcoes };
 }
 
@@ -171,8 +175,10 @@ export function pdfOrcamento(o, v, calc) {
   // quadro de dados
   const emissao = brDate(o.emissao) || brDate(new Date().toISOString().slice(0, 10));
   const grav = brDate(o.dataGravacao) ? brDate(o.dataGravacao) + (o.horario ? " às " + o.horario : "") : "A confirmar";
+  const soEdicao = o.opcoes.every(op => op.tipo === "edicao");
   const cells = [["CONTRATANTE", o.contratante || "—"], ["DATA DE EMISSÃO", emissao], ["VALIDADE", `${o.validade} dias`],
-    ["SERVIÇO", o.servico || "—"], ["DATA DA GRAVAÇÃO", grav], ["LOCAL", o.local || "A confirmar"]];
+    ...(soEdicao ? [["SERVIÇO", o.servico || "Edição de vídeo"], ["PRAZO DE ENTREGA", o.prazo || "A combinar"], ["", ""]]
+      : [["SERVIÇO", o.servico || "—"], ["DATA DA GRAVAÇÃO", grav], ["LOCAL", o.local || "A confirmar"]])];
   const colX = [ML + 11, ML + 170, ML + 335], colW = [150, 155, 150];
   const rowsTxt = [0, 1].map(r => [0, 1, 2].map(cI => wrap(cells[r * 3 + cI][1], 9.5, false, colW[cI])));
   const rowH = rowsTxt.map(r => 24 + 12 * (Math.max(...r.map(x => x.length)) - 1));
@@ -194,7 +200,7 @@ export function pdfOrcamento(o, v, calc) {
   section(o.opcoes.length > 1 ? "ESCOLHA A SUA OPÇÃO" : "PROPOSTA");
   // Transporte e alimentação são informação interna da LND: nunca aparecem no PDF, só entram no valor de cada opção.
   o.opcoes.forEach((op, i) => {
-    const ed = op.tipo === "captacao_edicao", regra = ed ? regraAlteracoes(v) : "";
+    const ed = temEdicao(op), regra = ed ? regraAlteracoes(v) : "";
     const bullets = [...(ed && op.videos ? [`Entrega: ${qtdVideos(op.videos)}`] : []), ...op.itens, ...(regra ? [regra] : [])];
     const bl = bullets.map(b => wrap(b, 9.5, false, CW - 50));
     const bodyH = bullets.length ? 12 + bl.reduce((a, x) => a + x.length * 13.5, 0) + 5 : 0;
@@ -241,7 +247,7 @@ export function pdfOrcamento(o, v, calc) {
   }
 
   // nota de escopo
-  const nota = o.nota || v.nota || NOTA_PADRAO;
+  const nota = o.nota || (soEdicao ? NOTA_EDICAO : v.nota || NOTA_PADRAO);
   y += 10;
   wrap(nota, 8, false, CW).forEach(l => { ensure(12); y += 10; text(l, ML, y, 8, { color: MUT }); });
 

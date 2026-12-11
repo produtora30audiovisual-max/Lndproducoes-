@@ -1362,16 +1362,17 @@ function dialog(html,onsub){
 }
 
 /* ---------- Vídeos avulsos: orçamento com transporte (rota + tarifa estilo Uber) e alimentação (McOferta), PDF no layout da LND ---------- */
-const ORC_TIPOS={captacao:'Só captação',captacao_edicao:'Captação e edição'};
+const ORC_TIPOS={captacao:'Só captação',captacao_edicao:'Captação e edição',edicao:'Edição avulsa'};
+const comEd=op=>op.tipo==='captacao_edicao'||op.tipo==='edicao';
 const ORC_ST={rascunho:'Rascunho',enviado:'Enviado',aprovado:'Aprovado',recusado:'Recusado'};
 const onum=v=>{if(typeof v==='number')return isFinite(v)?v:0;const s=String(v??'').trim().replace(/[^\d,.-]/g,'');if(!s)return 0;const n=Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s);return isFinite(n)?n:0};
 const r2o=v=>Math.round(v*100)/100;
 const qtdV=n=>n===1?'1 vídeo editado':n+' vídeos editados';
-const tipoOp=op=>ORC_TIPOS[op.tipo]+(op.tipo==='captacao_edicao'&&op.videos?' · '+qtdV(op.videos):'');
+const tipoOp=op=>ORC_TIPOS[op.tipo]+(comEd(op)&&op.videos?' · '+qtdV(op.videos):'');
 function orcCalc(o,v){const t=v.tarifa,cor=x=>(onum(x.km)||onum(x.min))?Math.max(t.minimo,(t.base+onum(x.km)*t.km+onum(x.min)*t.min)*t.mult):0;
   const ida=r2o(cor(o.ida)),volta=r2o(cor(o.volta)),transporte=r2o((ida+volta)*onum(o.carros)*onum(o.diarias)),alimentacao=r2o(v.bigMac*onum(o.pessoas)*onum(o.refeicoes)*onum(o.diarias)),logistica=r2o(transporte+alimentacao);
   const arr=x=>v.arredondar?Math.ceil(r2o(x)/v.arredondar-1e-9)*v.arredondar:r2o(x),sp=onum(o.sinalPct);
-  return {corridaIda:ida,corridaVolta:volta,transporte,alimentacao,logistica,opcoes:o.opcoes.map(op=>{const total=arr(onum(op.servico)+(o.incluirLogistica?logistica:0)),sinal=r2o(total*sp/100);return {total,sinal,saldo:r2o(total-sinal)}})}}
+  return {corridaIda:ida,corridaVolta:volta,transporte,alimentacao,logistica,opcoes:o.opcoes.map(op=>{const total=arr(onum(op.servico)+(o.incluirLogistica&&op.tipo!=='edicao'?logistica:0)),sinal=r2o(total*sp/100);return {total,sinal,saldo:r2o(total-sinal)}})}}
 const orcValoresHoje=()=>{const c=S.orc.config;return {tarifa:{...c.tarifa},bigMac:c.bigMac,arredondar:c.arredondar,pix:c.pix,nota:c.nota,alteracoesGratis:c.alteracoesGratis,alteracaoValor:c.alteracaoValor}};
 function vAvulsos(){
   const O=S.orc;
@@ -1384,7 +1385,7 @@ function vAvulsos(){
   if(!c.pix)avisos.push(O.admin?'A linha do Pix não sai no PDF até você preencher a chave em <b>Valores</b>.':'A linha do Pix só sai no PDF depois que o admin preencher a chave em Valores.');
   const row=o=>`<div class="p16" style="border-top:1px solid var(--line)"><div class="row"><b style="flex:1">${esc(o.projeto)}${o.contratante?' · '+esc(o.contratante):''}</b>
     <select data-orcst="${esc(o.id)}" aria-label="Situação do orçamento" style="height:36px;border:1px solid var(--line);border-radius:8px;background:var(--card)">${Object.entries(ORC_ST).map(([k,l])=>`<option value="${k}" ${o.status===k?'selected':''}>${l}</option>`).join('')}</select></div>
-    <div class="mut">${o.dataGravacao?'Gravação '+esc(o.dataGravacao.split('-').reverse().join('/')):'Gravação a confirmar'}${o.local?' · '+esc(o.local):''} · ${o.pessoas} ${o.pessoas===1?'pessoa':'pessoas'} · ${o.diarias} ${o.diarias===1?'diária':'diárias'}</div>
+    <div class="mut">${o.opcoes.every(op=>op.tipo==='edicao')?'Só edição'+(o.prazo?' · entrega '+esc(o.prazo):''):`${o.dataGravacao?'Gravação '+esc(o.dataGravacao.split('-').reverse().join('/')):'Gravação a confirmar'}${o.local?' · '+esc(o.local):''} · ${o.pessoas} ${o.pessoas===1?'pessoa':'pessoas'} · ${o.diarias} ${o.diarias===1?'diária':'diárias'}`}</div>
     ${o.opcoes.map((op,i)=>`<div class="mut">Opção ${i+1} · ${esc(tipoOp(op))}: <b>${brl(o.calc.opcoes[i].total)}</b></div>`).join('')}
     <div class="mut">Transporte ${brl(o.calc.transporte)} · Alimentação ${brl(o.calc.alimentacao)}${o.incluirLogistica?' (dentro do valor)':' (fora do valor)'}</div>
     <div class="row" style="margin-top:6px"><button class="btn red" data-orcpdf="${esc(o.id)}">Baixar PDF</button>${navigator.canShare?`<button class="btn" data-orcshare="${esc(o.id)}">Enviar PDF</button>`:''}<button class="btn" data-orcedit="${esc(o.id)}">Editar</button><button class="btn" data-orcdup="${esc(o.id)}">Duplicar</button><button class="btn" data-orcdel="${esc(o.id)}" style="color:var(--bad)">Excluir</button></div></div>`;
@@ -1392,10 +1393,10 @@ function vAvulsos(){
     ${avisos.map(a=>`<div class="warnbox">${a}</div>`).join('')}
     ${O.orcamentos.map(row).join('')||'<div class="empty">Nenhum orçamento ainda.</div>'}</section>`;
 }
-const orcNovo=()=>{const c=S.orc.config;return {contratante:'',projeto:'',subtitulo:'',servico:'',emissao:key(new Date()),validade:c.validade,dataGravacao:'',horario:'',local:'',endereco:'',pessoas:1,diarias:1,refeicoes:c.refeicoes,carros:1,ida:{km:'',min:''},volta:{km:'',min:''},rota:'manual',incluirLogistica:true,sinalPct:c.sinalPct,nota:'',obsInterna:'',status:'rascunho',
+const orcNovo=()=>{const c=S.orc.config;return {contratante:'',projeto:'',subtitulo:'',servico:'',emissao:key(new Date()),validade:c.validade,dataGravacao:'',prazo:'',horario:'',local:'',endereco:'',pessoas:1,diarias:1,refeicoes:c.refeicoes,carros:1,ida:{km:'',min:''},volta:{km:'',min:''},rota:'manual',incluirLogistica:true,sinalPct:c.sinalPct,nota:'',obsInterna:'',status:'rascunho',
   opcoes:[{tipo:'captacao',titulo:'Captação sem edição',servico:'',videos:0,itens:[]},{tipo:'captacao_edicao',titulo:'Captação + edição',servico:'',videos:1,itens:[]}]}};
 function orcLer(){const f=$('orcF');if(!f)return S.orcDraft;const g=n=>f.elements[n]?.value??'',ck=n=>!!f.elements[n]?.checked,d=S.orcDraft;
-  Object.assign(d,{contratante:g('contratante'),projeto:g('projeto'),subtitulo:g('subtitulo'),servico:g('servico'),emissao:g('emissao'),validade:g('validade'),dataGravacao:g('dataGravacao'),horario:g('horario'),local:g('local'),endereco:g('endereco'),pessoas:g('pessoas'),diarias:g('diarias'),refeicoes:g('refeicoes'),carros:g('carros'),
+  Object.assign(d,{contratante:g('contratante'),projeto:g('projeto'),subtitulo:g('subtitulo'),servico:g('servico'),emissao:g('emissao'),validade:g('validade'),dataGravacao:g('dataGravacao'),prazo:g('prazo'),horario:g('horario'),local:g('local'),endereco:g('endereco'),pessoas:g('pessoas'),diarias:g('diarias'),refeicoes:g('refeicoes'),carros:g('carros'),
     ida:{km:g('idaKm'),min:g('idaMin')},volta:{km:g('voltaKm'),min:g('voltaMin')},incluirLogistica:ck('incluirLogistica'),sinalPct:g('sinalPct'),nota:g('nota'),obsInterna:g('obsInterna'),atualizarValores:ck('atualizarValores')});
   d.opcoes=d.opcoes.map((op,i)=>({tipo:g('t'+i)||op.tipo,titulo:g('n'+i),servico:g('s'+i),videos:onum(g('v'+i))||0,itens:g('i'+i).split('\n').map(x=>x.trim()).filter(Boolean)}));return d}
 function orcPrev(){const d=orcLer(),v=S.orcVal(),c=orcCalc(d,v),el=$('orcPrev');if(!el)return;
@@ -1403,7 +1404,7 @@ function orcPrev(){const d=orcLer(),v=S.orcVal(),c=orcCalc(d,v),el=$('orcPrev');
    <div><b>Alimentação:</b> ${brl(c.alimentacao)} <span class="mut">(McOferta ${brl(v.bigMac)} × ${onum(d.pessoas)} ${onum(d.pessoas)===1?'pessoa':'pessoas'} × ${onum(d.refeicoes)} ${onum(d.refeicoes)===1?'refeição':'refeições'} × ${onum(d.diarias)} ${onum(d.diarias)===1?'diária':'diárias'})</span></div>
    <div><b>Transporte + alimentação:</b> ${brl(c.logistica)} ${d.incluirLogistica?'<span class="mut">(somado no valor de cada opção)</span>':'<span class="mut">(fora do valor)</span>'}</div>
    ${d.opcoes.map((op,i)=>`<div><b>Opção ${i+1} · ${esc(tipoOp(op))}:</b> ${brl(c.opcoes[i].total)} <span class="mut">(sinal ${brl(c.opcoes[i].sinal)} · saldo ${brl(c.opcoes[i].saldo)})</span></div>`).join('')}
-   ${!v.bigMac?'<div class="mut">O preço do McOferta Big Mac está em branco em Valores.</div>':''}${d.opcoes.some(op=>op.tipo==='captacao_edicao')?`<div class="mut">Nas opções com edição o PDF traz: ${(v.alteracoesGratis??3)} ${(v.alteracoesGratis??3)===1?'alteração grátis':'alterações grátis'}, depois ${brl(v.alteracaoValor??25)} por alteração.</div>`:''}${v.arredondar?`<div class="mut">Valor final arredondado para cima, de R$ ${v.arredondar} em R$ ${v.arredondar}.</div>`:''}`}
+   ${!v.bigMac?'<div class="mut">O preço do McOferta Big Mac está em branco em Valores.</div>':''}${d.opcoes.some(op=>op.tipo==='edicao')?'<div class="mut">Opções de edição avulsa não somam transporte nem alimentação.</div>':''}${d.opcoes.some(comEd)?`<div class="mut">Nas opções com edição o PDF traz: ${(v.alteracoesGratis??3)} ${(v.alteracoesGratis??3)===1?'alteração grátis':'alterações grátis'}, depois ${brl(v.alteracaoValor??25)} por alteração.</div>`:''}${v.arredondar?`<div class="mut">Valor final arredondado para cima, de R$ ${v.arredondar} em R$ ${v.arredondar}.</div>`:''}`}
 function orcEditor(o,dup){
   const novo=!o||dup;S.orcDraft=JSON.parse(JSON.stringify(o||orcNovo()));if(dup){S.orcDraft.projeto=(o.projeto||'')+' (cópia)';S.orcDraft.status='rascunho';S.orcDraft.emissao=key(new Date())}
   S.orcEdit=novo?null:o.id;S.orcBase=novo?null:o.valores;S.orcVal=()=>(!S.orcBase||S.orcDraft.atualizarValores)?orcValoresHoje():S.orcBase;orcDraw()}
@@ -1412,7 +1413,7 @@ function orcDraw(){
   const mudou=S.orcBase&&JSON.stringify(S.orcBase)!==JSON.stringify(orcValoresHoje());
   const ops=d.opcoes.map((op,i)=>`<div class="card p16" style="display:grid;gap:10px;background:var(--soft)"><div class="row"><b style="flex:1">Opção ${i+1}</b>${d.opcoes.length>1?`<button type="button" class="btn" data-orcrm="${i}">Tirar</button>`:''}</div>
     <div class="row"><label class="f" style="flex:1">Tipo<select name="t${i}" data-orctipo>${Object.entries(ORC_TIPOS).map(([k,l])=>`<option value="${k}" ${op.tipo===k?'selected':''}>${l}</option>`).join('')}</select></label>
-    ${op.tipo==='captacao_edicao'?inp('v'+i,'Vídeos entregues',op.videos||1,'number','style="width:150px"'):''}</div>
+    ${comEd(op)?inp('v'+i,'Vídeos entregues',op.videos||1,'number','style="width:150px"'):''}</div>
     ${inp('n'+i,'Nome da opção',op.titulo)}${inp('s'+i,'Valor do serviço (R$, sem transporte e alimentação)',op.servico,'dec')}
     <label class="f">O que inclui (um item por linha)<textarea name="i${i}" style="height:90px" placeholder="Captação de 1h30 no local&#10;Imagens aéreas com drone">${esc((op.itens||[]).join('\n'))}</textarea></label></div>`).join('');
   $('panel').innerHTML=`<div class="phead"><div><h2>${S.orcEdit?'Editar orçamento':'Novo orçamento'}</h2><div class="mut">Vídeo avulso</div></div><button class="sq" data-close aria-label="Fechar">✕</button></div>
@@ -1421,6 +1422,7 @@ function orcDraw(){
     <label class="f">Contratante<input name="contratante" list="orcCli" value="${esc(d.contratante)}" required maxlength="100"></label>
     ${inp('projeto','Título (ex.: Projeto Ricardo)',d.projeto)}${inp('subtitulo','Subtítulo (ex.: Orçamento de captação com drone, com duas opções)',d.subtitulo)}${inp('servico','Serviço (ex.: Captação com drone)',d.servico)}
     <div class="row">${inp('emissao','Emissão',d.emissao,'date')}${inp('validade','Validade (dias)',d.validade,'number','style="width:130px"')}${inp('dataGravacao','Data da gravação (vazio = a confirmar)',d.dataGravacao,'date')}${inp('horario','Horário',d.horario,'time')}</div>
+    ${inp('prazo','Prazo de entrega da edição (ex.: 7 dias úteis após receber o material)',d.prazo)}
     ${inp('local','Local (como aparece no PDF)',d.local)}
     <label class="f">Endereço da gravação (para a rota)<input name="endereco" value="${esc(d.endereco)}" maxlength="200" placeholder="Rua, número, bairro, cidade"></label>
     <h3 style="margin:6px 0 0">Equipe e transporte</h3>
@@ -1438,7 +1440,7 @@ function orcDraw(){
     <div class="card p16" id="orcPrev" style="display:grid;gap:4px"></div>
     <div class="row"><button class="btn red" data-orcsave="1">Salvar</button><button class="btn" data-orcsave="pdf">Salvar e baixar PDF</button><button type="button" class="btn" data-close>Cancelar</button></div><div class="aerr" id="dErr"></div></form>`;
   $('sheet').classList.add('open');
-  const f=$('orcF');f.oninput=()=>orcPrev();f.onchange=e=>{if(e.target.dataset.orctipo!==undefined){orcLer();const i=+e.target.name.slice(1);if(S.orcDraft.opcoes[i].tipo==='captacao_edicao'&&!S.orcDraft.opcoes[i].videos)S.orcDraft.opcoes[i].videos=1;orcDraw()}else orcPrev()};
+  const f=$('orcF');f.oninput=()=>orcPrev();f.onchange=e=>{if(e.target.dataset.orctipo!==undefined){orcLer();const i=+e.target.name.slice(1);if(comEd(S.orcDraft.opcoes[i])&&!S.orcDraft.opcoes[i].videos)S.orcDraft.opcoes[i].videos=1;orcDraw()}else orcPrev()};
   f.onsubmit=async e=>{e.preventDefault();const pdf=e.submitter?.dataset.orcsave==='pdf';const bt=e.submitter;if(bt)bt.disabled=true;
     try{const d=orcLer();const j=S.orcEdit?await api('avulsos/'+S.orcEdit,{method:'PUT',body:d}):await api('avulsos',{method:'POST',body:d});closeSheet();toast('Orçamento salvo');await orcCarregar();if(pdf)await orcPdf(j.orcamento.id,false)}catch(err){$('dErr').textContent=err.message}if(bt)bt.disabled=false};
   orcPrev()}
