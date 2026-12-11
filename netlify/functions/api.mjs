@@ -2350,8 +2350,11 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const watch = await getJ("ads-watch/" + cl.id, { first: {} });
         for (const cp of camps) {
           if (cp.status !== "active") continue;
-          if (semPag.has(cp.accountId)) cp.parada = "sem forma de pagamento";
-          else if (!cp.m.spend && Date.now() - (watch.first?.[cp.id] || Date.now()) > 864e5) cp.parada = "sem gastar, confira o saldo";
+          // "Parada" só com sinal real da Meta (conta sem pagamento ou indisponível). Gasto R$ 0 não prova falta de saldo:
+          // a Meta debita o pré-pago uma vez por dia e poucas impressões custam centavos.
+          if (semPag.has(cp.accountId)) cp.parada = "conta sem forma de pagamento";
+          else if (/review|pending|analise/i.test(String(cp.reviewStatus || ""))) cp.aviso = "Ativa · anúncio em análise na Meta";
+          else if (!cp.m.spend && Date.now() - (watch.first?.[cp.id] || Date.now()) > 864e5) cp.aviso = "Ativa · ainda sem gasto registrado";
         }
         const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r }));
         return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
