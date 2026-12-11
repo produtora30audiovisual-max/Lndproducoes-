@@ -1441,6 +1441,9 @@ document.addEventListener('submit',async e=>{
     render();
   }catch(err){toast(err.message,7000);if(btn)btn.disabled=false}
 });
+// Threads aceita até 500 caracteres: avisa embaixo da legenda que lá vai uma versão curta
+function thHint(t){if(!t||t.tagName!=='TEXTAREA'||!(['giLeg','capin'].includes(t.id)||['caption','cap'].includes(t.name)))return;let h=t.parentNode.querySelector('.thc');if(!h){h=document.createElement('div');h.className='mut thc';h.style.marginTop='4px';t.after(h)}const n=t.value.trim().length;h.textContent=n>500?`${n} caracteres. O Threads aceita até 500, então lá vai uma versão curta (sem as hashtags do fim e cortada no fim de uma frase). As outras redes recebem a legenda inteira.`:''}
+document.addEventListener('input',e=>thHint(e.target));document.addEventListener('focusin',e=>thHint(e.target));
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});

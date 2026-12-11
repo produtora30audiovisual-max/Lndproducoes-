@@ -25,6 +25,22 @@ const ZERNIO = "https://zernio.com/api/v1";
 const SESSION_HOURS = 12;
 const MAX_TRIES = 5, LOCK_MIN = 15;
 const PLATFORMS = ["instagram", "facebook", "tiktok", "youtube", "linkedin", "threads", "pinterest", "twitter"];
+// O Threads aceita no máximo 500 caracteres por post. Legenda maior vira uma versão curta só para o Threads:
+// primeiro tira as hashtags do fim; se ainda passar, corta no último fim de frase; senão, na última palavra com "…".
+// Conta em unidades de JS (emoji conta 2), o que fica abaixo do limite da Meta com folga.
+const THREADS_MAX = 500;
+function threadsText(t) {
+  t = String(t || "").trim();
+  if (t.length <= THREADS_MAX) return t;
+  const s = t.replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, "").trim();
+  if (s.length <= THREADS_MAX) return s;
+  const cut = s.slice(0, THREADS_MAX - 1);
+  let end = 0;
+  for (const m of cut.matchAll(/[.!?…](?=\s)|\n/g)) end = m.index + 1;
+  if (end >= 250) return cut.slice(0, end).trim();
+  const sp = cut.search(/\s\S*$/);
+  return (sp > 0 ? cut.slice(0, sp) : cut).replace(/[\uD800-\uDBFF]$/, "").replace(/[\s,;:–—-]+$/, "") + "…";
+}
 
 const store = () => getStore({ name: "lnd-sistema", consistency: "strong" });
 const getJ = async (k, d) => (await store().get(k, { type: "json" })) ?? d;
@@ -301,6 +317,7 @@ const PT = [
   [/(media|file).*(too large|size)/i, () => "Arquivo grande demais para alguma das redes. Envie um arquivo menor."],
   [/(unsupported|invalid).*(format|media|file|type)/i, () => "Formato de mídia não aceito por alguma das redes. Use JPG, PNG, MP4 ou MOV."],
   [/aspect ratio/i, () => "A proporção da mídia não é aceita por alguma das redes (ex.: Reels e TikTok pedem vertical 9:16)."],
+  [/at most 500 characters|no máximo 500 caracteres/i, () => "O Threads aceita no máximo 500 caracteres. Toque em Reenviar: o sistema manda uma versão curta só para o Threads."],
   [/duration|too long|too short/i, () => "A duração do vídeo não é aceita por alguma das redes."],
   [/caption|content.*(too long|length)|character/i, () => "A legenda passou do limite de caracteres de alguma das redes."],
   [/not found/i, () => "Item não encontrado na Zernio. Atualize a página e tente de novo."],
@@ -1148,16 +1165,18 @@ async function zPublish(cl, p, now) {
     accs = accs.filter(x => { const ok = x.platform !== "youtube"; if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita foto. Conecte Instagram, Facebook ou outra rede além do YouTube.");
   }
+  const thTxt = threadsText(p.caption), thCut = thTxt !== String(p.caption || "").trim();
+  const thAviso = thCut && accs.some(x => x.platform === "threads");
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
     mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
-    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id })),
+    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...(x.platform === "threads" && thCut ? { customContent: thTxt } : {}) })),
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
   };
   const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") + "-" + accs.map(x => x.platform.slice(0, 2)).join("") }, body: JSON.stringify(payload) });
   const zp = j.post || j;
-  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : []);
+  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
   applyZ(p, zp);
   return p;
@@ -2622,6 +2641,10 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (e === "retry" && m === "POST") {
         if (!p.zernioPostId) fail(400, "Publicação sem vínculo na Zernio.");
         const before = snap(p);
+        // Threads recusou por tamanho: troca a legenda do Threads pela versão curta antes de reenviar
+        const thTxt = threadsText(p.caption), plats = p.platforms || [];
+        if (thTxt !== String(p.caption || "").trim() && plats.some(x => x.platform === "threads" && /fail|error/.test(x.status || "")) && plats.every(x => x.accountId))
+          await z("/posts/" + p.zernioPostId, { method: "PUT", body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" ? { customContent: thTxt } : {}) })) }) });
         const j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST" });
         applyZ(p, j.post || j); p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
