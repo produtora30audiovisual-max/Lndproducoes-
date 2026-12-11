@@ -970,6 +970,35 @@ async function adsSpentThisMonth(cl) {
   return log.filter(x => x.action === "impulsionar" && new Date(x.at - 3 * 3600e3).toISOString().slice(0, 7) === mo).reduce((n, x) => n + (Number(x.amount) || 0), 0);
 }
 const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "clicks", "engagement", "conversions"]) a[k] = (a[k] || 0) + (Number(r?.[k]) || 0); return a; };
+// Números ao vivo da Meta. A lista da Zernio (/ads/campaigns e /ads/timeline) lê uma cópia sincronizada que atrasa
+// e pode ficar em 0 quando o anúncio entrega com R$ 0 gasto (saldo pré-pago zerado). O Gerenciador mostra o número direto da Meta,
+// então para contas da Meta pedimos o mesmo número na hora (GET /ads/insights, uma chamada à Meta) e usamos ele.
+const actId = id => { const t = String(id || "").trim(); return /^act_\d+$/.test(t) ? t : /^\d+$/.test(t) ? "act_" + t : ""; };
+const liveRow = r => ({ spend: +r.spend || 0, impressions: +r.impressions || 0, reach: +r.reach || 0, clicks: +r.clicks || 0 });
+async function metaLive(con, adAccId, from, to) {
+  const obj = actId(adAccId); if (!obj) return null;
+  const q = (level, fields, inc) => z(`/ads/insights?accountId=${encodeURIComponent(con.id)}&objectId=${encodeURIComponent(obj)}&level=${level}&fields=${fields}&fromDate=${from}&toDate=${to}&timeIncrement=${inc}&limit=500`);
+  const [cj, dj] = await Promise.all([q("campaign", "campaign_id,spend,impressions,reach,clicks", "all_days"), q("account", "spend,impressions,reach,clicks", "1")]);
+  const camps = {}; for (const r of cj.data || []) if (r.campaign_id) camps[String(r.campaign_id)] = liveRow(r);
+  const days = (dj.data || []).map(r => ({ date: r.date_start, ...liveRow(r) })).filter(r => r.date);
+  return { camps, days };
+}
+// Troca os números das campanhas da Meta pelos ao vivo (resultados/conversões continuam os da Zernio). Devolve as linhas diárias por conexão.
+async function overlayMetaLive(cons, adAccsByCon, camps, from, to) {
+  const daysByCon = {};
+  await Promise.all(cons.filter(a => a.kind === "meta").map(async a => {
+    const rows = [];
+    for (const acc of adAccsByCon[a.id] || []) {
+      try {
+        const live = await metaLive(a, acc, from, to); if (!live) continue;
+        for (const cp of camps) { const m = live.camps[String(cp.id)]; if (m && cp.accountId === a.id) { Object.assign(cp.m, m); cp.m.ctr = m.impressions ? Math.round(m.clicks / m.impressions * 10000) / 100 : 0; cp.m.cpc = m.clicks ? Math.round(m.spend / m.clicks * 100) / 100 : 0; cp.live = true; } }
+        rows.push(...live.days);
+      } catch (err) { console.error("metaLive", a.id, err.message); }
+    }
+    if (rows.length) daysByCon[a.id] = rows;
+  }));
+  return daysByCon;
+}
 
 // ---------- impulsionamento: montagem do pedido para a Zernio ----------
 // Objetivos do painel. "messages" = anúncio que abre conversa no Direct (Meta paga por conversa iniciada).
@@ -1092,7 +1121,12 @@ function abCompare(tests, camps) {
 async function adsMonthSummary(cl) {
   const to = spNow().date, from = addDays(to, -29);
   const j = await z(`/ads/campaigns?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&source=all&limit=100&status=not_deleted`);
-  const camps = (j.campaigns || []).map(x => ({ name: x.campaignName || "Campanha", m: x.metrics || {} })).filter(x => (+x.m.spend || 0) > 0);
+  const all = (j.campaigns || []).map(x => ({ id: x.platformCampaignId, accountId: x.accountId, name: x.campaignName || "Campanha", m: { ...(x.metrics || {}) } }));
+  const cons = await adsConnections(cl).catch(() => []), adAccs = {};
+  await Promise.all(cons.filter(a => a.kind === "meta").map(async a => { try { const aj = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); adAccs[a.id] = (aj.accounts || []).map(x => x.id); } catch { /* fica com a cópia da Zernio */ } }));
+  await overlayMetaLive(cons, adAccs, all, from, to);
+  // campanha que entregou com R$ 0 (saldo zerado) também conta: tem impressões
+  const camps = all.filter(x => (+x.m.spend || 0) > 0 || (+x.m.impressions || 0) > 0);
   if (!camps.length) return null;
   const t = { spend: 0, impressions: 0, reach: 0, clicks: 0, conversions: 0 };
   for (const c of camps) for (const k of Object.keys(t)) t[k] += Number(c.m[k]) || 0;
@@ -2339,14 +2373,24 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           m: { spend: +x.metrics?.spend || 0, impressions: +x.metrics?.impressions || 0, reach: +x.metrics?.reach || 0, clicks: +x.metrics?.clicks || 0, ctr: +x.metrics?.ctr || 0, cpc: +x.metrics?.cpc || 0, conversions: +x.metrics?.conversions || 0 },
         }));
         const cons = await adsConnections(cl).catch(() => []);
-        const days2 = {}, total = {};
+        // "Ativa" com R$ 0 engana: conta sem pagamento ou campanha ativa há mais de 1 dia sem gastar (costuma ser saldo pré-pago zerado)
+        const semPag = new Set(), adAccs = {};
+        await Promise.all(cons.map(async a => { try { const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); adAccs[a.id] = (j.accounts || []).map(x => x.id); if ((j.accounts || []).some(x => x.billingStatus === "missing" || x.selectable === false || x.unusableReason)) semPag.add(a.id); } catch { /* sem leitura agora */ } }));
+        const liveDays = await overlayMetaLive(cons, adAccs, camps, from, to);
+        const days2 = {}, total = {}, add = (r, conv) => { const row = conv ? r : { ...r, conversions: 0, engagement: 0 }; days2[r.date] = sumRow(days2[r.date] || {}, row); sumRow(total, row); };
         await Promise.all(cons.map(async a => {
-          try { const t = await z(`/ads/timeline?accountId=${encodeURIComponent(a.id)}&fromDate=${from}&toDate=${to}`); for (const r of t.rows || []) { days2[r.date] = sumRow(days2[r.date] || {}, r); sumRow(total, r); } } catch { /* sem dados dessa conta */ }
+          try {
+            const t = await z(`/ads/timeline?accountId=${encodeURIComponent(a.id)}&fromDate=${from}&toDate=${to}`);
+            if (!liveDays[a.id]) { for (const r of t.rows || []) add(r, true); return; }
+            // Meta: impressões, alcance, cliques e gasto vêm ao vivo; resultados e engajamento continuam da Zernio
+            for (const r of liveDays[a.id]) add(r, false);
+            for (const r of t.rows || []) add({ date: r.date, conversions: r.conversions, engagement: r.engagement }, true);
+          } catch { if (liveDays[a.id]) for (const r of liveDays[a.id]) add(r, false); }
         }));
         if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
-        // "Ativa" com R$ 0 engana: conta sem pagamento ou campanha ativa há mais de 1 dia sem gastar (costuma ser saldo pré-pago zerado)
-        const semPag = new Set();
-        await Promise.all(cons.map(async a => { try { const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); if ((j.accounts || []).some(x => x.billingStatus === "missing" || x.selectable === false || x.unusableReason)) semPag.add(a.id); } catch { /* sem leitura agora */ } }));
+        // o total nunca fica abaixo da soma das campanhas mostradas na tela
+        const somaCamps = camps.reduce((acc, cp) => sumRow(acc, cp.m), {});
+        for (const k of ["spend", "impressions", "reach", "clicks", "conversions"]) if ((somaCamps[k] || 0) > (total[k] || 0)) total[k] = somaCamps[k];
         const watch = await getJ("ads-watch/" + cl.id, { first: {} });
         for (const cp of camps) {
           if (cp.status !== "active") continue;
