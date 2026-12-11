@@ -2373,7 +2373,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           m: { spend: +x.metrics?.spend || 0, impressions: +x.metrics?.impressions || 0, reach: +x.metrics?.reach || 0, clicks: +x.metrics?.clicks || 0, ctr: +x.metrics?.ctr || 0, cpc: +x.metrics?.cpc || 0, conversions: +x.metrics?.conversions || 0 },
         }));
         const cons = await adsConnections(cl).catch(() => []);
-        // "Ativa" com R$ 0 engana: conta sem pagamento ou campanha ativa há mais de 1 dia sem gastar (costuma ser saldo pré-pago zerado)
+        // Conta sem pagamento ou indisponível vira "Parada"; contas da Meta usam os números ao vivo
         const semPag = new Set(), adAccs = {};
         await Promise.all(cons.map(async a => { try { const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); adAccs[a.id] = (j.accounts || []).map(x => x.id); if ((j.accounts || []).some(x => x.billingStatus === "missing" || x.selectable === false || x.unusableReason)) semPag.add(a.id); } catch { /* sem leitura agora */ } }));
         const liveDays = await overlayMetaLive(cons, adAccs, camps, from, to);
