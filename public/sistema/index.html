@@ -1380,7 +1380,7 @@ function vAvulsos(){
   const c=O.config,avisos=[];
   if(!c.bigMac)avisos.push('Preencha em <b>Valores</b> o preço do McOferta Big Mac. Sem ele a alimentação fica em R$ 0.');
   if(!c.origem)avisos.push('Preencha em <b>Valores</b> o endereço de onde a equipe sai, para calcular a rota.');
-  if(!O.mapas)avisos.push('A rota ainda não é calculada sozinha: digite os km e os minutos da ida e da volta. Para ligar o cálculo pelo Google Maps, o admin põe a chave GOOGLE_MAPS_API_KEY no Netlify.');
+  if(!O.mapas)avisos.push('A rota ainda não é calculada sozinha: digite os km e os minutos da ida e da volta. Para ligar o cálculo automático, o admin põe a chave grátis do OpenRouteService (ORS_API_KEY) no Netlify.');
   if(!c.pix)avisos.push(O.admin?'A linha do Pix não sai no PDF até você preencher a chave em <b>Valores</b>.':'A linha do Pix só sai no PDF depois que o admin preencher a chave em Valores.');
   const row=o=>`<div class="p16" style="border-top:1px solid var(--line)"><div class="row"><b style="flex:1">${esc(o.projeto)}${o.contratante?' · '+esc(o.contratante):''}</b>
     <select data-orcst="${esc(o.id)}" aria-label="Situação do orçamento" style="height:36px;border:1px solid var(--line);border-radius:8px;background:var(--card)">${Object.entries(ORC_ST).map(([k,l])=>`<option value="${k}" ${o.status===k?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -1427,7 +1427,7 @@ function orcDraw(){
     <div class="row">${inp('pessoas','Pessoas na equipe',d.pessoas,'number','style="width:140px"')}${inp('diarias','Diárias',d.diarias,'number','style="width:110px"')}${inp('refeicoes','Refeições por pessoa/diária',d.refeicoes,'number','style="width:200px"')}${inp('carros','Carros por trecho',d.carros,'number','style="width:150px"')}</div>
     <div class="row">${inp('idaKm','Ida (km)',d.ida.km,'dec','style="width:110px"')}${inp('idaMin','Ida (min)',d.ida.min,'number','style="width:110px"')}${inp('voltaKm','Volta (km)',d.volta.km,'dec','style="width:110px"')}${inp('voltaMin','Volta (min)',d.volta.min,'number','style="width:110px"')}
      ${O.mapas?'<button type="button" class="btn" data-orcrota>Calcular rota</button>':''}</div>
-    <div class="mut">${O.mapas?`Sai de: ${esc(O.config.origem||'preencha em Valores')}. A rota vem do Google Maps, sem trânsito.`:'Digite km e minutos (pode olhar no Google Maps ou no app do Uber).'}</div>
+    <div class="mut">${O.mapas?`Sai de: ${esc(O.config.origem||'preencha em Valores')}. A rota de carro é calculada sem trânsito. Confira os km e minutos e ajuste se precisar.`:'Digite km e minutos (pode olhar no Google Maps ou no app do Uber).'}</div>
     <label class="chk" style="padding:0"><input type="checkbox" name="incluirLogistica" ${d.incluirLogistica?'checked':''}> Somar transporte e alimentação no valor de cada opção (o cliente nunca vê esses valores no PDF)</label>
     ${mudou?`<label class="chk" style="padding:0"><input type="checkbox" name="atualizarValores" ${d.atualizarValores?'checked':''}> Usar os valores de hoje (Big Mac e tarifa mudaram desde que este orçamento foi feito)</label>`:''}
     <h3 style="margin:6px 0 0">Opções para o cliente</h3>
@@ -1477,7 +1477,7 @@ document.addEventListener('click',async e=>{
     else if(ds.orcadd!==undefined){orcLer();if(S.orcDraft.opcoes.length<4)S.orcDraft.opcoes.push({tipo:'captacao_edicao',titulo:'',servico:'',videos:1,itens:[]});orcDraw()}
     else if(ds.orcrm!==undefined){orcLer();S.orcDraft.opcoes.splice(+ds.orcrm,1);orcDraw()}
     else if(ds.orcrota!==undefined){const d=orcLer();if(!d.endereco){$('dErr').textContent='Preencha o endereço da gravação.';return}b.disabled=true;b.textContent='Calculando…';
-      try{const j=await api('avulsos/rota',{method:'POST',body:{destino:d.endereco}});d.ida={km:j.ida.km,min:j.ida.min};d.volta={km:j.volta.km,min:j.volta.min};d.rota='google';orcDraw()}catch(err){$('dErr').textContent=err.message;b.disabled=false;b.textContent='Calcular rota'}}
+      try{const j=await api('avulsos/rota',{method:'POST',body:{destino:d.endereco}});d.ida={km:j.ida.km,min:j.ida.min};d.volta={km:j.volta.km,min:j.volta.min};d.rota='auto';orcDraw();if(j.achado?.destino)toast('Rota até: '+j.achado.destino+'. Confira se é o lugar certo.',8000)}catch(err){$('dErr').textContent=err.message;b.disabled=false;b.textContent='Calcular rota'}}
   }catch(err){toast(err.message)}
 });
 document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset?.orcst)return;try{await api('avulsos/'+t.dataset.orcst,{method:'PUT',body:{somenteStatus:true,status:t.value}});const o=S.orc.orcamentos.find(x=>x.id===t.dataset.orcst);if(o)o.status=t.value;toast('Situação atualizada')}catch(err){toast(err.message);render()}});

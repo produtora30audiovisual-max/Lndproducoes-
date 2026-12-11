@@ -86,7 +86,7 @@ export function cleanOrcamento(b, old = {}, cfg) {
     carros: clamp(Math.round(num(b.carros)) || Math.ceil(pessoas / (c.pessoasPorCarro || 4)), 0, 20),
     refeicoes: clamp(Math.round(num(b.refeicoes ?? c.refeicoes)), 0, 5),
     ida: trecho(b.ida), volta: trecho(b.volta),
-    rota: ["google", "manual"].includes(b.rota) ? b.rota : "manual",
+    rota: ["auto", "google", "manual"].includes(b.rota) ? b.rota : "manual",
     incluirLogistica: b.incluirLogistica !== false,
     sinalPct: clamp(Math.round(num(b.sinalPct ?? c.sinalPct)), 0, 100),
     opcoes: (Array.isArray(b.opcoes) ? b.opcoes : []).slice(0, 4).map(cleanOpcao),
@@ -283,7 +283,7 @@ export function pdfOrcamento(o, v, calc) {
 
 export const nomeArquivo = o => "Orcamento_" + String(o.projeto || "LND").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60) + ".pdf";
 
-/* ---------- rota (Google Maps Routes API) ---------- */
+/* ---------- rota (Google Maps Routes API, opcional) ---------- */
 export async function rotaGoogle(key, origem, destino) {
   const call = async (a, b) => {
     const r = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
@@ -300,4 +300,37 @@ export async function rotaGoogle(key, origem, destino) {
   };
   const [ida, volta] = await Promise.all([call(origem, destino), call(destino, origem)]);
   return { ida, volta };
+}
+
+/* ---------- rota (OpenRouteService: grátis, chave em openrouteservice.org) ----------
+   Acha o endereço de saída e o da gravação (geocode, só no Brasil, com preferência pelo Rio) e calcula km e minutos de carro. */
+const ORS = "https://api.openrouteservice.org";
+export class RotaErro extends Error { constructor(tipo, msg) { super(msg); this.tipo = tipo; } }
+async function orsJson(url, opts, quem) {
+  let r;
+  try { r = await fetch(url, { ...opts, signal: AbortSignal.timeout(12000) }); } catch { throw new RotaErro("servico", "O OpenRouteService não respondeu agora."); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) throw new RotaErro("chave", "A chave do OpenRouteService (ORS_API_KEY) foi recusada.");
+  if (r.status === 429) throw new RotaErro("limite", "O limite diário grátis do OpenRouteService acabou. Tente amanhã ou digite os km e minutos.");
+  if (r.status === 404 && quem === "rota") throw new RotaErro("rota", "Não achei um caminho de carro entre os dois endereços.");
+  if (!r.ok) { const m = j?.error?.message || j?.error || ""; if (quem === "rota" && /route|point|routable/i.test(String(m))) throw new RotaErro("rota", "Não achei um caminho de carro entre os dois endereços."); throw new RotaErro("servico", "O OpenRouteService deu erro " + r.status + "."); }
+  return j;
+}
+export async function geocodeOrs(key, texto, quem) {
+  const q = new URLSearchParams({ api_key: key, text: texto, "boundary.country": "BR", "focus.point.lat": "-22.91", "focus.point.lon": "-43.21", size: "1" });
+  const j = await orsJson(`${ORS}/geocode/search?${q}`, { headers: { accept: "application/json" } }, "geo");
+  const f = j.features?.[0];
+  if (!f?.geometry?.coordinates) throw new RotaErro("endereco", `Não achei o endereço ${quem}. Escreva com rua, número, bairro e cidade.`);
+  return { coord: f.geometry.coordinates.slice(0, 2), nome: String(f.properties?.label || "").slice(0, 200) };
+}
+async function trechoOrs(key, a, b) {
+  const j = await orsJson(`${ORS}/v2/directions/driving-car`, { method: "POST", headers: { Authorization: key, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ coordinates: [a, b] }) }, "rota");
+  const s = j.routes?.[0]?.summary;
+  if (!s) throw new RotaErro("rota", "Não achei um caminho de carro entre os dois endereços.");
+  return { km: Math.round((s.distance || 0) / 100) / 10, min: Math.round((s.duration || 0) / 60) };
+}
+export async function rotaOrs(key, origem, destino) {
+  const [o, d] = await Promise.all([geocodeOrs(key, origem, "de saída (em Valores)"), geocodeOrs(key, destino, "da gravação")]);
+  const [ida, volta] = await Promise.all([trechoOrs(key, o.coord, d.coord), trechoOrs(key, d.coord, o.coord)]);
+  return { ida, volta, achado: { origem: o.nome, destino: d.nome }, fonte: "openrouteservice" };
 }
