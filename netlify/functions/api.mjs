@@ -322,17 +322,53 @@ function applyZ(p, zp) {
 }
 
 // ---------- clientes e posts ----------
-const CLIENT_FIELDS = ["testeAte", "razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba", "aprovacao", "cota"];
+const CLIENT_FIELDS = ["testeAte", "razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba", "aprovacao", "cota", "autoatendimento", "glossario"];
 const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
 const STATUS_CLI = ["ativo", "teste", "pausado", "encerrado"];
-const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar", "estilo"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
+const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar", "estilo", "glossario"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
 const DEFAULT_TYPES = () => [
   { id: "com", name: "Comercial", slots: ["09:00", "12:00", "18:00"] },
   { id: "cmp", name: "Complementar", slots: ["15:00"] },
 ];
+// Autoatendimento: no plano de automação (ex.: "Só automação", "LND Automação Essencial") o próprio cliente sobe os vídeos e mexe nos horários.
+// Nos planos de produção quem opera é a equipe LND; o cliente acompanha, aprova e pede ajuste.
+const selfService = cl => { const i = cl?.info || {}; if (i.autoatendimento === "sim") return true; if (i.autoatendimento === "nao") return false; const pl = String(i.plano || ""); return /automa/i.test(pl) && !/gerenciad/i.test(pl); };
+const canOperate = (u, cl) => u.role !== "cliente" || selfService(cl);
+const needOperate = (u, cl, what) => { if (!canOperate(u, cl)) fail(403, `Só a equipe LND pode ${what}. Fale com a LND pelo WhatsApp.`); };
+// Grafia certa de nomes (ex.: Dr. Thacísio Rios). Entra em todo prompt de IA e corrige a legenda antes de salvar.
+const GLOSS_BASE = ["Dr. Thacísio Rios", "Thacísio Rios Advogados Associados"];
+let glossAll = [];
+const glossSplit = t => String(t || "").split(/[\n;,]+/).map(x => x.trim()).filter(x => x.length >= 3).slice(0, 40);
+const glossOf = cl => [...new Set([...GLOSS_BASE, ...glossAll, ...glossSplit(cl?.info?.glossario)])].slice(0, 60);
+function namesRule(cl) { return `NOMES COM GRAFIA OBRIGATÓRIA (escreva exatamente assim, nunca troque letras): ${glossOf(cl).join("; ")}.
+
+`; }
+const normW = w => String(w || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+function lev(a, b) { const d = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } } return d[b.length]; }
+// Corrige nome parecido só quando vem junto de outra palavra do mesmo nome (ex.: "Dr. Tarcísio" → "Dr. Thacísio"; um "Tarcísio" solto fica como está)
+function fixNames(text, terms) {
+  const tk = String(text || "").split(/([A-Za-zÀ-ÿ]+)/);
+  for (const term of terms) {
+    const ws = term.split(/\s+/).filter(Boolean); if (ws.length < 2) continue;
+    ws.forEach((w, i) => {
+      const nw = normW(w); if (nw.length < 5) return;
+      const ctx = new Set(ws.filter((_, j) => j !== i).map(normW).filter(Boolean)); if (ctx.has("dr")) ctx.add("doutor");
+      for (let k = 1; k < tk.length; k += 2) {
+        const cw = normW(tk[k]), target = w.replace(/[^A-Za-zÀ-ÿ]/g, "");
+        if (tk[k] === target || cw[0] !== nw[0] || !/^[A-ZÀ-Ý]/.test(tk[k]) || Math.abs(cw.length - nw.length) > 2 || lev(cw, nw) > 2) continue;
+        if (ctx.has(normW(tk[k - 2])) || ctx.has(normW(tk[k + 2]))) tk[k] = target;
+      }
+    });
+  }
+  return tk.join("");
+}
+// Legenda que é só o nome do arquivo (ex.: "3334A9DA 997C…", "IMG_2041.mp4") não vai ao ar
+const looksLikeFile = t => { const x = String(t || "").trim(); return (x.length < 30 && !/[a-zà-ÿ]{3,}\s+[a-zà-ÿ]{2,}/i.test(x)) || /^(img|vid|dsc|pxl|mvi|gopr|whatsapp (image|video))[\s_-]*\d/i.test(x) || /^[0-9a-f]{6,}[\s_-]+[0-9a-f]{3,}/i.test(x) || /\.(mp4|mov|jpe?g|png|webp|heic)$/i.test(x); };
 async function getClient(u, cid) {
   if (!canClient(u, cid)) fail(403, "Você não tem acesso a este cliente.");
-  const c = (await getJ("clients", [])).find(x => x.id === cid);
+  const all0 = await getJ("clients", []);
+  glossAll = [...new Set(all0.flatMap(x => glossSplit(x.info?.glossario)))];
+  const c = all0.find(x => x.id === cid);
   if (!c) fail(404, "Cliente não encontrado.");
   return c;
 }
@@ -415,7 +451,8 @@ function isLegal(cl) {
   const i = cl.info || {};
   return !!i.oab || /advoca|advogad|jur[ií]dic|\bdireito\b|\boab\b|revis[aã]o de contrato/i.test([cl.name, i.segmento, i.nicho, i.obs].filter(Boolean).join(" "));
 }
-function oabRules(cl) {
+function oabRules(cl) { return namesRule(cl) + oabRules0(cl); }
+function oabRules0(cl) {
   if (!isLegal(cl)) return "";
   return `REGRA OBRIGATÓRIA (prevalece sobre qualquer outra instrução abaixo): este cliente é da advocacia. Todo texto deve seguir o Provimento 205/2021 do Conselho Federal da OAB e o Código de Ética e Disciplina da OAB:
 - Caráter informativo e educativo, com discrição e sobriedade. Nada de tom de venda, "hype", sensacionalismo ou ostentação.
@@ -483,7 +520,10 @@ FORMATO DA RESPOSTA
 const MKEYS = ["impressions", "reach", "views", "likes", "comments", "shares", "saves", "clicks", "follows"];
 const zeroM = () => Object.fromEntries(MKEYS.map(k => [k, 0]));
 const addM = (a, b) => { for (const k of MKEYS) a[k] += Number(b?.[k]) || 0; return a; };
-const erOf = m => { const base = m.impressions || m.reach || m.views; return base ? Math.round(((m.likes + m.comments + m.shares + m.saves) / base) * 10000) / 100 : 0; };
+// Engajamento sobre a maior base (visualizações, impressões ou alcance), com teto de 100%: story com 1 visualização não vira "200%"
+const erOf = m => { const base = Math.max(m.impressions || 0, m.reach || 0, m.views || 0); return base ? Math.min(100, Math.round(((m.likes + m.comments + m.shares + m.saves) / base) * 10000) / 100) : 0; };
+const isStory = x => [x?.type, x?.postType, x?.contentType, x?.mediaType, x?.format, ...(Array.isArray(x?.platforms) ? x.platforms.flatMap(p => [p?.type, p?.postType, p?.contentType, p?.platformSpecificData?.contentType]) : [])].some(v => /stor/i.test(String(v || "")));
+const ER_MIN_BASE = 50; // abaixo disso a porcentagem engana e o post não entra em "mais engajamento"
 async function results(cl, days) {
   if (!cl.zernioProfileId) fail(400, "Este cliente ainda não está ligado à Zernio.");
   const to = spNow().date, from = addDays(to, -days + 1);
@@ -517,16 +557,18 @@ async function results(cl, days) {
       url: plats.find(p => p.platformPostUrl)?.platformPostUrl || x.platformPostUrl || null,
       thumb: x.mediaItems?.[0]?.thumbnail || x.thumbnailUrl || null,
       video: (x.mediaItems || []).find(mi => mi && /^https:/i.test(mi.url || "") && (mi.type === "video" || /\.(mp4|mov)(\?|$)/i.test(mi.url)))?.url || null,
-      zid: x._id || x.id || null,
+      zid: x._id || x.id || null, story: isStory(x),
       m, er: erOf(m),
     };
   });
   const nets = Object.entries(byNet).map(([platform, m]) => ({ platform, m, er: erOf(m) })).sort((a, b) => (b.m.views + b.m.impressions) - (a.m.views + a.m.impressions));
   const reach = p => p.m.views || p.m.impressions || p.m.reach;
+  const mine = new Set((await getJ("posts/" + cl.id, [])).map(p => p.zernioPostId).filter(Boolean));
   return {
     from, to, days, count: posts.length, total, er: erOf(total), nets,
+    sistema: posts.filter(p => p.zid && mine.has(p.zid)).length, stories: posts.filter(p => p.story).length,
     top: [...posts].sort((a, b) => reach(b) - reach(a)).slice(0, 5),
-    topEr: [...posts].filter(p => reach(p) > 0).sort((a, b) => b.er - a.er).slice(0, 5),
+    topEr: [...posts].filter(p => !p.story && Math.max(p.m.views, p.m.impressions, p.m.reach) >= ER_MIN_BASE).sort((a, b) => b.er - a.er).slice(0, 5),
     low: [...posts].filter(p => reach(p) > 0).sort((a, b) => reach(a) - reach(b)).slice(0, 3),
     posts: posts.slice(0, 60),
   };
@@ -580,7 +622,7 @@ Tom profissional, confiante e direto, sem exagero. Use só os números acima; n�
 }
 async function feedbackText(cl, r, plano, ads) {
   if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
-  return claude([{ type: "text", text: feedbackPrompt(cl, r, plano, ads) }], plano ? 1900 : 1500, AI_MODELS()[0], 9000).catch(async err => { await logAiError(err.message); throw err; });
+  return claude([{ type: "text", text: feedbackPrompt(cl, r, plano, ads) }], plano ? 2600 : 2000, AI_MODELS()[0], 9000).then(endClean).catch(async err => { await logAiError(err.message); throw err; });
 }
 // ---------- imagens com a OpenAI (ChatGPT) ----------
 // O ChatGPT só gera imagens. Textos continuam com o Claude e anúncios com a Meta.
@@ -710,12 +752,19 @@ async function aiQueue(req, cl, kind, prompt, maxTokens, extra = {}) {
   }
   return { status: "aguardando", jobId };
 }
+// Texto que a IA cortou no limite (termina no meio da frase): volta até o fim da última frase completa
+function endClean(t) {
+  t = String(t || "").trim();
+  if (!t || /[.!?…)"”*]$|[\u{1F300}-\u{1FAFF}\u2600-\u27BF]$|#\S+$/u.test(t)) return t;
+  const cut = Math.max(t.lastIndexOf(". "), t.lastIndexOf("! "), t.lastIndexOf("? "), t.lastIndexOf(".\n"), t.lastIndexOf("!\n"), t.lastIndexOf("?\n"));
+  return cut > t.length * 0.5 ? t.slice(0, cut + 1).trim() : t;
+}
 async function iaResult(cl, job, jobId) {
   if (job.status === "pendente" || job.status === "rodando") return Date.now() - job.at > 4 * 60e3 ? { status: "erro", error: "A IA não respondeu. Tente de novo." } : { status: "aguardando", jobId };
   if (job.status === "erro") { await logAiError((job.kind || "IA") + ": " + job.error); return { status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }; }
   const text = String(job.text || "").trim();
   if (job.kind === "feedback") {
-    const fb = { text, to: job.to, from: job.from, at: job.doneAt || Date.now(), by: job.by };
+    const fb = { text: endClean(text), to: job.to, from: job.from, at: job.doneAt || Date.now(), by: job.by };
     if (!job.saved) { await setJ(`feedback/${cl.id}/${job.days}`, fb); job.saved = true; await setJ("iajob/" + jobId, job); }
     return { status: "ok", feedback: fb };
   }
@@ -1976,6 +2025,7 @@ async function route(req, parts) {
 
     if (!c) {
       if (m === "PUT") {
+        if (Array.isArray(body.types) || Array.isArray(body.paused)) needOperate(me, cl, "mudar horários e pausar redes");
         const types = Array.isArray(body.types) ? body.types.slice(0, 12).map(t => ({ id: String(t.id || "t" + uid(5)).slice(0, 20), name: String(t.name || "Tipo").slice(0, 24), slots: (t.slots || []).filter(s => /^\d\d:\d\d$/.test(s)).slice(0, 24) })) : null;
         const out = await mutItem("clients", cl.id, x => {
           if (types) x.types = types;
@@ -1999,6 +2049,7 @@ async function route(req, parts) {
     }
 
     if (c === "presign" && m === "POST") {
+      needOperate(me, cl, "enviar conteúdo");
       const ct = String(body.contentType || "");
       if (!/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime))$/.test(ct)) fail(400, "Formato não aceito. Use JPG, PNG, WebP, MP4 ou MOV.");
       const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: String(body.filename || "midia").slice(0, 120), contentType: ct }) });
@@ -2007,6 +2058,7 @@ async function route(req, parts) {
     }
 
     if (c === "carousel" && m === "POST") {
+      if (me.role === "cliente") fail(403, "Só a equipe LND pode criar carrossel com IA.");
       const i = cl.info || {};
       const tema = String(body.tema || "").trim().slice(0, 400);
       if (tema.length < 4) fail(400, "Escreva o tema do carrossel.");
@@ -2197,10 +2249,11 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       return json({ results: r, feedback: fb && fb.to === r.to ? fb : null, padroes: pad });
     }
     if (c === "results" && d === "feedback" && m === "POST") {
+      if (me.role === "cliente") fail(403, "Só a equipe LND gera o feedback. O relatório do mês aparece em Meu plano.");
       const days = [7, 30, 90].includes(+body.days) ? +body.days : 30;
       const r = await resultsCached(cl, days);
       if (!r.count) fail(400, "Ainda não há publicações com resultados nesse período.");
-      return json(await aiQueue(req, cl, "feedback", feedbackPrompt(cl, r), 1600, { days, to: r.to, from: r.from, by: me.name }));
+      return json(await aiQueue(req, cl, "feedback", feedbackPrompt(cl, r), 2400, { days, to: r.to, from: r.from, by: me.name }));
     }
     if (c === "ia" && d && m === "GET") {
       const job = await getJ("iajob/" + d, null);
@@ -2211,8 +2264,16 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
     if (c === "board") {
       const k = "board/" + cl.id, cards = await getJ(k, []);
       if (!d && m === "GET") { // cada card mostra o post ligado a ele (data, hora, situação)
-        const byId = new Map((cards.some(x => x.postId) ? await getJ("posts/" + cl.id, []) : []).map(p => [p.id, p]));
-        return json({ cards: cards.map(cd => { const p = cd.postId && byId.get(cd.postId); return p ? { ...cd, post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } } : cd; }), stages: STAGES });
+        const allP = (cards.some(x => x.postId) || me.role === "cliente") ? await getJ("posts/" + cl.id, []) : [];
+        const byId = new Map(allP.map(p => [p.id, p]));
+        const out = cards.map(cd => { const p = cd.postId && byId.get(cd.postId); return p ? { ...cd, post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } } : cd; });
+        if (me.role === "cliente") { // o cliente vê os vídeos do mês na esteira, mesmo os que não nasceram de uma pauta
+          const mo = spNow().date.slice(0, 7), linked = new Set(cards.map(x => x.postId).filter(Boolean));
+          const stg = { aprovacao: "aprovacao", ajuste: "aprovacao", agendada: "agendado", publicada: "publicado", ressalva: "publicado" };
+          for (const p of allP) if (p.date.startsWith(mo) && stg[p.status] && !linked.has(p.id))
+            out.push({ id: "post-" + p.id, auto: true, stage: stg[p.status], title: String(p.cardTitle || p.caption || "Vídeo").split("\n")[0].slice(0, 80), post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } });
+        }
+        return json({ cards: out, stages: STAGES });
       }
       if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
       if (d === "ideas" && m === "POST") { const n = Math.min(8, Math.max(3, parseInt(body.n, 10) || 5)); return json(await aiQueue(req, cl, "pautas", ideasPrompt(cl, n), 1400, { n })); }
@@ -2236,7 +2297,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const pubs = posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
         .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
       const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb }));
-      return json({ quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: rel.text, at: rel.at, mes: rel.mes || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
+      return json({ quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
     }
 
     if (c === "ads") {
@@ -2283,6 +2344,15 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           try { const t = await z(`/ads/timeline?accountId=${encodeURIComponent(a.id)}&fromDate=${from}&toDate=${to}`); for (const r of t.rows || []) { days2[r.date] = sumRow(days2[r.date] || {}, r); sumRow(total, r); } } catch { /* sem dados dessa conta */ }
         }));
         if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
+        // "Ativa" com R$ 0 engana: conta sem pagamento ou campanha ativa há mais de 1 dia sem gastar (costuma ser saldo pré-pago zerado)
+        const semPag = new Set();
+        await Promise.all(cons.map(async a => { try { const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); if ((j.accounts || []).some(x => x.billingStatus === "missing" || x.selectable === false || x.unusableReason)) semPag.add(a.id); } catch { /* sem leitura agora */ } }));
+        const watch = await getJ("ads-watch/" + cl.id, { first: {} });
+        for (const cp of camps) {
+          if (cp.status !== "active") continue;
+          if (semPag.has(cp.accountId)) cp.parada = "sem forma de pagamento";
+          else if (!cp.m.spend && Date.now() - (watch.first?.[cp.id] || Date.now()) > 864e5) cp.parada = "sem gastar, confira o saldo";
+        }
         const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r }));
         return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
       }
@@ -2382,6 +2452,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
     }
 
     if (c === "caption" && m === "POST") {
+      needOperate(me, cl, "gerar legendas");
       const type = cl.types.find(t => t.id === body.type) || cl.types[0] || { name: "Post" };
       const recent = (await getJ("posts/" + cl.id, [])).slice(-8).map(p => (p.caption || "").split("\n")[0]).filter(Boolean);
       if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
@@ -2395,7 +2466,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       while (Date.now() - tw < 7000) {
         await new Promise(ok => setTimeout(ok, 800));
         const jj = await getJ("iajob/" + jobId, null);
-        if (jj?.status === "ok" && jj.text) return json({ caption: capOut(jj.text), jobId });
+        if (jj?.status === "ok" && jj.text) return json({ caption: fixNames(capOut(jj.text), glossOf(cl)), jobId });
         if (jj?.status === "erro") break;
       }
       return json({ queued: true, jobId, caption: "" });
@@ -2405,7 +2476,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
       if (job.status === "pendente" || job.status === "rodando") return json({ status: Date.now() - job.at > 4 * 60e3 ? "erro" : "aguardando", error: "A IA não respondeu. Tente de novo." });
       if (job.status === "erro") { await logAiError("Legenda: " + job.error); return json({ status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }); }
-      return json({ status: "ok", caption: capOut(job.text) });
+      return json({ status: "ok", caption: fixNames(capOut(job.text), glossOf(cl)) });
     }
 
     if (c === "posts") {
@@ -2433,6 +2504,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         return json({ posts: out, now, quota: quotaOf(cl, posts) });
       }
       if (!d && m === "POST") {
+        needOperate(me, cl, "agendar ou publicar posts");
         const type = cl.types.find(t => t.id === body.type) || null;
         if (!type) fail(400, "Tipo de conteúdo inválido.");
         const media = Array.isArray(body.mediaUrls) ? body.mediaUrls.map(String).filter(u => /^https:\/\//.test(u)).slice(0, 10) : [];
@@ -2442,9 +2514,10 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const slot = body.publishNow ? spNow() : nextSlot(posts, type);
         if (!slot) fail(409, "Sem horário livre nos próximos 180 dias para este tipo.");
         const id = uid(12);
-        const caption = String(body.caption || "").trim().slice(0, 2200);
+        const caption = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
         const captionBy = body.captionBy === "ia" ? "ia" : "manual";
         if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
+        if (looksLikeFile(caption)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda ou deixe a IA gerar.");
         const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
         if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
           const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
@@ -2467,9 +2540,11 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const p = posts.find(x => x.id === d);
       if (!p) fail(404, "Publicação não encontrada.");
       if (!e && m === "PUT") {
+        needOperate(me, cl, "editar a legenda");
         if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Só dá para editar a legenda antes da aprovação.");
-        const cap = String(body.caption || "").trim().slice(0, 2200);
+        const cap = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
         if (!cap) fail(400, "A legenda está vazia.");
+        if (looksLikeFile(cap)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda.");
         const out = await mutItem(key, p.id, x => {
           if (!["aprovacao", "ajuste"].includes(x.status)) throw new HttpError(400, "Só dá para editar a legenda antes da aprovação.");
           x.caption = cap; x.captionBy = "manual"; if (x.status === "ajuste") x.status = "aprovacao";
@@ -2486,6 +2561,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (me.role === "cliente") await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${me.name} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${me.name} aprovou pelo sistema. Publicação em ${brDate(p.date)} às ${p.time}.` });
         return json({ post: p });
       }
+      if (m === "DELETE" || (e === "retry" && m === "POST")) needOperate(me, cl, "remover ou reenviar publicações");
       if (!e && m === "DELETE" && ["aprovacao", "ajuste"].includes(p.status)) {
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada."); await syncCard(cl, { ...p, status: "cancelada" }); return json({ ok: true });
       }
