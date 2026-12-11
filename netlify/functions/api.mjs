@@ -150,6 +150,8 @@ async function emailTeam(item) {
 // e o painel mostra o aviso de configuração. Falha de envio vira aviso no painel (só administradores), no máximo 1 a cada 6 horas por tipo.
 const isEmail = s => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(String(s || "").trim());
 const emailOn = () => !!(env("RESEND_API_KEY") && env("EMAIL_FROM"));
+// Aceita EMAIL_FROM com ou sem os sinais < >: "LND Produções avisos@x.com" vira "LND Produções <avisos@x.com>"
+const fromAddr = () => { const f = env("EMAIL_FROM"); if (/<[^<>@\s]+@[^<>\s]+>/.test(f)) return f; const m = f.match(/[^\s<>"]+@[^\s<>"]+\.[^\s<>"]+/); if (!m) return f; const name = f.replace(m[0], "").replace(/[<>"]/g, "").trim(); return name ? `${name} <${m[0]}>` : m[0]; };
 const htmlEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // Texto do sistema (com *negrito* no estilo WhatsApp) em HTML simples para o e-mail
 const textHtml = t => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:600px">${htmlEsc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, "<br>")}</div>`;
@@ -159,7 +161,7 @@ async function sendEmail({ to, subject, text, idem }) {
   if (!list.length) return { ok: false, why: "Sem e-mail válido cadastrado.", semEmail: true };
   if (!emailOn()) return { ok: false, why: "Envio de e-mail ainda não configurado (falta RESEND_API_KEY ou EMAIL_FROM no Netlify).", off: true };
   if (env("EMAIL_TEST_TO")) { subject = `[teste: para ${list.join(", ")}] ${subject}`; list = [env("EMAIL_TEST_TO")]; }
-  const body = { from: env("EMAIL_FROM"), to: list, subject: String(subject).slice(0, 200), text: plain(text), html: textHtml(text) };
+  const body = { from: fromAddr(), to: list, subject: String(subject).slice(0, 200), text: plain(text), html: textHtml(text) };
   if (isEmail(env("EMAIL_REPLY_TO"))) body.reply_to = env("EMAIL_REPLY_TO");
   try {
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env("RESEND_API_KEY"), "content-type": "application/json", ...(idem ? { "Idempotency-Key": String(idem).slice(0, 256) } : {}) }, body: JSON.stringify(body) });
