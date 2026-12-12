@@ -17,6 +17,7 @@
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import * as ORC from "../lib/orcamento.mjs";
+import * as CX from "../lib/caixa.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -132,6 +133,7 @@ async function verify(token) {
 }
 const cookie = (v, age) => `lnd_s=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const readCookie = req => (req.headers.get("cookie") || "").split(/;\s*/).find(c => c.startsWith("lnd_s="))?.slice(6);
+const adminUser = u => ({ ...pubUser(u), pay: CX.cleanPay(u.pay) }); // só administrador vê o cachê
 const pubUser = u => ({ id: u.id, name: u.name, role: u.role, has2fa: !!u.totp, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null, info: u.info || {} });
 
 async function currentUser(req) {
@@ -261,34 +263,17 @@ function cleanContract(b, old = {}) {
     dia: Math.min(28, Math.max(1, parseInt(b.dia ?? old.dia ?? 10, 10) || 10)), status: ["ativo", "encerrado"].includes(b.status ?? old.status) ? (b.status ?? old.status) : "ativo",
     assinado: (b.assinado ?? old.assinado) === "sim" ? "sim" : "nao", link: pick("link", 400), obs: pick("obs", 900), pagamentos: old.pagamentos || {} };
 }
-async function finance() {
-  const mes = MONTH(), today = spNow().date, dnow = +today.slice(8, 10);
-  const contracts = await getJ("contracts", []), orders = await getJ("orders", []), clients = await getJ("clients", []);
-  const nameOf = c => c.cliente || clients.find(x => x.id === c.cid)?.name || "Cliente";
-  const telOf = c => c.telefone || clients.find(x => x.id === c.cid)?.info?.telefone || "";
-  const months = []; { let [y, m] = mes.split("-").map(Number); for (let i = 0; i < 6; i++) { months.unshift(`${y}-${String(m).padStart(2, "0")}`); m--; if (!m) { m = 12; y--; } } }
-  const byMonth = Object.fromEntries(months.map(k => [k, 0]));
-  for (const o of orders) {
-    if (o.status !== "pago") continue;
-    const ch = o.charges?.length ? o.charges : [{ amount: o.amount, date: o.paidDate || "" }];
-    for (const c of ch) { const k = String(c.date || "").slice(0, 7); if (k in byMonth) byMonth[k] += Number(c.amount) || 0; }
-  }
-  for (const c of contracts) for (const [k, pg] of Object.entries(c.pagamentos || {})) if (k in byMonth) byMonth[k] += Number(pg.valor) || 0;
-  const activeMonthly = contracts.filter(c => c.status === "ativo" && c.tipo === "mensal" && c.inicio.slice(0, 7) <= mes && (!c.fim || c.fim.slice(0, 7) >= mes));
-  const subs = orders.filter(o => o.mode === "assinatura" && o.subStatus === "authorized");
-  const pend = [];
-  for (const c of activeMonthly) if (!c.pagamentos?.[mes]) pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc: `${mes}-${String(c.dia).padStart(2, "0")}`, atrasado: c.dia < dnow });
-  for (const c of contracts) if (c.status === "ativo" && c.tipo === "unico" && c.inicio.slice(0, 7) <= mes && !Object.keys(c.pagamentos || {}).length) pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc: c.inicio, atrasado: c.inicio < today });
-  const in30 = addDays(today, 30);
-  return {
-    mes, mrr: activeMonthly.reduce((n, c) => n + c.valor, 0) + subs.reduce((n, o) => n + Number(o.amount || 0), 0),
-    recebidoMes: byMonth[mes] || 0, aReceber: pend.reduce((n, x) => n + x.valor, 0), atrasado: pend.filter(x => x.atrasado).reduce((n, x) => n + x.valor, 0),
-    pendentes: pend.sort((a, b) => a.venc.localeCompare(b.venc)), historico: months.map(k => ({ mes: k, valor: Math.round(byMonth[k] * 100) / 100 })),
-    vencendo: contracts.filter(c => c.status === "ativo" && c.fim && c.fim >= today && c.fim <= in30).map(c => ({ id: c.id, cliente: nameOf(c), servico: c.servico, fim: c.fim })),
-    assinaturas: subs.length, contratosAtivos: contracts.filter(c => c.status === "ativo").length, semAssinatura: contracts.filter(c => c.status === "ativo" && c.assinado !== "sim").length,
-    contracts: contracts.map(c => ({ ...c, nome: nameOf(c), pagoMes: !!c.pagamentos?.[mes] })).sort((a, b) => (a.status === b.status ? a.nome.localeCompare(b.nome) : a.status === "ativo" ? -1 : 1)),
-  };
+// Entradas, saídas, o que sobra e o que falta pagar à equipe, num mês (YYYY-MM). As contas ficam em ../lib/caixa.mjs.
+async function caixaDados() {
+  const clients = await getJ("clients", []);
+  const boards = Object.fromEntries(await Promise.all(clients.map(async c => { // cada card leva a data do post ligado (cards antigos não guardaram o dia da entrega)
+    const [cards, posts] = await Promise.all([getJ("board/" + c.id, []), getJ("posts/" + c.id, [])]); const dt = new Map(posts.map(p => [p.id, p.date]));
+    return [c.id, cards.map(cd => cd.postId && dt.get(cd.postId) ? { ...cd, post: { date: dt.get(cd.postId) } } : cd)]; })));
+  const [contracts, orders, avulsos, despesas, pagEquipe, users, agenda] = await Promise.all(["contracts", "orders", "avulsos", "despesas", "equipe-pag", "users", "agenda"].map(k => getJ(k, [])));
+  return { hoje: spNow().date, contracts, orders, clients, avulsos, despesas, pagEquipe, users, agenda, boards };
 }
+const mesOk = (q, def) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || "") ? q : def;
+async function finance(mes) { return CX.caixa(mesOk(mes, MONTH()), await caixaDados()); }
 
 // ---------- Zernio ----------
 async function z(path, opts = {}) {
@@ -1245,21 +1230,24 @@ async function syncCard(cl, p, opt = {}) {
   let out = null;
   try {
     await mutJ("board/" + cl.id, [], cards => {
-      const cd = cards.find(x => x.id === p.cardId); if (!cd) return;
+      const cd = cards.find(x => x.id === p.cardId); if (!cd) return; const antes = cd.stage;
       if (p.status === "cancelada") { if (cd.postId !== p.id) return; delete cd.postId; if (["aprovacao", "agendado", "publicado"].includes(cd.stage)) cd.stage = "edicao"; }
       else { cd.postId = p.id; const st = CARD_STAGE_OF[p.status]; if (st) cd.stage = st; if (opt.caption && !cd.caption) cd.caption = p.caption; }
-      cd.updated = Date.now(); out = cd;
+      marcaEntregue(cd, antes); cd.updated = Date.now(); out = cd;
     });
   } catch (err) { console.error("syncCard", err); }
   return out;
 }
+const ENTREGUES = ["aprovacao", "agendado", "publicado"];
+// Guarda o dia em que o vídeo saiu da edição. Card antigo que já estava entregue fica sem data (a ficha usa a data do post).
+function marcaEntregue(cd, antes) { if (ENTREGUES.includes(cd.stage)) { if (!cd.entregue && !ENTREGUES.includes(antes)) cd.entregue = spNow().date; } else delete cd.entregue; return cd; }
 function cleanCard(c0, prev = {}) {
   const st = STAGES.includes(c0.stage) ? c0.stage : (prev.stage || "pauta");
-  return { ...prev, id: prev.id || "k" + uid(8), title: String(c0.title ?? prev.title ?? "Nova pauta").trim().slice(0, 120) || "Nova pauta", stage: st,
+  return marcaEntregue({ ...prev, id: prev.id || "k" + uid(8), title: String(c0.title ?? prev.title ?? "Nova pauta").trim().slice(0, 120) || "Nova pauta", stage: st,
     owner: String(c0.owner ?? prev.owner ?? "").slice(0, 40), due: /^\d{4}-\d{2}-\d{2}$/.test(c0.due || "") ? c0.due : (c0.due === "" ? "" : prev.due || ""),
     script: String(c0.script ?? prev.script ?? "").slice(0, 6000), notes: String(c0.notes ?? prev.notes ?? "").slice(0, 2000),
     caption: String(c0.caption ?? prev.caption ?? "").slice(0, 2200),
-    updated: Date.now(), created: prev.created || Date.now() };
+    updated: Date.now(), created: prev.created || Date.now() }, prev.stage);
 }
 function ideasPrompt(cl, n) {
   const i = cl.info || {};
@@ -1882,7 +1870,73 @@ async function route(req, parts) {
     }
   }
 
-  if (a === "admin" && b === "financeiro" && m === "GET") { needAdmin(me); return json(await finance()); }
+  if (a === "admin" && b === "financeiro" && m === "GET") { needAdmin(me); return json(await finance(new URL(req.url).searchParams.get("mes"))); }
+
+  // Fichas da equipe no mês: diárias, vídeos entregues, pautas atrasadas e o que falta pagar a cada um
+  if (a === "admin" && b === "equipe" && m === "GET") {
+    needAdmin(me);
+    const mes = mesOk(new URL(req.url).searchParams.get("mes"), MONTH()), D = await caixaDados();
+    const fichas = D.users.filter(u => u.active !== false && u.role !== "cliente").map(u => CX.fichaDe(u, mes, D));
+    return json({ mes, hoje: D.hoje, fichas });
+  }
+
+  // Despesas (o que sai): única ou repetida todo mês, com o mês pago marcado
+  if (a === "despesas") {
+    needAdmin(me);
+    const hoje = spNow().date;
+    if (!b && m === "POST") {
+      const d0 = { ...CX.cleanDespesa(body, {}, hoje), id: "dp" + uid(8), created: Date.now(), por: me.name };
+      if (d0.cid) await getClient(me, d0.cid);
+      if (body.pago === true) { const mes = d0.tipo === "mensal" ? MONTH() : d0.inicio.slice(0, 7); d0.pagamentos[mes] = { data: hoje, valor: d0.valor, por: me.name }; }
+      await addItem("despesas", d0, 3000);
+      return json({ despesa: d0 });
+    }
+    if (b && !c && m === "PUT") {
+      if (body.cid) await getClient(me, String(body.cid));
+      const d0 = await mutItem("despesas", b, x => { const nx = CX.cleanDespesa(body, x, hoje); Object.assign(x, nx, { id: x.id, created: x.created, updated: Date.now() }); }, "Despesa não encontrada.");
+      return json({ despesa: d0 });
+    }
+    if (b && !c && m === "DELETE") { await delItem("despesas", b); return json({ ok: true }); }
+    if (b && c === "pago" && m === "POST") {
+      const mes = mesOk(body.mes, MONTH());
+      const d0 = await mutItem("despesas", b, x => { x.pagamentos = x.pagamentos || {};
+        if (body.desfazer) delete x.pagamentos[mes]; else x.pagamentos[mes] = { data: hoje, valor: body.valor !== undefined && body.valor !== "" ? CX.money(body.valor) : x.valor, por: me.name }; }, "Despesa não encontrada.");
+      return json({ despesa: d0 });
+    }
+  }
+
+  // Pagamentos feitos à equipe (cachê do mês)
+  if (a === "equipe-pag") {
+    needAdmin(me);
+    if (!b && m === "POST") {
+      const u = (await getJ("users", [])).find(x => x.id === body.uid && x.active !== false);
+      if (!u) fail(404, "Pessoa não encontrada.");
+      const valor = CX.money(body.valor); if (!valor) fail(400, "Informe o valor pago.");
+      const hoje = spNow().date;
+      const p = { id: "pg" + uid(8), uid: u.id, nome: u.name, mes: mesOk(body.mes, MONTH()), valor, data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : hoje,
+        forma: String(body.forma || "Pix").slice(0, 40), obs: String(body.obs || "").slice(0, 300), por: me.name, created: Date.now() };
+      await addItem("equipe-pag", p, 5000);
+      return json({ pagamento: p });
+    }
+    if (b && m === "DELETE") { await delItem("equipe-pag", b); return json({ ok: true }); }
+  }
+
+  // Avulso aprovado no caixa: qual opção o cliente fechou, o que já entrou (sinal, saldo) e o custo real de transporte e alimentação
+  if (a === "caixa-avulso" && b && m === "POST") {
+    needAdmin(me);
+    const acao = String(body.acao || ""), hoje = spNow().date;
+    const o = await mutItem("avulsos", b, x => {
+      x.fin = x.fin || {}; x.fin.recebidos = x.fin.recebidos || [];
+      if (acao === "opcao") x.fin.opcao = Math.min(x.opcoes.length - 1, Math.max(0, parseInt(body.opcao, 10) || 0));
+      else if (acao === "receber") { const valor = CX.money(body.valor); if (!valor) throw new HttpError(400, "Informe o valor recebido.");
+        x.fin.recebidos.push({ id: "rc" + uid(6), data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : hoje, valor, parte: ["sinal", "saldo", "parcela"].includes(body.parte) ? body.parte : "parcela", por: me.name }); }
+      else if (acao === "desfazer") x.fin.recebidos = x.fin.recebidos.filter(r => r.id !== body.rid);
+      else if (acao === "custo") x.fin.custoReal = body.valor === "" || body.valor == null ? null : CX.money(body.valor);
+      else throw new HttpError(400, "Ação inválida.");
+      x.updated = Date.now();
+    }, "Orçamento não encontrado.");
+    return json({ avulso: CX.avulsoFin(o) });
+  }
 
   if (a === "contracts") {
     needAdmin(me);
@@ -2161,14 +2215,14 @@ async function route(req, parts) {
   if (a === "users") {
     needAdmin(me);
     const users = await getJ("users", []);
-    if (m === "GET" && !b) return json({ users: users.filter(x => x.active !== false).map(pubUser) });
+    if (m === "GET" && !b) return json({ users: users.filter(x => x.active !== false).map(adminUser) });
     if (m === "POST" && !b) {
       const name = String(body.name || "").trim().slice(0, 40);
       if (!name || !validPin(body.pin)) fail(400, "Informe um nome e um PIN de 4 a 8 números.");
       const salt = uid(16);
-      const u = { id: uid(), name, role: ["admin", "equipe", "cliente"].includes(body.role) ? body.role : "equipe", clients: Array.isArray(body.clients) ? body.clients : [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), info: cleanInfo(body.info, USER_FIELDS) };
+      const u = { id: uid(), name, role: ["admin", "equipe", "cliente"].includes(body.role) ? body.role : "equipe", clients: Array.isArray(body.clients) ? body.clients : [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), info: cleanInfo(body.info, USER_FIELDS), pay: CX.cleanPay(body.pay) };
       await mutJ("users", [], all => { if (all.some(x => x.active !== false && x.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, "Já existe um usuário com esse nome."); all.push(u); });
-      return json({ user: pubUser(u) });
+      return json({ user: adminUser(u) });
     }
     if (!users.some(x => x.id === b)) fail(404, "Usuário não encontrado.");
     if (m === "PUT") {
@@ -2185,8 +2239,9 @@ async function route(req, parts) {
         }
         if (body.pin) { u.salt = salt; u.pinHash = pinHash; u.ver++; }
         if (body.reset2fa === true) { delete u.totp; delete u.totpPending; }
+        if (body.pay) u.pay = CX.cleanPay(body.pay);
       }, "Usuário não encontrado.");
-      return json({ user: pubUser(u) });
+      return json({ user: adminUser(u) });
     }
     if (m === "DELETE") {
       if (b === me.id) fail(400, "Você não pode remover o próprio acesso.");

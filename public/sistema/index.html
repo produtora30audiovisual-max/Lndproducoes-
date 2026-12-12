@@ -328,10 +328,10 @@ const isCli=()=>S.me?.role==='cliente';
 const canOp=()=>!isCli()||selfSvc(client());
 async function refresh(){
   render();
-  if(S.view==='team'&&S.me?.role==='admin'){try{const j=await api('users');S.users=j.users}catch(e){toast(e.message)}render()}
+  if(S.view==='team'&&S.me?.role==='admin'){try{const [j,q]=await Promise.all([api('users'),api('admin/equipe?mes='+(S.eq?.mes||''))]);S.users=j.users;S.eq=q}catch(e){toast(e.message)}render()}
   if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{const [o,r]=await Promise.all([api('admin/overview'),api('admin/relatorios')]);S.ov=o;S.rels=r}catch(e){toast(e.message)}render();return}
   if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
-  if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro'),api('admin/backups')]);S.fin=f;S.backups=b.backups;S.drive=b.drive}catch(e){toast(e.message)}render();return}
+  if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups')]);S.fin=f;S.backups=b.backups;S.drive=b.drive}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}render();return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
   if(S.view==='avulsos'&&S.me?.role!=='cliente'){S.orc=null;render();await orcCarregar();return}
@@ -1132,22 +1132,118 @@ async function tfaDialog(){
 const brl2=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const MESN=k=>MES[+k.slice(5,7)-1].slice(0,3)+'/'+k.slice(2,4);
 const linkBtn=(href,txt)=>`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(href)}">${txt}</a>`;
+const CATS={equipe:'Equipe e freelas',ferramentas:'Ferramentas e assinaturas',anuncios:'Anúncios',transporte:'Transporte',alimentacao:'Alimentação',equipamento:'Equipamento',impostos:'Impostos e taxas',escritorio:'Aluguel e escritório',outros:'Outros'};
+const PAYT={diaria:'por diária',video:'por vídeo entregue',fixo:'fixo por mês'};
+const brD=k=>k?String(k).split('-').reverse().join('/'):'';
+const mesMove=(k,n)=>{let[y,m]=k.split('-').map(Number);m+=n;if(m>12){m=1;y++}if(m<1){m=12;y--}return `${y}-${String(m).padStart(2,'0')}`};
+const mesNav=(k,attr)=>`<div class="row" style="gap:6px"><button class="sq" data-${attr}="${esc(mesMove(k,-1))}" aria-label="Mês anterior">‹</button><b style="min-width:120px;text-align:center">${MES[+k.slice(5)-1]} ${k.slice(0,4)}</b><button class="sq" data-${attr}="${esc(mesMove(k,1))}" aria-label="Próximo mês">›</button></div>`;
+const tagBad=t=>`<span class="role" style="color:var(--bad);border-color:currentColor">${t}</span>`;
 function vFin(){
   const F=S.fin;
   if(!F)return '<section class="card"><div class="p16"><h1 class="t">Financeiro</h1></div><div class="empty">Carregando…</div></section>';
-  const mx=Math.max(1,...F.historico.map(h=>h.valor));
+  const mx=Math.max(1,...F.historico.map(h=>Math.max(h.entrou,h.saiu)));
   const cobrar=x=>x.telefone?linkBtn(`https://wa.me/${waNum(x.telefone)}?text=${encodeURIComponent(`Olá! Tudo bem? Passando para lembrar do pagamento de ${x.servico} da LND Produções, no valor de ${brl2(x.valor)}, com vencimento em ${x.venc.split('-').reverse().join('/')}. Qualquer dúvida, estamos por aqui. 🎬`)}`,'Cobrar no WhatsApp'):'';
-  const mesNome=MES[+F.mes.slice(5)-1];
-  return `<section class="card"><div class="p16 row"><div style="flex:1"><h1 class="t">Financeiro</h1><p class="mut">${mesNome} · contratos e vendas online juntos.</p></div><button class="btn red" data-newct>+ Contrato</button></div>
-   <div class="tiles"><div class="tile"><b class="num">${brl2(F.mrr)}</b><span>receita recorrente por mês</span></div><div class="tile"><b class="num">${brl2(F.recebidoMes)}</b><span>recebido no mês</span></div><div class="tile"><b class="num">${brl2(F.aReceber)}</b><span>a receber no mês</span></div><div class="tile"><b class="num" style="${F.atrasado?'color:var(--bad)':''}">${brl2(F.atrasado)}</b><span>em atraso</span></div></div>
-   <div class="p16" style="padding-bottom:4px"><h2>Recebido nos últimos 6 meses</h2></div>
-   <div class="vbars">${F.historico.map(h=>`<div class="${h.mes===F.mes?'cur':''}"><span class="num">${h.valor?(Math.round(h.valor/100)/10).toLocaleString('pt-BR')+' mil':'—'}</span><i style="height:${Math.round(h.valor/mx*100)}%"></i>${MESN(h.mes)}</div>`).join('')}</div>
-   <p class="mut p16" style="padding-top:0">${F.contratosAtivos} contratos ativos · ${F.assinaturas} assinaturas no cartão${F.semAssinatura?` · <b style="color:var(--bad)">${F.semAssinatura} contrato(s) sem assinatura do cliente</b>`:''}</p></section>
-  <section class="card"><div class="p16"><h2>A receber em ${mesNome.toLowerCase()}</h2></div>${F.pendentes.map(x=>`<div class="cli"><div class="row"><b style="flex:1">${esc(x.cliente)}</b><span class="role" style="${x.atrasado?'color:var(--bad);border-color:currentColor':''}">${x.atrasado?'atrasado':'em dia'}</span></div><div class="mut">${esc(x.servico)} · <b class="num">${brl2(x.valor)}</b> · vence ${esc(x.venc.split('-').reverse().join('/'))}</div><div class="row"><button class="btn" data-ctpago="${esc(x.id)}">Marcar como recebido</button>${cobrar(x)}</div></div>`).join('')||'<div class="empty">Tudo recebido neste mês. 👏</div>'}</section>
-  ${F.vencendo.length?`<section class="card"><div class="p16"><h2>Contratos vencendo em 30 dias</h2><p class="mut">Hora de conversar sobre renovação.</p></div>${F.vencendo.map(x=>`<div class="typ"><b>${esc(x.cliente)}</b> · ${esc(x.servico)} · termina ${esc(x.fim.split('-').reverse().join('/'))}</div>`).join('')}</section>`:''}
-  <section class="card"><div class="p16"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(c.fim.split('-').reverse().join('/')):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div></div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
+  const mesNome=MES[+F.mes.slice(5)-1],ml=mesNome.toLowerCase(),neg=F.sobrou<0;
+  const mil=v=>v?(Math.round(v/100)/10).toLocaleString('pt-BR')+' mil':'—';
+  return `<section class="card"><div class="p16 row" style="flex-wrap:wrap"><div style="flex:1;min-width:200px"><h1 class="t">Financeiro</h1><p class="mut">O que entrou, o que saiu e o que sobrou${F.atual?' neste mês':''}.</p></div>${mesNav(F.mes,'finmes')}</div>
+   <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"><div class="tile"><b class="num" style="color:var(--ok)">${brl2(F.entrou)}</b><span>entrou</span></div><div class="tile"><b class="num" style="color:var(--bad)">${brl2(F.saiu)}</b><span>saiu</span></div><div class="tile"><b class="num" style="${neg?'color:var(--bad)':''}">${brl2(F.sobrou)}</b><span>${neg?'faltou (saiu mais do que entrou)':'sobrou (lucro)'}</span></div><div class="tile"><b class="num">${brl2(F.aReceber)}</b><span>ainda a receber${F.atrasado?` · <b style="color:var(--bad)">${brl2(F.atrasado)} em atraso</b>`:''}</span></div><div class="tile"><b class="num">${brl2(F.aPagar)}</b><span>ainda a pagar</span></div></div>
+   <p class="mut p16" style="padding-top:0">Se tudo o que falta entrar e sair acontecer, o mês fecha em <b class="num" style="${F.previsto<0?'color:var(--bad)':''}">${brl2(F.previsto)}</b>.</p>
+   <div class="p16" style="padding-bottom:4px"><h2>Entrou e saiu nos últimos 6 meses</h2><p class="mut"><b style="color:var(--ok)">■</b> entrou · <b style="color:var(--bad)">■</b> saiu</p></div>
+   <div class="vbars">${F.historico.map(h=>`<div class="${h.mes===F.mes?'cur':''}"><span class="num">${mil(h.entrou-h.saiu)}</span><span style="display:flex;gap:3px;align-items:end;height:100%"><i style="flex:1;background:var(--ok);height:${Math.round(h.entrou/mx*100)}%"></i><i style="flex:1;background:var(--bad);height:${Math.round(h.saiu/mx*100)}%"></i></span>${MESN(h.mes)}</div>`).join('')}</div>
+   <p class="mut p16" style="padding-top:0">O número em cima de cada mês é o que sobrou. ${F.contratosAtivos} contratos ativos · ${F.assinaturas} assinaturas no cartão · receita recorrente de ${brl2(F.mrr)} por mês${F.semAssinatura?` · <b style="color:var(--bad)">${F.semAssinatura} contrato(s) sem assinatura do cliente</b>`:''}</p></section>
+
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>A pagar em ${ml}</h2><p class="mut">Contas do mês e o que falta pagar à equipe.</p></div><button class="btn red" data-newdesp>+ Despesa</button></div>
+   ${F.aPagarEq.map(x=>`<div class="cli"><div class="row"><b style="flex:1">${esc(x.nome)}</b><span class="role">equipe</span></div><div class="mut">Cachê ${esc(PAYT[x.pay.tipo]||'')} · deve <b class="num">${brl2(x.devido)}</b>${x.pago?` · já pago ${brl2(x.pago)}`:''} · falta <b class="num">${brl2(x.valor)}</b></div><div class="row"><button class="btn" data-eqpag="${esc(x.id)}">Registrar pagamento</button></div></div>`).join('')}
+   ${F.aPagarDesp.map(x=>`<div class="cli"><div class="row"><b style="flex:1">${esc(x.desc)}</b>${x.atrasado?tagBad('venceu'):`<span class="role">vence ${esc(brD(x.venc))}</span>`}</div><div class="mut">${esc(CATS[x.cat]||x.cat)} · <b class="num">${brl2(x.valor)}</b></div><div class="row"><button class="btn" data-desppago="${esc(x.id)}">Marcar como pago</button><button class="link" data-despedit="${esc(x.id)}">Editar</button></div></div>`).join('')}
+   ${F.aPagarEq.length||F.aPagarDesp.length?'':'<div class="empty">Nada a pagar neste mês.</div>'}</section>
+
+  <section class="card"><div class="p16"><h2>A receber em ${ml}</h2></div>${F.pendentes.map(x=>`<div class="cli"><div class="row"><b style="flex:1">${esc(x.cliente)}</b><span class="role" style="${x.atrasado?'color:var(--bad);border-color:currentColor':''}">${x.atrasado?'atrasado':'em dia'}</span></div><div class="mut">${esc(x.servico)} · <b class="num">${brl2(x.valor)}</b> · vence ${esc(brD(x.venc))}</div><div class="row"><button class="btn" data-ctpago="${esc(x.id)}">Marcar como recebido</button>${cobrar(x)}</div></div>`).join('')}
+   ${F.avulsos.filter(a=>a.falta>0).map(a=>`<div class="cli"><div class="row"><b style="flex:1">${esc(a.contratante||a.projeto)}</b><span class="role">vídeo avulso</span></div><div class="mut">${esc(a.projeto)} · ${esc(a.opcoes[a.opcao]?.titulo||'')} · total <b class="num">${brl2(a.total)}</b>${a.recebido?` · já entrou ${brl2(a.recebido)}`:` · sinal de ${brl2(a.sinal)}`} · falta <b class="num">${brl2(a.falta)}</b></div><div class="row"><button class="btn" data-avrec="${esc(a.id)}">Registrar recebimento</button><button class="link" data-avedit="${esc(a.id)}">Detalhes</button></div></div>`).join('')}
+   ${F.pendentes.length||F.avReceber?'':'<div class="empty">Tudo recebido neste mês. 👏</div>'}</section>
+
+  <section class="card"><div class="p16"><h2>Para onde foi o dinheiro em ${ml}</h2><p class="mut">Total que saiu: <b class="num">${brl2(F.saiu)}</b>. Transporte e alimentação dos avulsos aprovados entram aqui sozinhos.</p></div>
+   ${F.cats.map(c=>`<div class="typ row"><span style="flex:1">${esc(c.nome)}</span><b class="num">${brl2(c.valor)}</b></div>`).join('')||'<div class="empty">Nenhuma saída registrada neste mês. Toque em + Despesa para lançar uma conta.</div>'}
+   ${F.saidas.length?`<details class="typ"><summary>Ver cada saída (${F.saidas.length})</summary>${F.saidas.map(x=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line)"><span style="flex:1">${esc(x.desc)}${x.cliente?' · <span class="mut">'+esc(x.cliente)+'</span>':''}<br><span class="mut">${esc(brD(x.data))}</span></span><b class="num">${brl2(x.valor)}</b>${x.origem==='despesa'?`<button class="link" data-despdesfaz="${esc(x.id)}">Desfazer</button>`:x.origem==='equipe'?`<button class="link" data-pgdel="${esc(x.id)}">Desfazer</button>`:x.origem==='logistica'?`<button class="link" data-avedit="${esc(x.id)}">Ajustar</button>`:''}</div>`).join('')}</details>`:''}
+   ${F.entradas.length?`<details class="typ"><summary>Ver cada entrada (${F.entradas.length})</summary>${F.entradas.map(x=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line)"><span style="flex:1">${esc(x.cliente)} · <span class="mut">${esc(x.desc)}</span><br><span class="mut">${esc(brD(x.data))}</span></span><b class="num" style="color:var(--ok)">${brl2(x.valor)}</b></div>`).join('')}</details>`:''}</section>
+
+  <section class="card"><div class="p16"><h2>Lucro por cliente em ${ml}</h2><p class="mut">O que o cliente pagou menos o que ele custou: despesas ligadas a ele, transporte e alimentação e o cachê da equipe nos trabalhos dele.${F.equipeSemCliente?` Cachê fixo de ${brl2(F.equipeSemCliente)} não entra em nenhum cliente.`:''}</p></div>
+   ${F.porCliente.length?`<table class="tbl"><thead><tr><th>Cliente</th><th>Entrou</th><th>Custou</th><th>Lucro</th></tr></thead><tbody>${F.porCliente.map(x=>`<tr><td data-l="Cliente"><b>${esc(x.cliente)}</b></td><td data-l="Entrou" class="num">${brl2(x.receita)}</td><td data-l="Custou" class="num">${brl2(x.custo)}</td><td data-l="Lucro" class="num" style="font-weight:700;${x.lucro<0?'color:var(--bad)':'color:var(--ok)'}">${brl2(x.lucro)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nenhum valor ligado a clientes neste mês.</div>'}</section>
+
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contas do mês</h2><p class="mut">Despesas que valem em ${ml}. As mensais repetem sozinhas até a data de fim.</p></div><button class="btn" data-newdesp>+ Despesa</button></div>
+   ${F.despesas.map(d=>`<div class="cli"><div class="row"><b style="flex:1">${esc(d.desc)}</b><span class="role" style="${d.pagoMes?'color:var(--ok);border-color:currentColor':''}">${d.pagoMes?'pago':'a pagar'}</span></div><div class="mut">${esc(CATS[d.cat]||d.cat)} · <b class="num">${brl2(d.valorMes)}</b>${d.tipo==='mensal'?' · todo mês, dia '+d.dia+(d.fim?' até '+esc(brD(d.fim)):''):' · '+esc(brD(d.inicio))}${d.cliente||d.cid?' · '+esc(d.cliente||(S.clients.find(c=>c.id===d.cid)||{}).name||''):''}</div><div class="row">${d.pagoMes?`<button class="link" data-despdesfaz="${esc(d.id)}">Desfazer pagamento</button>`:`<button class="btn" data-desppago="${esc(d.id)}">Marcar como pago</button>`}<button class="link" data-despedit="${esc(d.id)}">Editar</button></div></div>`).join('')||'<div class="empty">Nenhuma despesa neste mês.</div>'}</section>
+
+  ${F.avulsos.length?`<section class="card"><div class="p16"><h2>Vídeos avulsos aprovados</h2><p class="mut">Escolha qual opção o cliente fechou e lance o que já entrou. O custo de transporte e alimentação vem do orçamento; troque pelo valor real se for diferente.</p></div>${F.avulsos.map(a=>`<div class="cli"><div class="row"><b style="flex:1">${esc(a.projeto)}</b><span class="role" style="${a.falta?'':'color:var(--ok);border-color:currentColor'}">${a.falta?'falta '+brl2(a.falta):'recebido'}</span></div><div class="mut">${esc(a.contratante)}${a.dataGravacao?' · gravação '+esc(brD(a.dataGravacao)):''} · ${esc(a.opcoes[a.opcao]?.titulo||'')} · <b class="num">${brl2(a.total)}</b> · custo ${brl2(a.logistica)}${a.custoReal==null&&a.logistica?' (estimado)':''}</div><div class="row">${a.falta?`<button class="btn" data-avrec="${esc(a.id)}">Registrar recebimento</button>`:''}<button class="link" data-avedit="${esc(a.id)}">Detalhes</button></div></div>`).join('')}</section>`:''}
+
+  ${F.vencendo.length?`<section class="card"><div class="p16"><h2>Contratos vencendo em 30 dias</h2><p class="mut">Hora de conversar sobre renovação.</p></div>${F.vencendo.map(x=>`<div class="typ"><b>${esc(x.cliente)}</b> · ${esc(x.servico)} · termina ${esc(brD(x.fim))}</div>`).join('')}</section>`:''}
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div><button class="btn red" data-newct>+ Contrato</button></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(brD(c.fim)):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div></div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Cópias de segurança</h2><p class="mut">O sistema guarda uma cópia de todos os dados toda segunda-feira (as 12 mais recentes)${S.drive?.ligado?' e manda a mesma cópia para a pasta do Google Drive':'. Baixe e guarde no seu computador de vez em quando'}.</p>${driveLine()}</div><button class="btn" data-bkp>Fazer cópia agora</button></div>${(S.backups||[]).slice(0,6).map(n=>`<div class="typ row"><span style="flex:1">${esc(n.split('_').slice(0,2).join(' · ').replace('h',':'))} · ${esc(n.split('_')[2]==='manual'?'manual':'automática')}</span><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="/api/admin/backups/${encodeURIComponent(n)}" download>Baixar</a></div>`).join('')||'<div class="empty">Nenhuma cópia ainda.</div>'}</section>`;
 }
+const finReload=async()=>{S.fin=await api('admin/financeiro?mes='+(S.fin?.mes||''))};
+function despDialog(d){
+  const v=d||{tipo:'unica',cat:'outros',inicio:key(new Date()),dia:10};
+  dialog(`<h2>${d?'Editar despesa':'Nova despesa'}</h2><div class="opts" style="padding:0">
+   <label class="f">O que é *<input name="desc" required maxlength="100" value="${esc(v.desc||'')}" placeholder="Ex.: Adobe, cachê do Ricardo, gasolina"></label>
+   <label class="f">Categoria<select name="cat">${Object.entries(CATS).map(([k,l])=>`<option value="${k}" ${v.cat===k?'selected':''}>${l}</option>`).join('')}</select></label>
+   <label class="f">Valor (R$) *<input name="valor" required inputmode="decimal" value="${esc(v.valor!==undefined?String(v.valor).replace('.',','):'')}"></label>
+   <label class="f">Repete?<select name="tipo"><option value="unica">Só uma vez</option><option value="mensal" ${v.tipo==='mensal'?'selected':''}>Todo mês</option></select></label>
+   <label class="f">Data (ou início, se repete)<input name="inicio" type="date" value="${esc(v.inicio||'')}"></label>
+   <label class="f">Dia de vencimento (se repete)<input name="dia" type="number" min="1" max="28" value="${esc(v.dia||10)}"></label>
+   <label class="f">Para de repetir em (opcional)<input name="fim" type="date" value="${esc(v.fim||'')}"></label>
+   <label class="f">Cliente (opcional)<select name="cid"><option value="">— da LND, sem cliente —</option>${S.clients.map(x=>`<option value="${esc(x.id)}" ${v.cid===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>
+   ${d?'':'<label class="chk" style="padding:0"><input type="checkbox" name="pago"> Já está paga</label>'}
+   <label class="f">Observações<textarea name="obs" maxlength="600">${esc(v.obs||'')}</textarea></label>
+   ${d?'<button type="button" class="link" id="dpDel">Excluir despesa</button>':''}`,
+  async fd=>{const body=Object.fromEntries(['desc','cat','valor','tipo','inicio','dia','fim','cid','obs'].map(k=>[k,String(fd.get(k)||'').trim()]));if(!d)body.pago=!!fd.get('pago');
+    await api(d?'despesas/'+d.id:'despesas',{method:d?'PUT':'POST',body});toast('Despesa salva');await finReload()});
+  if(d)$('dpDel').onclick=async()=>{if(S.delArm!==d.id){S.delArm=d.id;$('dErr').textContent='Toque de novo para excluir de vez (some de todos os meses).';return}await api('despesas/'+d.id,{method:'DELETE'});await finReload();closeSheet();render();toast('Despesa excluída')};
+}
+function eqPagDialog(x,mes,depois){
+  dialog(`<h2>Pagamento a ${esc(x.nome||x.name)}</h2><p class="mut">Referente a ${MES[+mes.slice(5)-1].toLowerCase()} · falta ${brl2(x.valor??x.falta)}</p><div class="opts" style="padding:0">
+   <label class="f">Valor pago (R$) *<input name="valor" required inputmode="decimal" value="${esc(String(x.valor??x.falta??'').replace('.',','))}"></label>
+   <label class="f">Data<input name="data" type="date" value="${esc(key(new Date()))}"></label>
+   <label class="f">Forma<input name="forma" maxlength="40" value="Pix"></label></div>
+   <label class="f">Observações<textarea name="obs" maxlength="300"></textarea></label>`,
+  async fd=>{await api('equipe-pag',{method:'POST',body:{uid:x.id,mes,valor:fd.get('valor'),data:fd.get('data'),forma:fd.get('forma'),obs:fd.get('obs')}});toast('Pagamento registrado');await depois()});
+}
+function avRecDialog(a){
+  const parte=a.recebido?'saldo':'sinal',sug=a.recebido?a.falta:Math.min(a.sinal||a.falta,a.falta);
+  dialog(`<h2>Recebimento · ${esc(a.projeto)}</h2><p class="mut">${esc(a.contratante)} · total ${brl2(a.total)} · falta ${brl2(a.falta)}</p><div class="opts" style="padding:0">
+   <label class="f">Valor recebido (R$) *<input name="valor" required inputmode="decimal" value="${esc(String(sug).replace('.',','))}"></label>
+   <label class="f">O que é<select name="parte"><option value="sinal" ${parte==='sinal'?'selected':''}>Sinal</option><option value="saldo" ${parte==='saldo'?'selected':''}>Saldo</option><option value="parcela">Parcela</option></select></label>
+   <label class="f">Data<input name="data" type="date" value="${esc(key(new Date()))}"></label></div>`,
+  async fd=>{await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'receber',valor:fd.get('valor'),parte:fd.get('parte'),data:fd.get('data')}});toast('Recebimento registrado');await finReload()});
+}
+function avDialog(a){
+  dialog(`<h2>${esc(a.projeto)}</h2><p class="mut">${esc(a.contratante)}${a.dataGravacao?' · gravação '+esc(brD(a.dataGravacao)):''}</p><div class="opts" style="padding:0">
+   <label class="f">Opção que o cliente fechou<select name="opcao">${a.opcoes.map((o,i)=>`<option value="${i}" ${a.opcao===i?'selected':''}>${esc(o.titulo)} · ${brl2(o.total)}</option>`).join('')}</select></label>
+   <label class="f">Custo real de transporte e alimentação (R$)<input name="custo" inputmode="decimal" value="${a.custoReal==null?'':esc(String(a.custoReal).replace('.',','))}" placeholder="Estimado: ${esc(brl2(a.logisticaEstimada))}"></label></div>
+   <p class="mut">Deixe o custo em branco para usar a estimativa do orçamento.</p>
+   ${a.recebidos.length?`<div class="f">Já entrou</div>${a.recebidos.map(r=>`<div class="row"><span style="flex:1">${esc(brD(r.data))} · ${esc(r.parte)} · <b class="num">${brl2(r.valor)}</b></span><button type="button" class="link" data-avdesf="${esc(r.id)}">Desfazer</button></div>`).join('')}`:''}`,
+  async fd=>{await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'opcao',opcao:fd.get('opcao')}});await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'custo',valor:String(fd.get('custo')||'').trim()}});toast('Avulso atualizado');await finReload()});
+  $('dlg').querySelectorAll('[data-avdesf]').forEach(b=>b.onclick=async e=>{e.stopPropagation();b.disabled=true;await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'desfazer',rid:b.dataset.avdesf}});await finReload();closeSheet();render();toast('Recebimento desfeito')});
+}
+function fichasHTML(){
+  const E=S.eq;if(!E)return '<section class="card"><div class="p16"><h1 class="t">Equipe no mês</h1></div><div class="empty">Carregando…</div></section>';
+  const st={pauta:'Pauta',roteiro:'Roteiro',captacao:'Captação',edicao:'Edição'};
+  const tot=E.fichas.reduce((n,f)=>n+f.falta,0);
+  return `<section class="card"><div class="p16 row" style="flex-wrap:wrap"><div style="flex:1;min-width:200px"><h1 class="t">Equipe no mês</h1><p class="mut">Diárias, vídeos entregues, pautas atrasadas e o que falta pagar a cada um${tot?` · falta pagar <b class="num">${brl2(tot)}</b> no total`:''}. Só administrador vê os valores.</p></div>${mesNav(E.mes,'eqmes')}</div>
+   ${E.fichas.map(f=>`<div class="cli"><div class="row"><b style="flex:1;font-size:17px">${esc(f.name)}</b>${f.atrasadas.length?tagBad(f.atrasadas.length+' atrasada'+(f.atrasadas.length>1?'s':'')):''}<span class="role">${esc(f.funcao||ROLE[f.role])}</span></div>
+     <div class="mut">${f.pay.tipo?`Cachê ${brl2(f.pay.valor)} ${esc(PAYT[f.pay.tipo])} · deve <b class="num">${brl2(f.devido)}</b> · pago ${brl2(f.pago)} · falta <b class="num" style="${f.falta?'color:var(--bad)':''}">${brl2(f.falta)}</b>`:'Sem cachê cadastrado. Toque em Editar cadastro, mais abaixo, para definir.'}</div>
+     <div class="mut">${f.diarias.length} diária${f.diarias.length===1?'':'s'} realizada${f.diarias.length===1?'':'s'} · ${f.entregues.length} vídeo${f.entregues.length===1?'':'s'} entregue${f.entregues.length===1?'':'s'} · ${f.andamento.length} pauta${f.andamento.length===1?'':'s'} em andamento</div>
+     ${f.semMarcar.length?`<div style="color:var(--warn)">${f.semMarcar.length} diária${f.semMarcar.length>1?'s':''} já passou e não está marcada como realizada na Agenda: ${f.semMarcar.map(e=>esc(brD(e.date).slice(0,5)+' '+(e.cliente||''))).join(', ')}. Só a diária realizada conta no cachê.</div>`:''}
+     ${f.atrasadas.length?`<div>Atrasadas: ${f.atrasadas.map(c=>`<b>${esc(c.title)}</b> <span class="mut">(${esc(c.cliente)}, prazo ${esc(brD(c.due))}, ${esc(st[c.stage]||c.stage)})</span>`).join(' · ')}</div>`:''}
+     <details><summary class="mut">Ver detalhes</summary>
+      ${f.diarias.length?`<div class="mut" style="margin-top:6px"><b>Diárias realizadas:</b> ${f.diarias.map(e=>esc(brD(e.date).slice(0,5)+' · '+e.cliente)).join('; ')}</div>`:''}
+      ${f.entregues.length?`<div class="mut"><b>Vídeos entregues:</b> ${f.entregues.map(c=>esc(c.title+' ('+c.cliente+')')).join('; ')}</div>`:''}
+      ${f.andamento.length?`<div class="mut"><b>Em andamento:</b> ${f.andamento.map(c=>esc(c.title+' · '+(st[c.stage]||c.stage)+(c.due?' · prazo '+brD(c.due):''))).join('; ')}</div>`:''}
+      ${f.proximas.length?`<div class="mut"><b>Próximas diárias:</b> ${f.proximas.map(e=>esc(brD(e.date).slice(0,5)+' '+e.time+' · '+e.cliente)).join('; ')}</div>`:''}
+      ${f.pagamentos.length?`<div class="mut"><b>Pagamentos do mês:</b> ${f.pagamentos.map(p=>`${esc(brD(p.data))} ${brl2(p.valor)} (${esc(p.forma)}) <button class="link" data-pgdel="${esc(p.id)}">Desfazer</button>`).join('; ')}</div>`:''}
+      ${!f.diarias.length&&!f.entregues.length&&!f.andamento.length&&!f.proximas.length&&!f.pagamentos.length?'<div class="mut" style="margin-top:6px">Nada neste mês.</div>':''}
+     </details>
+     <div class="row">${f.pay.tipo?`<button class="btn" data-eqpag2="${esc(f.id)}">Registrar pagamento</button>`:''}<button class="link" data-edituser="${esc(f.id)}">Editar cadastro</button></div></div>`).join('')||'<div class="empty">Nenhuma pessoa da equipe cadastrada.</div>'}
+   <p class="mut p16">As diárias saem da Agenda (nome da pessoa no campo Equipe) e os vídeos da esteira de Produção (nome no Responsável). Um vídeo conta como entregue quando sai da edição.</p></section>`;
+}
+const eqReload=async()=>{S.eq=await api('admin/equipe?mes='+(S.eq?.mes||''))};
 function driveLine(){const D=S.drive;if(!D)return'';const u=D.ultima,q=u&&new Date(u.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   if(!D.ligado)return `<p class="mut" style="margin-top:6px">Google Drive: desligado (faltam DRIVE_BACKUP_URL e DRIVE_BACKUP_TOKEN no Netlify).</p>`;
   if(!u)return `<p class="mut" style="margin-top:6px">Google Drive: ligado. A primeira cópia vai na próxima segunda ou quando você tocar em Fazer cópia agora.</p>`;
@@ -1172,9 +1268,9 @@ function ctDialog(c){
    ${c?'<button type="button" class="link" id="ctDel">Excluir contrato</button>':''}`,
   async fd=>{const body=Object.fromEntries(['cid','cliente','telefone','servico','valor','tipo','dia','inicio','fim','assinado','status','link','obs'].map(k=>[k,String(fd.get(k)||'').trim()]));
     if(!body.cid&&!body.cliente)throw new Error('Escolha o cliente ou digite o nome.');
-    await api(c?'contracts/'+c.id:'contracts',{method:c?'PUT':'POST',body});toast('Contrato salvo');S.fin=await api('admin/financeiro')});
+    await api(c?'contracts/'+c.id:'contracts',{method:c?'PUT':'POST',body});toast('Contrato salvo');await finReload()});
   const f=$('dlg'),sel=f.elements['cid'];sel.onchange=()=>{const cl=S.clients.find(x=>x.id===sel.value);if(cl){if(!f.elements['telefone'].value)f.elements['telefone'].value=cl.info?.telefone||'';if(!f.elements['valor'].value&&cl.info?.valor)f.elements['valor'].value=cl.info.valor}};
-  if(c)$('ctDel').onclick=async()=>{if(S.delArm!==c.id){S.delArm=c.id;$('dErr').textContent='Toque de novo para excluir de vez.';return}await api('contracts/'+c.id,{method:'DELETE'});S.fin=await api('admin/financeiro');closeSheet();render();toast('Contrato excluído')};
+  if(c)$('ctDel').onclick=async()=>{if(S.delArm!==c.id){S.delArm=c.id;$('dErr').textContent='Toque de novo para excluir de vez.';return}await api('contracts/'+c.id,{method:'DELETE'});await finReload();closeSheet();render();toast('Contrato excluído')};
 }
 const LST={novo:['Novo','var(--red)'],contatado:['Contatado','var(--warn)'],ativado:['Teste ativado','var(--ok)'],fechado:['Fechado','var(--ok)'],descartado:['Descartado','var(--mut)']};
 function leadsHTML(){
@@ -1296,21 +1392,25 @@ function userDialog(u){
    ${u?'':'<label class="f">PIN inicial (4 a 8 números) *<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label>'}
    ${u&&u.id===S.me.id?'':`<label class="f">Perfil<select name="role">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}" ${(u?.role||'equipe')===k?'selected':''}>${l}</option>`).join('')}</select></label>`}</div>
    ${fields(UF,v)}
+   <div class="opts" style="padding:0"><label class="f">Cachê (só administrador vê)<select name="paytipo"><option value="">Sem cachê</option>${Object.entries(PAYT).map(([k,l])=>`<option value="${k}" ${u?.pay?.tipo===k?'selected':''}>${l}</option>`).join('')}</select></label>
+   <label class="f">Valor do cachê (R$)<input name="payvalor" inputmode="decimal" value="${esc(u?.pay?.valor?String(u.pay.valor).replace('.',','):'')}"></label></div>
    <div class="f">Clientes que pode ver (administrador vê todos)</div>${clientChecks(u?.clients||[])}
    ${u?.has2fa&&u.id!==S.me.id?'<label class="chk" style="padding:0"><input type="checkbox" name="reset2fa"> Desligar a verificação em 2 etapas desta pessoa (perdeu o celular)</label>':''}`,
-  async fd=>{const body={name:String(fd.get('name')).trim(),info:pick(fd,UF),clients:fd.getAll('c')};if(fd.get('role'))body.role=fd.get('role');if(fd.get('reset2fa'))body.reset2fa=true;
+  async fd=>{const body={name:String(fd.get('name')).trim(),info:pick(fd,UF),clients:fd.getAll('c'),pay:{tipo:fd.get('paytipo')||'',valor:fd.get('payvalor')||''}};if(fd.get('role'))body.role=fd.get('role');if(fd.get('reset2fa'))body.reset2fa=true;
     if(u){const j=await api('users/'+u.id,{method:'PUT',body});Object.assign(S.users.find(x=>x.id===u.id),j.user);if(u.id===S.me.id){S.me.name=j.user.name;$('meBtn').textContent=j.user.name}toast('Cadastro atualizado')}
     else{body.pin=fd.get('pin');const j=await api('users',{method:'POST',body});(S.users||(S.users=[])).push(j.user);toast('Acesso criado para '+j.user.name)}
+    if(S.view==='team')await eqReload().catch(()=>{});
   });
 }
 const contact=i=>[i.funcao,i.responsavel,i.telefone,i.email].filter(Boolean).map(esc).join(' · ');
 function vTeam(){
   const U=S.users,q=(S.q||'').toLowerCase();const nm=Object.fromEntries(S.clients.map(c=>[c.id,c.name]));
   const L=(U||[]).filter(u=>!q||(u.name+' '+Object.values(u.info||{}).join(' ')).toLowerCase().includes(q));
-  return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Equipe e acessos</h1><button class="btn red" data-newuser>+ Novo cadastro</button></div><p class="mut">Cada pessoa entra com o próprio nome e PIN. Administradores veem tudo; equipe e clientes veem só os clientes marcados.</p>
+  return fichasHTML()+`<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Equipe e acessos</h1><button class="btn red" data-newuser>+ Novo cadastro</button></div><p class="mut">Cada pessoa entra com o próprio nome e PIN. Administradores veem tudo; equipe e clientes veem só os clientes marcados.</p>
    <label class="f">Buscar<input id="q" value="${esc(S.q||'')}" placeholder="Nome, função, telefone…"></label></div>
    ${U===null?'<div class="empty">Carregando…</div>':L.map(u=>`<div class="user"><div class="row"><b style="flex:1;font-size:17px">${esc(u.name)}</b><span class="role">${ROLE[u.role]}</span></div>
      ${contact(u.info||{})?`<div class="mut">${contact(u.info)}</div>`:''}
+     ${u.pay?.tipo?`<div class="mut">Cachê: ${brl2(u.pay.valor)} ${esc(PAYT[u.pay.tipo])}</div>`:''}
      <div class="mut">Clientes: ${u.role==='admin'?'todos':esc(u.clients.map(id=>nm[id]).filter(Boolean).join(', ')||'nenhum')} · Último acesso: ${u.lastLogin?new Date(u.lastLogin).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'nunca'}</div>
      ${u.info?.obs?`<div class="mut">Obs.: ${esc(u.info.obs)}</div>`:''}
      <div class="row"><button class="btn" data-edituser="${esc(u.id)}">Editar cadastro</button><button class="btn" data-reset="${esc(u.id)}">Novo PIN</button>${u.id===S.me.id?'':`<button class="link" data-deluser="${esc(u.id)}">Remover acesso</button>`}</div></div>`).join('')||'<div class="empty">Ninguém encontrado.</div>'}</section>`;
@@ -1510,8 +1610,18 @@ document.addEventListener('click',async e=>{
   else if(b.id==='bell')notifDialog();
   else if(ds.nt){const n=S.notif.items.find(x=>x.id===ds.nt);closeSheet();if(n?.cid&&S.clients.find(c=>c.id===n.cid)){S.cur=n.cid;$('client').value=n.cid}if(n?.view){S.view=n.view;await refresh()}}
   else if('newct' in ds)ctDialog(null);
+  else if(ds.finmes){b.disabled=true;S.finMes=ds.finmes;S.fin=await api('admin/financeiro?mes='+ds.finmes);render()}
+  else if(ds.eqmes){b.disabled=true;S.eq=await api('admin/equipe?mes='+ds.eqmes);render()}
+  else if('newdesp' in ds)despDialog(null);
+  else if(ds.despedit)despDialog(S.fin.despesas.find(x=>x.id===ds.despedit));
+  else if(ds.desppago||ds.despdesfaz){b.disabled=true;await api(`despesas/${ds.desppago||ds.despdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,...(ds.despdesfaz?{desfazer:true}:{})}});await finReload();render();toast(ds.despdesfaz?'Pagamento desfeito':'Pagamento registrado')}
+  else if(ds.eqpag){const x=S.fin.aPagarEq.find(y=>y.id===ds.eqpag);if(x)eqPagDialog(x,S.fin.mes,finReload)}
+  else if(ds.eqpag2){const f=S.eq.fichas.find(y=>y.id===ds.eqpag2);if(f)eqPagDialog(f,S.eq.mes,eqReload)}
+  else if(ds.pgdel){if(!confirm('Desfazer este pagamento à equipe?'))return;b.disabled=true;await api('equipe-pag/'+ds.pgdel,{method:'DELETE'});if(S.view==='fin')await finReload();else await eqReload();render();toast('Pagamento desfeito')}
+  else if(ds.avrec){const a=S.fin.avulsos.find(x=>x.id===ds.avrec);if(a)avRecDialog(a)}
+  else if(ds.avedit){const a=S.fin.avulsos.find(x=>x.id===ds.avedit);if(a)avDialog(a)}
   else if(ds.ctedit)ctDialog(S.fin.contracts.find(x=>x.id===ds.ctedit));
-  else if(ds.ctpago||ds.ctdesfaz){b.disabled=true;await api(`contracts/${ds.ctpago||ds.ctdesfaz}/pago`,{method:'POST',body:ds.ctdesfaz?{desfazer:true}:{}});S.fin=await api('admin/financeiro');render();toast(ds.ctdesfaz?'Pagamento desfeito':'Recebimento registrado')}
+  else if(ds.ctpago||ds.ctdesfaz){b.disabled=true;await api(`contracts/${ds.ctpago||ds.ctdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,...(ds.ctdesfaz?{desfazer:true}:{})}});await finReload();render();toast(ds.ctdesfaz?'Pagamento desfeito':'Recebimento registrado')}
   else if('bkp' in ds){b.disabled=true;b.textContent='Copiando…';const j=await api('admin/backups',{method:'POST',body:{}});const bb=await api('admin/backups');S.backups=bb.backups;S.drive=bb.drive;render();toast(`Cópia feita: ${j.keys} itens guardados${j.drive?'. Enviando para o Drive…':''}`)}
   else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
   else if(ds.carousel)openCarousel();
