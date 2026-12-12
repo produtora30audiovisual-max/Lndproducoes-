@@ -711,7 +711,8 @@ function vAds(){
      ${D.podeGastar&&cp.accountId?`<div class="row">${cp.status==='active'?`<button class="btn" data-camp="pause" data-cid="${esc(cp.id)}">Pausar</button>`:['paused'].includes(cp.status)?`<button class="btn" data-camp="active" data-cid="${esc(cp.id)}">Ativar</button>`:''}<button class="btn" data-camp="budget" data-cid="${esc(cp.id)}">Alterar orçamento</button><button class="btn" data-camp="delete" data-cid="${esc(cp.id)}" style="color:var(--bad)">Excluir campanha</button></div>`:''}</div>`}).join('')||'<div class="empty">Nenhuma campanha no período. Conecte uma conta de anúncio ou impulsione um post publicado no Calendário.</div>'}</section>`;
 }
 /* trava de gancho: vídeo só vira anúncio com nota do Gemini para os 3 primeiros segundos */
-const CTA_DIRECT=/\b(direct|dm|inbox|messenger|mensagem|mensagens|msg)\b|me chama|chama a gente|chama no|chama aqui|chame no|manda um oi|mande um oi|fala com a gente|fale com a gente|me escreve|escreva pra gente/i;
+const CTA_ZAP_NOME=/whats\s?app|\bwhats\b|\bzap\b|\bwpp\b|\bzapzap\b/i,CTA_SO_DIRECT=/\b(direct|dm|inbox|messenger)\b/i,CTA_CONTATO=/\b(mensagem|mensagens|msg)\b|me chama|chama a gente|chama no|chama aqui|chame no|manda um oi|mande um oi|fala com a gente|fale com a gente|me escreve|escreva pra gente/i;
+const pedeZap=t=>{t=String(t||'');return CTA_ZAP_NOME.test(t)||(!CTA_SO_DIRECT.test(t)&&CTA_CONTATO.test(t))};
 function hookRowHTML(p,h,label){
   if(!p||p.kind!=='video')return '';
   const nm=label?`<b>${esc(label)}:</b> `:'';
@@ -767,17 +768,17 @@ function boostDialog(p){
 const isLndCli=()=>/\blnd\b/i.test(client()?.name||'');
 function boostFields(valLabel){
   const lnd=isLndCli();
-  return `<div class="opts" style="padding:0"><label class="f">Objetivo<select name="goal"><option value="messages">Mensagens no Direct (recomendado)</option><option value="engagement">Engajamento</option><option value="video_views">Visualizações do vídeo</option><option value="traffic">Visitas ao perfil/site</option><option value="awareness">Alcance</option></select></label>
+  return `<div class="opts" style="padding:0"><label class="f">Objetivo<select name="goal"><option value="messages">Mensagens no WhatsApp (recomendado)</option><option value="engagement">Engajamento</option><option value="video_views">Visualizações do vídeo</option><option value="traffic">Visitas ao perfil/site</option><option value="awareness">Alcance</option></select></label>
    <label class="f">Público<select name="audience">${lnd?'<option value="manual" selected>Padrão da LND: 25 a 54 anos (recomendado)</option><option value="auto">Automático da Meta</option>':'<option value="auto">Automático da Meta (recomendado)</option><option value="manual">Manual: só a idade e os locais que eu escolher</option>'}</select></label>
    <label class="f">${valLabel}<input name="amount" inputmode="decimal" required placeholder="Ex.: 100"></label>
    <label class="f">Duração (dias)<input name="days" type="number" min="1" max="30" value="5" required></label>
    <label class="f" data-ages hidden>Idade<span class="row"><input name="ageMin" type="number" min="18" max="65" value="${lnd?25:18}" style="width:80px"> até <input name="ageMax" type="number" min="18" max="65" value="${lnd?54:65}" style="width:80px"></span></label></div>
    <p class="mut" id="goalInfo" style="margin:0"></p>`;
 }
-const GOAL_INFO={messages:'O botão do anúncio abre uma conversa no Direct. A Meta procura quem tem mais chance de mandar mensagem e a resposta automática do sistema continua atendendo.',engagement:'A Meta procura quem tem mais chance de curtir, comentar e salvar.',video_views:'A Meta procura quem assiste vídeos até o fim. Bom para apresentar a marca.',traffic:'Leva as pessoas para o perfil ou site.',awareness:'Mostra o post para o maior número de pessoas pelo menor preço, sem buscar quem responde.'};
+const GOAL_INFO={messages:'O botão do anúncio abre uma conversa no WhatsApp. A Meta procura quem tem mais chance de mandar mensagem.',engagement:'A Meta procura quem tem mais chance de curtir, comentar e salvar.',video_views:'A Meta procura quem assiste vídeos até o fim. Bom para apresentar a marca.',traffic:'Leva as pessoas para o perfil ou site.',awareness:'Mostra o post para o maior número de pessoas pelo menor preço, sem buscar quem responde.'};
 function locWire(){
   const f=$('dlg'),info=()=>{const g=f.querySelector('[name=goal]').value,au=f.querySelector('[name=audience]').value;f.querySelector('[data-ages]').hidden=au==='auto';
-    const lnd=isLndCli(),bp=S.boostPost,cta=g!=='messages'?'':bp?(CTA_DIRECT.test(bp.caption||'')||S.hooks?.[bp.id]?.gancho?.pedeDirect?'':' Atenção: a legenda deste post não pede para chamar no Direct. O sistema bloqueia o impulso com esse objetivo; escolha outro objetivo ou outro post.'):' Com esse objetivo, os dois posts precisam pedir para chamar no Direct (na legenda ou no vídeo).';
+    const lnd=isLndCli(),bp=S.boostPost,cta=g!=='messages'?'':bp?(pedeZap(bp.caption)||S.hooks?.[bp.id]?.gancho?.pedeDirect?'':' Atenção: a legenda deste post não pede para chamar no WhatsApp. O sistema bloqueia o impulso com esse objetivo; escolha outro objetivo ou outro post.'):' Com esse objetivo, os dois posts precisam pedir para chamar no WhatsApp (na legenda ou no vídeo).';
     $('goalInfo').textContent=(GOAL_INFO[g]||'')+(au==='auto'?(lnd?' No automático a Meta respeita só a idade mínima (25 anos); a máxima vira sugestão.':' Público automático: a Meta encontra sozinha quem tem mais chance de responder, sempre dentro dos locais escolhidos.'):lnd?' Padrão da LND: 25 a 54 anos, a idade de quem compra.':'')+($('ctaWarn')?'':cta);
     const w=$('ctaWarn');if(w)w.textContent=cta.trim()};
   S.locInfo=info;

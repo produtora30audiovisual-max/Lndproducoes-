@@ -283,6 +283,7 @@ async function z(path, opts = {}) {
   const t = await r.text();
   let j; try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t.slice(0, 200) }; }
   if (!r.ok && r.status !== 207) {
+    if (/2446886/.test(t)) fail(400, "A Página do Facebook ainda não está ligada a um WhatsApp Business, então o anúncio não consegue abrir o WhatsApp. Ligue o número da LND à Página no Meta Business (Configurações da Página > WhatsApp) e tente de novo.");
     const pe = j.platformError || j.error?.platformError || j.details?.platformError || {};
     const userMsg = pe.error_user_msg || pe.error_user_title || pe.message;
     if (userMsg && /budget|orçamento|minimum|mínimo/i.test(String(j.error?.message || j.message || "") + userMsg))
@@ -689,7 +690,7 @@ Analise com atenção:
 3. Texto na tela e legendas: erros de português, texto que some rápido demais, texto cobrindo o rosto.
 4. Áudio: volume, ruído, música competindo com a fala.
 5. Final: tem chamada para ação clara?
-6. Em algum momento o vídeo (fala ou texto na tela) pede para a pessoa chamar no Direct ou mandar mensagem?
+6. Em algum momento o vídeo (fala ou texto na tela) pede para a pessoa chamar no WhatsApp ou mandar mensagem?
 Nota do gancho: 0 a 10, onde 6 quer dizer que segura boa parte do público nos 3 primeiros segundos; abaixo de 6, a maioria rola a tela.
 
 Responda em português do Brasil, frases curtas e práticas, sem jargão. Use tempos no formato MM:SS.
@@ -705,7 +706,7 @@ ${o.legenda ? "Legenda do post: " + String(o.legenda).replace(/\s+/g, " ").slice
 Julgue SÓ os 3 primeiros segundos: o que aparece e o que é dito, e se isso faz um desconhecido parar de rolar a tela.
 Abertura que fala da própria marca, se apresenta ou começa devagar perde gente. Abertura que mostra a dor ou o desejo de quem assiste segura.
 Nota do gancho: 0 a 10, onde 6 quer dizer que segura boa parte do público nos 3 primeiros segundos; abaixo de 6, a maioria rola a tela.
-Depois veja o vídeo inteiro só para responder: em algum momento a fala ou o texto na tela pede para a pessoa chamar no Direct ou mandar mensagem?
+Depois veja o vídeo inteiro só para responder: em algum momento a fala ou o texto na tela pede para a pessoa chamar no WhatsApp ou mandar mensagem?
 Responda em português do Brasil, frases curtas e práticas, sem jargão.
 Devolva APENAS JSON válido neste formato:
 {"nota":0-10,"o_que_acontece":"o que aparece e o que é dito nos 3 primeiros segundos","problema":"...","sugestao":"como abrir o vídeo para segurar mais gente","pede_direct":true|false}`;
@@ -1078,15 +1079,18 @@ async function overlayMetaLive(cons, adAccsByCon, camps, from, to) {
 }
 
 // ---------- impulsionamento: montagem do pedido para a Zernio ----------
-// Objetivos do painel. "messages" = anúncio que abre conversa no Direct (Meta paga por conversa iniciada).
-// Na Zernio isso é goal "engagement" + callToAction de mensagem (INSTAGRAM_MESSAGE no Instagram, MESSAGE_PAGE no Messenger).
+// Objetivos do painel. "messages" = anúncio que abre conversa no WhatsApp da LND/cliente (Meta paga por conversa iniciada).
+// Na Zernio isso é goal "engagement" + callToAction WHATSAPP_MESSAGE, sem link. A Página do Facebook precisa estar ligada a um WhatsApp Business.
 const LND_AGE = [25, 54];
 const HOOK_MIN = () => { const n = parseInt(env("HOOK_MIN"), 10); return n >= 0 && n <= 10 ? n : 6; };
 const hookKey = (cid, pid) => "gancho/" + cid + "/" + pid;
-// Legenda que pede para chamar no Direct (ou Messenger, em post do Facebook)
-const CTA_DIRECT = /\b(direct|dm|inbox|messenger|mensagem|mensagens|msg)\b|me chama|chama a gente|chama no|chama aqui|chame no|manda um oi|mande um oi|fala com a gente|fale com a gente|me escreve|escreva pra gente/i;
+// Legenda que pede para chamar no WhatsApp. Pedir só Direct/Messenger não vale, porque o botão do anúncio abre o WhatsApp.
+const CTA_ZAP_NOME = /whats\s?app|\bwhats\b|\bzap\b|\bwpp\b|\bzapzap\b/i;
+const CTA_SO_DIRECT = /\b(direct|dm|inbox|messenger)\b/i;
+const CTA_CONTATO = /\b(mensagem|mensagens|msg)\b|me chama|chama a gente|chama no|chama aqui|chame no|manda um oi|mande um oi|fala com a gente|fale com a gente|me escreve|escreva pra gente/i;
+const pedeZap = t => { t = String(t || ""); return CTA_ZAP_NOME.test(t) || (!CTA_SO_DIRECT.test(t) && CTA_CONTATO.test(t)); };
 const BOOST_GOALS = ["messages", "engagement", "video_views", "traffic", "awareness", "lead_generation"];
-const GOAL_PT = { messages: "Mensagens no Direct", engagement: "Engajamento", video_views: "Visualizações do vídeo", traffic: "Visitas", awareness: "Alcance", lead_generation: "Cadastros" };
+const GOAL_PT = { messages: "Mensagens no WhatsApp", engagement: "Engajamento", video_views: "Visualizações do vídeo", traffic: "Visitas", awareness: "Alcance", lead_generation: "Cadastros" };
 function boostAmounts(body) {
   const amount = Math.round(Number(body.amount) * 100) / 100, dur = Math.max(1, Math.min(30, parseInt(body.days, 10) || 0));
   if (!(amount >= 5)) fail(400, "Valor mínimo de R$ 5.");
@@ -1123,9 +1127,9 @@ async function prepBoost(cl, body, posts, cons, amount, dur) {
     if (!hook || typeof hook.nota !== "number") fail(400, `Antes de impulsionar, o Gemini precisa dar nota ao gancho (3 primeiros segundos) deste vídeo. Use o botão "Checar gancho com o Gemini".`);
     if (hook.nota < min) fail(400, `Gancho fraco: nota ${hook.nota}/10 do Gemini, e o mínimo para impulsionar é ${min}. Quem não para nos 3 primeiros segundos não vê o resto.${hook.sugestao ? " Sugestão: " + String(hook.sugestao).slice(0, 220) : ""} Impulsione outro vídeo ou regrave a abertura.`);
   }
-  // Objetivo de mensagem só funciona se o post pede para chamar no Direct (na legenda ou no próprio vídeo)
-  if (goal === "messages" && !CTA_DIRECT.test(p.caption || "") && hook?.pedeDirect !== true)
-    fail(400, `Com o objetivo "Mensagens no Direct", o post precisa pedir para chamar no Direct, e nem a legenda nem o vídeo pedem isso. Escolha outro objetivo (ex.: Engajamento) ou impulsione um post que peça, como "Me chama no Direct com a palavra SISTEMA".`);
+  // Objetivo de mensagem só funciona se o post pede para chamar no WhatsApp (na legenda ou no próprio vídeo)
+  if (goal === "messages" && !pedeZap(p.caption) && hook?.pedeDirect !== true)
+    fail(400, `Com o objetivo "Mensagens no WhatsApp", o post precisa pedir para chamar no WhatsApp, e nem a legenda nem o vídeo pedem isso. Escolha outro objetivo (ex.: Engajamento) ou impulsione um post que peça, como "Chama no WhatsApp com a palavra SISTEMA".`);
   const start = spNow().date, end = addDays(start, dur);
   const payload = {
     postId: p.zernioPostId, accountId: con.id, adAccountId: String(body.adAccountId || ""),
@@ -1154,9 +1158,8 @@ async function prepBoost(cl, body, posts, cons, amount, dur) {
     if (pick) { delete payload.postId; payload.platformPostId = String(pick.pid); }
   }
   if (goal === "messages") {
-    // sem link: o botão do anúncio abre a conversa. A Meta otimiza para conversas iniciadas.
-    if (pick?.platform === "facebook") { payload.callToAction = "MESSAGE_PAGE"; avisos.push("Este post é do Facebook: as mensagens chegam no Messenger da Página, não no Direct."); }
-    else payload.callToAction = "INSTAGRAM_MESSAGE";
+    // sem link: o botão do anúncio abre o WhatsApp ligado à Página. A Meta otimiza para conversas iniciadas.
+    payload.callToAction = "WHATSAPP_MESSAGE";
   }
   return { p, con, payload, goal, auto, ondeTxt, avisos };
 }
