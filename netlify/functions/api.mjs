@@ -993,19 +993,86 @@ async function metaLive(con, adAccId, from, to) {
   const days = (dj.data || []).map(r => ({ date: r.date_start, ...liveRow(r) })).filter(r => r.date);
   return { camps, days };
 }
+// Números e status ao vivo do Google Ads. A Zernio repassa consultas GAQL (só leitura) em GET /ads/insights com "query".
+// Valores de dinheiro vêm em micros da moeda da conta; contadores vêm como texto.
+const gDigits = id => String(id || "").replace(/\D/g, "");
+const gNum = x => Number(x) || 0;
+const gRow = mt => ({ spend: Math.round(gNum(mt?.costMicros) / 1e4) / 100, impressions: gNum(mt?.impressions), reach: 0, clicks: gNum(mt?.clicks), conversions: Math.round(gNum(mt?.conversions) * 100) / 100 });
+async function gaql(con, adAccId, query, solo) {
+  let acc = gDigits(adAccId);
+  const rows = [];
+  let token = "";
+  // se o id da conta não for aceito e a conexão só tem uma conta do Google, tenta sem ele
+  if (acc && solo) { try { return await gaql(con, adAccId, query, false); } catch { acc = ""; } }
+  for (let i = 0; i < 5; i++) {
+    const j = await z(`/ads/insights?accountId=${encodeURIComponent(con.id)}${acc ? "&adAccountId=" + acc : ""}&query=${encodeURIComponent(query)}${token ? "&pageToken=" + encodeURIComponent(token) : ""}`);
+    rows.push(...(j.data || []));
+    token = j.paging?.nextPageToken || "";
+    if (!token) break;
+  }
+  return rows;
+}
+async function googleLive(con, adAccId, from, to, solo) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
+  const per = `segments.date BETWEEN '${from}' AND '${to}'`;
+  const [st, mt, dy] = await Promise.all([
+    gaql(con, adAccId, "SELECT customer.status, campaign.id, campaign.status, campaign.primary_status, campaign.primary_status_reasons FROM campaign WHERE campaign.status != 'REMOVED'", solo),
+    gaql(con, adAccId, `SELECT campaign.id, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM campaign WHERE ${per}`, solo),
+    gaql(con, adAccId, `SELECT segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM customer WHERE ${per}`, solo),
+  ]);
+  const camps = {};
+  for (const r of st) { const id = String(r.campaign?.id || ""); if (id) camps[id] = { m: { spend: 0, impressions: 0, reach: 0, clicks: 0, conversions: 0 }, g: { customer: r.customer?.status || null, status: r.campaign?.status || null, primary: r.campaign?.primaryStatus || null, reasons: r.campaign?.primaryStatusReasons || [] } }; }
+  for (const r of mt) { const id = String(r.campaign?.id || ""); if (!id) continue; const row = gRow(r.metrics); const c = camps[id] || (camps[id] = { m: { spend: 0, impressions: 0, reach: 0, clicks: 0, conversions: 0 }, g: null }); for (const k of Object.keys(row)) c.m[k] += row[k]; }
+  const days = dy.map(r => ({ date: r.segments?.date, ...gRow(r.metrics) })).filter(r => r.date);
+  return { camps, days };
+}
+// Motivos do Google em português (os que mais aparecem); o resto vai com o código original
+const G_REASON = {
+  CAMPAIGN_PAUSED: "campanha pausada", CAMPAIGN_PENDING: "campanha ainda não começou", CAMPAIGN_ENDED: "campanha encerrada", CAMPAIGN_REMOVED: "campanha removida",
+  BUDGET_CONSTRAINED: "limitada pelo orçamento", BUDGET_MISCONFIGURED: "orçamento com problema", SEARCH_VOLUME_LIMITED: "poucas pesquisas para as palavras-chave",
+  BIDDING_STRATEGY_LEARNING: "lance em aprendizado", BIDDING_STRATEGY_LIMITED: "lance limitado", BIDDING_STRATEGY_CONSTRAINED: "lance limitado", BIDDING_STRATEGY_MISCONFIGURED: "lance com problema",
+  HAS_ADS_DISAPPROVED: "anúncio reprovado", HAS_ADS_LIMITED_BY_POLICY: "anúncio limitado pela política", MOST_ADS_UNDER_REVIEW: "anúncios em análise",
+  AD_GROUPS_PAUSED: "grupos de anúncios pausados", NO_AD_GROUPS: "sem grupo de anúncios", KEYWORDS_PAUSED: "palavras-chave pausadas", NO_KEYWORDS: "sem palavras-chave",
+  AD_GROUP_ADS_PAUSED: "anúncios pausados", NO_AD_GROUP_ADS: "sem anúncios",
+};
+const gReasons = g => (g?.reasons || []).filter(x => x !== "UNSPECIFIED" && x !== "UNKNOWN").map(x => G_REASON[x] || x.toLowerCase().replace(/_/g, " ")).join(", ");
+// Aplica o status real do Google na campanha da tela (só campanhas lidas ao vivo)
+function applyGoogleStatus(cp) {
+  const g = cp.g; if (!g) return;
+  if (g.customer && g.customer !== "ENABLED") { cp.parada = "conta do Google " + ({ SUSPENDED: "suspensa", CANCELED: "cancelada", CLOSED: "encerrada" }[g.customer] || g.customer.toLowerCase()); return; }
+  if (g.status === "PAUSED") cp.status = "paused";
+  else if (g.status === "ENABLED" && cp.status !== "active") cp.status = "active";
+  if (g.status !== "ENABLED") return;
+  const why = gReasons(g);
+  if (g.primary === "ENDED") cp.status = "completed";
+  else if (g.primary === "NOT_ELIGIBLE") cp.parada = why || "o Google não está veiculando";
+  else if (g.primary === "MISCONFIGURED") cp.parada = "configuração incompleta" + (why ? ": " + why : "");
+  else if (g.primary === "PAUSED") cp.parada = why || "pausada no Google";
+  else if (g.primary === "PENDING") cp.aviso = "Ativa · " + (why || "ainda não começou");
+  else if (g.primary === "LIMITED") cp.aviso = "Ativa · limitada" + (why ? ": " + why : "");
+  else if (g.primary === "LEARNING") cp.aviso = "Ativa · em aprendizado";
+  else if (g.primary === "ELIGIBLE") cp.qualificada = true;
+}
 // Troca os números das campanhas da Meta pelos ao vivo (resultados/conversões continuam os da Zernio). Devolve as linhas diárias por conexão.
 async function overlayMetaLive(cons, adAccsByCon, camps, from, to) {
   const daysByCon = {};
-  await Promise.all(cons.filter(a => a.kind === "meta").map(async a => {
+  await Promise.all(cons.filter(a => a.kind === "meta" || a.kind === "google").map(async a => {
     const rows = [];
     for (const acc of adAccsByCon[a.id] || []) {
       try {
-        const live = await metaLive(a, acc, from, to); if (!live) continue;
-        for (const cp of camps) { const m = live.camps[String(cp.id)]; if (m && cp.accountId === a.id) { Object.assign(cp.m, m); cp.m.ctr = m.impressions ? Math.round(m.clicks / m.impressions * 10000) / 100 : 0; cp.m.cpc = m.clicks ? Math.round(m.spend / m.clicks * 100) / 100 : 0; cp.live = true; } }
+        const live = a.kind === "google" ? await googleLive(a, acc, from, to, (adAccsByCon[a.id] || []).length === 1) : await metaLive(a, acc, from, to); if (!live) continue;
+        for (const cp of camps) {
+          if (cp.accountId !== a.id) continue;
+          const hit = live.camps[String(cp.id)] || live.camps[String(cp.id).split("/").pop()]; if (!hit) continue;
+          const m = a.kind === "google" ? hit.m : hit;
+          Object.assign(cp.m, m); cp.m.ctr = m.impressions ? Math.round(m.clicks / m.impressions * 10000) / 100 : 0; cp.m.cpc = m.clicks ? Math.round(m.spend / m.clicks * 100) / 100 : 0; cp.live = true;
+          if (a.kind === "google" && hit.g) cp.g = hit.g;
+        }
         rows.push(...live.days);
-      } catch (err) { console.error("metaLive", a.id, err.message); }
+      } catch (err) { console.error(a.kind + "Live", a.id, err.message); }
     }
-    if (rows.length) daysByCon[a.id] = rows;
+    // Google: o número ao vivo já traz os resultados (conversões); na Meta os resultados continuam os da Zernio
+    if (rows.length) { daysByCon[a.id] = rows; rows.conv = a.kind === "google"; }
   }));
   return daysByCon;
 }
@@ -1133,7 +1200,7 @@ async function adsMonthSummary(cl) {
   const j = await z(`/ads/campaigns?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&source=all&limit=100&status=not_deleted`);
   const all = (j.campaigns || []).map(x => ({ id: x.platformCampaignId, accountId: x.accountId, name: x.campaignName || "Campanha", m: { ...(x.metrics || {}) } }));
   const cons = await adsConnections(cl).catch(() => []), adAccs = {};
-  await Promise.all(cons.filter(a => a.kind === "meta").map(async a => { try { const aj = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); adAccs[a.id] = (aj.accounts || []).map(x => x.id); } catch { /* fica com a cópia da Zernio */ } }));
+  await Promise.all(cons.filter(a => a.kind === "meta" || a.kind === "google").map(async a => { try { const aj = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); adAccs[a.id] = (aj.accounts || []).map(x => x.id); } catch { /* fica com a cópia da Zernio */ } }));
   await overlayMetaLive(cons, adAccs, all, from, to);
   // campanha que entregou com R$ 0 (saldo zerado) também conta: tem impressões
   const camps = all.filter(x => (+x.m.spend || 0) > 0 || (+x.m.impressions || 0) > 0);
@@ -2608,18 +2675,21 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           try {
             const t = await z(`/ads/timeline?accountId=${encodeURIComponent(a.id)}&fromDate=${from}&toDate=${to}`);
             if (!liveDays[a.id]) { for (const r of t.rows || []) add(r, true); return; }
+            if (liveDays[a.id].conv) { for (const r of liveDays[a.id]) add(r, true); return; }
             // Meta: impressões, alcance, cliques e gasto vêm ao vivo; resultados e engajamento continuam da Zernio
             for (const r of liveDays[a.id]) add(r, false);
             for (const r of t.rows || []) add({ date: r.date, conversions: r.conversions, engagement: r.engagement }, true);
-          } catch { if (liveDays[a.id]) for (const r of liveDays[a.id]) add(r, false); }
+          } catch { if (liveDays[a.id]) for (const r of liveDays[a.id]) add(r, !!liveDays[a.id].conv); }
         }));
         if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
         // o total nunca fica abaixo da soma das campanhas mostradas na tela
         const somaCamps = camps.reduce((acc, cp) => sumRow(acc, cp.m), {});
         for (const k of ["spend", "impressions", "reach", "clicks", "conversions"]) if ((somaCamps[k] || 0) > (total[k] || 0)) total[k] = somaCamps[k];
         const watch = await getJ("ads-watch/" + cl.id, { first: {} });
+        // Google lido ao vivo: status real (pausada, não qualificada, limitada, conta suspensa) vem direto do Google
+        for (const cp of camps) { applyGoogleStatus(cp); delete cp.g; }
         for (const cp of camps) {
-          if (cp.status !== "active") continue;
+          if (cp.status !== "active" || cp.parada) continue;
           // "Parada" só com sinal real da Meta (conta sem pagamento ou indisponível). Gasto R$ 0 não prova falta de saldo:
           // a Meta debita o pré-pago uma vez por dia e poucas impressões custam centavos.
           if (semPag.has(cp.accountId)) cp.parada = "conta sem forma de pagamento";
