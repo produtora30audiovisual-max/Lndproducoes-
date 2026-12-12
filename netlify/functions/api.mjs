@@ -18,6 +18,7 @@ import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import * as ORC from "../lib/orcamento.mjs";
 import * as CX from "../lib/caixa.mjs";
+import * as RC from "../lib/recibo.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -178,12 +179,12 @@ const htmlEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&l
 // Texto do sistema (com *negrito* no estilo WhatsApp) em HTML simples para o e-mail
 const textHtml = t => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:600px">${htmlEsc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, "<br>")}</div>`;
 const plain = t => String(t).replace(/\*([^*\n]+)\*/g, "$1");
-async function sendEmail({ to, subject, text, idem }) {
+async function sendEmail({ to, subject, text, idem, html }) {
   let list = [].concat(to).map(x => String(x || "").trim()).filter(isEmail);
   if (!list.length) return { ok: false, why: "Sem e-mail válido cadastrado.", semEmail: true };
   if (!emailOn()) return { ok: false, why: "Envio de e-mail ainda não configurado (falta RESEND_API_KEY ou EMAIL_FROM no Netlify).", off: true };
   if (env("EMAIL_TEST_TO")) { subject = `[teste: para ${list.join(", ")}] ${subject}`; list = [env("EMAIL_TEST_TO")]; }
-  const body = { from: fromAddr(), to: list, subject: String(subject).slice(0, 200), text: plain(text), html: textHtml(text) };
+  const body = { from: fromAddr(), to: list, subject: String(subject).slice(0, 200), text: plain(text), html: html || textHtml(text) };
   if (isEmail(env("EMAIL_REPLY_TO"))) body.reply_to = env("EMAIL_REPLY_TO");
   try {
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env("RESEND_API_KEY"), "content-type": "application/json", ...(idem ? { "Idempotency-Key": String(idem).slice(0, 256) } : {}) }, body: JSON.stringify(body) });
@@ -257,7 +258,7 @@ const MONTH = () => spNow().date.slice(0, 7);
 const money = v => Math.max(0, Math.round(Number(String(v ?? "").replace(/[^\d,.-]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")) * 100) / 100 || 0);
 function cleanContract(b, old = {}) {
   const pick = (k, n = 160) => String(b[k] ?? old[k] ?? "").trim().slice(0, n);
-  return { id: old.id || "ct" + uid(8), created: old.created || Date.now(), cid: pick("cid", 30), cliente: pick("cliente", 100), telefone: pick("telefone", 30), servico: pick("servico", 100) || "Serviço",
+  return { id: old.id || "ct" + uid(8), created: old.created || Date.now(), cid: pick("cid", 30), cliente: pick("cliente", 100), telefone: pick("telefone", 30), email: isEmail(b.email ?? old.email) ? String(b.email ?? old.email).trim().slice(0, 160) : "", servico: pick("servico", 100) || "Serviço",
     valor: b.valor !== undefined ? money(b.valor) : (old.valor || 0), tipo: (b.tipo ?? old.tipo) === "unico" ? "unico" : "mensal",
     inicio: /^\d{4}-\d\d-\d\d$/.test(b.inicio ?? old.inicio ?? "") ? (b.inicio ?? old.inicio) : spNow().date, fim: /^\d{4}-\d\d-\d\d$/.test(b.fim ?? old.fim ?? "") ? (b.fim ?? old.fim) : "",
     dia: Math.min(28, Math.max(1, parseInt(b.dia ?? old.dia ?? 10, 10) || 10)), status: ["ativo", "encerrado"].includes(b.status ?? old.status) ? (b.status ?? old.status) : "ativo",
@@ -273,7 +274,80 @@ async function caixaDados() {
   return { hoje: spNow().date, contracts, orders, clients, avulsos, despesas, pagEquipe, users, agenda, boards };
 }
 const mesOk = (q, def) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || "") ? q : def;
-async function finance(mes) { return CX.caixa(mesOk(mes, MONTH()), await caixaDados()); }
+async function finance(mes) {
+  const D = await caixaDados(), F = CX.caixa(mesOk(mes, MONTH()), D);
+  // para onde vai o recibo de cada um (a tela avisa quando falta e-mail)
+  for (const c of F.contracts) c.emailRecibo = emailContrato(c, D.clients);
+  for (const a of F.avulsos) { const o = D.avulsos.find(x => x.id === a.id); a.emailRecibo = o ? emailAvulso(o, D.clients) : ""; }
+  for (const x of F.aPagarEq) { const u = D.users.find(y => y.id === x.id); x.email = isEmail(u?.info?.email) ? u.info.email.trim() : ""; }
+  F.emailOn = emailOn();
+  return F;
+}
+
+// ---------- recibos de pagamento por e-mail ----------
+// Sai sozinho quando um pagamento é registrado: recebimento de contrato, recebimento de vídeo avulso (sinal, saldo, parcela)
+// e pagamento à equipe. Fica gravado no próprio pagamento (campo recibo) e pode ser reenviado pelo Financeiro.
+// Cada pagamento tem um código próprio: o mesmo pagamento nunca gera dois recibos sozinho (o Resend também recusa a repetição
+// pela Idempotency-Key). Pagamento desfeito some com o recibo gravado; registrar de novo é um pagamento novo, com recibo novo.
+const emailContrato = (ct, clients) => isEmail(ct.email) ? ct.email.trim() : (clients.find(c => c.id === ct.cid)?.info?.email || "").trim();
+const emailAvulso = (o, clients) => [o.fin?.email, clients.find(c => c.id === o.cid)?.info?.email].map(x => String(x || "").trim()).find(isEmail) || "";
+const logoUrl = () => (env("URL") || "https://producoeslnd.com.br") + "/assets/home/imagem-47ec16c45a.png"; // logo original redonda, já publicada no site
+// Monta o recibo a partir do que está gravado agora. Devolve null se o pagamento não existe mais.
+async function reciboDe(tipo, ref) {
+  const clients = await getJ("clients", []);
+  const cli = cid => clients.find(c => c.id === cid);
+  if (tipo === "contrato") {
+    const ct = (await getJ("contracts", [])).find(x => x.id === ref.id), pg = ct?.pagamentos?.[ref.mes];
+    if (!pg) return null;
+    const c = cli(ct.cid), nome = c?.info?.razao || ct.cliente || c?.name || "Cliente";
+    return { pg, para: emailContrato(ct, clients), quem: ct.cliente || c?.name || "Cliente", payId: pg.id || ct.id + "-" + ref.mes,
+      msg: RC.reciboCliente({ tipo: "contrato", nome, contato: c?.info?.responsavel || "", doc: c?.info?.cnpj || "", servico: ct.servico, mes: ref.mes, valor: pg.valor, data: pg.data, forma: pg.forma || "Pix" }, { id: pg.id || ct.id + ref.mes, logo: logoUrl() }) };
+  }
+  if (tipo === "avulso") {
+    const o = (await getJ("avulsos", [])).find(x => x.id === ref.id), r = o?.fin?.recebidos?.find(x => x.id === ref.rid);
+    if (!r) return null;
+    const F = CX.avulsoFin(o), c = cli(o.cid), nome = c?.info?.razao || o.contratante || c?.name || "Cliente";
+    const ate = o.fin.recebidos.slice(0, o.fin.recebidos.indexOf(r) + 1).reduce((n, x) => n + x.valor, 0); // pago até este recebimento
+    return { pg: r, para: emailAvulso(o, clients), quem: o.contratante || c?.name || o.projeto, payId: r.id,
+      msg: RC.reciboCliente({ tipo: "avulso", nome, contato: c?.info?.responsavel || "", doc: c?.info?.cnpj || "", projeto: o.projeto, opcao: F.opcoes[F.opcao]?.titulo || "", parte: r.parte,
+        valor: r.valor, data: r.data, forma: r.forma || "Pix", total: F.total, pagoAte: Math.round(ate * 100) / 100, falta: Math.max(0, Math.round((F.total - ate) * 100) / 100) }, { id: r.id, logo: logoUrl() }) };
+  }
+  if (tipo === "equipe") {
+    const p = (await getJ("equipe-pag", [])).find(x => x.id === ref.id);
+    if (!p) return null;
+    const u = (await getJ("users", [])).find(x => x.id === p.uid);
+    return { pg: p, para: String(u?.info?.email || "").trim(), quem: p.nome, payId: p.id,
+      msg: RC.comprovanteEquipe({ nome: u?.name || p.nome, mes: p.mes, valor: p.valor, data: p.data, forma: p.forma || "Pix" }, { id: p.id, logo: logoUrl() }) };
+  }
+  return null;
+}
+// Grava o resultado do envio no pagamento certo, sem mexer no resto (e sem ressuscitar pagamento desfeito no meio)
+async function gravaRecibo(tipo, ref, payId, rec) {
+  try {
+    if (tipo === "contrato") await mutItem("contracts", ref.id, x => { const pg = x.pagamentos?.[ref.mes]; if (pg && (pg.id || x.id + "-" + ref.mes) === payId) pg.recibo = rec; });
+    else if (tipo === "avulso") await mutItem("avulsos", ref.id, x => { const r = x.fin?.recebidos?.find(y => y.id === ref.rid); if (r) r.recibo = rec; });
+    else if (tipo === "equipe") await mutItem("equipe-pag", ref.id, x => { x.recibo = rec; });
+  } catch (err) { if (err.status !== 404) console.error("gravaRecibo", err); }
+}
+// Envia (ou reenvia) o recibo de um pagamento. Nunca derruba o registro do pagamento: falha vira status no pagamento e aviso no painel.
+async function emitirRecibo(tipo, ref, { reenvio = false, por = "" } = {}) {
+  const R = await reciboDe(tipo, ref);
+  if (!R) return { status: "sumiu", why: "Esse pagamento não existe mais (foi desfeito)." };
+  const n = (R.pg.recibo?.n || 0) + 1, at = Date.now(), nome = tipo === "equipe" ? "Comprovante" : "Recibo";
+  let rec;
+  if (!isEmail(R.para)) rec = { status: "sem_email", at, n: n - 1, why: tipo === "equipe" ? `${R.quem} não tem e-mail no cadastro (Equipe > Editar cadastro).` : `${R.quem} não tem e-mail cadastrado.` };
+  else if (!emailOn()) rec = { status: "falhou", at, n: n - 1, para: R.para, why: "Envio de e-mail não configurado (RESEND_API_KEY e EMAIL_FROM no Netlify)." };
+  else {
+    const r = await sendEmail({ to: R.para, subject: R.msg.subject, text: R.msg.text, html: R.msg.html, idem: `rcb-${tipo}-${R.payId}-${n}` });
+    rec = r.ok ? { status: "enviado", at, n, para: R.para, msgId: r.id || null, ...(reenvio ? { por } : {}) } : { status: "falhou", at, n, para: R.para, why: r.why };
+  }
+  await gravaRecibo(tipo, ref, R.payId, rec);
+  const valor = brl(R.pg.valor);
+  if (rec.status === "sem_email") {} // a tela já mostra o aviso na hora e na linha do pagamento
+  else if (rec.status === "enviado") await notify({ kind: "financeiro", view: "fin", title: `${nome} ${reenvio ? "reenviado" : "enviado"}: ${R.quem} · ${valor}`, text: `${R.msg.subject}. Foi para ${rec.para}.` });
+  else await notify({ kind: "financeiro", view: "fin", title: `${nome} não saiu: ${R.quem} · ${valor}`, text: `${rec.why} Depois de corrigir, toque em Reenviar no Financeiro.` });
+  return rec;
+}
 
 // ---------- Zernio ----------
 async function z(path, opts = {}) {
@@ -1946,8 +2020,8 @@ async function route(req, parts) {
   if (a === "admin" && b === "equipe" && m === "GET") {
     needAdmin(me);
     const mes = mesOk(new URL(req.url).searchParams.get("mes"), MONTH()), D = await caixaDados();
-    const fichas = D.users.filter(u => u.active !== false && u.role !== "cliente").map(u => CX.fichaDe(u, mes, D));
-    return json({ mes, hoje: D.hoje, fichas });
+    const fichas = D.users.filter(u => u.active !== false && u.role !== "cliente").map(u => ({ ...CX.fichaDe(u, mes, D), email: isEmail(u.info?.email) ? u.info.email.trim() : "" }));
+    return json({ mes, hoje: D.hoje, fichas, emailOn: emailOn() });
   }
 
   // Despesas (o que sai): única ou repetida todo mês, com o mês pago marcado
@@ -1975,6 +2049,21 @@ async function route(req, parts) {
     }
   }
 
+  // Reenviar recibo de um pagamento já registrado (depois de corrigir o e-mail, por exemplo). Só administrador.
+  if (a === "recibo" && b === "reenviar" && m === "POST") {
+    needAdmin(me);
+    const tipo = String(body.tipo || ""), ref = { id: String(body.id || ""), mes: mesOk(body.mes, ""), rid: String(body.rid || "") };
+    if (!["contrato", "avulso", "equipe"].includes(tipo) || !ref.id || (tipo === "contrato" && !ref.mes) || (tipo === "avulso" && !ref.rid)) fail(400, "Pagamento inválido.");
+    if (isEmail(body.email)) { // e-mail novo digitado na hora: grava no lugar certo antes de reenviar
+      const em = String(body.email).trim().slice(0, 160);
+      if (tipo === "contrato") await mutItem("contracts", ref.id, x => { x.email = em; }, "Contrato não encontrado.");
+      else if (tipo === "avulso") await mutItem("avulsos", ref.id, x => { x.fin = x.fin || {}; x.fin.email = em; }, "Orçamento não encontrado.");
+    }
+    const recibo = await emitirRecibo(tipo, ref, { reenvio: true, por: me.name });
+    if (recibo.status === "sumiu") fail(404, recibo.why);
+    return json({ recibo });
+  }
+
   // Pagamentos feitos à equipe (cachê do mês)
   if (a === "equipe-pag") {
     needAdmin(me);
@@ -1986,26 +2075,38 @@ async function route(req, parts) {
       const p = { id: "pg" + uid(8), uid: u.id, nome: u.name, mes: mesOk(body.mes, MONTH()), valor, data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : hoje,
         forma: String(body.forma || "Pix").slice(0, 40), obs: String(body.obs || "").slice(0, 300), por: me.name, created: Date.now() };
       await addItem("equipe-pag", p, 5000);
-      return json({ pagamento: p });
+      const recibo = body.recibo === false ? null : await emitirRecibo("equipe", { id: p.id });
+      return json({ pagamento: { ...p, recibo }, recibo });
     }
-    if (b && m === "DELETE") { await delItem("equipe-pag", b); return json({ ok: true }); }
+    if (b && m === "DELETE") {
+      const p = (await getJ("equipe-pag", [])).find(x => x.id === b);
+      await delItem("equipe-pag", b);
+      if (p?.recibo?.status === "enviado") await notify({ kind: "financeiro", view: "fin", title: `Pagamento desfeito depois do comprovante: ${p.nome} · ${brl(p.valor)}`, text: `O comprovante já tinha ido para ${p.recibo.para}. Se foi engano, avise ${p.nome}.` });
+      return json({ ok: true, reciboEnviado: p?.recibo?.status === "enviado" ? p.recibo : null });
+    }
   }
 
   // Avulso aprovado no caixa: qual opção o cliente fechou, o que já entrou (sinal, saldo) e o custo real de transporte e alimentação
   if (a === "caixa-avulso" && b && m === "POST") {
     needAdmin(me);
     const acao = String(body.acao || ""), hoje = spNow().date;
+    let novo = null, desfeito = null;
     const o = await mutItem("avulsos", b, x => {
       x.fin = x.fin || {}; x.fin.recebidos = x.fin.recebidos || [];
       if (acao === "opcao") x.fin.opcao = Math.min(x.opcoes.length - 1, Math.max(0, parseInt(body.opcao, 10) || 0));
       else if (acao === "receber") { const valor = CX.money(body.valor); if (!valor) throw new HttpError(400, "Informe o valor recebido.");
-        x.fin.recebidos.push({ id: "rc" + uid(6), data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : hoje, valor, parte: ["sinal", "saldo", "parcela"].includes(body.parte) ? body.parte : "parcela", por: me.name }); }
-      else if (acao === "desfazer") x.fin.recebidos = x.fin.recebidos.filter(r => r.id !== body.rid);
+        if (isEmail(body.email)) x.fin.email = String(body.email).trim().slice(0, 160); // e-mail do contratante para o recibo, quando não há cliente com e-mail
+        novo = { id: "rc" + uid(6), data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : hoje, valor, parte: ["sinal", "saldo", "parcela"].includes(body.parte) ? body.parte : "parcela", forma: String(body.forma || "Pix").slice(0, 40), por: me.name };
+        x.fin.recebidos.push(novo); }
+      else if (acao === "desfazer") { desfeito = x.fin.recebidos.find(r => r.id === body.rid) || null; x.fin.recebidos = x.fin.recebidos.filter(r => r.id !== body.rid); }
       else if (acao === "custo") x.fin.custoReal = body.valor === "" || body.valor == null ? null : CX.money(body.valor);
       else throw new HttpError(400, "Ação inválida.");
       x.updated = Date.now();
     }, "Orçamento não encontrado.");
-    return json({ avulso: CX.avulsoFin(o) });
+    let recibo = null;
+    if (novo && body.recibo !== false) { recibo = await emitirRecibo("avulso", { id: b, rid: novo.id }); const r = o.fin.recebidos.find(y => y.id === novo.id); if (r) r.recibo = recibo; }
+    if (desfeito?.recibo?.status === "enviado") await notify({ kind: "financeiro", view: "fin", title: `Recebimento desfeito depois do recibo: ${o.contratante || o.projeto} · ${brl(desfeito.valor)}`, text: `O recibo já tinha ido para ${desfeito.recibo.para}. Se foi engano, avise o cliente.` });
+    return json({ avulso: CX.avulsoFin(o), recibo, reciboEnviado: desfeito?.recibo?.status === "enviado" ? desfeito.recibo : null });
   }
 
   if (a === "contracts") {
@@ -2014,10 +2115,20 @@ async function route(req, parts) {
     if (b && m === "PUT") { let out; await mutJ("contracts", [], arr => { const i = arr.findIndex(x => x.id === b); if (i < 0) throw new HttpError(404, "Contrato não encontrado."); arr[i] = cleanContract(body, arr[i]); out = arr[i]; }); return json({ contract: out }); }
     if (b && m === "DELETE") { await mutJ("contracts", [], arr => { const i = arr.findIndex(x => x.id === b); if (i >= 0) arr.splice(i, 1); }); return json({ ok: true }); }
     if (b && c === "pago" && m === "POST") {
-      const mes = /^\d{4}-\d\d$/.test(body.mes || "") ? body.mes : MONTH(); let out;
-      await mutJ("contracts", [], arr => { const ct = arr.find(x => x.id === b); if (!ct) throw new HttpError(404, "Contrato não encontrado."); ct.pagamentos = ct.pagamentos || {};
-        if (ct.pagamentos[mes] && body.desfazer) delete ct.pagamentos[mes]; else ct.pagamentos[mes] = { data: spNow().date, valor: body.valor !== undefined ? money(body.valor) : ct.valor, forma: String(body.forma || "Pix").slice(0, 40), por: me.name }; out = ct; });
-      return json({ contract: out });
+      const mes = /^\d{4}-\d\d$/.test(body.mes || "") ? body.mes : MONTH(); let novo = false, desfeito = null;
+      const out = await mutItem("contracts", b, ct => { ct.pagamentos = ct.pagamentos || {}; const old = ct.pagamentos[mes];
+        if (body.desfazer) { if (old) { desfeito = old; delete ct.pagamentos[mes]; } return; }
+        if (isEmail(body.email) && !ct.email) ct.email = String(body.email).trim().slice(0, 160);
+        const valor = body.valor !== undefined && body.valor !== "" ? money(body.valor) : ct.valor;
+        if (old) { // já estava pago: só corrige valor e forma, mantém o código e o recibo (sem mandar outro sozinho)
+          if (old.recibo?.status === "enviado" && old.valor !== valor) old.recibo.desatualizado = true;
+          Object.assign(old, { valor, forma: String(body.forma || old.forma || "Pix").slice(0, 40), id: old.id || "pc" + uid(8) }); return; }
+        ct.pagamentos[mes] = { id: "pc" + uid(8), data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : spNow().date, valor, forma: String(body.forma || "Pix").slice(0, 40), por: me.name }; novo = true;
+      }, "Contrato não encontrado.");
+      let recibo = null;
+      if (novo && body.recibo !== false) { recibo = await emitirRecibo("contrato", { id: b, mes }); out.pagamentos[mes].recibo = recibo; }
+      if (desfeito?.recibo?.status === "enviado") await notify({ kind: "financeiro", view: "fin", title: `Pagamento desfeito depois do recibo: ${out.cliente || "contrato"} · ${brl(desfeito.valor)}`, text: `O recibo de ${RC.mesExtenso(mes)} já tinha ido para ${desfeito.recibo.para}. Se foi engano, avise o cliente.` });
+      return json({ contract: out, recibo, reciboEnviado: desfeito?.recibo?.status === "enviado" ? desfeito.recibo : null });
     }
   }
 

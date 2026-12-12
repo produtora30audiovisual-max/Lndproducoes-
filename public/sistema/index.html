@@ -1176,7 +1176,7 @@ function vFin(){
   ${F.avulsos.length?`<section class="card"><div class="p16"><h2>Vídeos avulsos aprovados</h2><p class="mut">Escolha qual opção o cliente fechou e lance o que já entrou. O custo de transporte e alimentação vem do orçamento; troque pelo valor real se for diferente.</p></div>${F.avulsos.map(a=>`<div class="cli"><div class="row"><b style="flex:1">${esc(a.projeto)}</b><span class="role" style="${a.falta?'':'color:var(--ok);border-color:currentColor'}">${a.falta?'falta '+brl2(a.falta):'recebido'}</span></div><div class="mut">${esc(a.contratante)}${a.dataGravacao?' · gravação '+esc(brD(a.dataGravacao)):''} · ${esc(a.opcoes[a.opcao]?.titulo||'')} · <b class="num">${brl2(a.total)}</b> · custo ${brl2(a.logistica)}${a.custoReal==null&&a.logistica?' (estimado)':''}</div><div class="row">${a.falta?`<button class="btn" data-avrec="${esc(a.id)}">Registrar recebimento</button>`:''}<button class="link" data-avedit="${esc(a.id)}">Detalhes</button></div></div>`).join('')}</section>`:''}
 
   ${F.vencendo.length?`<section class="card"><div class="p16"><h2>Contratos vencendo em 30 dias</h2><p class="mut">Hora de conversar sobre renovação.</p></div>${F.vencendo.map(x=>`<div class="typ"><b>${esc(x.cliente)}</b> · ${esc(x.servico)} · termina ${esc(brD(x.fim))}</div>`).join('')}</section>`:''}
-  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div><button class="btn red" data-newct>+ Contrato</button></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(brD(c.fim)):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div></div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div><button class="btn red" data-newct>+ Contrato</button></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(brD(c.fim)):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div>${c.pagoMes?reciboLinha(c.pagamentos[F.mes]?.recibo,{tipo:'contrato',id:c.id,mes:F.mes},c.emailRecibo):''}</div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Cópias de segurança</h2><p class="mut">O sistema guarda uma cópia de todos os dados toda segunda-feira (as 12 mais recentes)${S.drive?.ligado?' e manda a mesma cópia para a pasta do Google Drive':'. Baixe e guarde no seu computador de vez em quando'}.</p>${driveLine()}</div><button class="btn" data-bkp>Fazer cópia agora</button></div>${(S.backups||[]).slice(0,6).map(n=>`<div class="typ row"><span style="flex:1">${esc(n.split('_').slice(0,2).join(' · ').replace('h',':'))} · ${esc(n.split('_')[2]==='manual'?'manual':'automática')}</span><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="/api/admin/backups/${encodeURIComponent(n)}" download>Baixar</a></div>`).join('')||'<div class="empty">Nenhuma cópia ainda.</div>'}</section>`;
 }
 const finReload=async()=>{S.fin=await api('admin/financeiro?mes='+(S.fin?.mes||''))};
@@ -1198,30 +1198,70 @@ function despDialog(d){
     await api(d?'despesas/'+d.id:'despesas',{method:d?'PUT':'POST',body});toast('Despesa salva');await finReload()});
   if(d)$('dpDel').onclick=async()=>{if(S.delArm!==d.id){S.delArm=d.id;$('dErr').textContent='Toque de novo para excluir de vez (some de todos os meses).';return}await api('despesas/'+d.id,{method:'DELETE'});await finReload();closeSheet();render();toast('Despesa excluída')};
 }
+/* ---------- recibos de pagamento por e-mail ---------- */
+// Linha de status do recibo de um pagamento, com Reenviar. ref = {tipo,id,mes|rid}
+function reciboLinha(r,ref,email){
+  const k=esc(JSON.stringify(ref)),nm=ref.tipo==='equipe'?'Comprovante':'Recibo';
+  if(!r)return `<div class="mut" style="font-size:13px">${nm} não enviado${email?'':' · sem e-mail cadastrado'} <button type="button" class="link" data-rcbre="${k}">Enviar ${nm.toLowerCase()}</button></div>`;
+  if(r.status==='enviado')return `<div class="mut" style="font-size:13px">${nm} enviado para ${esc(r.para)} em ${esc(new Date(r.at).toLocaleDateString('pt-BR'))}${r.desatualizado?' · <b style="color:var(--warn)">valor mudou depois do envio</b>':''} <button type="button" class="link" data-rcbre="${k}">Reenviar</button></div>`;
+  return `<div style="font-size:13px;color:var(--warn)">${nm} não saiu: ${esc(r.why||'erro no envio')} <button type="button" class="link" data-rcbre="${k}">${r.status==='sem_email'?'Pôr e-mail e enviar':'Tentar de novo'}</button></div>`;
+}
+// Campo do recibo nos diálogos de pagamento: mostra para onde vai, ou pede o e-mail quando falta
+function reciboCampo(email,quem,equipe){
+  const nm=equipe?'comprovante':'recibo';
+  if(email)return `<label class="row" style="gap:8px;align-items:center"><input type="checkbox" name="recibo" checked style="width:auto"> Mandar ${nm} por e-mail para ${esc(email)}</label>`;
+  if(equipe)return `<p class="mut" style="color:var(--warn)">${esc(quem)} não tem e-mail no cadastro, então o comprovante não vai sair. Cadastre em Equipe > Editar cadastro e depois toque em Enviar comprovante.</p>`;
+  return `<label class="f">E-mail para o recibo (opcional)<input name="email" type="email" maxlength="160" placeholder="${esc(quem)} não tem e-mail cadastrado"></label><input type="hidden" name="recibo" value="on">`;
+}
+const reciboMsg=(base,r)=>!r?base:r.status==='enviado'?`${base} · ${r.para?'recibo enviado para '+r.para:'recibo enviado'}`:`${base} · recibo não saiu: ${r.why||'erro'}`;
+async function reciboReenviar(ref){
+  let email='';
+  const atual=ref.tipo==='contrato'?S.fin?.contracts.find(x=>x.id===ref.id)?.emailRecibo:ref.tipo==='avulso'?S.fin?.avulsos.find(x=>x.id===ref.id)?.emailRecibo:(S.eq?.fichas||[]).concat(S.fin?.aPagarEq||[]).find(f=>(f.pagamentos||[]).some(p=>p.id===ref.id))?.email;
+  if(ref.tipo!=='equipe'&&!atual){email=(prompt('Qual e-mail recebe o recibo?')||'').trim();if(!email)return}
+  else if(ref.tipo==='equipe'&&!atual){toast('Cadastre o e-mail da pessoa em Equipe > Editar cadastro e tente de novo.',7000);return}
+  else if(!confirm(`Mandar o ${ref.tipo==='equipe'?'comprovante':'recibo'} para ${atual}?`))return;
+  const j=await api('recibo/reenviar',{method:'POST',body:{...ref,email}});
+  if(S.view==='fin')await finReload();else if(S.eq)await eqReload();
+  render();toast(j.recibo.status==='enviado'?`Enviado para ${j.recibo.para}`:`Não saiu: ${j.recibo.why}`,7000);
+}
+function ctPagDialog(x){
+  const c=S.fin.contracts.find(y=>y.id===x.id)||{};
+  dialog(`<h2>Recebimento · ${esc(x.cliente)}</h2><p class="mut">${esc(x.servico)} · ${MES[+S.fin.mes.slice(5)-1].toLowerCase()}</p><div class="opts" style="padding:0">
+   <label class="f">Valor recebido (R$) *<input name="valor" required inputmode="decimal" value="${esc(String(x.valor).replace('.',','))}"></label>
+   <label class="f">Data<input name="data" type="date" value="${esc(key(new Date()))}"></label>
+   <label class="f">Forma<input name="forma" maxlength="40" value="Pix"></label></div>
+   ${reciboCampo(c.emailRecibo,x.cliente)}`,
+  async fd=>{const j=await api(`contracts/${x.id}/pago`,{method:'POST',body:{mes:S.fin.mes,valor:fd.get('valor'),data:fd.get('data'),forma:fd.get('forma'),email:String(fd.get('email')||'').trim(),recibo:!!fd.get('recibo')}});toast(reciboMsg('Recebimento registrado',j.recibo),7000);await finReload()});
+}
+const desfazMsg=r=>r?`Desfeito. O recibo já tinha ido para ${r.para}: se foi engano, avise.`:'Pagamento desfeito';
 function eqPagDialog(x,mes,depois){
   dialog(`<h2>Pagamento a ${esc(x.nome||x.name)}</h2><p class="mut">Referente a ${MES[+mes.slice(5)-1].toLowerCase()} · falta ${brl2(x.valor??x.falta)}</p><div class="opts" style="padding:0">
    <label class="f">Valor pago (R$) *<input name="valor" required inputmode="decimal" value="${esc(String(x.valor??x.falta??'').replace('.',','))}"></label>
    <label class="f">Data<input name="data" type="date" value="${esc(key(new Date()))}"></label>
    <label class="f">Forma<input name="forma" maxlength="40" value="Pix"></label></div>
-   <label class="f">Observações<textarea name="obs" maxlength="300"></textarea></label>`,
-  async fd=>{await api('equipe-pag',{method:'POST',body:{uid:x.id,mes,valor:fd.get('valor'),data:fd.get('data'),forma:fd.get('forma'),obs:fd.get('obs')}});toast('Pagamento registrado');await depois()});
+   <label class="f">Observações (só para o sistema, não vai no comprovante)<textarea name="obs" maxlength="300"></textarea></label>
+   ${reciboCampo(x.email,x.nome||x.name,true)}`,
+  async fd=>{const j=await api('equipe-pag',{method:'POST',body:{uid:x.id,mes,valor:fd.get('valor'),data:fd.get('data'),forma:fd.get('forma'),obs:fd.get('obs'),recibo:!!fd.get('recibo')}});toast(reciboMsg('Pagamento registrado',j.recibo).replace('recibo','comprovante'),7000);await depois()});
 }
 function avRecDialog(a){
   const parte=a.recebido?'saldo':'sinal',sug=a.recebido?a.falta:Math.min(a.sinal||a.falta,a.falta);
   dialog(`<h2>Recebimento · ${esc(a.projeto)}</h2><p class="mut">${esc(a.contratante)} · total ${brl2(a.total)} · falta ${brl2(a.falta)}</p><div class="opts" style="padding:0">
    <label class="f">Valor recebido (R$) *<input name="valor" required inputmode="decimal" value="${esc(String(sug).replace('.',','))}"></label>
    <label class="f">O que é<select name="parte"><option value="sinal" ${parte==='sinal'?'selected':''}>Sinal</option><option value="saldo" ${parte==='saldo'?'selected':''}>Saldo</option><option value="parcela">Parcela</option></select></label>
-   <label class="f">Data<input name="data" type="date" value="${esc(key(new Date()))}"></label></div>`,
-  async fd=>{await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'receber',valor:fd.get('valor'),parte:fd.get('parte'),data:fd.get('data')}});toast('Recebimento registrado');await finReload()});
+   <label class="f">Data<input name="data" type="date" value="${esc(key(new Date()))}"></label>
+   <label class="f">Forma<input name="forma" maxlength="40" value="Pix"></label></div>
+   ${reciboCampo(a.emailRecibo,a.contratante||a.projeto)}`,
+  async fd=>{const j=await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'receber',valor:fd.get('valor'),parte:fd.get('parte'),data:fd.get('data'),forma:fd.get('forma'),email:String(fd.get('email')||'').trim(),recibo:!!fd.get('recibo')}});toast(reciboMsg('Recebimento registrado',j.recibo),7000);await finReload()});
 }
 function avDialog(a){
   dialog(`<h2>${esc(a.projeto)}</h2><p class="mut">${esc(a.contratante)}${a.dataGravacao?' · gravação '+esc(brD(a.dataGravacao)):''}</p><div class="opts" style="padding:0">
    <label class="f">Opção que o cliente fechou<select name="opcao">${a.opcoes.map((o,i)=>`<option value="${i}" ${a.opcao===i?'selected':''}>${esc(o.titulo)} · ${brl2(o.total)}</option>`).join('')}</select></label>
    <label class="f">Custo real de transporte e alimentação (R$)<input name="custo" inputmode="decimal" value="${a.custoReal==null?'':esc(String(a.custoReal).replace('.',','))}" placeholder="Estimado: ${esc(brl2(a.logisticaEstimada))}"></label></div>
    <p class="mut">Deixe o custo em branco para usar a estimativa do orçamento.</p>
-   ${a.recebidos.length?`<div class="f">Já entrou</div>${a.recebidos.map(r=>`<div class="row"><span style="flex:1">${esc(brD(r.data))} · ${esc(r.parte)} · <b class="num">${brl2(r.valor)}</b></span><button type="button" class="link" data-avdesf="${esc(r.id)}">Desfazer</button></div>`).join('')}`:''}`,
+   ${a.recebidos.length?`<div class="f">Já entrou</div>${a.recebidos.map(r=>`<div class="row"><span style="flex:1">${esc(brD(r.data))} · ${esc(r.parte)} · <b class="num">${brl2(r.valor)}</b></span><button type="button" class="link" data-avdesf="${esc(r.id)}">Desfazer</button></div>${reciboLinha(r.recibo,{tipo:'avulso',id:a.id,rid:r.id},a.emailRecibo)}`).join('')}`:''}`,
   async fd=>{await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'opcao',opcao:fd.get('opcao')}});await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'custo',valor:String(fd.get('custo')||'').trim()}});toast('Avulso atualizado');await finReload()});
-  $('dlg').querySelectorAll('[data-avdesf]').forEach(b=>b.onclick=async e=>{e.stopPropagation();b.disabled=true;await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'desfazer',rid:b.dataset.avdesf}});await finReload();closeSheet();render();toast('Recebimento desfeito')});
+  $('dlg').querySelectorAll('[data-avdesf]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const r=a.recebidos.find(x=>x.id===b.dataset.avdesf);if(r?.recibo?.status==='enviado'&&!confirm(`O recibo deste recebimento já foi para ${r.recibo.para}. Desfazer mesmo assim?`))return;b.disabled=true;const j=await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'desfazer',rid:b.dataset.avdesf}});await finReload();closeSheet();render();toast(j.reciboEnviado?desfazMsg(j.reciboEnviado):'Recebimento desfeito',7000)});
+  $('dlg').querySelectorAll('[data-rcbre]').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();b.disabled=true;try{await reciboReenviar(JSON.parse(b.dataset.rcbre));closeSheet()}catch(err){toast(err.message,7000)}b.disabled=false});
 }
 function fichasHTML(){
   const E=S.eq;if(!E)return '<section class="card"><div class="p16"><h1 class="t">Equipe no mês</h1></div><div class="empty">Carregando…</div></section>';
@@ -1238,7 +1278,7 @@ function fichasHTML(){
       ${f.entregues.length?`<div class="mut"><b>Vídeos entregues:</b> ${f.entregues.map(c=>esc(c.title+' ('+c.cliente+')')).join('; ')}</div>`:''}
       ${f.andamento.length?`<div class="mut"><b>Em andamento:</b> ${f.andamento.map(c=>esc(c.title+' · '+(st[c.stage]||c.stage)+(c.due?' · prazo '+brD(c.due):''))).join('; ')}</div>`:''}
       ${f.proximas.length?`<div class="mut"><b>Próximas diárias:</b> ${f.proximas.map(e=>esc(brD(e.date).slice(0,5)+' '+e.time+' · '+e.cliente)).join('; ')}</div>`:''}
-      ${f.pagamentos.length?`<div class="mut"><b>Pagamentos do mês:</b> ${f.pagamentos.map(p=>`${esc(brD(p.data))} ${brl2(p.valor)} (${esc(p.forma)}) <button class="link" data-pgdel="${esc(p.id)}">Desfazer</button>`).join('; ')}</div>`:''}
+      ${f.pagamentos.length?`<div class="mut"><b>Pagamentos do mês:</b> ${f.pagamentos.map(p=>`<div>${esc(brD(p.data))} ${brl2(p.valor)} (${esc(p.forma)}) <button class="link" data-pgdel="${esc(p.id)}">Desfazer</button>${reciboLinha(p.recibo,{tipo:'equipe',id:p.id},f.email)}</div>`).join('')}</div>`:''}
       ${!f.diarias.length&&!f.entregues.length&&!f.andamento.length&&!f.proximas.length&&!f.pagamentos.length?'<div class="mut" style="margin-top:6px">Nada neste mês.</div>':''}
      </details>
      <div class="row">${f.pay.tipo?`<button class="btn" data-eqpag2="${esc(f.id)}">Registrar pagamento</button>`:''}<button class="link" data-edituser="${esc(f.id)}">Editar cadastro</button></div></div>`).join('')||'<div class="empty">Nenhuma pessoa da equipe cadastrada.</div>'}
@@ -1255,6 +1295,7 @@ function ctDialog(c){
    <label class="f">Cliente do sistema<select name="cid"><option value="">— outro (digite abaixo) —</option>${S.clients.map(x=>`<option value="${esc(x.id)}" ${v.cid===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
    <label class="f">Nome do cliente<input name="cliente" maxlength="100" value="${esc(v.cliente||'')}" placeholder="Se não estiver no sistema"></label>
    <label class="f">WhatsApp do cliente<input name="telefone" inputmode="tel" maxlength="30" value="${esc(v.telefone||'')}"></label>
+   <label class="f">E-mail para o recibo<input name="email" type="email" maxlength="160" value="${esc(v.email||'')}" placeholder="Vazio: usa o e-mail do cadastro do cliente"></label>
    <label class="f">Serviço *<input name="servico" required maxlength="100" value="${esc(v.servico||'')}" list="svcs"></label>
    <label class="f">Valor (R$) *<input name="valor" required inputmode="decimal" value="${esc(v.valor!==undefined?String(v.valor).replace('.',','):'')}"></label>
    <label class="f">Cobrança<select name="tipo"><option value="mensal">Mensal</option><option value="unico" ${v.tipo==='unico'?'selected':''}>Pagamento único</option></select></label>
@@ -1267,7 +1308,7 @@ function ctDialog(c){
    <label class="f">Link do contrato assinado (Drive, Clicksign, PDF)<input name="link" type="url" maxlength="400" value="${esc(v.link||'')}" placeholder="https://"></label>
    <label class="f">Observações<textarea name="obs" maxlength="900">${esc(v.obs||'')}</textarea></label>
    ${c?'<button type="button" class="link" id="ctDel">Excluir contrato</button>':''}`,
-  async fd=>{const body=Object.fromEntries(['cid','cliente','telefone','servico','valor','tipo','dia','inicio','fim','assinado','status','link','obs'].map(k=>[k,String(fd.get(k)||'').trim()]));
+  async fd=>{const body=Object.fromEntries(['cid','cliente','telefone','email','servico','valor','tipo','dia','inicio','fim','assinado','status','link','obs'].map(k=>[k,String(fd.get(k)||'').trim()]));
     if(!body.cid&&!body.cliente)throw new Error('Escolha o cliente ou digite o nome.');
     await api(c?'contracts/'+c.id:'contracts',{method:c?'PUT':'POST',body});toast('Contrato salvo');await finReload()});
   const f=$('dlg'),sel=f.elements['cid'];sel.onchange=()=>{const cl=S.clients.find(x=>x.id===sel.value);if(cl){if(!f.elements['telefone'].value)f.elements['telefone'].value=cl.info?.telefone||'';if(!f.elements['valor'].value&&cl.info?.valor)f.elements['valor'].value=cl.info.valor}};
@@ -1618,11 +1659,13 @@ document.addEventListener('click',async e=>{
   else if(ds.desppago||ds.despdesfaz){b.disabled=true;await api(`despesas/${ds.desppago||ds.despdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,...(ds.despdesfaz?{desfazer:true}:{})}});await finReload();render();toast(ds.despdesfaz?'Pagamento desfeito':'Pagamento registrado')}
   else if(ds.eqpag){const x=S.fin.aPagarEq.find(y=>y.id===ds.eqpag);if(x)eqPagDialog(x,S.fin.mes,finReload)}
   else if(ds.eqpag2){const f=S.eq.fichas.find(y=>y.id===ds.eqpag2);if(f)eqPagDialog(f,S.eq.mes,eqReload)}
-  else if(ds.pgdel){if(!confirm('Desfazer este pagamento à equipe?'))return;b.disabled=true;await api('equipe-pag/'+ds.pgdel,{method:'DELETE'});if(S.view==='fin')await finReload();else await eqReload();render();toast('Pagamento desfeito')}
+  else if(ds.pgdel){const pg=(S.eq?.fichas||[]).flatMap(f=>f.pagamentos).find(p=>p.id===ds.pgdel);if(!confirm(pg?.recibo?.status==='enviado'?`O comprovante deste pagamento já foi para ${pg.recibo.para}. Desfazer mesmo assim?`:'Desfazer este pagamento à equipe?'))return;b.disabled=true;const j=await api('equipe-pag/'+ds.pgdel,{method:'DELETE'});if(S.view==='fin')await finReload();else await eqReload();render();toast(j.reciboEnviado?desfazMsg(j.reciboEnviado).replace('recibo','comprovante'):'Pagamento desfeito',7000)}
+  else if(ds.rcbre){b.disabled=true;try{await reciboReenviar(JSON.parse(ds.rcbre))}finally{b.disabled=false}}
   else if(ds.avrec){const a=S.fin.avulsos.find(x=>x.id===ds.avrec);if(a)avRecDialog(a)}
   else if(ds.avedit){const a=S.fin.avulsos.find(x=>x.id===ds.avedit);if(a)avDialog(a)}
   else if(ds.ctedit)ctDialog(S.fin.contracts.find(x=>x.id===ds.ctedit));
-  else if(ds.ctpago||ds.ctdesfaz){b.disabled=true;await api(`contracts/${ds.ctpago||ds.ctdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,...(ds.ctdesfaz?{desfazer:true}:{})}});await finReload();render();toast(ds.ctdesfaz?'Pagamento desfeito':'Recebimento registrado')}
+  else if(ds.ctpago){const x=S.fin.pendentes.find(y=>y.id===ds.ctpago);if(x)ctPagDialog(x)}
+  else if(ds.ctdesfaz){const c=S.fin.contracts.find(y=>y.id===ds.ctdesfaz),r=c?.pagamentos?.[S.fin.mes]?.recibo;if(!confirm(r?.status==='enviado'?`O recibo deste mês já foi para ${r.para}. Desfazer o pagamento mesmo assim?`:'Desfazer o pagamento deste mês?'))return;b.disabled=true;const j=await api(`contracts/${ds.ctdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,desfazer:true}});await finReload();render();toast(desfazMsg(j.reciboEnviado),7000)}
   else if('bkp' in ds){b.disabled=true;b.textContent='Copiando…';const j=await api('admin/backups',{method:'POST',body:{}});const bb=await api('admin/backups');S.backups=bb.backups;S.drive=bb.drive;render();toast(`Cópia feita: ${j.keys} itens guardados${j.drive?'. Enviando para o Drive…':''}`)}
   else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
   else if(ds.carousel)openCarousel();
