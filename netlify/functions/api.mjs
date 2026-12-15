@@ -1291,6 +1291,22 @@ async function adsMonthSummary(cl) {
 }
 
 // ---------- publicar na Zernio, aprovação e cotas ----------
+// Pinterest: sem boardId a Zernio usa a "pasta padrão" da conta. Se essa pasta for apagada ou renomeada no Pinterest,
+// o pin falha com "Pin ou pasta não encontrada". Então o sistema escolhe uma pasta que existe hoje e manda o boardId em todo pin.
+const PIN_PREF = [/reels/i, /v[ií]deo/i];
+async function pinBoard(accountId) {
+  let boards = [];
+  try { boards = (await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`)).boards || []; } catch { return null; }
+  const pub = boards.filter(b => b && b.id && !/secret|protected/i.test(b.privacy || ""));
+  const pool = pub.length ? pub : boards.filter(b => b && b.id);
+  if (!pool.length) return null;
+  return PIN_PREF.map(re => pool.find(x => re.test(x.name || ""))).find(Boolean) || pool[0];
+}
+async function pinFix(accountId) { // escolhe a pasta e deixa ela como padrão na Zernio (vale também para posts feitos no painel da Zernio)
+  const b = await pinBoard(accountId);
+  if (b) { try { await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { method: "PUT", body: JSON.stringify({ defaultBoardId: b.id, defaultBoardName: b.name || "" }) }); } catch { /* o boardId no post já resolve */ } }
+  return b;
+}
 async function zPublish(cl, p, now) {
   let accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
   if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
@@ -1304,10 +1320,12 @@ async function zPublish(cl, p, now) {
   }
   const thTxt = threadsText(p.caption), thCut = thTxt !== String(p.caption || "").trim();
   const thAviso = thCut && accs.some(x => x.platform === "threads");
+  const pins = {};
+  for (const x of accs) if (x.platform === "pinterest") { const b = await pinBoard(x.id); if (b) pins[x.id] = b.id; }
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
     mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
-    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...(x.platform === "threads" && thCut ? { customContent: thTxt } : {}) })),
+    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...(x.platform === "threads" && thCut ? { customContent: thTxt } : {}), ...(pins[x.id] ? { platformSpecificData: { boardId: pins[x.id] } } : {}) })),
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
   };
@@ -3034,8 +3052,12 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         const before = snap(p);
         // Threads recusou por tamanho: troca a legenda do Threads pela versão curta antes de reenviar
         const thTxt = threadsText(p.caption), plats = p.platforms || [];
-        if (thTxt !== String(p.caption || "").trim() && plats.some(x => x.platform === "threads" && /fail|error/.test(x.status || "")) && plats.every(x => x.accountId))
-          await z("/posts/" + p.zernioPostId, { method: "PUT", body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" ? { customContent: thTxt } : {}) })) }) });
+        const thFix = thTxt !== String(p.caption || "").trim() && plats.some(x => x.platform === "threads" && /fail|error/.test(x.status || ""));
+        // Pinterest recusou (ex.: pasta apagada): escolhe uma pasta que existe e manda o boardId antes de reenviar
+        const pins = {};
+        for (const x of plats) if (x.platform === "pinterest" && x.accountId && !/publish|success/.test(x.status || "")) { const b = await pinFix(x.accountId); if (b) pins[x.accountId] = b.id; }
+        if ((thFix || Object.keys(pins).length) && plats.every(x => x.accountId))
+          await z("/posts/" + p.zernioPostId, { method: "PUT", body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" && thFix ? { customContent: thTxt } : {}), ...(pins[x.accountId] ? { platformSpecificData: { boardId: pins[x.accountId] } } : {}) })) }) });
         const j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST" });
         applyZ(p, j.post || j); p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
