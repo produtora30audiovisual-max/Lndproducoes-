@@ -1641,7 +1641,7 @@ document.addEventListener('click',async e=>{
     if(ds.a==='det'){const el=$('d-'+p.id);el.hidden=!el.hidden;b.setAttribute('aria-expanded',!el.hidden);return}
     b.disabled=true;
     if(ds.a==='del'){if(!confirm('Remover esta publicação da fila? Ela não vai ao ar.')){b.disabled=false;return}await api(`clients/${S.cur}/posts/${p.id}`,{method:'DELETE'});S.posts=S.posts.filter(x=>x!==p);toast('Publicação removida da fila')}
-    if(ds.a==='retry'){const j=await api(`clients/${S.cur}/posts/${p.id}/retry`,{method:'POST'});Object.assign(p,j.post);toast('Reenvio solicitado')}
+    if(ds.a==='retry'){const j=await api(`clients/${S.cur}/posts/${p.id}/retry`,{method:'POST'});Object.assign(p,j.post);toast(j.aviso||'Reenvio solicitado',7000)}
     render()}
   else if(ds.acc){const id=ds.acc,acc=(S.accounts||[]).find(a=>a.id===id),nm=acc?accLabel(acc):'esta conta',vai=!S.paused.includes(id);
     if(!confirm(vai?`Pausar ${nm}? Ela deixa de receber as próximas publicações até ser reativada.`:`Reativar ${nm}? Ela volta a receber as publicações.`))return;const P=S.paused.includes(id)?S.paused.filter(x=>x!==id):[...S.paused,id];await saveClient({paused:P});S.paused=P;render();toast(P.includes(id)?'Conta pausada: não recebe novas publicações':'Conta reativada')}

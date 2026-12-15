@@ -350,11 +350,20 @@ async function emitirRecibo(tipo, ref, { reenvio = false, por = "" } = {}) {
 }
 
 // ---------- Zernio ----------
+let zLast = null; // último erro da Zernio (status e texto), para decidir o que fazer
 async function z(path, opts = {}) {
   const key = env("ZERNIO_API_KEY");
   if (!key) fail(503, "A chave da Zernio ainda não foi configurada no Netlify.");
-  const r = await fetch(ZERNIO + path, { ...opts, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...(opts.headers || {}) } });
-  const t = await r.text();
+  const { ms, ...fo } = opts;
+  const ctl = ms ? new AbortController() : null, tm = ms ? setTimeout(() => ctl.abort(), ms) : null;
+  let r, t;
+  try {
+    r = await fetch(ZERNIO + path, { ...fo, ...(ctl ? { signal: ctl.signal } : {}), headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...(fo.headers || {}) } });
+    t = await r.text();
+  } catch (e) {
+    if (ctl?.signal.aborted) { const er = new HttpError(504, "A Zernio demorou para responder."); er.zTimeout = true; throw er; }
+    throw e;
+  } finally { if (tm) clearTimeout(tm); }
   let j; try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t.slice(0, 200) }; }
   if (!r.ok && r.status !== 207) {
     if (/2446886/.test(t)) fail(400, "A Página do Facebook ainda não está ligada a um WhatsApp Business, então o anúncio não consegue abrir o WhatsApp. Ligue o número da LND à Página no Meta Business (Configurações da Página > WhatsApp) e tente de novo.");
@@ -363,6 +372,7 @@ async function z(path, opts = {}) {
     if (userMsg && /budget|orçamento|minimum|mínimo/i.test(String(j.error?.message || j.message || "") + userMsg))
       fail(400, "A Meta recusou o valor: " + String(userMsg).slice(0, 300) + " Aumente o investimento ou diminua os dias.");
     const code = typeof j.error === "object" && j.error?.code ? j.error.code + ": " : "";
+    zLast = { status: r.status, text: t.slice(0, 500) };
     fail(r.status === 401 ? 503 : 502, ptZ(code + String(j.error?.message || j.error || j.message || "") + (userMsg ? " — " + userMsg : ""), r.status));
   }
   return j;
@@ -418,10 +428,10 @@ function settleZ(p) {
   else if (p.status !== "agendada") p.status = "agendada"; // ainda tem rede publicando
 }
 async function syncZ(p) {
-  const j = await z("/posts/" + p.zernioPostId); const zp = j.post || j;
+  const j = await z("/posts/" + p.zernioPostId, { ms: 6000 }); const zp = j.post || j;
   for (const r of p.retries || []) {
     try {
-      const rj = await z("/posts/" + r.zid); const rp = rj.post || rj;
+      const rj = await z("/posts/" + r.zid, { ms: 5000 }); const rp = rj.post || rj;
       for (const x of (rp.platforms || []).map(zPlat)) if (r.accountIds.includes(x.accountId)) (p.retryState ||= {})[x.accountId] = { status: x.status, error: x.error, url: x.url, pid: x.pid };
     } catch { /* tenta na próxima */ }
   }
@@ -1322,7 +1332,7 @@ async function adsMonthSummary(cl) {
 const PIN_PREF = [/reels/i, /v[ií]deo/i];
 async function pinBoard(accountId) {
   let boards = [];
-  try { boards = (await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`)).boards || []; } catch { return null; }
+  try { boards = (await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { ms: 6000 })).boards || []; } catch { return null; }
   const pub = boards.filter(b => b && b.id && !/secret|protected/i.test(b.privacy || ""));
   const pool = pub.length ? pub : boards.filter(b => b && b.id);
   if (!pool.length) return null;
@@ -1330,7 +1340,7 @@ async function pinBoard(accountId) {
 }
 async function pinFix(accountId) { // escolhe a pasta e deixa ela como padrão na Zernio (vale também para posts feitos no painel da Zernio)
   const b = await pinBoard(accountId);
-  if (b) { try { await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { method: "PUT", body: JSON.stringify({ defaultBoardId: b.id, defaultBoardName: b.name || "" }) }); } catch { /* o boardId no post já resolve */ } }
+  if (b) { try { await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { method: "PUT", ms: 5000, body: JSON.stringify({ defaultBoardId: b.id, defaultBoardName: b.name || "" }) }); } catch { /* o boardId no post já resolve */ } }
   return b;
 }
 async function zPublish(cl, p, now) {
@@ -2984,9 +2994,9 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const key = "posts/" + cl.id;
       let posts = await getJ(key, []);
       if (!d && m === "GET") {
-        const now = spNow(), orig = snap(posts); let changed = false, n = 0;
+        const now = spNow(), orig = snap(posts), t0 = Date.now(); let changed = false, n = 0;
         for (const p of posts) {
-          if (n >= 15) break;
+          if (n >= 15 || Date.now() - t0 > 15000) break; // não estoura os 30 s da função
           const due = (p.date + " " + p.time) <= (now.date + " " + now.time);
           const fresh = Date.now() - new Date(`${p.date}T${p.time}:00-03:00`).getTime() < 6 * 36e5; // recém-publicado: confere a cada 1 min
           const stale = !p.checked || Date.now() - p.checked > (fresh ? 60000 : 4 * 60000);
@@ -3088,28 +3098,21 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           try { await z("/posts/" + p.zernioPostId, { method: "PUT", body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" ? { customContent: thTxt } : {}) })) }) }); } catch { /* post ainda publicando */ }
         const failed = plats.filter(x => platBad(x) && x.accountId);
         if (!failed.length) fail(400, "Nenhuma rede com falha para reenviar.");
-        let j = null;
         // retry da Zernio só nas redes que falharam (sem body ela reenvia também as pendentes, e isso duplicaria)
-        try { j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST", body: JSON.stringify({ platforms: failed.map(x => ({ platform: x.platform, accountId: x.accountId })) }) }); } catch { j = null; }
-        if (j) { applyZ(p, j.post || j); }
-        else { // a Zernio recusa o retry enquanto ainda publica outra rede: faz um post novo só nas redes que falharam
-          const nMedia = Array.isArray(p.media) ? p.media.length : 1;
-          const payload = { title: String(p.caption || "").slice(0, 90) || "Publicação LND", content: p.caption,
-            mediaItems: nMedia > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
-            platforms: failed.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" ? { customContent: thTxt } : {}), ...(pins[x.accountId] ? { platformSpecificData: { boardId: pins[x.accountId] } } : {}) })),
-            timezone: TZ, publishNow: true, externalId: cl.id + ":" + p.id + ":r" + ((p.retries || []).length + 1) };
-          let nj;
-          try { nj = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + "-r" + ((p.retries || []).length + 1) }, body: JSON.stringify(payload) }); }
-          catch { fail(409, "A Zernio ainda está terminando de publicar este post nas outras redes. Tente Reenviar de novo em alguns minutos."); }
-          const np = nj.post || nj;
-          p.retries = [...(p.retries || []), { zid: np._id || np.id, accountIds: failed.map(x => x.accountId), at: Date.now() }];
-          for (const x of failed) (p.retryState ||= {})[x.accountId] = { status: "pending", error: null, url: null, pid: null };
-          settleZ(p);
+        let j = null, aviso = null; zLast = null;
+        try { j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST", ms: 14000, body: JSON.stringify({ platforms: failed.map(x => ({ platform: x.platform, accountId: x.accountId })) }) }); }
+        catch (err) {
+          if (err.zTimeout) aviso = "Reenvio pedido. A Zernio está processando; o status atualiza sozinho em alguns minutos.";
+          else if (zLast?.status === 409 && /publishing/i.test(zLast.text)) fail(409, "A Zernio ainda está publicando este post em outra rede. Tente Reenviar de novo em alguns minutos.");
+          else if (zLast?.status === 400 && /invalid_resource_state|already/i.test(zLast.text)) { try { await syncZ(p); } catch {} await patchItem(key, before, p); return json({ post: p, aviso: "Essa rede já tinha saído. Status atualizado." }); }
+          else throw err;
         }
+        if (j) applyZ(p, j.post || j);
+        else p.platforms = plats.map(x => failed.includes(x) ? { ...x, status: "pending", error: null } : x);
         p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
         if (p.status !== before.status) await syncCard(cl, p);
-        return json({ post: p });
+        return json({ post: p, aviso });
       }
     }
   }
