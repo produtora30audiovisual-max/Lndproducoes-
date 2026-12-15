@@ -292,6 +292,9 @@ async function finance(mes) {
 const emailContrato = (ct, clients) => isEmail(ct.email) ? ct.email.trim() : (clients.find(c => c.id === ct.cid)?.info?.email || "").trim();
 const emailAvulso = (o, clients) => [o.fin?.email, clients.find(c => c.id === o.cid)?.info?.email].map(x => String(x || "").trim()).find(isEmail) || "";
 const logoUrl = () => (env("URL") || "https://producoeslnd.com.br") + "/assets/home/imagem-47ec16c45a.png"; // logo original redonda, já publicada no site
+// Pagamento de contrato registrado antes dos recibos não tem código próprio. O número do recibo usa o fim do código do
+// contrato + o mês de referência (ex.: LND-202612-AB1212), e não o mês repetido (LND-202612-202612).
+const numeroAntigo = (ctId, mes) => String(ctId || "").replace(/[^A-Za-z0-9]/g, "").slice(-4) + String(mes || "").replace(/\D/g, "").slice(-2);
 // Monta o recibo a partir do que está gravado agora. Devolve null se o pagamento não existe mais.
 async function reciboDe(tipo, ref) {
   const clients = await getJ("clients", []);
@@ -301,7 +304,7 @@ async function reciboDe(tipo, ref) {
     if (!pg) return null;
     const c = cli(ct.cid), nome = c?.info?.razao || ct.cliente || c?.name || "Cliente";
     return { pg, para: emailContrato(ct, clients), quem: ct.cliente || c?.name || "Cliente", payId: pg.id || ct.id + "-" + ref.mes,
-      msg: RC.reciboCliente({ tipo: "contrato", nome, contato: c?.info?.responsavel || "", doc: c?.info?.cnpj || "", servico: ct.servico, mes: ref.mes, valor: pg.valor, data: pg.data, forma: pg.forma || "Pix" }, { id: pg.id || ct.id + ref.mes, logo: logoUrl() }) };
+      msg: RC.reciboCliente({ tipo: "contrato", nome, contato: c?.info?.responsavel || "", doc: c?.info?.cnpj || "", servico: ct.servico, mes: ref.mes, valor: pg.valor, data: pg.data, forma: pg.forma || "Pix" }, { id: pg.id || numeroAntigo(ct.id, ref.mes), logo: logoUrl() }) };
   }
   if (tipo === "avulso") {
     const o = (await getJ("avulsos", [])).find(x => x.id === ref.id), r = o?.fin?.recebidos?.find(x => x.id === ref.rid);
