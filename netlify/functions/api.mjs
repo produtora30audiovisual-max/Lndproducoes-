@@ -396,11 +396,36 @@ function ptZ(msg, status) {
   return "Não foi possível concluir na Zernio" + (msg ? ` (detalhe: ${msg.slice(0, 400)})` : ` (erro ${status})`) + ".";
 }
 const STATUS = { draft: "agendada", pending_approval: "agendada", scheduled: "agendada", publishing: "agendada", published: "publicada", partial: "ressalva", failed: "falhou", cancelled: "cancelada" };
+const zPlat = x => { const bad = /fail|error/.test(x.status || ""), url = x.platformPostUrl || null;
+  // a Zernio às vezes demora a trocar o status da rede (ex.: TikTok) mesmo com o post já no ar: link da rede = publicado
+  return { platform: x.platform, accountId: x.accountId?._id || x.accountId, status: url && !bad ? "published" : x.status, error: x.error || x.errorMessage ? ptZ(String(x.error || x.errorMessage), 400) : null, url, pid: x.platformPostId || null }; };
+const platBad = x => /fail|error/.test(x.status || "");
 function applyZ(p, zp) {
   if (!zp) return;
   p.status = STATUS[zp.status] || p.status;
-  if (Array.isArray(zp.platforms)) p.platforms = zp.platforms.map(x => ({ platform: x.platform, accountId: x.accountId?._id || x.accountId, status: x.status, error: x.error || x.errorMessage ? ptZ(String(x.error || x.errorMessage), 400) : null, url: x.platformPostUrl || null, pid: x.platformPostId || null }));
+  if (Array.isArray(zp.platforms)) p.platforms = zp.platforms.map(zPlat);
   if (zp.publishedAt) p.pubAt = zp.publishedAt;
+  settleZ(p);
+}
+// Reenvio só nas redes que falharam (post novo na Zernio): o estado dele vale para essas redes
+function settleZ(p) {
+  const rs = p.retryState || {};
+  if (Array.isArray(p.platforms)) p.platforms = p.platforms.map(x => rs[x.accountId] ? { ...x, ...rs[x.accountId] } : x);
+  const pl = p.platforms || [];
+  if (!pl.length || !["agendada", "ressalva", "falhou", "publicada"].includes(p.status)) return;
+  if (pl.every(x => x.status === "published")) p.status = "publicada";
+  else if (pl.every(x => x.status === "published" || platBad(x))) p.status = pl.some(x => x.status === "published") ? "ressalva" : "falhou";
+  else if (p.status !== "agendada") p.status = "agendada"; // ainda tem rede publicando
+}
+async function syncZ(p) {
+  const j = await z("/posts/" + p.zernioPostId); const zp = j.post || j;
+  for (const r of p.retries || []) {
+    try {
+      const rj = await z("/posts/" + r.zid); const rp = rj.post || rj;
+      for (const x of (rp.platforms || []).map(zPlat)) if (r.accountIds.includes(x.accountId)) (p.retryState ||= {})[x.accountId] = { status: x.status, error: x.error, url: x.url, pid: x.pid };
+    } catch { /* tenta na próxima */ }
+  }
+  applyZ(p, zp);
 }
 
 // ---------- clientes e posts ----------
@@ -2963,10 +2988,11 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         for (const p of posts) {
           if (n >= 15) break;
           const due = (p.date + " " + p.time) <= (now.date + " " + now.time);
-          const stale = !p.checked || Date.now() - p.checked > 4 * 60000;
+          const fresh = Date.now() - new Date(`${p.date}T${p.time}:00-03:00`).getTime() < 6 * 36e5; // recém-publicado: confere a cada 1 min
+          const stale = !p.checked || Date.now() - p.checked > (fresh ? 60000 : 4 * 60000);
           if (p.zernioPostId && due && stale && (p.status === "agendada" || (p.status === "ressalva" && Date.now() - p.checked < 864e5))) {
             n++;
-            try { const j = await z("/posts/" + p.zernioPostId); applyZ(p, j.post || j); } catch { /* tenta na próxima */ }
+            try { await syncZ(p); } catch { /* tenta na próxima */ }
             p.checked = Date.now(); changed = true;
           }
         }
@@ -3042,7 +3068,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada."); await syncCard(cl, { ...p, status: "cancelada" }); return json({ ok: true });
       }
       if (!e && m === "DELETE") {
-        if (p.status !== "agendada") fail(400, "Só dá para remover publicações agendadas.");
+        if (p.status !== "agendada" || (p.platforms || []).some(x => x.status === "published")) fail(400, "Só dá para remover publicações que ainda não saíram em nenhuma rede.");
         if (p.zernioPostId) await z("/posts/" + p.zernioPostId, { method: "DELETE" });
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada.");
         await syncCard(cl, { ...p, status: "cancelada" });
@@ -3057,10 +3083,30 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         // Pinterest recusou (ex.: pasta apagada): escolhe uma pasta que existe e manda o boardId antes de reenviar
         const pins = {};
         for (const x of plats) if (x.platform === "pinterest" && x.accountId && !/publish|success/.test(x.status || "")) { const b = await pinFix(x.accountId); if (b) pins[x.accountId] = b.id; }
-        if ((thFix || Object.keys(pins).length) && plats.every(x => x.accountId))
-          await z("/posts/" + p.zernioPostId, { method: "PUT", body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" && thFix ? { customContent: thTxt } : {}), ...(pins[x.accountId] ? { platformSpecificData: { boardId: pins[x.accountId] } } : {}) })) }) });
-        const j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST" });
-        applyZ(p, j.post || j); p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
+        // (o Pinterest não precisa mexer no post: pinFix já trocou a pasta padrão da conta, que o retry usa)
+        if (thFix && plats.every(x => x.accountId))
+          try { await z("/posts/" + p.zernioPostId, { method: "PUT", body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" ? { customContent: thTxt } : {}) })) }) }); } catch { /* post ainda publicando */ }
+        const failed = plats.filter(x => platBad(x) && x.accountId);
+        if (!failed.length) fail(400, "Nenhuma rede com falha para reenviar.");
+        let j = null;
+        // retry da Zernio só nas redes que falharam (sem body ela reenvia também as pendentes, e isso duplicaria)
+        try { j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST", body: JSON.stringify({ platforms: failed.map(x => ({ platform: x.platform, accountId: x.accountId })) }) }); } catch { j = null; }
+        if (j) { applyZ(p, j.post || j); }
+        else { // a Zernio recusa o retry enquanto ainda publica outra rede: faz um post novo só nas redes que falharam
+          const nMedia = Array.isArray(p.media) ? p.media.length : 1;
+          const payload = { title: String(p.caption || "").slice(0, 90) || "Publicação LND", content: p.caption,
+            mediaItems: nMedia > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
+            platforms: failed.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" ? { customContent: thTxt } : {}), ...(pins[x.accountId] ? { platformSpecificData: { boardId: pins[x.accountId] } } : {}) })),
+            timezone: TZ, publishNow: true, externalId: cl.id + ":" + p.id + ":r" + ((p.retries || []).length + 1) };
+          let nj;
+          try { nj = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + "-r" + ((p.retries || []).length + 1) }, body: JSON.stringify(payload) }); }
+          catch { fail(409, "A Zernio ainda está terminando de publicar este post nas outras redes. Tente Reenviar de novo em alguns minutos."); }
+          const np = nj.post || nj;
+          p.retries = [...(p.retries || []), { zid: np._id || np.id, accountIds: failed.map(x => x.accountId), at: Date.now() }];
+          for (const x of failed) (p.retryState ||= {})[x.accountId] = { status: "pending", error: null, url: null, pid: null };
+          settleZ(p);
+        }
+        p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
         if (p.status !== before.status) await syncCard(cl, p);
         return json({ post: p });

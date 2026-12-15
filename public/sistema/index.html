@@ -653,9 +653,9 @@ async function openVideo(opt={}){
 
 /* ---------- telas ---------- */
 const stLabel=p=>{if(p.status==='aprovacao')return (isCli()?'Aguardando sua aprovação · ':'Aguardando aprovação do cliente · ')+p.time;if(p.status==='ajuste')return isCli()?'Você pediu ajuste':'Cliente pediu ajuste';const n=p.platforms?.length||0,bad=(p.platforms||[]).filter(x=>/fail|error/.test(x.status||'')).length;
-  return p.status==='agendada'?(S.now&&(p.date+' '+p.time)<=(S.now.date+' '+S.now.time)?'Publicando…':'Agendada para '+p.time):p.status==='publicada'?'Publicada':p.status==='ressalva'?`Publicada · ${bad||1} de ${n} com falha`:'Falhou'};
+  return p.status==='agendada'?(S.now&&(p.date+' '+p.time)<=(S.now.date+' '+S.now.time)?(bad?`Publicando · ${bad} de ${n} com falha`:'Publicando…'):'Agendada para '+p.time):p.status==='publicada'?'Publicada':p.status==='ressalva'?`Publicada · ${bad||1} de ${n} com falha`:'Falhou'};
 function postHTML(p,inSheet){
-  const tot=p.platforms?.length||0,okN=(p.platforms||[]).filter(x=>x.status==='published').length;
+  const tot=p.platforms?.length||0,okN=(p.platforms||[]).filter(x=>x.status==='published'||x.url).length,anyBad=(p.platforms||[]).some(x=>/fail|error/.test(x.status||''));
   const pct=p.status==='publicada'?100:tot?Math.round(okN/tot*100):0;
   const th=p.thumb?`<img src="${esc(p.thumb)}" alt="">`:isCli()?(p.kind==='video'?'🎬':'🖼️'):esc(tname(p.type).slice(0,8).toUpperCase());
   const capTxt=isCli()&&fileCap(p.caption)?'Post publicado sem legenda':p.caption;
@@ -667,13 +667,13 @@ function postHTML(p,inSheet){
    ${p.status==='ajuste'&&p.approval?.note?`<div class="warnbox" style="margin:0 12px 10px">Ajuste pedido: ${esc(p.approval.note)}</div>`:''}
    <div class="bar"><i style="width:${pct}%"></i></div>
    <div class="pfoot"><b>${tot} destinos</b><span class="sp"></span>
-   ${canOp()&&(p.status==='agendada'||['aprovacao','ajuste'].includes(p.status))?`<button class="link" data-a="del" data-id="${esc(p.id)}">Remover</button>`:''}
+   ${canOp()&&((p.status==='agendada'&&!okN)||['aprovacao','ajuste'].includes(p.status))?`<button class="link" data-a="del" data-id="${esc(p.id)}">Remover</button>`:''}
    ${['aprovacao','ajuste'].includes(p.status)&&S.me?.role!=='cliente'?`<button class="link" data-apv="wa" data-id="${esc(p.id)}">Enviar p/ aprovação</button><button class="link" data-apv="copy" data-id="${esc(p.id)}">Copiar link</button><button class="link" data-apv="edit" data-id="${esc(p.id)}">Editar legenda</button><button class="link" data-apv="ok" data-id="${esc(p.id)}">Aprovar</button>`:''}
-   ${canOp()&&['ressalva','falhou'].includes(p.status)?`<button class="link" data-a="retry" data-id="${esc(p.id)}">Reenviar</button>`:''}
+   ${canOp()&&(['ressalva','falhou'].includes(p.status)||anyBad)?`<button class="link" data-a="retry" data-id="${esc(p.id)}">Reenviar${anyBad?' só o que falhou':''}</button>`:''}
    ${['publicada','ressalva'].includes(p.status)&&S.me?.role!=='cliente'?`<button class="link" data-boost="${esc(p.id)}">Impulsionar${p.boosts?.length?' ('+p.boosts.length+')':''}</button>`:''}
    ${p.kind==='video'&&p.mediaUrl&&S.me?.role!=='cliente'?`<button class="link" data-vidpost="${esc(p.id)}">Revisar com o Gemini</button>`:''}
    <button class="link" data-a="det" data-id="${esc(p.id)}" aria-expanded="false">Detalhes ▾</button></div>
-   <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}</div></div>${(p.platforms||[]).map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${NET[d.platform]?.[0]||d.platform} · ${d.status==='published'?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
+   <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}</div></div>${(p.platforms||[]).map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${NET[d.platform]?.[0]||d.platform} · ${d.status==='published'||d.url?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
 }
 const fmtN=n=>Number(n||0).toLocaleString('pt-BR');
 const pct=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
