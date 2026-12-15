@@ -374,10 +374,10 @@ const pubCad = c => c ? { status: c.status, para: c.para || "", at: c.at || null
 // Cliente do sistema com o mesmo e-mail do comprador (só se for um só)
 const cliPorEmail = (email, clients) => { const e = String(email || "").trim().toLowerCase(); if (!e) return ""; const L = clients.filter(c => String(c.info?.email || "").trim().toLowerCase() === e); return L.length === 1 ? L[0].id : ""; };
 
-// Link de cadastro no sistema é só para quem assina um plano do sistema (Plano 15/30/45, automação, pacotes LND do site).
-// Vídeo avulso, edição avulsa, diária e "Outro" não recebem. Vale o plano do cliente; sem plano (ou "Outro"), o serviço do contrato.
+// Link de cadastro no sistema é só para quem assina um plano de vídeos do sistema: Plano 15, 30 ou 45 (e os mesmos pacotes do site,
+// LND Presença/Impacto/Domínio). Só automação, diária, vídeo/edição avulsa e "Outro" não recebem (pedido do Léo, 15/12). Vale o plano do cliente; sem plano (ou "Outro"), o serviço do contrato.
 const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const planoSistema = t => { const x = semAc(t); return !/avuls/.test(x) && /\bplano\s*(15|30|45)\b|automa|lnd\s*(presenca|impacto|dominio)/.test(x); };
+const planoSistema = t => { const x = semAc(t); return !/avuls/.test(x) && /\b(plano|lnd)\s*(15|30|45)\b|lnd\s*(presenca|impacto|dominio)/.test(x); };
 const contratoSistema = (ct, clients) => { const pl = ct.cid ? clients.find(c => c.id === ct.cid)?.info?.plano : ""; return planoSistema(pl) || ((!pl || semAc(pl) === "outro") && planoSistema(ct.servico)); };
 // Junta o que importa da origem do convite. obj: pedido em memória (no meio do markPaid, ainda não gravado)
 async function cadOrigem(tipo, id, obj) {
