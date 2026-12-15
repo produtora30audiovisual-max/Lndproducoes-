@@ -280,7 +280,7 @@ const mesOk = (q, def) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || "") ? q : def;
 async function finance(mes) {
   const D = await caixaDados(), F = CX.caixa(mesOk(mes, MONTH()), D);
   // para onde vai o recibo de cada um (a tela avisa quando falta e-mail)
-  for (const c of F.contracts) { c.emailRecibo = emailContrato(c, D.clients); c.cadastro = pubCad(c.cadastro); c.acesso = acessoDe(c.cid, D.users); c.temPag = Object.keys(c.pagamentos || {}).length > 0; }
+  for (const c of F.contracts) { c.emailRecibo = emailContrato(c, D.clients); c.cadastro = pubCad(c.cadastro); c.acesso = acessoDe(c.cid, D.users); c.temPag = Object.keys(c.pagamentos || {}).length > 0; c.sistema = contratoSistema(c, D.clients); }
   for (const a of F.avulsos) { const o = D.avulsos.find(x => x.id === a.id); a.emailRecibo = o ? emailAvulso(o, D.clients) : ""; }
   for (const x of F.aPagarEq) { const u = D.users.find(y => y.id === x.id); x.email = isEmail(u?.info?.email) ? u.info.email.trim() : ""; }
   F.emailOn = emailOn();
@@ -374,6 +374,11 @@ const pubCad = c => c ? { status: c.status, para: c.para || "", at: c.at || null
 // Cliente do sistema com o mesmo e-mail do comprador (só se for um só)
 const cliPorEmail = (email, clients) => { const e = String(email || "").trim().toLowerCase(); if (!e) return ""; const L = clients.filter(c => String(c.info?.email || "").trim().toLowerCase() === e); return L.length === 1 ? L[0].id : ""; };
 
+// Link de cadastro no sistema é só para quem assina um plano do sistema (Plano 15/30/45, automação, pacotes LND do site).
+// Vídeo avulso, edição avulsa, diária e "Outro" não recebem. Vale o plano do cliente; sem plano (ou "Outro"), o serviço do contrato.
+const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const planoSistema = t => { const x = semAc(t); return !/avuls/.test(x) && /\bplano\s*(15|30|45)\b|automa|lnd\s*(presenca|impacto|dominio)/.test(x); };
+const contratoSistema = (ct, clients) => { const pl = ct.cid ? clients.find(c => c.id === ct.cid)?.info?.plano : ""; return planoSistema(pl) || ((!pl || semAc(pl) === "outro") && planoSistema(ct.servico)); };
 // Junta o que importa da origem do convite. obj: pedido em memória (no meio do markPaid, ainda não gravado)
 async function cadOrigem(tipo, id, obj) {
   const clients = await getJ("clients", []);
@@ -381,7 +386,7 @@ async function cadOrigem(tipo, id, obj) {
     const ct = obj || (await getJ("contracts", [])).find(x => x.id === id);
     if (!ct) return null;
     const cl = ct.cid ? clients.find(c => c.id === ct.cid) : null;
-    return { tipo, id: ct.id, pago: Object.keys(ct.pagamentos || {}).length > 0, cid: cl?.id || "", cl, cad: ct.cadastro || null,
+    return { tipo, id: ct.id, pago: Object.keys(ct.pagamentos || {}).length > 0, cid: cl?.id || "", cl, cad: ct.cadastro || null, sistema: contratoSistema(ct, clients),
       para: emailContrato(ct, clients), empresa: cl?.name || ct.cliente || "", servico: ct.servico || "",
       pre: { telefone: ct.telefone, email: ct.email }, plano: { plano: ct.servico, valor: ct.valor ? String(ct.valor).replace(".", ",") : "", vencimento: ct.tipo === "mensal" ? String(ct.dia || "") : "", inicio: ct.inicio } };
   }
@@ -421,7 +426,7 @@ async function gravaCad(tipo, id, cad) {
 async function conviteAuto(tipo, id, obj) {
   try {
     const O = await cadOrigem(tipo, id, obj);
-    if (!O || !O.pago || O.cad) return null;
+    if (!O || !O.pago || O.cad || (O.tipo === "contrato" && !O.sistema)) return null; // contrato sem plano do sistema: sem link automático
     if (acessoDe(O.cid, await getJ("users", [])).length) return null;
     const cad = await emitirConvite(O, { por: "automático" });
     if (obj) obj.cadastro = juntaCad(obj.cadastro, cad); else await gravaCad(tipo, id, cad);
