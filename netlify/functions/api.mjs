@@ -384,6 +384,7 @@ const PT = [
   [/at most 500 characters|no máximo 500 caracteres/i, () => "O Threads aceita no máximo 500 caracteres. Toque em Reenviar: o sistema manda uma versão curta só para o Threads."],
   [/duration|too long|too short/i, () => "A duração do vídeo não é aceita por alguma das redes."],
   [/caption|content.*(too long|length)|character/i, () => "A legenda passou do limite de caracteres de alguma das redes."],
+  [/(pin|board).*(not found|n[ãa]o encontrad)|(not found|n[ãa]o encontrad).*(pin|board|pasta)/i, () => "O Pinterest não achou a pasta do pin (ela pode ter sido apagada ou renomeada). Toque em Reenviar: o sistema escolhe uma pasta que existe."],
   [/not found/i, () => "Item não encontrado na Zernio. Atualize a página e tente de novo."],
   [/already exists|duplicate/i, () => "Esse item já existe na Zernio."],
   [/platform.*disabled|not supported/i, () => "Essa rede está indisponível na Zernio no momento."],
