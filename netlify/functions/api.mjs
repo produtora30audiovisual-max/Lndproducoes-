@@ -19,6 +19,7 @@ import crypto from "node:crypto";
 import * as ORC from "../lib/orcamento.mjs";
 import * as CX from "../lib/caixa.mjs";
 import * as RC from "../lib/recibo.mjs";
+import * as CD from "../lib/cadastro.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -277,7 +278,7 @@ const mesOk = (q, def) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || "") ? q : def;
 async function finance(mes) {
   const D = await caixaDados(), F = CX.caixa(mesOk(mes, MONTH()), D);
   // para onde vai o recibo de cada um (a tela avisa quando falta e-mail)
-  for (const c of F.contracts) c.emailRecibo = emailContrato(c, D.clients);
+  for (const c of F.contracts) { c.emailRecibo = emailContrato(c, D.clients); c.cadastro = pubCad(c.cadastro); c.acesso = acessoDe(c.cid, D.users); c.temPag = Object.keys(c.pagamentos || {}).length > 0; }
   for (const a of F.avulsos) { const o = D.avulsos.find(x => x.id === a.id); a.emailRecibo = o ? emailAvulso(o, D.clients) : ""; }
   for (const x of F.aPagarEq) { const u = D.users.find(y => y.id === x.id); x.email = isEmail(u?.info?.email) ? u.info.email.trim() : ""; }
   F.emailOn = emailOn();
@@ -350,6 +351,90 @@ async function emitirRecibo(tipo, ref, { reenvio = false, por = "" } = {}) {
   else if (rec.status === "enviado") await notify({ kind: "financeiro", view: "fin", title: `${nome} ${reenvio ? "reenviado" : "enviado"}: ${R.quem} · ${valor}`, text: `${R.msg.subject}. Foi para ${rec.para}.` });
   else await notify({ kind: "financeiro", view: "fin", title: `${nome} não saiu: ${R.quem} · ${valor}`, text: `${rec.why} Depois de corrigir, toque em Reenviar no Financeiro.` });
   return rec;
+}
+
+// ---------- cadastro do cliente pelo link (depois do pagamento) ----------
+// Pagamento registrado (contrato no Financeiro ou compra no site) libera um link para o próprio cliente se cadastrar:
+// confere os dados da empresa e escolhe usuário e PIN. A conta nasce com o perfil "cliente", ligada só ao cliente dele.
+// Segurança: o link leva um código aleatório de 32 bytes que nunca é guardado (o sistema guarda só o hash SHA-256),
+// vale 48 horas, funciona uma vez só, e reenviar troca o código (o link antigo para de valer na hora).
+// O código vai depois do # do endereço: não aparece em registro de servidor nem é repassado a outros sites.
+const CAD_HORAS = 48;
+const CAD_INFO = ["razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "instagram", "site"];
+const tokHash = t => crypto.createHash("sha256").update(String(t)).digest("hex");
+const cadKey = h => "cadastro/" + h;
+const tokOk = t => /^[A-Za-z0-9_-]{43}$/.test(String(t || ""));
+const pinFraco = p => /^(\d)\1+$/.test(p) || "01234567890123".includes(p) || "98765432109876".includes(p);
+// Quem já entra no sistema como cliente desse cliente
+const acessoDe = (cid, users) => cid ? users.filter(u => u.active !== false && u.role === "cliente" && (u.clients || []).includes(cid)).map(u => u.name) : [];
+// O que a tela do administrador vê do convite (sem o hash)
+const pubCad = c => c ? { status: c.status, para: c.para || "", at: c.at || null, exp: c.exp || null, why: c.why || "", n: c.n || 0, usuarios: (c.usuarios || []).map(x => ({ nome: x.nome, at: x.at })) } : null;
+// Cliente do sistema com o mesmo e-mail do comprador (só se for um só)
+const cliPorEmail = (email, clients) => { const e = String(email || "").trim().toLowerCase(); if (!e) return ""; const L = clients.filter(c => String(c.info?.email || "").trim().toLowerCase() === e); return L.length === 1 ? L[0].id : ""; };
+
+// Junta o que importa da origem do convite. obj: pedido em memória (no meio do markPaid, ainda não gravado)
+async function cadOrigem(tipo, id, obj) {
+  const clients = await getJ("clients", []);
+  if (tipo === "contrato") {
+    const ct = obj || (await getJ("contracts", [])).find(x => x.id === id);
+    if (!ct) return null;
+    const cl = ct.cid ? clients.find(c => c.id === ct.cid) : null;
+    return { tipo, id: ct.id, pago: Object.keys(ct.pagamentos || {}).length > 0, cid: cl?.id || "", cl, cad: ct.cadastro || null,
+      para: emailContrato(ct, clients), empresa: cl?.name || ct.cliente || "", servico: ct.servico || "",
+      pre: { telefone: ct.telefone, email: ct.email }, plano: { plano: ct.servico, valor: ct.valor ? String(ct.valor).replace(".", ",") : "", vencimento: ct.tipo === "mensal" ? String(ct.dia || "") : "", inicio: ct.inicio } };
+  }
+  if (tipo === "pedido") {
+    const o = obj || (await getJ("orders", [])).find(x => x.id === id);
+    if (!o) return null;
+    const cid = o.cid && clients.some(c => c.id === o.cid) ? o.cid : cliPorEmail(o.buyer?.email, clients);
+    const cl = cid ? clients.find(c => c.id === cid) : null;
+    return { tipo, id: o.id, pago: o.status === "pago", cid: cl?.id || "", cl, cad: o.cadastro || null,
+      para: isEmail(o.buyer?.email) ? o.buyer.email.trim() : "", empresa: cl?.name || o.buyer?.company || o.buyer?.name || "", servico: o.pkgName || "",
+      pre: { responsavel: o.buyer?.name, telefone: o.buyer?.whatsapp, email: o.buyer?.email },
+      plano: { plano: o.pkgName, valor: o.amount ? String(o.amount).replace(".", ",") : "", inicio: o.paidDate || "" } };
+  }
+  return null;
+}
+// Cria o código, guarda o hash e manda o e-mail. Devolve o registro para gravar na origem (contrato ou pedido).
+async function emitirConvite(O, { email = "", por = "" } = {}) {
+  if (!O.pago) fail(400, "O link de cadastro só sai depois do pagamento registrado.");
+  const para = isEmail(email) ? String(email).trim() : O.para, at = Date.now(), n = (O.cad?.n || 0) + 1;
+  if (O.cad?.h) await store().delete(cadKey(O.cad.h)).catch(() => {}); // o link anterior para de valer
+  if (!isEmail(para)) return { status: "sem_email", at, n, why: `${O.empresa || "O cliente"} não tem e-mail cadastrado.` };
+  if (!emailOn()) return { status: "falhou", at, n, para, why: "Envio de e-mail não configurado (RESEND_API_KEY e EMAIL_FROM no Netlify)." };
+  const t = crypto.randomBytes(32).toString("base64url"), h = tokHash(t), id = "cv" + uid(10), exp = at + CAD_HORAS * 3600e3;
+  await store().setJSON(cadKey(h), { id, tipo: O.tipo, ref: O.id, criado: at, exp, para, por });
+  const link = (env("URL") || "https://producoeslnd.com.br") + "/cadastro/#t=" + t;
+  const msg = CD.conviteCadastro({ contato: O.cl?.info?.responsavel || O.pre?.responsavel || "", servico: O.servico, link, exp, logo: logoUrl(), horas: CAD_HORAS });
+  const r = await sendEmail({ to: para, subject: msg.subject, text: msg.text, html: msg.html, idem: "cadastro-" + id });
+  if (!r.ok) { await store().delete(cadKey(h)).catch(() => {}); await emailFail("cadastro", "Link de cadastro não saiu", `${O.empresa}: ${r.why}`); return { status: "falhou", at, n, para, why: r.why }; }
+  return { status: "enviado", id, h, at, exp, n, para, por };
+}
+// Grava o convite no contrato ou no pedido (mexe só nesse campo; guarda quem já se cadastrou por link)
+const juntaCad = (velho, cad) => ({ ...cad, usuarios: velho?.usuarios || [] });
+async function gravaCad(tipo, id, cad) {
+  await mutItem(tipo === "contrato" ? "contracts" : "orders", id, x => { x.cadastro = juntaCad(x.cadastro, cad); }, tipo === "contrato" ? "Contrato não encontrado." : "Pedido não encontrado.");
+}
+// Envio automático: só quando ainda não houve convite e o cliente não tem acesso. Nunca derruba o pagamento.
+async function conviteAuto(tipo, id, obj) {
+  try {
+    const O = await cadOrigem(tipo, id, obj);
+    if (!O || !O.pago || O.cad) return null;
+    if (acessoDe(O.cid, await getJ("users", [])).length) return null;
+    const cad = await emitirConvite(O, { por: "automático" });
+    if (obj) obj.cadastro = juntaCad(obj.cadastro, cad); else await gravaCad(tipo, id, cad);
+    return pubCad(cad);
+  } catch (err) { console.error("conviteAuto", err); return null; }
+}
+// Lê o convite pelo código do link e confere se ainda vale (existe, não venceu, não foi usado, é o mais novo, origem segue paga)
+async function cadPorToken(t) {
+  if (!tokOk(t)) fail(404, "Link inválido. Peça um novo para a LND.");
+  const h = tokHash(t), rec = await getJ(cadKey(h), null);
+  if (!rec || rec.usado) fail(404, "Este link já foi usado ou não vale mais. Se ainda não tem acesso, peça um novo para a LND.");
+  if (rec.exp < Date.now()) fail(410, "Este link venceu. Peça um novo para a LND (é só responder o e-mail).");
+  const O = await cadOrigem(rec.tipo, rec.ref);
+  if (!O || !O.pago || O.cad?.id !== rec.id) fail(404, "Este link não vale mais. Peça um novo para a LND.");
+  return { h, rec, O };
 }
 
 // ---------- Zernio ----------
@@ -494,6 +579,30 @@ async function getClient(u, cid) {
 }
 async function saveClient(c) {
   await mutJ("clients", [], all => { const i = all.findIndex(x => x.id === c.id); if (i < 0) all.push(c); else all[i] = c; });
+}
+// Cliente novo: cria o perfil dele na Zernio (para conectar as redes) e grava o cadastro. Usado pelo administrador e pelo
+// cadastro pelo link (cliente que pagou e ainda não estava no sistema).
+async function criarCliente(name, info0) {
+  const id = "c_" + uid(8);
+  let zid = null;
+  try {
+    const zp = await z("/profiles", { method: "POST", body: JSON.stringify({ name, description: "Cliente LND Produções", externalId: id }) });
+    zid = zp.profile?._id || zp._id || zp.data?._id;
+  } catch (err) {
+    // Plano da Zernio sem espaço para novo perfil: reaproveita um perfil ainda não usado por nenhum cliente
+    const used = new Set((await getJ("clients", [])).map(x => x.zernioProfileId));
+    const pl = await z("/profiles");
+    const list = pl.profiles || pl.data || (Array.isArray(pl) ? pl : []);
+    const free = list.find(p => !used.has(p._id));
+    if (!free) throw err;
+    zid = free._id;
+  }
+  if (!zid) fail(502, "A Zernio não devolveu o perfil criado.");
+  const info = cleanInfo(info0, CLIENT_FIELDS);
+  if (!info.aprovacao && isMonthly(info)) info.aprovacao = "sim"; // cliente novo do plano mensal: aprovação ligada, a menos que o cadastro diga "nao"
+  const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now(), status: "ativo", info };
+  await saveClient(cl);
+  return cl;
 }
 async function savePost(cid, p) {
   await mutJ("posts/" + cid, [], all => { const i = all.findIndex(x => x.id === p.id); if (i < 0) all.push(p); else all[i] = p; });
@@ -998,6 +1107,7 @@ async function markPaid(o, info) {
   o.receiptTries = (o.receiptTries || 0) + 1;
   const r = await sendReceipt(o);
   o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
+  await conviteAuto("pedido", o.id, o); // link para o cliente se cadastrar no sistema (fica gravado com o pedido)
   await notify({ kind: "venda", view: "sales", title: `Nova venda: ${o.pkgName}`, text: `${o.buyer.name}${o.buyer.company ? " (" + o.buyer.company + ")" : ""} pagou ${brl(o.amount)} · ${o.payMethod || "Mercado Pago"} · WhatsApp ${o.buyer.whatsapp}` });
   return o;
 }
@@ -2016,6 +2126,57 @@ async function route(req, parts) {
   // agenda de diárias assinada no Google Agenda / iPhone / Outlook: o link secreto da pessoa é a chave
   if (a === "agenda-feed" && b && m === "GET") return agendaFeed(req, b);
 
+  // Cadastro do cliente pelo link do e-mail (sem sessão: o código do link é a chave). O código vem no corpo, nunca no endereço.
+  if (a === "cadastro" && b === "ver" && m === "POST") {
+    const { rec, O } = await cadPorToken(body.t);
+    const i = O.cl?.info || {};
+    const pre = Object.fromEntries(CAD_INFO.map(k => [k, String(i[k] || O.pre?.[k] || "").trim()]));
+    return json({ empresa: O.empresa, servico: O.servico, novo: !O.cid, exp: rec.exp, pre });
+  }
+  if (a === "cadastro" && b === "criar" && m === "POST") {
+    const { h, rec, O } = await cadPorToken(body.t);
+    const usuario = String(body.usuario || "").replace(/\s+/g, " ").trim();
+    if (usuario.length < 3 || usuario.length > 40 || !/^[\p{L}\p{N} ._-]+$/u.test(usuario)) fail(400, "O nome de usuário precisa ter de 3 a 40 caracteres (letras, números, espaço, ponto, - ou _).");
+    const pin = String(body.pin || "");
+    if (!validPin(pin)) fail(400, "O PIN precisa ter de 4 a 8 números.");
+    if (pin !== String(body.pin2 || "")) fail(400, "Os dois PINs não são iguais.");
+    if (pinFraco(pin)) fail(400, "Esse PIN é fácil de adivinhar. Evite números repetidos ou em sequência (1111, 1234).");
+    if (body.aceite !== true) fail(400, "Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
+    const info = cleanInfo(body.info, CAD_INFO);
+    if (!info.responsavel || !e164(info.telefone || "") || !isEmail(info.email)) fail(400, "Preencha o nome do responsável, o WhatsApp com DDD e o e-mail.");
+    const empresa = O.cid ? O.cl.name : String(body.empresa || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!empresa) fail(400, "Informe o nome da empresa (como a marca aparece).");
+    const nomeLivre = async () => { if ((await getJ("users", [])).some(x => x.active !== false && x.name.toLowerCase() === usuario.toLowerCase())) fail(409, "Esse nome de usuário já existe. Escolha outro."); };
+    await nomeLivre();
+    // reserva o link: se dois envios chegarem juntos, só um passa
+    await mutJ(cadKey(h), null, r => { if (!r || r.usado || r.id !== rec.id) throw new HttpError(404, "Este link já foi usado ou não vale mais."); if (r.claim && Date.now() - r.claim < 90e3) throw new HttpError(409, "Seu cadastro já está sendo concluído. Aguarde alguns segundos e atualize a página."); r.claim = Date.now(); });
+    try {
+      let cid = O.cid, novo = false;
+      if (!cid) { // ainda não estava no sistema: cria o cliente e liga ao contrato ou pedido
+        let cl; try { cl = await criarCliente(empresa, { ...O.plano, ...info }); } catch (e) { throw new Error("criar cliente: " + (e.message || e)); } // erro da Zernio nunca vai para a tela do cliente
+        cid = cl.id; novo = true;
+        await mutItem(O.tipo === "contrato" ? "contracts" : "orders", O.id, x => { if (!x.cid) x.cid = cid; });
+      } else await mutItem("clients", cid, x => { x.info = { ...(x.info || {}), ...info }; }, "Cliente não encontrado."); // o cliente confere e atualiza os próprios dados
+      const salt = uid(16);
+      const u = { id: uid(), name: usuario, role: "cliente", clients: [cid], salt, pinHash: hashPin(pin, salt), ver: 1, active: true, created: Date.now(), lastLogin: Date.now(),
+        info: cleanInfo({ funcao: "Cliente", telefone: info.telefone, email: info.email, obs: `Cadastro feito pelo próprio cliente pelo link em ${brDate(spNow().date)} (${info.responsavel}).` }, USER_FIELDS),
+        via: "link", termsAcceptedAt: Date.now(), termsVersion: TERMS_VERSION };
+      await mutJ("users", [], all => { if (all.some(x => x.active !== false && x.name.toLowerCase() === usuario.toLowerCase())) throw new HttpError(409, "Esse nome de usuário já existe. Escolha outro."); all.push(u); });
+      await mutJ(cadKey(h), null, r => { if (r) { r.usado = Date.now(); r.uid = u.id; delete r.claim; } });
+      const quando = Date.now();
+      await mutItem(O.tipo === "contrato" ? "contracts" : "orders", O.id, x => { const c0 = x.cadastro || {}; x.cadastro = { ...c0, status: "concluido", at: quando, usuarios: [...(c0.usuarios || []), { nome: u.name, uid: u.id, at: quando }] }; delete x.cadastro.h; }).catch(err => console.error("cadastro origem", err));
+      await notify({ kind: "venda", view: "clients", title: `${empresa} fez o cadastro no sistema`, text: `Usuário "${u.name}" (perfil cliente) · ${info.responsavel} · ${info.telefone} · ${info.email}.${novo ? " Cliente novo criado: confira o cadastro em Clientes e conecte as redes em Contas." : " Os dados da empresa foram atualizados pelo próprio cliente."}` });
+      const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
+      return json({ ok: true, usuario: u.name }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
+    } catch (err) {
+      await mutJ(cadKey(h), null, r => { if (r && !r.usado) delete r.claim; }).catch(() => {});
+      if (!(err instanceof HttpError) || err.status >= 500) await notify({ kind: "venda", view: "fin", title: `Cadastro pelo link não concluiu: ${empresa}`, text: `O cliente tentou se cadastrar e deu erro: ${String(err.message || err).slice(0, 200)}. O link continua valendo até vencer.` }).catch(() => {});
+      if (err instanceof HttpError && err.status < 500) throw err;
+      console.error("cadastro", err);
+      fail(502, "Não deu para concluir o cadastro agora. A equipe da LND já foi avisada. Tente de novo em alguns minutos.");
+    }
+  }
+
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
@@ -2121,6 +2282,29 @@ async function route(req, parts) {
     return json({ recibo });
   }
 
+  // Mandar (ou reenviar) o link de cadastro do cliente. Pelo contrato, pelo pedido do site ou pelo cadastro do cliente (cid).
+  // Só sai com pagamento registrado; reenviar troca o link e o anterior para de valer.
+  if (a === "cadastro-link" && m === "POST") {
+    needAdmin(me);
+    let tipo = String(body.tipo || ""), id = String(body.id || "");
+    if (body.cid) { // pelo cadastro do cliente: usa o contrato pago mais recente dele, senão a compra paga no site
+      const cid = String(body.cid);
+      await getClient(me, cid);
+      const ct = (await getJ("contracts", [])).filter(x => x.cid === cid && Object.keys(x.pagamentos || {}).length).sort((x, y) => (y.created || 0) - (x.created || 0))[0];
+      const clients = await getJ("clients", []);
+      const od = ct ? null : (await getJ("orders", [])).filter(o => o.status === "pago" && (o.cid === cid || (!o.cid && cliPorEmail(o.buyer?.email, clients) === cid))).sort((x, y) => (y.paidAt || 0) - (x.paidAt || 0))[0];
+      if (!ct && !od) fail(400, "Esse cliente ainda não tem pagamento registrado (contrato no Financeiro ou compra no site). O link de cadastro só sai depois do pagamento.");
+      tipo = ct ? "contrato" : "pedido"; id = ct ? ct.id : od.id;
+    }
+    if (!["contrato", "pedido"].includes(tipo) || !id) fail(400, "Origem inválida.");
+    const O = await cadOrigem(tipo, id);
+    if (!O) fail(404, tipo === "contrato" ? "Contrato não encontrado." : "Pedido não encontrado.");
+    if (isEmail(body.email) && tipo === "contrato" && !(await getJ("contracts", [])).find(x => x.id === id)?.email) await mutItem("contracts", id, x => { x.email = String(body.email).trim().slice(0, 160); });
+    const cad = await emitirConvite(O, { email: body.email, por: me.name });
+    await gravaCad(tipo, id, cad);
+    return json({ cadastro: pubCad(cad), acesso: acessoDe(O.cid, await getJ("users", [])) });
+  }
+
   // Pagamentos feitos à equipe (cachê do mês)
   if (a === "equipe-pag") {
     needAdmin(me);
@@ -2184,8 +2368,10 @@ async function route(req, parts) {
       }, "Contrato não encontrado.");
       let recibo = null;
       if (novo && body.recibo !== false) { recibo = await emitirRecibo("contrato", { id: b, mes }); out.pagamentos[mes].recibo = recibo; }
+      let cadastro = null; // 1º pagamento do contrato: manda o link para o cliente se cadastrar no sistema (se ainda não tem acesso)
+      if (novo && body.cadastro !== false && Object.keys(out.pagamentos || {}).length === 1) { cadastro = await conviteAuto("contrato", b); if (cadastro) out.cadastro = cadastro; }
       if (desfeito?.recibo?.status === "enviado") await notify({ kind: "financeiro", view: "fin", title: `Pagamento desfeito depois do recibo: ${out.cliente || "contrato"} · ${brl(desfeito.valor)}`, text: `O recibo de ${RC.mesExtenso(mes)} já tinha ido para ${desfeito.recibo.para}. Se foi engano, avise o cliente.` });
-      return json({ contract: out, recibo, reciboEnviado: desfeito?.recibo?.status === "enviado" ? desfeito.recibo : null });
+      return json({ contract: { ...out, cadastro: pubCad(out.cadastro) }, recibo, cadastro, reciboEnviado: desfeito?.recibo?.status === "enviado" ? desfeito.recibo : null });
     }
   }
 
@@ -2206,7 +2392,8 @@ async function route(req, parts) {
 
   if (a === "admin" && b === "sales") {
     needAdmin(me);
-    if (!c && m === "GET") return json({ orders: (await getJ("orders", [])).slice().reverse().map(o => ({ ...o, waLink: o.status === "pago" ? waLink(o) : null })), packages: await getPackages(), mp: !!env("MP_ACCESS_TOKEN"), email: emailOn() });
+    const [cls0, us0] = await Promise.all([getJ("clients", []), getJ("users", [])]);
+    if (!c && m === "GET") return json({ orders: (await getJ("orders", [])).slice().reverse().map(o => { const cid = o.cid || cliPorEmail(o.buyer?.email, cls0); return { ...o, waLink: o.status === "pago" ? waLink(o) : null, cadastro: pubCad(o.cadastro), cliente: cls0.find(x => x.id === cid)?.name || "", acesso: acessoDe(cid, us0) }; }), packages: await getPackages(), mp: !!env("MP_ACCESS_TOKEN"), email: emailOn() });
     const orders = await getJ("orders", []);
     const o = orders.find(x => x.id === c);
     if (!o) fail(404, "Pedido não encontrado.");
@@ -2217,21 +2404,21 @@ async function route(req, parts) {
       const r = await sendReceipt(o);
       o.receipt = r.ok ? { status: "enviado", at: Date.now(), msgId: r.id } : { status: "pendente", why: r.why, at: Date.now() };
       await patchItem("orders", before, o);
-      return json({ order: { ...o, waLink: waLink(o) } });
+      return json({ order: { ...o, waLink: waLink(o), cadastro: pubCad(o.cadastro) } });
     }
     if (d === "paid" && m === "POST") {
       await markPaid(o, { date: spNow().date, method: String(body.method || "Pix direto").slice(0, 40) });
       await patchItem("orders", before, o);
-      return json({ order: { ...o, waLink: waLink(o) } });
+      return json({ order: { ...o, waLink: waLink(o), cadastro: pubCad(o.cadastro) } });
     }
-    if (d === "sync" && m === "POST" && o.mpPaymentId) { const s2 = await syncMpPayment(o.mpPaymentId); return json({ order: { ...(s2 || o), waLink: waLink(s2 || o) } }); }
-    if (d === "subsync" && m === "POST" && o.mpPreapprovalId) { const s2 = await syncPreapproval(o.mpPreapprovalId); return json({ order: { ...(s2 || o), waLink: (s2 || o).status === "pago" ? waLink(s2 || o) : null } }); }
+    if (d === "sync" && m === "POST" && o.mpPaymentId) { const s2 = await syncMpPayment(o.mpPaymentId); return json({ order: { ...(s2 || o), cadastro: pubCad((s2 || o).cadastro), waLink: waLink(s2 || o) } }); }
+    if (d === "subsync" && m === "POST" && o.mpPreapprovalId) { const s2 = await syncPreapproval(o.mpPreapprovalId); return json({ order: { ...(s2 || o), cadastro: pubCad((s2 || o).cadastro), waLink: (s2 || o).status === "pago" ? waLink(s2 || o) : null } }); }
     if (d === "subcancel" && m === "POST" && o.mpPreapprovalId) {
       const tok = env("MP_ACCESS_TOKEN");
       const r = await fetch("https://api.mercadopago.com/preapproval/" + encodeURIComponent(o.mpPreapprovalId), { method: "PUT", headers: { Authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ status: "cancelled" }) });
       if (!r.ok) fail(502, "O Mercado Pago não cancelou a assinatura. Tente de novo ou cancele pelo painel do Mercado Pago.");
       const o2 = await mutItem("orders", o.id, x => { x.subStatus = "cancelled"; x.subCancelledAt = Date.now(); }, "Pedido não encontrado.");
-      return json({ order: { ...o2, waLink: o2.status === "pago" ? waLink(o2) : null } });
+      return json({ order: { ...o2, cadastro: pubCad(o2.cadastro), waLink: o2.status === "pago" ? waLink(o2) : null } });
     }
     if (d === "cancel" && m === "POST") { const o2 = await mutItem("orders", o.id, x => { if (x.status === "pago") throw new HttpError(400, "Pedido pago não pode ser cancelado aqui; faça o estorno no Mercado Pago."); x.status = "cancelado"; }, "Pedido não encontrado."); return json({ order: o2 }); }
   }
@@ -2495,26 +2682,7 @@ async function route(req, parts) {
         needAdmin(me);
         const name = String(body.name || "").trim().slice(0, 60);
         if (!name) fail(400, "Informe o nome do cliente.");
-        const id = "c_" + uid(8);
-        let zid = null;
-        try {
-          const zp = await z("/profiles", { method: "POST", body: JSON.stringify({ name, description: "Cliente LND Produções", externalId: id }) });
-          zid = zp.profile?._id || zp._id || zp.data?._id;
-        } catch (err) {
-          // Plano da Zernio sem espaço para novo perfil: reaproveita um perfil ainda não usado por nenhum cliente
-          const used = new Set((await getJ("clients", [])).map(x => x.zernioProfileId));
-          const pl = await z("/profiles");
-          const list = pl.profiles || pl.data || (Array.isArray(pl) ? pl : []);
-          const free = list.find(p => !used.has(p._id));
-          if (!free) throw err;
-          zid = free._id;
-        }
-        if (!zid) fail(502, "A Zernio não devolveu o perfil criado.");
-        const info = cleanInfo(body.info, CLIENT_FIELDS);
-        if (!info.aprovacao && isMonthly(info)) info.aprovacao = "sim"; // cliente novo do plano mensal: aprovação ligada, a menos que o cadastro diga "nao"
-        const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now(), status: "ativo", info };
-        await saveClient(cl);
-        return json({ client: cl });
+        return json({ client: await criarCliente(name, body.info) });
       }
     }
     const cl = await getClient(me, b);

@@ -2,6 +2,7 @@ User-agent: *
 Allow: /
 Disallow: /sistema/
 Disallow: /aprovar/
+Disallow: /cadastro/
 Disallow: /api/
 
 Sitemap: https://producoeslnd.com.br/sitemap.xml

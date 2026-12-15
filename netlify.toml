@@ -16,6 +16,15 @@
     X-Frame-Options = "DENY"
     Referrer-Policy = "same-origin"
 
+# Cadastro do cliente pelo link do e-mail: o código do link fica depois do # e a página não repassa o endereço a ninguém
+[[headers]]
+  for = "/cadastro/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
 [[headers]]
   for = "/sistema/tutoriais/*"
   [headers.values]
