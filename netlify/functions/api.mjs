@@ -20,6 +20,7 @@ import * as ORC from "../lib/orcamento.mjs";
 import * as CX from "../lib/caixa.mjs";
 import * as RC from "../lib/recibo.mjs";
 import * as CD from "../lib/cadastro.mjs";
+import * as IMP from "../lib/imprimir.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -435,6 +436,62 @@ async function cadPorToken(t) {
   const O = await cadOrigem(rec.tipo, rec.ref);
   if (!O || !O.pago || O.cad?.id !== rec.id) fail(404, "Este link não vale mais. Peça um novo para a LND.");
   return { h, rec, O };
+}
+
+// ---------- versões de imprimir ----------
+// GET /api/imprimir/recibo/contrato/<id>/<mes> · /recibo/avulso/<id>/<rid> · /recibo/equipe/<id>   (só administrador)
+// GET /api/imprimir/contrato/<id> (ficha) · /venda/<pedido> (recibo de compra do site)               (só administrador)
+// GET /api/imprimir/orcamento/<id>  PDF do orçamento aberto no navegador, para imprimir              (equipe e administrador)
+// GET /api/imprimir/relatorio/<cliente>[?mes=AAAA-MM]  relatório de resultados                       (o cliente só o dele)
+const paginaImp = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "same-origin" } });
+async function imprimir(req, [tipo, x, y, z2]) {
+  try {
+    const me = await currentUser(req);
+    const url = new URL(req.url);
+    if (tipo === "recibo") {
+      needAdmin(me);
+      const ref = x === "contrato" ? { id: y, mes: mesOk(z2, "") } : x === "avulso" ? { id: y, rid: z2 } : x === "equipe" ? { id: y } : null;
+      if (!ref || !ref.id || (x === "contrato" && !ref.mes) || (x === "avulso" && !ref.rid)) fail(400, "Recibo inválido.");
+      const R = await reciboDe(x, ref);
+      if (!R) fail(404, "Esse pagamento não existe mais (foi desfeito).");
+      return paginaImp(IMP.pagina({ titulo: R.msg.subject.split(" · ")[0] + " · " + R.quem, corpo: R.msg.papel }));
+    }
+    if (tipo === "contrato") {
+      needAdmin(me);
+      const ct = (await getJ("contracts", [])).find(c => c.id === x);
+      if (!ct) fail(404, "Contrato não encontrado.");
+      const cli = ct.cid ? (await getJ("clients", [])).find(c => c.id === ct.cid) : null;
+      return paginaImp(IMP.pagina({ titulo: "Ficha do contrato · " + (ct.cliente || cli?.name || ct.servico), corpo: IMP.fichaContrato(ct, cli) }));
+    }
+    if (tipo === "venda") {
+      needAdmin(me);
+      const o = (await getJ("orders", [])).find(v => v.id === x);
+      if (!o) fail(404, "Pedido não encontrado.");
+      if (o.status !== "pago") fail(400, "Este pedido ainda não foi pago, então não tem recibo.");
+      return paginaImp(IMP.pagina({ titulo: "Recibo · pedido " + o.id, corpo: IMP.reciboVenda(o) }));
+    }
+    if (tipo === "orcamento") {
+      if (me.role === "cliente") fail(403, "Só a equipe LND imprime orçamentos.");
+      const o = (await getJ("avulsos", [])).find(v => v.id === x);
+      if (!o) fail(404, "Orçamento não encontrado.");
+      const pdf = ORC.pdfOrcamento(o, o.valores, ORC.calcular(o, o.valores)); // o mesmo PDF que vai para o cliente (sem transporte nem alimentação)
+      return new Response(pdf, { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${ORC.nomeArquivo(o)}"`, "cache-control": "no-store" } });
+    }
+    if (tipo === "relatorio") {
+      const cl = await getClient(me, x); // cliente só abre o próprio
+      const mo = spNow().date.slice(0, 7), pedido = mesOk(url.searchParams.get("mes"), "");
+      const [yy, mm] = mo.split("-").map(Number), prevMo = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, "0")}`;
+      let rel = null;
+      for (const k of pedido ? [`relatorio/${cl.id}/${pedido}`] : [`relatorio/${cl.id}/${mo}`, `relatorio/${cl.id}/${prevMo}`, `feedback/${cl.id}/30`]) { const r = await getJ(k, null); if (r && r.text) { rel = r; break; } }
+      if (!rel) fail(404, "Ainda não há relatório pronto para imprimir.");
+      return paginaImp(IMP.pagina({ titulo: "Relatório de resultados · " + cl.name, corpo: IMP.relatorio({ cliente: cl.info?.razao || cl.name, mes: rel.mes || pedido || "", text: endClean(rel.text) }) }));
+    }
+    fail(404, "Documento não encontrado.");
+  } catch (err) {
+    if (!(err instanceof HttpError)) console.error("imprimir", err);
+    const msg = err instanceof HttpError ? err.message : "Não foi possível abrir o documento agora. Tente de novo.";
+    return paginaImp(IMP.erro(msg), err instanceof HttpError ? err.status : 500);
+  }
 }
 
 // ---------- Zernio ----------
@@ -2176,6 +2233,9 @@ async function route(req, parts) {
       fail(502, "Não deu para concluir o cadastro agora. A equipe da LND já foi avisada. Tente de novo em alguns minutos.");
     }
   }
+
+  // Versões de imprimir (abre numa aba nova, com sessão): erros viram página, não JSON
+  if (a === "imprimir" && m === "GET") return imprimir(req, parts.slice(1));
 
   // daqui em diante, só com sessão
   const me = await currentUser(req);
