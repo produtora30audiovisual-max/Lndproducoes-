@@ -268,7 +268,8 @@ function cleanContract(b, old = {}) {
 }
 // Entradas, saídas, o que sobra e o que falta pagar à equipe, num mês (YYYY-MM). As contas ficam em ../lib/caixa.mjs.
 async function caixaDados() {
-  const clients = await getJ("clients", []);
+  const [ativos, excluidos] = await Promise.all([getJ("clients", []), getJ(EXCLUIDOS, [])]);
+  const clients = [...ativos, ...excluidos.filter(x => !ativos.some(c => c.id === x.id)).map(x => ({ id: x.id, name: x.name, info: {}, status: "excluido" }))]; // cliente excluído: só o nome, para os lançamentos antigos e o cachê por vídeo
   const boards = Object.fromEntries(await Promise.all(clients.map(async c => { // cada card leva a data do post ligado (cards antigos não guardaram o dia da entrega)
     const [cards, posts] = await Promise.all([getJ("board/" + c.id, []), getJ("posts/" + c.id, [])]); const dt = new Map(posts.map(p => [p.id, p.date]));
     return [c.id, cards.map(cd => cd.postId && dt.get(cd.postId) ? { ...cd, post: { date: dt.get(cd.postId) } } : cd)]; })));
@@ -647,7 +648,7 @@ async function criarCliente(name, info0) {
     zid = zp.profile?._id || zp._id || zp.data?._id;
   } catch (err) {
     // Plano da Zernio sem espaço para novo perfil: reaproveita um perfil ainda não usado por nenhum cliente
-    const used = new Set((await getJ("clients", [])).map(x => x.zernioProfileId));
+    const used = new Set([...(await getJ("clients", [])), ...(await getJ(EXCLUIDOS, []))].map(x => x.zernioProfileId).filter(Boolean)); // perfil de cliente excluído (se não foi apagado) não volta para outro cliente
     const pl = await z("/profiles");
     const list = pl.profiles || pl.data || (Array.isArray(pl) ? pl : []);
     const free = list.find(p => !used.has(p._id));
@@ -660,6 +661,82 @@ async function criarCliente(name, info0) {
   const cl = { id, name, zernioProfileId: zid, types: DEFAULT_TYPES(), paused: [], created: Date.now(), status: "ativo", info };
   await saveClient(cl);
   return cl;
+}
+// ---------- excluir cliente ----------
+// Cliente que saiu do quadro da LND sai da lista. O que acontece:
+// - posts agendados são cancelados na Zernio (se algum falhar, nada mais é feito e o cliente continua lá);
+// - perfil na Zernio: apagado só se o administrador marcar (desconecta as redes do cliente; não volta);
+// - acessos de perfil "cliente" que só viam esse cliente são desligados; a equipe perde o cliente da lista dela;
+// - contratos ativos dele viram "encerrado" (se marcado); pagamentos já recebidos ficam no Financeiro, com o nome gravado;
+// - pautas já entregues ficam (contam no cachê por vídeo da equipe); o resto (posts, pautas abertas, relatórios) é apagado.
+// Um registro mínimo (id, nome) fica em "clientes-excluidos" só para o Financeiro continuar mostrando o nome.
+const EXCLUIDOS = "clientes-excluidos";
+async function zDel(path) { zLast = null; try { await z(path, { method: "DELETE", ms: 12000 }); } catch (e) { if (zLast?.status === 404) return; throw e; } }
+const agendadoZ = p => p.status === "agendada" && p.zernioPostId && !(p.platforms || []).some(x => x.status === "published");
+async function exclusaoResumo(cl) {
+  const hoje = spNow().date;
+  const [users, contracts, avulsos, agenda, posts, orders] = await Promise.all(["users", "contracts", "avulsos", "agenda", "posts/" + cl.id, "orders"].map(k => getJ(k, [])));
+  const cts = contracts.filter(c => c.cid === cl.id);
+  return {
+    acessos: acessoDe(cl.id, users),
+    equipe: users.filter(u => u.active !== false && u.role === "equipe" && (u.clients || []).includes(cl.id)).map(u => u.name),
+    agendados: posts.filter(agendadoZ).length,
+    aguardando: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).length,
+    contratosAtivos: cts.filter(c => c.status === "ativo").map(c => c.servico || "Serviço"),
+    pagamentos: cts.reduce((n, c) => n + Object.keys(c.pagamentos || {}).length, 0) + avulsos.filter(o => o.cid === cl.id).reduce((n, o) => n + (o.fin?.recebidos || []).length, 0) + orders.filter(o => o.cid === cl.id && o.status === "pago").length,
+    diariasFuturas: agenda.filter(ev => ev.cid === cl.id && ev.date >= hoje && !["cancelada", "realizada"].includes(ev.status)).length,
+    zernio: !!cl.zernioProfileId,
+  };
+}
+async function excluirCliente(me, cl, { zernio = false, encerrar = true } = {}) {
+  const hoje = spNow().date, id = cl.id, key = "posts/" + id;
+  // 1) posts agendados: cancela na Zernio antes de tudo (para nada sair nas redes depois)
+  const posts = await getJ(key, []); let cancelados = 0; const falhas = [];
+  for (const p of posts.filter(agendadoZ)) {
+    try { await zDel("/posts/" + p.zernioPostId); cancelados++; await mutItem(key, p.id, x => { x.status = "cancelada"; }).catch(() => {}); }
+    catch (e) { falhas.push(p.date.split("-").reverse().join("/") + " " + p.time); }
+  }
+  if (falhas.length) fail(502, `Não consegui cancelar na Zernio ${falhas.length > 1 ? "as publicações de " : "a publicação de "}${falhas.slice(0, 5).join(", ")}. O cliente não foi excluído. Tente de novo em alguns minutos.`);
+  // 2) perfil na Zernio (só se pedido): desconecta as redes e apaga o perfil
+  let zApagado = false;
+  if (zernio && cl.zernioProfileId) {
+    try {
+      const j = await z("/accounts?profileId=" + encodeURIComponent(cl.zernioProfileId));
+      for (const a of j.accounts || j.data || (Array.isArray(j) ? j : [])) if (a._id) await zDel("/accounts/" + a._id);
+      await zDel("/profiles/" + cl.zernioProfileId); zApagado = true;
+    } catch (e) { fail(502, `Não consegui apagar o perfil na Zernio (${e.message}). O cliente não foi excluído. Tente de novo, ou exclua sem marcar a opção da Zernio.`); }
+  }
+  // 3) registro mínimo para o Financeiro, depois tira da lista
+  await mutJ(EXCLUIDOS, [], arr => { if (!arr.some(x => x.id === id)) arr.push({ id, name: cl.name, razao: cl.info?.razao || "", cnpj: cl.info?.cnpj || "", zernioProfileId: zApagado ? null : (cl.zernioProfileId || null), excluido: Date.now(), por: me.name }); });
+  await mutJ("clients", [], arr => { const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); });
+  // 4) acessos
+  const desligados = [];
+  await mutJ("users", [], arr => { desligados.length = 0; for (const u of arr) {
+    if (!(u.clients || []).includes(id)) continue;
+    u.clients = u.clients.filter(x => x !== id);
+    if (u.role === "cliente" && !u.clients.length && u.active !== false) { u.active = false; u.ver = (u.ver || 0) + 1; desligados.push(u.name); }
+  } });
+  // 5) Financeiro: nome gravado nos lançamentos, contratos ativos encerrados, links de cadastro pendentes cancelados
+  const linksMortos = [];
+  let encerrados = 0;
+  await mutJ("contracts", [], arr => { encerrados = 0; linksMortos.length = 0; for (const c of arr) {
+    if (c.cid !== id) continue;
+    if (!c.cliente) c.cliente = cl.name;
+    if (encerrar && c.status === "ativo") { c.status = "encerrado"; if (!c.fim || c.fim > hoje) c.fim = hoje; encerrados++; }
+    if (c.cadastro?.h) linksMortos.push(c.cadastro.h);
+  } });
+  for (const o of await getJ("orders", [])) if (o.cid === id && o.cadastro?.h) linksMortos.push(o.cadastro.h);
+  for (const h of linksMortos) await store().delete(cadKey(h)).catch(() => {});
+  await mutJ("avulsos", [], arr => { for (const o of arr) if (o.cid === id && !o.contratante) o.contratante = cl.name; });
+  await mutJ("despesas", [], arr => { for (const d of arr) if (d.cid === id && !d.cliente) d.cliente = cl.name; });
+  // 6) pautas entregues ficam (cachê por vídeo), com o dia da entrega gravado; o resto do cliente é apagado
+  const dt = new Map(posts.map(p => [p.id, p.date]));
+  const feitas = (await getJ("board/" + id, [])).map(cd => ({ ...cd, entregue: CX.entregueDe(cd.postId && dt.get(cd.postId) ? { ...cd, post: { date: dt.get(cd.postId) } } : cd) })).filter(cd => cd.entregue);
+  const st = store();
+  if (feitas.length) await setJ("board/" + id, feitas); else await st.delete("board/" + id).catch(() => {});
+  for (const k of [key, "autoreply/" + id, "vidpad/" + id, "vidhist/" + id]) await st.delete(k).catch(() => {});
+  for (const pre of [`feedback/${id}/`, `relatorio/${id}/`]) { try { for (const b of (await st.list({ prefix: pre })).blobs) await st.delete(b.key).catch(() => {}); } catch { /* segue */ } }
+  return { ok: true, name: cl.name, cancelados, desligados, encerrados, zernio: zApagado };
 }
 async function savePost(cid, p) {
   await mutJ("posts/" + cid, [], all => { const i = all.findIndex(x => x.id === p.id); if (i < 0) all.push(p); else all[i] = p; });
@@ -2746,6 +2823,13 @@ async function route(req, parts) {
       }
     }
     const cl = await getClient(me, b);
+
+    if (c === "exclusao" && m === "GET") { needAdmin(me); return json(await exclusaoResumo(cl)); }
+    if (c === "excluir" && m === "POST") {
+      needAdmin(me);
+      if (String(body.confirma || "").trim().toLowerCase() !== "excluir") fail(400, "Digite EXCLUIR para confirmar.");
+      return json(await excluirCliente(me, cl, { zernio: body.zernio === true, encerrar: body.encerrar !== false }));
+    }
 
     if (!c) {
       if (m === "PUT") {

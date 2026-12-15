@@ -1181,7 +1181,7 @@ function vFin(){
   ${F.avulsos.length?`<section class="card"><div class="p16"><h2>Vídeos avulsos aprovados</h2><p class="mut">Escolha qual opção o cliente fechou e lance o que já entrou. O custo de transporte e alimentação vem do orçamento; troque pelo valor real se for diferente.</p></div>${F.avulsos.map(a=>`<div class="cli"><div class="row"><b style="flex:1">${esc(a.projeto)}</b><span class="role" style="${a.falta?'':'color:var(--ok);border-color:currentColor'}">${a.falta?'falta '+brl2(a.falta):'recebido'}</span></div><div class="mut">${esc(a.contratante)}${a.dataGravacao?' · gravação '+esc(brD(a.dataGravacao)):''} · ${esc(a.opcoes[a.opcao]?.titulo||'')} · <b class="num">${brl2(a.total)}</b> · custo ${brl2(a.logistica)}${a.custoReal==null&&a.logistica?' (estimado)':''}</div><div class="row">${a.falta?`<button class="btn" data-avrec="${esc(a.id)}">Registrar recebimento</button>`:''}<button class="link" data-avedit="${esc(a.id)}">Detalhes</button></div></div>`).join('')}</section>`:''}
 
   ${F.vencendo.length?`<section class="card"><div class="p16"><h2>Contratos vencendo em 30 dias</h2><p class="mut">Hora de conversar sobre renovação.</p></div>${F.vencendo.map(x=>`<div class="typ"><b>${esc(x.cliente)}</b> · ${esc(x.servico)} · termina ${esc(brD(x.fim))}</div>`).join('')}</section>`:''}
-  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div><button class="btn red" data-newct>+ Contrato</button></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(brD(c.fim)):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${impBtn('Imprimir ficha',impHref('contrato',c.id))}${c.pagoMes?impLink('Imprimir recibo',impHref('recibo','contrato',c.id,F.mes)):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div>${c.pagoMes?reciboLinha(c.pagamentos[F.mes]?.recibo,{tipo:'contrato',id:c.id,mes:F.mes},c.emailRecibo):''}${c.status==='ativo'||c.cadastro?cadLinha(c.cadastro,{tipo:'contrato',id:c.id,para:c.emailRecibo||''},c.acesso,c.temPag):''}</div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div><button class="btn red" data-newct>+ Contrato</button></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(brD(c.fim)):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${impBtn('Imprimir ficha',impHref('contrato',c.id))}${c.pagoMes?impLink('Imprimir recibo',impHref('recibo','contrato',c.id,F.mes)):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div>${c.pagoMes?reciboLinha(c.pagamentos[F.mes]?.recibo,{tipo:'contrato',id:c.id,mes:F.mes},c.emailRecibo):''}</div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Cópias de segurança</h2><p class="mut">O sistema guarda uma cópia de todos os dados toda segunda-feira (as 12 mais recentes)${S.drive?.ligado?' e manda a mesma cópia para a pasta do Google Drive':'. Baixe e guarde no seu computador de vez em quando'}.</p>${driveLine()}</div><button class="btn" data-bkp>Fazer cópia agora</button></div>${(S.backups||[]).slice(0,6).map(n=>`<div class="typ row"><span style="flex:1">${esc(n.split('_').slice(0,2).join(' · ').replace('h',':'))} · ${esc(n.split('_')[2]==='manual'?'manual':'automática')}</span><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="/api/admin/backups/${encodeURIComponent(n)}" download>Baixar</a></div>`).join('')||'<div class="empty">Nenhuma cópia ainda.</div>'}</section>`;
 }
 const finReload=async()=>{S.fin=await api('admin/financeiro?mes='+(S.fin?.mes||''))};
@@ -1425,14 +1425,15 @@ function vTypes(){
    <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
 }
 const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['aprovacao','Cliente aprova antes de publicar?','sim'],['autoatendimento','Cliente sobe e agenda os próprios posts?','auto'],['glossario','Nomes com grafia certa (a IA escreve sempre assim)','area',0,'Ex.: Dr. Thacísio Rios; Carlos Alberto'],['cota','Vídeos por mês (se o plano for outro)','number'],['verba','Verba mensal máxima de anúncios (R$)','text',0,'Ex.: 1.500 · trava para impulsos e orçamentos'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['testeAte','Teste grátis até (se estiver em teste)','date'],['obs','Observações','area']];
-const PLANOS=['Plano 15','Plano 30','Plano 45','Diária intensiva','Só automação','Outro'];
+const PLANOS=['Plano 15','Plano 30','Plano 45','Diária intensiva','Só automação','Vídeos avulsos','Edição avulsa','Outro'];
+const AVULSO_PL=['vídeos avulsos','edição avulsa'];const isAvulsoPl=pl=>AVULSO_PL.includes(String(pl||'').toLowerCase()); // serviço avulso: sem mensalidade e sem cota de vídeos
 const UF=[['funcao','Função','text',0,'Ex.: videomaker, social media'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email',0,'Recebe os avisos do sistema'],['obs','Observações','area']];
 const STC={ativo:['Ativo','var(--ok)'],teste:['Teste grátis','#7c4dff'],pausado:['Pausado','var(--warn)'],encerrado:['Encerrado','var(--mut)']};
 function fields(F,v){return `<div class="opts" style="padding:0">${F.map(([k,l,t='text',req,ph=''])=>{const val=esc(v[k]||'');const full=t==='area'||k==='endereco'?' style="grid-column:1/-1"':'';
   if(t==='area')return `<label class="f"${full}>${l}<textarea name="${k}" maxlength="600">${val}</textarea></label>`;
   if(t==='sim')return `<label class="f">${l}<select name="${k}"><option value="nao">Não, publica direto</option><option value="sim" ${v[k]==='sim'?'selected':''}>Sim, envia link de aprovação</option></select></label>`;
   if(t==='auto')return `<label class="f">${l}<select name="${k}"><option value="">Pelo plano (só no plano de automação)</option><option value="sim" ${v[k]==='sim'?'selected':''}>Sim, ele mesmo publica</option><option value="nao" ${v[k]==='nao'?'selected':''}>Não, só a equipe LND</option></select></label>`;
-  if(t==='plano')return `<label class="f">${l}<select name="${k}"><option value="">—</option>${PLANOS.map(o=>`<option ${v[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`;
+  if(t==='plano')return `<label class="f">${l}<select name="${k}"><option value="">—</option>${(v[k]&&!PLANOS.includes(v[k])?[v[k],...PLANOS]:PLANOS).map(o=>`<option ${v[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
   return `<label class="f"${full}>${l}${req?' *':''}<input name="${k}" type="${t}" value="${val}" placeholder="${esc(ph)}" ${req?'required':''} ${t==='number'?(k==='vencimento'?'min="1" max="31"':'min="0" max="999"'):''} maxlength="160"></label>`}).join('')}</div>`}
 const pick=(fd,F)=>Object.fromEntries(F.map(([k])=>[k,String(fd.get(k)||'').trim()]));
 const clientChecks=sel=>`<div class="ck">${S.clients.map(c=>`<label><input type="checkbox" name="c" value="${esc(c.id)}" ${sel.includes(c.id)?'checked':''}>${esc(c.name)}</label>`).join('')||'<span class="mut">Nenhum cliente ainda</span>'}</div>`;
@@ -1449,11 +1450,45 @@ function clientDialog(c){
   });
   if(c)$('cliCad').onclick=async e=>{const b=e.target;if(!confirm(`Mandar para ${c.name} o link para se cadastrar no sistema? Vai para o e-mail do contrato pago (ou do cadastro). Vale por 48 horas e funciona uma vez só.`))return;b.disabled=true;
     try{const j=await api('cadastro-link',{method:'POST',body:{cid:c.id}});toast(cadMsg(j.cadastro)+(j.acesso?.length?` · já entra como ${j.acesso.join(', ')}`:''),8000)}catch(err){$('dErr').textContent=err.message}b.disabled=false};
+  {const f=$('dlg'),pl=f.querySelector('[name=plano]'),vl=f.querySelector('[name=valor]')?.parentElement,vc=f.querySelector('[name=vencimento]')?.parentElement; // serviço avulso: valor por serviço, sem dia de vencimento
+    const lab=()=>{const av=isAvulsoPl(pl.value);if(vl)vl.firstChild.textContent=av?'Valor por serviço (R$)':'Valor mensal (R$)';if(vc)vc.style.display=av?'none':''};pl.addEventListener('change',lab);lab()}
   if(!c){ // cliente novo: plano mensal liga a aprovação sozinho, até alguém mudar o campo à mão
     const f=$('dlg'),pl=f.querySelector('[name=plano]'),ap=f.querySelector('[name=aprovacao]');let mexeu=false;
     const sync=()=>{if(!mexeu)ap.value=isMensal(pl.value)?'sim':'nao'};
     ap.addEventListener('change',()=>{mexeu=true});pl.addEventListener('change',sync);sync();
   }
+}
+// Excluir cliente que saiu do quadro da LND: mostra o que vai acontecer e pede EXCLUIR digitado
+async function delClientDialog(c){
+  if(!c)return;S.openDay=null;
+  $('panel').innerHTML=`<div class="p16"><h2>Excluir ${esc(c.name)}</h2><div class="empty">Conferindo o que está ligado a este cliente…</div></div>`;$('sheet').classList.add('open');
+  let R;try{R=await api('clients/'+c.id+'/exclusao')}catch(e){$('panel').innerHTML=`<div class="p16"><h2>Excluir ${esc(c.name)}</h2><div class="aerr">${esc(e.message)}</div><button type="button" class="btn" data-close>Fechar</button></div>`;return}
+  const n=(x,um,varios)=>x+' '+(x===1?um:varios),li=t=>`<li style="margin:4px 0">${t}</li>`;
+  const vai=[li('O cliente some da lista de Clientes e do seletor, para todo mundo.'),
+    R.agendados?li(`${n(R.agendados,'publicação agendada é cancelada','publicações agendadas são canceladas')} na Zernio, antes de tudo. Nada mais sai nas redes dele.`):'',
+    R.aguardando?li(`${n(R.aguardando,'post esperando aprovação ou ajuste é apagado','posts esperando aprovação ou ajuste são apagados')}.`):'',
+    R.acessos.length?li(`Acesso do cliente desligado: ${esc(R.acessos.join(', '))}.`):'',
+    R.equipe.length?li(`Sai da lista de quem é da equipe e cuidava dele: ${esc(R.equipe.join(', '))}.`):'',
+    li('Calendário, pautas em aberto, relatórios e respostas automáticas dele são apagados.')].join('');
+  const fica=[R.pagamentos?li(`${n(R.pagamentos,'pagamento já registrado fica','pagamentos já registrados ficam')} no Financeiro, com o nome do cliente. A conta do mês não muda.`):li('Lançamentos antigos no Financeiro continuam com o nome dele.'),
+    li('Pautas já entregues continuam contando no cachê por vídeo da equipe.'),
+    R.diariasFuturas?li(`${n(R.diariasFuturas,'diária futura na Agenda continua lá','diárias futuras na Agenda continuam lá')}. Cancele na Agenda se não for mais acontecer.`):''].join('');
+  $('panel').innerHTML=`<form class="p16" id="dlg" style="display:grid;gap:12px"><h2>Excluir ${esc(c.name)}</h2>
+   <div><b>O que acontece</b><ul style="margin:6px 0 0;padding-left:20px">${vai}</ul></div>
+   <div><b>O que fica</b><ul style="margin:6px 0 0;padding-left:20px">${fica}</ul></div>
+   ${R.contratosAtivos.length?`<label class="chk" style="padding:0"><input type="checkbox" name="encerrar" checked> Encerrar hoje ${R.contratosAtivos.length>1?'os contratos ativos':'o contrato ativo'} no Financeiro (${esc(R.contratosAtivos.join(', '))}). Os meses seguintes deixam de aparecer como a receber.</label>`:''}
+   ${R.zernio?`<label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="zernio" checked> Apagar também o perfil dele na Zernio: desconecta as redes do cliente e libera a vaga no plano. Isso não dá para desfazer.</label>`:''}
+   <label class="f">Para confirmar, digite EXCLUIR<input name="confirma" autocomplete="off" autocapitalize="characters" required></label>
+   <p class="mut">Não dá para desfazer pelo sistema. A cópia de segurança de segunda-feira no Drive guarda os dados de antes.</p>
+   <div class="row"><button class="btn red" id="delGo">Excluir cliente</button><button type="button" class="btn" data-close>Cancelar</button></div><div class="aerr" id="dErr"></div></form>`;
+  $('dlg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),b=$('delGo');
+    if(String(f.get('confirma')||'').trim().toLowerCase()!=='excluir'){$('dErr').textContent='Digite EXCLUIR para confirmar.';return}
+    b.disabled=true;b.textContent='Excluindo…';$('dErr').textContent='';
+    try{const j=await api('clients/'+c.id+'/excluir',{method:'POST',body:{confirma:f.get('confirma'),zernio:f.get('zernio')==='on',encerrar:R.contratosAtivos.length?f.get('encerrar')==='on':false}});
+      S.clients=S.clients.filter(x=>x.id!==c.id);if(S.cur===c.id){S.cur=S.clients[0]?.id||null;try{localStorage.setItem('lnd-cur',S.cur||'')}catch(x){}}
+      closeSheet();render();
+      toast(`${c.name} foi excluído`+(j.cancelados?` · ${n(j.cancelados,'post cancelado','posts cancelados')}`:'')+(j.desligados.length?` · acesso desligado: ${j.desligados.join(', ')}`:'')+(j.encerrados?` · ${n(j.encerrados,'contrato encerrado','contratos encerrados')}`:'')+(j.zernio?' · perfil na Zernio apagado':''),8000)}
+    catch(err){$('dErr').textContent=err.message;b.disabled=false;b.textContent='Excluir cliente'}};
 }
 const semAprov=()=>S.clients.filter(c=>['ativo','teste'].includes(c.status||'ativo')&&isMensal(c.info?.plano)&&!['sim','nao'].includes(c.info?.aprovacao||''));
 function userDialog(u){
@@ -1496,10 +1531,10 @@ function vClients(){
    ${L.map(c=>{const i=c.info||{},st=STC[c.status||'ativo'];return `<div class="cli"><div class="row"><b style="flex:1;font-size:17px">${esc(c.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
      ${i.razao||i.cnpj?`<div class="mut">${esc([i.razao,i.cnpj&&'CNPJ '+i.cnpj].filter(Boolean).join(' · '))}</div>`:''}
      ${contact(i)?`<div class="mut">${contact(i)}</div>`:''}
-     ${i.plano||i.valor||i.vencimento?`<div class="mut"><b>${esc(i.plano||'Plano não informado')}</b>${i.valor?' · R$ '+esc(i.valor)+'/mês':''}${i.vencimento?' · vence dia '+esc(i.vencimento):''}${i.inicio?' · desde '+esc(i.inicio.split('-').reverse().join('/')):''}</div>`:''}
+     ${i.plano||i.valor||i.vencimento?`<div class="mut"><b>${esc(i.plano||'Plano não informado')}</b>${isAvulsoPl(i.plano)?(i.valor?' · R$ '+esc(i.valor)+' por serviço':'')+' · serviço avulso, sem mensalidade':(i.valor?' · R$ '+esc(i.valor)+'/mês':'')+(i.vencimento?' · vence dia '+esc(i.vencimento):'')}${i.inicio?' · desde '+esc(i.inicio.split('-').reverse().join('/')):''}</div>`:''}
      ${i.cidade||i.segmento||i.instagram?`<div class="mut">${esc([i.segmento,i.cidade,i.instagram].filter(Boolean).join(' · '))}</div>`:''}
      ${i.obs?`<div class="mut">Obs.: ${esc(i.obs)}</div>`:''}
-     <div class="row"><button class="btn" data-editclient="${esc(c.id)}">Editar cadastro</button><button class="btn" data-open="${esc(c.id)}" data-to="cal">Calendário</button><button class="btn" data-open="${esc(c.id)}" data-to="acc">Contas</button></div></div>`}).join('')||'<div class="empty">Nenhum cliente encontrado.</div>'}</section>`;
+     <div class="row"><button class="btn" data-editclient="${esc(c.id)}">Editar cadastro</button><button class="btn" data-open="${esc(c.id)}" data-to="cal">Calendário</button><button class="btn" data-open="${esc(c.id)}" data-to="acc">Contas</button><button class="link" data-delclient="${esc(c.id)}">Excluir</button></div></div>`}).join('')||'<div class="empty">Nenhum cliente encontrado.</div>'}</section>`;
 }
 function render(){
   const admin=S.me?.role==='admin';
@@ -1746,6 +1781,7 @@ document.addEventListener('click',async e=>{
   else if(ds.receipt||ds.markpaid||ds.cancelorder){b.disabled=true;const id=ds.receipt||ds.markpaid||ds.cancelorder;const act=ds.receipt?'receipt':ds.markpaid?'paid':'cancel';const j=await api(`admin/sales/${id}/${act}`,{method:'POST',body:{}});const i=S.sales.orders.findIndex(o=>o.id===id);S.sales.orders[i]={...S.sales.orders[i],...j.order};render();toast(act==='receipt'?(j.order.receipt?.status==='enviado'?'Recibo enviado no WhatsApp':'Não enviado: '+(j.order.receipt?.why||'')):act==='paid'?'Venda marcada como paga':'Pedido cancelado')}
   else if('newclient' in ds)clientDialog(null);
   else if(ds.editclient)clientDialog(S.clients.find(c=>c.id===ds.editclient));
+  else if(ds.delclient)delClientDialog(S.clients.find(c=>c.id===ds.delclient));
   else if('newuser' in ds)userDialog(null);
   else if(ds.edituser)userDialog(S.users.find(u=>u.id===ds.edituser));
   else if(ds.cf){S.cf=ds.cf;render()}
