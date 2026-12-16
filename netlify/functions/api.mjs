@@ -546,6 +546,7 @@ const PT = [
   [/at most 500 characters|no máximo 500 caracteres/i, () => "O Threads aceita no máximo 500 caracteres. Toque em Reenviar: o sistema manda uma versão curta só para o Threads."],
   [/duration|too long|too short/i, () => "A duração do vídeo não é aceita por alguma das redes."],
   [/caption|content.*(too long|length)|character/i, () => "A legenda passou do limite de caracteres de alguma das redes."],
+  [/doesn.t allow you to save pins|n[ãa]o permite salvar pins|blocked by pinterest|bloqueado pelo pinterest/i, () => "O Pinterest recusou o link de destino do pin. Toque em Reenviar: o sistema troca o link por outro aceito (site do cliente, Instagram ou o site da LND)."],
   [/(pin|board).*(not found|n[ãa]o encontrad)|(not found|n[ãa]o encontrad).*(pin|board|pasta)/i, () => "O Pinterest não achou a pasta do pin (ela pode ter sido apagada ou renomeada). Toque em Reenviar: o sistema escolhe uma pasta que existe."],
   [/not found/i, () => "Item não encontrado na Zernio. Atualize a página e tente de novo."],
   [/already exists|duplicate/i, () => "Esse item já existe na Zernio."],
@@ -1655,11 +1656,31 @@ async function pinBoard(accountId) {
   if (!pool.length) return null;
   return PIN_PREF.map(re => pool.find(x => re.test(x.name || ""))).find(Boolean) || pool[0];
 }
+// Pinterest: todo pin precisa de um link de destino no domínio principal, em https e sem encurtador.
+// Sem link, a Zernio/Pinterest usa outro endereço (ex.: o do arquivo, num subdomínio) e o pin volta com
+// "Este site não permite salvar Pins". Então o sistema manda sempre um link escolhido aqui, nesta ordem:
+// site do cliente (cadastro) → Instagram do cliente → site da LND. No Reenviar desse erro, passa para o próximo.
+const PIN_BAD_HOST = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|is\.gd|ow\.ly|rebrand\.ly|shorturl\.at|encurtador\.com\.br|linktr\.ee|beacons\.ai|bio\.link|linkin\.bio|wa\.me|wa\.link|whatsapp\.com|zernio\.com|netlify\.app|vercel\.app|r2\.dev|pages\.dev|wixsite\.com|blogspot\.com|github\.io|carrd\.co|my\.canva\.site|canva\.site)$/i;
+function pinUrl(v) {
+  let u = String(v || "").trim(); if (!u || /\s/.test(u)) return null;
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  let x; try { x = new URL(u); } catch { return null; }
+  if (!/^https?:$/.test(x.protocol) || !x.hostname.includes(".") || PIN_BAD_HOST.test(x.hostname)) return null;
+  x.protocol = "https:"; x.hash = "";
+  return x.href;
+}
+function pinLinks(cl) {
+  const i = cl.info || {}, ig = String(i.instagram || "").trim().replace(/^@/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/[/?#].*$/, "");
+  const lnd = pinUrl(env("URL") || "https://producoeslnd.com.br") || "https://producoeslnd.com.br/";
+  return [...new Set([pinUrl(i.site), /^[\w.]{1,30}$/.test(ig) ? `https://www.instagram.com/${ig}/` : null, lnd].filter(Boolean))];
+}
+const pinRecusouLink = x => /doesn.t allow you to save pins|n[ãa]o permite salvar pins|recusou o link/i.test(String(x?.error || ""));
 async function pinFix(accountId) { // escolhe a pasta e deixa ela como padrão na Zernio (vale também para posts feitos no painel da Zernio)
   const b = await pinBoard(accountId);
   if (b) { try { await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { method: "PUT", ms: 5000, body: JSON.stringify({ defaultBoardId: b.id, defaultBoardName: b.name || "" }) }); } catch { /* o boardId no post já resolve */ } }
   return b;
 }
+const pinTitle = c => (String(c || "").split("\n").map(t => t.trim()).find(Boolean) || "LND Produções").slice(0, 100);
 async function zPublish(cl, p, now) {
   let accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
   if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
@@ -1673,12 +1694,12 @@ async function zPublish(cl, p, now) {
   }
   const thTxt = threadsText(p.caption), thCut = thTxt !== String(p.caption || "").trim();
   const thAviso = thCut && accs.some(x => x.platform === "threads");
-  const pins = {};
-  for (const x of accs) if (x.platform === "pinterest") { const b = await pinBoard(x.id); if (b) pins[x.id] = b.id; }
+  const pins = {}, pinLink = pinLinks(cl)[0];
+  for (const x of accs) if (x.platform === "pinterest") { const b = await pinBoard(x.id); pins[x.id] = { ...(b ? { boardId: b.id } : {}), link: pinLink, title: pinTitle(p.caption) }; }
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
     mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
-    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...(x.platform === "threads" && thCut ? { customContent: thTxt } : {}), ...(pins[x.id] ? { platformSpecificData: { boardId: pins[x.id] } } : {}) })),
+    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...(x.platform === "threads" && thCut ? { customContent: thTxt } : {}), ...(pins[x.id] ? { platformSpecificData: pins[x.id] } : {}) })),
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
   };
@@ -1686,6 +1707,7 @@ async function zPublish(cl, p, now) {
   const zp = j.post || j;
   p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
+  if (accs.some(x => x.platform === "pinterest")) p.pinLink = pinLink;
   applyZ(p, zp);
   return p;
 }
@@ -3509,9 +3531,22 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         // Pinterest recusou (ex.: pasta apagada): escolhe uma pasta que existe e manda o boardId antes de reenviar
         const pins = {};
         for (const x of plats) if (x.platform === "pinterest" && x.accountId && !/publish|success/.test(x.status || "")) { const b = await pinFix(x.accountId); if (b) pins[x.accountId] = b.id; }
-        // (o Pinterest não precisa mexer no post: pinFix já trocou a pasta padrão da conta, que o retry usa)
-        if (thFix && plats.every(x => x.accountId))
-          try { await z("/posts/" + p.zernioPostId, { method: "PUT", body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId, ...(x.platform === "threads" ? { customContent: thTxt } : {}) })) }) }); } catch { /* post ainda publicando */ }
+        // Pinterest: todo reenvio leva pasta + link de destino. Se o Pinterest recusou o link ("não permite salvar Pins"),
+        // usa o próximo link da lista (site do cliente → Instagram → site da LND).
+        const pinBad = plats.filter(x => x.platform === "pinterest" && platBad(x));
+        let pinNovo = null;
+        if (pinBad.length) {
+          const ls = pinLinks(cl), at = ls.indexOf(p.pinLink);
+          pinNovo = pinBad.some(pinRecusouLink) && at >= 0 ? (ls[at + 1] || ls[ls.length - 1]) : (at >= 0 ? p.pinLink : ls[0]);
+        }
+        if ((thFix || pinNovo) && plats.every(x => x.accountId)) {
+          let okPut = true;
+          try { await z("/posts/" + p.zernioPostId, { method: "PUT", ms: 4000, body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId,
+            ...(x.platform === "threads" ? { customContent: thTxt } : {}),
+            ...(x.platform === "pinterest" && pinNovo ? { platformSpecificData: { ...(pins[x.accountId] ? { boardId: pins[x.accountId] } : {}), link: pinNovo, title: pinTitle(p.caption) } } : {}) })) }) }); }
+          catch { okPut = false; /* post ainda publicando */ }
+          if (okPut && pinNovo) p.pinLink = pinNovo;
+        }
         const failed = plats.filter(x => platBad(x) && x.accountId);
         if (!failed.length) fail(400, "Nenhuma rede com falha para reenviar.");
         // retry da Zernio só nas redes que falharam (sem body ela reenvia também as pendentes, e isso duplicaria)
