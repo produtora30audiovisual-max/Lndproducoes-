@@ -328,7 +328,7 @@ const isCli=()=>S.me?.role==='cliente';
 const canOp=()=>!isCli()||selfSvc(client());
 async function refresh(){
   render();
-  if(S.view==='team'&&S.me?.role==='admin'){try{const [j,q]=await Promise.all([api('users'),api('admin/equipe?mes='+(S.eq?.mes||''))]);S.users=j.users;S.eq=q}catch(e){toast(e.message)}render()}
+  if(S.view==='team'&&S.me?.role==='admin'){try{const [j,q,cd]=await Promise.all([api('users'),api('admin/equipe?mes='+(S.eq?.mes||'')),api('admin/candidaturas').catch(()=>null)]);S.users=j.users;S.eq=q;if(cd)S.cands=cd.candidaturas}catch(e){toast(e.message)}render()}
   if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{const [o,r]=await Promise.all([api('admin/overview'),api('admin/relatorios')]);S.ov=o;S.rels=r}catch(e){toast(e.message)}render();return}
   if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups')]);S.fin=f;S.backups=b.backups;S.drive=b.drive}catch(e){toast(e.message)}render();return}
@@ -1509,10 +1509,23 @@ function userDialog(u){
   });
 }
 const contact=i=>[i.funcao,i.responsavel,i.telefone,i.email].filter(Boolean).map(esc).join(' · ');
+const CST={novo:['Nova','var(--red)'],conversado:['Conversado','var(--warn)'],entrevista:['Entrevista','var(--warn)'],banco:['Banco de talentos','var(--ok)'],contratado:['Contratado','var(--ok)'],descartado:['Descartado','var(--mut)']};
+function candsHTML(){
+  const L=S.cands;if(!L)return '';
+  const f=S.candF||'todas',n=L.filter(c=>c.status==='novo').length;
+  const V=L.filter(c=>f==='todas'||c.vaga===f);
+  const msg=c=>`Olá, ${c.nome.split(' ')[0]}! Aqui é da LND Produções. Recebemos sua candidatura para ${c.vagaNome} e gostaríamos de conversar com você. Podemos falar?`;
+  return `<section class="card"><div class="p16"><h2>Candidaturas${n?` <span class="role" style="color:var(--red);border-color:currentColor">${n} nova${n>1?'s':''}</span>`:''}</h2><p class="mut">Fichas da página Trabalhe Conosco do site. Cada candidatura nova também chega por e-mail.</p>
+    <div class="row">${[['todas','Todas'],['videomaker','Videomaker'],['comercial','Executivo Comercial']].map(([k,t])=>`<button class="btn ${f===k?'red':''}" data-candf="${k}">${t} ${k==='todas'?L.length:L.filter(c=>c.vaga===k).length}</button>`).join('')}</div></div>
+    ${V.map(c=>{const st=CST[c.status]||CST.novo;return `<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="mut" style="font-size:.8rem">${esc(c.vagaNome)}</span><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
+     <div class="mut">${esc(c.cidade)} · ${esc(c.whatsapp)} · ${esc(c.email)} · ${new Date(c.at).toLocaleDateString('pt-BR')}</div>
+     <details style="margin:6px 0"><summary style="cursor:pointer;font-weight:600">Ver ficha completa</summary>${(c.ficha||[]).map(([sec,R])=>`<div style="margin:10px 0 0"><b>${esc(sec)}</b>${R.map(([k,v])=>`<div><span class="mut">${esc(k)}:</span> ${/^https?:\/\//.test(v)?linkBtn(v,'Abrir'):`<span style="white-space:pre-wrap">${esc(v)}</span>`}</div>`).join('')}</div>`).join('')}</details>
+     <div class="row">${c.portfolio?linkBtn(c.portfolio,'Ver portfólio'):''}${linkBtn(`https://wa.me/${waNum(c.whatsapp)}?text=${encodeURIComponent(msg(c))}`,'Chamar no WhatsApp')}${linkBtn(`mailto:${c.email}`,'Mandar e-mail')}<select data-candst="${esc(c.id)}" aria-label="Status da candidatura">${Object.entries(CST).map(([k,[t]])=>`<option value="${k}" ${c.status===k?'selected':''}>${t}</option>`).join('')}</select><button class="link" data-candel="${esc(c.id)}">Apagar</button></div></div>`}).join('')||'<div class="empty">Nenhuma candidatura ainda.</div>'}</section>`;
+}
 function vTeam(){
   const U=S.users,q=(S.q||'').toLowerCase();const nm=Object.fromEntries(S.clients.map(c=>[c.id,c.name]));
   const L=(U||[]).filter(u=>!q||(u.name+' '+Object.values(u.info||{}).join(' ')).toLowerCase().includes(q));
-  return fichasHTML()+`<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Equipe e acessos</h1><button class="btn red" data-newuser>+ Novo cadastro</button></div><p class="mut">Cada pessoa entra com o próprio nome e PIN. Administradores veem tudo; equipe e clientes veem só os clientes marcados.</p>
+  return fichasHTML()+candsHTML()+`<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Equipe e acessos</h1><button class="btn red" data-newuser>+ Novo cadastro</button></div><p class="mut">Cada pessoa entra com o próprio nome e PIN. Administradores veem tudo; equipe e clientes veem só os clientes marcados.</p>
    <label class="f">Buscar<input id="q" value="${esc(S.q||'')}" placeholder="Nome, função, telefone…"></label></div>
    ${U===null?'<div class="empty">Carregando…</div>':L.map(u=>`<div class="user"><div class="row"><b style="flex:1;font-size:17px">${esc(u.name)}</b><span class="role">${ROLE[u.role]}</span></div>
      ${contact(u.info||{})?`<div class="mut">${contact(u.info)}</div>`:''}
@@ -1692,7 +1705,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset?.orcst)return;try{await api('avulsos/'+t.dataset.orcst,{method:'PUT',body:{somenteStatus:true,status:t.value}});const o=S.orc.orcamentos.find(x=>x.id===t.dataset.orcst);if(o)o.status=t.value;toast('Situação atualizada')}catch(err){toast(err.message);render()}});
 
 /* ---------- eventos ---------- */
-document.addEventListener('change',async e=>{const t=e.target;if(t.dataset?.leadst){try{const j=await api('admin/leads/'+t.dataset.leadst,{method:'PUT',body:{status:t.value}});Object.assign(S.leads.find(x=>x.id===j.lead.id),j.lead);render();toast('Pedido atualizado')}catch(err){toast(err.message)}}});
+document.addEventListener('change',async e=>{const t=e.target;if(t.dataset?.candst){try{const j=await api('admin/candidaturas/'+t.dataset.candst,{method:'PUT',body:{status:t.value}});Object.assign(S.cands.find(x=>x.id===j.candidatura.id),j.candidatura);render();toast('Candidatura atualizada')}catch(err){toast(err.message)}return}if(t.dataset?.leadst){try{const j=await api('admin/leads/'+t.dataset.leadst,{method:'PUT',body:{status:t.value}});Object.assign(S.leads.find(x=>x.id===j.lead.id),j.lead);render();toast('Pedido atualizado')}catch(err){toast(err.message)}}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,[data-day]');if(!b||b.closest('#keypad'))return;const ds=b.dataset;
   try{
@@ -1743,6 +1756,8 @@ document.addEventListener('click',async e=>{
     try{const j=await api(`clients/${S.cur}/board`,{method:'POST',body:{title:String(pt.titulo||'Pauta').slice(0,120),stage:'pauta',notes:[pt.gancho&&'Gancho: '+pt.gancho,pt.por_que&&'Por quê: '+pt.por_que,'Sugestão do Gemini a partir dos melhores vídeos.'].filter(Boolean).join('\n')}});if(S.board)S.board.push(j.card);b.textContent='Na esteira ✓';toast('Pauta adicionada à esteira')}catch(e){b.disabled=false;toast(e.message)}}
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.leadf){S.leadF=ds.leadf;render()}
+  else if(ds.candf){S.candF=ds.candf;render()}
+  else if(ds.candel){if(S.candArm!==ds.candel){S.candArm=ds.candel;toast('Toque de novo em "Apagar" para apagar esta candidatura de vez.',6000);return}S.candArm=null;await api('admin/candidaturas/'+ds.candel,{method:'DELETE'});S.cands=S.cands.filter(x=>x.id!==ds.candel);render();toast('Candidatura apagada')}
   else if(ds.cancelcard){S.fromCard=null;render()}
   else if('calfeed' in ds)calFeedDialog();
   else if(ds.gopost){const d=pk(ds.gopost);closeSheet();S.view='cal';S.month=[d.getFullYear(),d.getMonth()];await refresh();openDay(ds.gopost)}

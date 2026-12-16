@@ -155,10 +155,10 @@ const needAdmin = u => { if (!isAdmin(u)) fail(403, "Só administradores podem f
 async function notify(n) {
   const item = { id: uid(8), at: Date.now(), kind: n.kind || "info", title: String(n.title || "").slice(0, 120), text: String(n.text || "").slice(0, 600), cid: n.cid || null, view: n.view || null };
   try { await mutJ("notif", [], arr => { arr.push(item); if (arr.length > 300) arr.splice(0, arr.length - 300); }); } catch (err) { console.error("notif", err); }
-  try { await emailTeam(item); } catch (err) { console.error("emailTeam", err); }
+  if (!n.noEmail) try { await emailTeam(item); } catch (err) { console.error("emailTeam", err); }
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura"].includes(n.kind));
 async function emailTeam(item) {
   if (!emailOn()) return;
   const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && isEmail(u.info?.email));
@@ -181,13 +181,14 @@ const htmlEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&l
 // Texto do sistema (com *negrito* no estilo WhatsApp) em HTML simples para o e-mail
 const textHtml = t => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:600px">${htmlEsc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, "<br>")}</div>`;
 const plain = t => String(t).replace(/\*([^*\n]+)\*/g, "$1");
-async function sendEmail({ to, subject, text, idem, html }) {
+async function sendEmail({ to, subject, text, idem, html, replyTo }) {
   let list = [].concat(to).map(x => String(x || "").trim()).filter(isEmail);
   if (!list.length) return { ok: false, why: "Sem e-mail válido cadastrado.", semEmail: true };
   if (!emailOn()) return { ok: false, why: "Envio de e-mail ainda não configurado (falta RESEND_API_KEY ou EMAIL_FROM no Netlify).", off: true };
   if (env("EMAIL_TEST_TO")) { subject = `[teste: para ${list.join(", ")}] ${subject}`; list = [env("EMAIL_TEST_TO")]; }
   const body = { from: fromAddr(), to: list, subject: String(subject).slice(0, 200), text: plain(text), html: html || textHtml(text) };
-  if (isEmail(env("EMAIL_REPLY_TO"))) body.reply_to = env("EMAIL_REPLY_TO");
+  if (isEmail(replyTo)) body.reply_to = String(replyTo).trim();
+  else if (isEmail(env("EMAIL_REPLY_TO"))) body.reply_to = env("EMAIL_REPLY_TO");
   try {
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env("RESEND_API_KEY"), "content-type": "application/json", ...(idem ? { "Idempotency-Key": String(idem).slice(0, 256) } : {}) }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -1190,6 +1191,56 @@ const DEFAULT_PACKAGES = [
   { id: "videocast", cat: "contrato", venda: "proposta", name: "LND Videocast para Empresas", desc: "Gravação de episódios em vídeo com 3 câmeras, áudio profissional, edição completa e cortes para as redes. Contrato de prestação de serviço próprio, por temporada ou por episódio.", price: 3500, kind: "avulso", active: true },
 ];
 const TERMS_VERSION = "2026-12-04";
+// Trabalhe Conosco: opções da Ficha de Candidato (iguais às da página /trabalhe-conosco/) e status no sistema
+const CAND = {
+  vagas: { videomaker: "Videomaker com experiência", comercial: "Executivo Comercial" },
+  escolaridade: ["Ensino médio incompleto", "Ensino médio completo", "Ensino técnico", "Superior incompleto ou cursando", "Superior completo", "Pós-graduação"],
+  tempo: ["Menos de 1 ano", "1 a 3 anos", "3 a 5 anos", "Mais de 5 anos"],
+  inicio: ["Imediata", "Até 15 dias", "Até 90 dias"],
+  regime: ["CLT", "PJ", "Freelancer / por diária"],
+  conheceu: ["Instagram da LND", "Indicação", "Outro"],
+};
+const CAND_STATUS = ["novo", "conversado", "entrevista", "banco", "contratado", "descartado"];
+// Lê e confere a ficha enviada pela página. Devolve os campos principais e a ficha completa (seções com rótulo e resposta).
+function candFicha(b) {
+  const T = (k, n = 200) => String(b[k] ?? "").trim().replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").slice(0, n);
+  const one = (k, L) => L.includes(b[k]) ? b[k] : "";
+  const SN = k => b[k] === "sim" ? "Sim" : b[k] === "nao" ? "Não" : "";
+  const link = (v, msg) => { let u = v; if (u && !/^https?:\/\//i.test(u)) u = "https://" + u; let x = null; try { x = new URL(u); } catch {} if (!x || !/^https?:$/.test(x.protocol) || !x.hostname.includes(".")) fail(400, msg); return x.href; };
+  const vaga = Object.hasOwn(CAND.vagas, b.vaga) ? b.vaga : fail(400, "Escolha a vaga.");
+  const nome = T("nome", 80), whatsapp = T("whatsapp", 30), email = T("email", 120).toLowerCase(), cidade = T("cidade", 100);
+  if (nome.length < 3) fail(400, "Informe seu nome completo.");
+  if (!e164(whatsapp)) fail(400, "Informe o WhatsApp com DDD.");
+  if (!isEmail(email)) fail(400, "Informe um e-mail válido.");
+  if (cidade.length < 2) fail(400, "Informe sua cidade e bairro.");
+  const escolaridade = one("escolaridade", CAND.escolaridade) || fail(400, "Escolha a sua escolaridade.");
+  const exp = [1, 2, 3].map(i => ({ e: T("exp" + i, 160), a: T("exp" + i + "_atv", 800) })).filter(x => x.e || x.a);
+  if (!exp[0]?.e || exp[0].e.length < 3) fail(400, "Conte pelo menos a sua experiência mais recente (empresa, cargo e período).");
+  const tempo = one("tempo", CAND.tempo) || fail(400, "Escolha o seu tempo de experiência na área.");
+  let portfolio = "";
+  if (vaga === "videomaker") portfolio = link(T("portfolio", 300), "Cole o link do seu portfólio (Drive, Instagram, YouTube ou Vimeo).");
+  const inicio = one("inicio", CAND.inicio) || fail(400, "Escolha quando pode começar.");
+  const regime = one("regime", CAND.regime) || fail(400, "Escolha o regime de trabalho.");
+  const pretensao = T("pretensao", 120); if (pretensao.length < 2) fail(400, "Informe a sua pretensão de remuneração.");
+  const porque = T("porque", 1500); if (porque.length < 10) fail(400, "Conte por que você quer trabalhar na LND.");
+  if (b.aceite !== true) fail(400, "Para enviar, autorize o uso dos seus dados para o processo seletivo.");
+  const asUrl = v => v && !/\s/.test(v) && /\.[a-z]{2,}/i.test(v) && !/^https?:\/\//i.test(v) && !v.startsWith("@") ? "https://" + v : v;
+  const cv = asUrl(T("curriculo", 300));
+  const conheceu = one("conheceu", CAND.conheceu), conheceuOutro = T("conheceu_outro", 80);
+  const keep = L => L.filter(([, v]) => v);
+  const ficha = [
+    ["Vaga", [["Vaga pretendida", CAND.vagas[vaga]]]],
+    ["Dados pessoais", keep([["Nome completo", nome], ["WhatsApp", whatsapp], ["E-mail", email], ["Cidade / bairro", cidade], ["Instagram", T("instagram", 80)], ["LinkedIn", asUrl(T("linkedin", 200))]])],
+    ["Formação", keep([["Escolaridade", escolaridade], ["Curso / instituição", T("curso", 160)], ["Cursos e certificações", T("certificacoes", 600)]])],
+    ["Experiência profissional", keep([...exp.flatMap((x, i) => [["Empresa " + (i + 1) + " / cargo / período", x.e], ["Atividades e resultados " + (i + 1), x.a]]), ["Tempo total na área", tempo]])],
+    vaga === "videomaker" ? ["Videomaker", keep([["Portfólio", portfolio], ["Captação presencial para empresas", [SN("v_captacao"), T("v_projetos", 40) && "projetos: " + T("v_projetos", 40)].filter(Boolean).join(" · ")], ["Equipamentos que domina", T("v_equip", 400)], ["Equipamento próprio", [SN("v_proprio"), T("v_proprio_quais", 300)].filter(Boolean).join(" · ")], ["Softwares de edição", T("v_softwares", 300)], ["Reels, Stories e vídeos verticais (9:16)", SN("v_vertical")], ["Já dirigiu gravação com pessoas em frente à câmera", SN("v_direcao")], ["Veículo ou deslocamento no Rio", SN("v_deslocamento")]])]
+      : ["Executivo Comercial", keep([["Vendas B2B", SN("c_b2b")], ["Segmentos em que já vendeu", T("c_segmentos", 400)], ["Contratos recorrentes / ticket médio", T("c_ticket", 400)], ["Metas e resultados alcançados", T("c_metas", 800)], ["Prospecção ativa e CRM", T("c_crm", 600)], ["Reuniões presenciais no Rio", SN("c_presencial")]])],
+    ["Disponibilidade e condições", keep([["Início", inicio], ["Regime preferido", regime], ["Pretensão de remuneração", pretensao], ["Horários e dias (eventos e fins de semana)", T("horarios", 400)]])],
+    ["Sobre você", keep([["Por que quer trabalhar na LND", porque], ["Projeto ou resultado de que mais se orgulha", T("orgulho", 1000)], ["Como conheceu a vaga", conheceu === "Outro" && conheceuOutro ? "Outro: " + conheceuOutro : conheceu], ["Currículo (link)", cv]])],
+  ].filter(([, L]) => L.length);
+  return { vaga, vagaNome: CAND.vagas[vaga], nome, whatsapp, email, cidade, portfolio, ficha };
+}
+const candEmailTo = () => (env("EMAIL_CANDIDATURAS") || "produtora3.0audiovisual@gmail.com").split(/[,;\s]+/).filter(isEmail);
 const PKG_VER = 2, RESET_V2 = new Set(["social-media", "videocast", "foto-produto", "whatsapp-ia"]), DROPPED = new Set(["foto-produto", "automacao"]); // "automacao": cópia antiga do LND Automação Essencial (mesmo nome e preço do "auto-essencial")
 const DEF_BY_ID = Object.fromEntries(DEFAULT_PACKAGES.map(p => [p.id, p]));
 const getPackages = async () => {
@@ -2223,6 +2274,30 @@ async function route(req, parts) {
     return json({ ok: true });
   }
 
+  // Página "Trabalhe Conosco" (segue a Ficha de Candidato da LND): a candidatura entra no sistema (Equipe → Candidaturas)
+  // e chega por e-mail ao administrador
+  if (a === "candidatura" && m === "POST") {
+    if (String(body.site || "")) return json({ ok: true }); // campo armadilha: robô
+    const t0 = Number(body.t || 0);
+    if (t0 && Date.now() - t0 < 4000) return json({ ok: true }); // preenchido rápido demais: robô
+    const c = candFicha(body);
+    const cand = await mutJ("candidaturas", [], arr => {
+      if (arr.filter(x => x.at > Date.now() - 3600e3).length >= 20) throw new HttpError(429, "Muitas candidaturas agora. Tente de novo mais tarde.");
+      const dup = arr.find(x => onlyDigits(x.whatsapp) === onlyDigits(c.whatsapp) && x.vaga === c.vaga && x.at > Date.now() - 86400e3);
+      if (dup) return { ...dup, repetido: true };
+      const it = { id: "cd" + uid(8), at: Date.now(), ...c, status: "novo", termsVersion: TERMS_VERSION };
+      arr.push(it); if (arr.length > 1000) arr.splice(0, arr.length - 1000); return it;
+    });
+    if (!cand.repetido) {
+      await notify({ kind: "candidatura", view: "team", noEmail: true, title: "Nova candidatura: " + cand.vagaNome, text: `${cand.nome} · ${cand.cidade} · WhatsApp ${cand.whatsapp}` });
+      const linhas = cand.ficha.map(([sec, L]) => `*${sec}*\n` + L.map(([k, v]) => `${k}: ${v}`).join("\n")).join("\n\n");
+      const r = await sendEmail({ to: candEmailTo(), replyTo: cand.email, idem: "candidatura-" + cand.id, subject: `[LND] Candidatura ${cand.vagaNome}: ${cand.nome}`,
+        text: `Nova candidatura pela página Trabalhe Conosco do site.\n\n${linhas}\n\nPara responder, é só responder este e-mail ou chamar no WhatsApp.\nTodas as candidaturas ficam no sistema, em Equipe → Candidaturas: ${(env("URL") || "") + "/sistema/"}` });
+      if (!r.ok && !r.semEmail) await emailFail("candidatura", "E-mail de candidatura não saiu", `${r.why} (candidatura de ${cand.nome})`);
+    }
+    return json({ ok: true });
+  }
+
   // Conferência diária das assinaturas: garante as renovações mesmo se um aviso do Mercado Pago se perder
   if (a === "internal" && b === "assinaturas" && m === "POST") {
     if (!(await cronOk(req, "cron-assinaturas"))) fail(403, "Proibido.");
@@ -2517,6 +2592,13 @@ async function route(req, parts) {
     }
   }
 
+  // Candidaturas da página Trabalhe Conosco (só administradores)
+  if (a === "admin" && b === "candidaturas") {
+    needAdmin(me);
+    if (!c && m === "GET") return json({ candidaturas: (await getJ("candidaturas", [])).slice().reverse() });
+    if (c && m === "PUT") return json({ candidatura: await mutItem("candidaturas", c, x => { if (CAND_STATUS.includes(body.status)) x.status = body.status; if (body.nota !== undefined) x.nota = String(body.nota).slice(0, 500); }, "Candidatura não encontrada.") });
+    if (c && m === "DELETE") { await delItem("candidaturas", c); return json({ ok: true }); }
+  }
   if (a === "admin" && b === "leads") {
     needAdmin(me);
     if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse() });
