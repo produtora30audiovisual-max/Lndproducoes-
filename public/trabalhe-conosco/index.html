@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0D0B0C">
 <title>Trabalhe Conosco · LND Produções</title>
-<meta name="description" content="Vagas abertas na LND Produções, produtora de vídeo no Rio de Janeiro: Videomaker com experiência e Executivo Comercial. Preencha a ficha de candidato.">
+<meta name="description" content="Trabalhe na LND Produções, produtora de vídeo e foto no Rio de Janeiro: Videomaker, Editor, Fotógrafo, Social Mídia e Executivo Comercial. Preencha a ficha de candidato.">
 <meta property="og:title" content="Trabalhe Conosco · LND Produções">
-<meta property="og:description" content="Vagas abertas: Videomaker com experiência e Executivo Comercial.">
+<meta property="og:description" content="Videomaker, Editor, Fotógrafo, Social Mídia e Executivo Comercial.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="pt_BR">
 <meta property="og:url" content="https://producoeslnd.com.br/trabalhe-conosco/">
@@ -70,7 +70,7 @@ input:focus,select:focus{border-color:var(--vermelho);outline:0}
 .err{color:#ff7a70;font-weight:600;min-height:22px;font-size:14px;margin:10px 0 0}
 .done b{font:400 34px/1.05 var(--d);text-transform:uppercase;display:block;margin-bottom:8px}
 .done p{color:var(--mut);margin:0}
-.vagas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.vagas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
 .vaga{border:1px solid var(--line);border-radius:22px;padding:26px 24px;background:var(--card);border-top:3px solid var(--vermelho);display:flex;flex-direction:column;gap:12px}
 .vaga h3{margin:0;font:400 32px/1.05 var(--d);text-transform:uppercase}
 .vaga ul{margin:0;padding-left:18px;color:var(--mut);font-size:15px;flex:1}
@@ -108,7 +108,10 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
 <section><div class="w">
   <h2>Vagas <em>abertas</em></h2>
   <div class="vagas">
-    <article class="vaga"><h3>Videomaker com experiência</h3><ul><li>Captação presencial para empresas no Rio de Janeiro</li><li>Reels, Stories e vídeos verticais (9:16)</li><li>Edição em Premiere, CapCut, DaVinci ou After Effects</li><li>Direção de quem está em frente à câmera</li></ul><a class="btn" href="#candidatura" data-vaga="videomaker">Quero essa vaga</a></article>
+    <article class="vaga"><h3>Videomaker</h3><ul><li>Captação presencial para empresas no Rio de Janeiro</li><li>Reels, Stories e vídeos verticais (9:16)</li><li>Direção de quem está em frente à câmera</li><li>Câmera, gimbal, áudio e iluminação</li></ul><a class="btn" href="#candidatura" data-vaga="videomaker">Quero essa vaga</a></article>
+    <article class="vaga"><h3>Editor</h3><ul><li>Reels, Stories e vídeos verticais com ritmo</li><li>Legendas animadas e motion graphics</li><li>Correção de cor e tratamento de áudio</li><li>Entregas no prazo, com várias marcas ao mesmo tempo</li></ul><a class="btn" href="#candidatura" data-vaga="editor">Quero essa vaga</a></article>
+    <article class="vaga"><h3>Fotógrafo</h3><ul><li>Eventos, empresas e bastidores</li><li>Produtos, retratos e fotos corporativas</li><li>Tratamento das fotos</li><li>Deslocamento no Rio de Janeiro</li></ul><a class="btn" href="#candidatura" data-vaga="fotografo">Quero essa vaga</a></article>
+    <article class="vaga"><h3>Social Mídia</h3><ul><li>Planejamento e calendário de posts</li><li>Legendas e roteiros para as marcas dos clientes</li><li>Métricas e relatórios</li><li>Atendimento a vários clientes ao mesmo tempo</li></ul><a class="btn" href="#candidatura" data-vaga="socialmedia">Quero essa vaga</a></article>
     <article class="vaga"><h3>Executivo Comercial</h3><ul><li>Vendas B2B para empresas</li><li>Prospecção ativa e acompanhamento no CRM</li><li>Fechamento de contratos recorrentes</li><li>Reuniões presenciais no Rio de Janeiro</li></ul><a class="btn" href="#candidatura" data-vaga="comercial">Quero essa vaga</a></article>
   </div>
 </div></section>
@@ -128,7 +131,7 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
   <form class="form" id="f" novalidate>
     <fieldset><legend><i>1</i> Vaga</legend>
       <p class="q">Vaga pretendida <span class="req">*</span></p>
-      <div class="opts big"><label class="opt"><input type="radio" name="vaga" value="videomaker"> Videomaker com experiência</label><label class="opt"><input type="radio" name="vaga" value="comercial"> Executivo Comercial</label></div>
+      <div class="opts big"><label class="opt"><input type="radio" name="vaga" value="videomaker"> Videomaker</label><label class="opt"><input type="radio" name="vaga" value="editor"> Editor</label><label class="opt"><input type="radio" name="vaga" value="fotografo"> Fotógrafo</label><label class="opt"><input type="radio" name="vaga" value="socialmedia"> Social Mídia</label><label class="opt"><input type="radio" name="vaga" value="comercial"> Executivo Comercial</label></div>
     </fieldset>
     <fieldset><legend><i>2</i> Dados pessoais</legend>
       <label><span>Nome completo <span class="req">*</span></span><input name="nome" maxlength="80" autocomplete="name"></label>
@@ -143,46 +146,73 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
       </div>
     </fieldset>
     <fieldset><legend><i>3</i> Formação</legend>
-      <label><span>Escolaridade <span class="req">*</span></span><select name="escolaridade"><option value="">Escolha</option><option>Ensino médio incompleto</option><option>Ensino médio completo</option><option>Ensino técnico</option><option>Superior incompleto ou cursando</option><option>Superior completo</option><option>Pós-graduação</option></select></label>
+      <label><span>Escolaridade</span><select name="escolaridade"><option value="">Escolha</option><option>Ensino médio incompleto</option><option>Ensino médio completo</option><option>Ensino técnico</option><option>Superior incompleto ou cursando</option><option>Superior completo</option><option>Pós-graduação</option></select></label>
       <label>Curso / instituição<input name="curso" maxlength="160"></label>
       <label>Cursos e certificações relevantes<textarea name="certificacoes" maxlength="600"></textarea></label>
     </fieldset>
     <fieldset><legend><i>4</i> Experiência profissional</legend>
       <p class="sub">As 3 mais recentes ou mais relevantes.</p>
-      <label><span>Empresa 1 / cargo / período <span class="req">*</span></span><input name="exp1" maxlength="160" placeholder="Ex.: Produtora X / editor / 2023 a 2025"></label>
+      <label><span>Empresa 1 / cargo / período <span class="req" id="expReq" hidden>*</span></span><input name="exp1" maxlength="160" placeholder="Ex.: Produtora X / editor / 2023 a 2025"></label>
       <label>Principais atividades e resultados<textarea name="exp1_atv" maxlength="800"></textarea></label>
       <div id="exp2" hidden><label>Empresa 2 / cargo / período<input name="exp2" maxlength="160"></label><label>Principais atividades e resultados<textarea name="exp2_atv" maxlength="800"></textarea></label></div>
       <div id="exp3" hidden><label>Empresa 3 / cargo / período<input name="exp3" maxlength="160"></label><label>Principais atividades e resultados<textarea name="exp3_atv" maxlength="800"></textarea></label></div>
       <button type="button" class="add" id="addExp">+ Adicionar outra experiência</button>
-      <p class="q">Tempo total de experiência na área <span class="req">*</span></p>
+      <p class="q">Tempo total de experiência na área</p>
       <div class="opts"><label class="opt"><input type="radio" name="tempo" value="Menos de 1 ano"> Menos de 1 ano</label><label class="opt"><input type="radio" name="tempo" value="1 a 3 anos"> 1 a 3 anos</label><label class="opt"><input type="radio" name="tempo" value="3 a 5 anos"> 3 a 5 anos</label><label class="opt"><input type="radio" name="tempo" value="Mais de 5 anos"> Mais de 5 anos</label></div>
     </fieldset>
-    <fieldset id="secV" hidden><legend><i>5</i> Para videomaker</legend>
-      <label><span>Link do portfólio <span class="req">*</span></span><input name="portfolio" type="url" inputmode="url" maxlength="300" placeholder="https://"><span class="hint">Drive, Instagram, YouTube ou Vimeo.</span></label>
+    <fieldset data-bloco="videomaker" hidden><legend><i>5</i> Para videomaker</legend>
+      <label><span>Link do portfólio <span class="req">*</span></span><input name="portfolio_videomaker" type="url" inputmode="url" maxlength="300" placeholder="https://"><span class="hint">Drive, Instagram, YouTube ou Vimeo com vídeos que você captou.</span></label>
       <p class="q">Experiência com captação presencial para empresas?</p><div class="opts"><label class="opt"><input type="radio" name="v_captacao" value="sim"> Sim</label><label class="opt"><input type="radio" name="v_captacao" value="nao"> Não</label></div>
-      <label>Quantos projetos?<input name="v_projetos" maxlength="40" inputmode="numeric"></label>
+      <label>Quantos projetos?<input name="v_projetos" maxlength="400"></label>
       <label>Equipamentos que domina<input name="v_equip" maxlength="400" placeholder="Câmera, gimbal, microfone, iluminação, drone…"></label>
       <p class="q">Possui equipamento próprio?</p><div class="opts"><label class="opt"><input type="radio" name="v_proprio" value="sim"> Sim</label><label class="opt"><input type="radio" name="v_proprio" value="nao"> Não</label></div>
-      <label>Quais?<input name="v_proprio_quais" maxlength="300"></label>
-      <label>Softwares de edição<input name="v_softwares" maxlength="300" placeholder="Premiere, CapCut, DaVinci, After Effects…"></label>
+      <label>Quais equipamentos?<input name="v_proprio_quais" maxlength="400"></label>
+      <label>Softwares de edição<input name="v_softwares" maxlength="400" placeholder="Premiere, CapCut, DaVinci, After Effects…"></label>
       <p class="q">Experiência com Reels, Stories e vídeos verticais (9:16)?</p><div class="opts"><label class="opt"><input type="radio" name="v_vertical" value="sim"> Sim</label><label class="opt"><input type="radio" name="v_vertical" value="nao"> Não</label></div>
       <p class="q">Já dirigiu gravação com cliente ou pessoas em frente à câmera?</p><div class="opts"><label class="opt"><input type="radio" name="v_direcao" value="sim"> Sim</label><label class="opt"><input type="radio" name="v_direcao" value="nao"> Não</label></div>
       <p class="q">Possui veículo ou disponibilidade para deslocamento no Rio?</p><div class="opts"><label class="opt"><input type="radio" name="v_deslocamento" value="sim"> Sim</label><label class="opt"><input type="radio" name="v_deslocamento" value="nao"> Não</label></div>
     </fieldset>
-    <fieldset id="secC" hidden><legend><i>5</i> Para executivo comercial</legend>
+    <fieldset data-bloco="editor" hidden><legend><i>5</i> Para editor</legend>
+      <label><span>Link do portfólio <span class="req">*</span></span><input name="portfolio_editor" type="url" inputmode="url" maxlength="300" placeholder="https://"><span class="hint">Drive, Instagram, YouTube ou Vimeo com vídeos que você editou.</span></label>
+      <label>Softwares de edição<input name="e_softwares" maxlength="400" placeholder="Premiere, CapCut, DaVinci, After Effects…"></label>
+      <p class="q">Experiência com Reels, Stories e vídeos verticais (9:16)?</p><div class="opts"><label class="opt"><input type="radio" name="e_vertical" value="sim"> Sim</label><label class="opt"><input type="radio" name="e_vertical" value="nao"> Não</label></div>
+      <p class="q">Faz legendas animadas e motion graphics?</p><div class="opts"><label class="opt"><input type="radio" name="e_motion" value="sim"> Sim</label><label class="opt"><input type="radio" name="e_motion" value="nao"> Não</label></div>
+      <p class="q">Faz correção de cor?</p><div class="opts"><label class="opt"><input type="radio" name="e_cor" value="sim"> Sim</label><label class="opt"><input type="radio" name="e_cor" value="nao"> Não</label></div>
+      <label>Quantos vídeos curtos você entrega por semana, em média?<input name="e_volume" maxlength="400"></label>
+      <p class="q">Tem computador próprio para editar?</p><div class="opts"><label class="opt"><input type="radio" name="e_pc" value="sim"> Sim</label><label class="opt"><input type="radio" name="e_pc" value="nao"> Não</label></div>
+    </fieldset>
+    <fieldset data-bloco="fotografo" hidden><legend><i>5</i> Para fotógrafo</legend>
+      <label><span>Link do portfólio <span class="req">*</span></span><input name="portfolio_fotografo" type="url" inputmode="url" maxlength="300" placeholder="https://"><span class="hint">Drive, Instagram, site ou Behance com fotos suas.</span></label>
+      <label>Que tipo de foto você faz?<input name="f_tipos" maxlength="400" placeholder="Eventos, produtos, retratos, corporativo, gastronomia…"></label>
+      <p class="q">Experiência com cobertura de eventos?</p><div class="opts"><label class="opt"><input type="radio" name="f_eventos" value="sim"> Sim</label><label class="opt"><input type="radio" name="f_eventos" value="nao"> Não</label></div>
+      <p class="q">Possui equipamento próprio?</p><div class="opts"><label class="opt"><input type="radio" name="f_proprio" value="sim"> Sim</label><label class="opt"><input type="radio" name="f_proprio" value="nao"> Não</label></div>
+      <label>Quais equipamentos?<input name="f_proprio_quais" maxlength="400"></label>
+      <label>Softwares de tratamento<input name="f_softwares" maxlength="400" placeholder="Lightroom, Photoshop…"></label>
+      <p class="q">Possui veículo ou disponibilidade para deslocamento no Rio?</p><div class="opts"><label class="opt"><input type="radio" name="f_deslocamento" value="sim"> Sim</label><label class="opt"><input type="radio" name="f_deslocamento" value="nao"> Não</label></div>
+    </fieldset>
+    <fieldset data-bloco="socialmedia" hidden><legend><i>5</i> Para social mídia</legend>
+      <label><span>Link do portfólio <span class="req">*</span></span><input name="portfolio_socialmedia" type="url" inputmode="url" maxlength="300" placeholder="https://"><span class="hint">Perfis que você cuida ou já cuidou, cases ou apresentação (Drive, Instagram, site).</span></label>
+      <label>Quantas contas você já cuidou ao mesmo tempo?<input name="s_contas" maxlength="400"></label>
+      <label>Ferramentas que usa<input name="s_ferramentas" maxlength="400" placeholder="Canva, Meta Business Suite, mLabs, CapCut…"></label>
+      <p class="q">Faz planejamento e calendário de posts?</p><div class="opts"><label class="opt"><input type="radio" name="s_planejamento" value="sim"> Sim</label><label class="opt"><input type="radio" name="s_planejamento" value="nao"> Não</label></div>
+      <p class="q">Escreve legendas e roteiros?</p><div class="opts"><label class="opt"><input type="radio" name="s_copy" value="sim"> Sim</label><label class="opt"><input type="radio" name="s_copy" value="nao"> Não</label></div>
+      <p class="q">Tem experiência com tráfego pago (anúncios)?</p><div class="opts"><label class="opt"><input type="radio" name="s_trafego" value="sim"> Sim</label><label class="opt"><input type="radio" name="s_trafego" value="nao"> Não</label></div>
+      <p class="q">Faz relatório de métricas para o cliente?</p><div class="opts"><label class="opt"><input type="radio" name="s_relatorio" value="sim"> Sim</label><label class="opt"><input type="radio" name="s_relatorio" value="nao"> Não</label></div>
+    </fieldset>
+    <fieldset data-bloco="comercial" hidden><legend><i>5</i> Para executivo comercial</legend>
       <p class="q">Experiência com vendas B2B?</p><div class="opts"><label class="opt"><input type="radio" name="c_b2b" value="sim"> Sim</label><label class="opt"><input type="radio" name="c_b2b" value="nao"> Não</label></div>
       <label>Segmentos em que já vendeu<input name="c_segmentos" maxlength="400"></label>
-      <label>Contratos recorrentes / ticket médio que já fechou<textarea name="c_ticket" maxlength="400"></textarea></label>
+      <label>Contratos recorrentes / ticket médio que já fechou<textarea name="c_ticket" maxlength="800"></textarea></label>
       <label>Metas e resultados alcançados<textarea name="c_metas" maxlength="800"></textarea></label>
-      <label>Experiência com prospecção ativa e CRM<textarea name="c_crm" maxlength="600"></textarea></label>
+      <label>Experiência com prospecção ativa e CRM<textarea name="c_crm" maxlength="800"></textarea></label>
       <p class="q">Disponibilidade para reuniões presenciais no Rio?</p><div class="opts"><label class="opt"><input type="radio" name="c_presencial" value="sim"> Sim</label><label class="opt"><input type="radio" name="c_presencial" value="nao"> Não</label></div>
     </fieldset>
     <fieldset><legend><i class="n6">6</i> Disponibilidade e condições</legend>
       <p class="q">Disponibilidade para início <span class="req">*</span></p>
-      <div class="opts"><label class="opt"><input type="radio" name="inicio" value="Imediata"> Imediata</label><label class="opt"><input type="radio" name="inicio" value="Até 15 dias"> Até 15 dias</label><label class="opt"><input type="radio" name="inicio" value="Até 90 dias"> Até 90 dias</label></div>
-      <p class="q">Regime preferido <span class="req">*</span></p>
+      <div class="opts"><label class="opt"><input type="radio" name="inicio" value="Imediata"> Imediata</label><label class="opt"><input type="radio" name="inicio" value="Até 15 dias"> Até 15 dias</label><label class="opt"><input type="radio" name="inicio" value="Até 30 dias"> Até 30 dias</label></div>
+      <p class="q">Regime preferido</p>
       <div class="opts"><label class="opt"><input type="radio" name="regime" value="CLT"> CLT</label><label class="opt"><input type="radio" name="regime" value="PJ"> PJ</label><label class="opt"><input type="radio" name="regime" value="Freelancer / por diária"> Freelancer / por diária</label></div>
-      <label><span>Pretensão salarial / remuneração <span class="req">*</span></span><input name="pretensao" maxlength="120"></label>
+      <label><span>Pretensão salarial / remuneração <span class="req">*</span></span><input name="pretensao" maxlength="120" placeholder="Valor por mês ou por diária"></label>
       <label>Disponibilidade de horários e dias (incluindo eventos e fins de semana)<textarea name="horarios" maxlength="400"></textarea></label>
     </fieldset>
     <fieldset><legend><i class="n7">7</i> Sobre você</legend>
@@ -208,7 +238,7 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
 const $=id=>document.getElementById(id);
 const f=$('f'),E=f.elements,t0=Date.now();
 const rv=n=>{const x=f.querySelector('input[name="'+n+'"]:checked');return x?x.value:''};
-function vagaUI(){const v=rv('vaga');$('secV').hidden=v!=='videomaker';$('secC').hidden=v!=='comercial';const has=!!v;f.querySelector('.n6').textContent=has?'6':'5';f.querySelector('.n7').textContent=has?'7':'6'}
+function vagaUI(){const v=rv('vaga');f.querySelectorAll('[data-bloco]').forEach(x=>x.hidden=x.dataset.bloco!==v);$('expReq').hidden=v!=='comercial';const has=!!v;f.querySelector('.n6').textContent=has?'6':'5';f.querySelector('.n7').textContent=has?'7':'6'}
 f.addEventListener('change',e=>{if(e.target.name==='vaga')vagaUI();if(e.target.name==='conheceu')$('conheceuL').hidden=rv('conheceu')!=='Outro'});
 document.querySelectorAll('[data-vaga]').forEach(a=>a.addEventListener('click',()=>{const r=f.querySelector('input[name="vaga"][value="'+a.dataset.vaga+'"]');r.checked=true;vagaUI()}));
 $('addExp').onclick=()=>{if($('exp2').hidden){$('exp2').hidden=false;E['exp2'].focus()}else{$('exp3').hidden=false;E['exp3'].focus();$('addExp').hidden=true}};
@@ -216,19 +246,16 @@ vagaUI();
 f.addEventListener('submit',async e=>{
   e.preventDefault();
   const body={t:t0,aceite:E['aceite'].checked};
-  for(const el of E){if(!el.name||el.type==='checkbox'||el.type==='submit')continue;if(el.type==='radio'){if(el.checked)body[el.name]=el.value}else body[el.name]=el.value.trim()}
+  for(const el of E){if(!el.name||el.type==='checkbox'||el.type==='submit'||el.closest('[data-bloco][hidden]'))continue;if(el.type==='radio'){if(el.checked)body[el.name]=el.value}else body[el.name]=el.value.trim()}
   const err=(m,n)=>{$('err').textContent=m;const x=n&&(E[n]?.length?E[n][0]:E[n]);if(x&&x.focus)x.focus();return false};
   if(!body.vaga)return err('Escolha a vaga.','vaga');
   if((body.nome||'').length<3)return err('Informe seu nome completo.','nome');
   if((body.whatsapp||'').replace(/\D/g,'').length<10)return err('Informe o WhatsApp com DDD.','whatsapp');
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email||''))return err('Informe um e-mail válido.','email');
   if((body.cidade||'').length<2)return err('Informe sua cidade e bairro.','cidade');
-  if(!body.escolaridade)return err('Escolha a sua escolaridade.','escolaridade');
-  if((body.exp1||'').length<3)return err('Conte pelo menos a sua experiência mais recente (empresa, cargo e período).','exp1');
-  if(!body.tempo)return err('Escolha o seu tempo de experiência na área.','tempo');
-  if(body.vaga==='videomaker'&&!/\./.test(body.portfolio||''))return err('Cole o link do seu portfólio.','portfolio');
+  if(body.vaga!=='comercial'){body.portfolio=body['portfolio_'+body.vaga]||'';delete body['portfolio_'+body.vaga];if(!/\./.test(body.portfolio))return err('Cole o link do seu portfólio.','portfolio_'+body.vaga)}
+  else if((body.exp1||'').length<3)return err('Conte pelo menos a sua experiência mais recente (empresa, cargo e período).','exp1');
   if(!body.inicio)return err('Escolha quando pode começar.','inicio');
-  if(!body.regime)return err('Escolha o regime de trabalho.','regime');
   if((body.pretensao||'').length<2)return err('Informe a sua pretensão de remuneração.','pretensao');
   if((body.porque||'').length<10)return err('Conte por que você quer trabalhar na LND.','porque');
   if(!body.aceite)return err('Para enviar, autorize o uso dos seus dados para o processo seletivo.','aceite');

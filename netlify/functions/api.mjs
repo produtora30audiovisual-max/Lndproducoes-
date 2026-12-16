@@ -1193,10 +1193,25 @@ const DEFAULT_PACKAGES = [
 const TERMS_VERSION = "2026-12-04";
 // Trabalhe Conosco: opções da Ficha de Candidato (iguais às da página /trabalhe-conosco/) e status no sistema
 const CAND = {
-  vagas: { videomaker: "Videomaker com experiência", comercial: "Executivo Comercial" },
+  vagas: {
+    videomaker: "Videomaker",
+    editor: "Editor",
+    fotografo: "Fotógrafo",
+    socialmedia: "Social Mídia",
+    comercial: "Executivo Comercial"
+  },
+  comPortfolio: ["videomaker", "editor", "fotografo", "socialmedia"],
+  // Perguntas próprias de cada vaga: ["sn" (sim ou não) ou "t" (texto), campo, rótulo]
+  blocos: {
+    videomaker: [["sn", "v_captacao", "Experiência com captação presencial para empresas?"], ["t", "v_projetos", "Quantos projetos?"], ["t", "v_equip", "Equipamentos que domina"], ["sn", "v_proprio", "Possui equipamento próprio?"], ["t", "v_proprio_quais", "Quais equipamentos?"], ["t", "v_softwares", "Softwares de edição"], ["sn", "v_vertical", "Experiência com Reels, Stories e vídeos verticais (9:16)?"], ["sn", "v_direcao", "Já dirigiu gravação com cliente ou pessoas em frente à câmera?"], ["sn", "v_deslocamento", "Possui veículo ou disponibilidade para deslocamento no Rio?"]],
+    editor: [["t", "e_softwares", "Softwares de edição"], ["sn", "e_vertical", "Experiência com Reels, Stories e vídeos verticais (9:16)?"], ["sn", "e_motion", "Faz legendas animadas e motion graphics?"], ["sn", "e_cor", "Faz correção de cor?"], ["t", "e_volume", "Quantos vídeos curtos você entrega por semana, em média?"], ["sn", "e_pc", "Tem computador próprio para editar?"]],
+    fotografo: [["t", "f_tipos", "Que tipo de foto você faz?"], ["sn", "f_eventos", "Experiência com cobertura de eventos?"], ["sn", "f_proprio", "Possui equipamento próprio?"], ["t", "f_proprio_quais", "Quais equipamentos?"], ["t", "f_softwares", "Softwares de tratamento"], ["sn", "f_deslocamento", "Possui veículo ou disponibilidade para deslocamento no Rio?"]],
+    socialmedia: [["t", "s_contas", "Quantas contas você já cuidou ao mesmo tempo?"], ["t", "s_ferramentas", "Ferramentas que usa"], ["sn", "s_planejamento", "Faz planejamento e calendário de posts?"], ["sn", "s_copy", "Escreve legendas e roteiros?"], ["sn", "s_trafego", "Tem experiência com tráfego pago (anúncios)?"], ["sn", "s_relatorio", "Faz relatório de métricas para o cliente?"]],
+    comercial: [["sn", "c_b2b", "Experiência com vendas B2B?"], ["t", "c_segmentos", "Segmentos em que já vendeu"], ["t", "c_ticket", "Contratos recorrentes / ticket médio que já fechou"], ["t", "c_metas", "Metas e resultados alcançados"], ["t", "c_crm", "Experiência com prospecção ativa e CRM"], ["sn", "c_presencial", "Disponibilidade para reuniões presenciais no Rio?"]]
+  },
   escolaridade: ["Ensino médio incompleto", "Ensino médio completo", "Ensino técnico", "Superior incompleto ou cursando", "Superior completo", "Pós-graduação"],
   tempo: ["Menos de 1 ano", "1 a 3 anos", "3 a 5 anos", "Mais de 5 anos"],
-  inicio: ["Imediata", "Até 15 dias", "Até 90 dias"],
+  inicio: ["Imediata", "Até 15 dias", "Até 30 dias"],
   regime: ["CLT", "PJ", "Freelancer / por diária"],
   conheceu: ["Instagram da LND", "Indicação", "Outro"],
 };
@@ -1213,14 +1228,14 @@ function candFicha(b) {
   if (!e164(whatsapp)) fail(400, "Informe o WhatsApp com DDD.");
   if (!isEmail(email)) fail(400, "Informe um e-mail válido.");
   if (cidade.length < 2) fail(400, "Informe sua cidade e bairro.");
-  const escolaridade = one("escolaridade", CAND.escolaridade) || fail(400, "Escolha a sua escolaridade.");
+  const escolaridade = one("escolaridade", CAND.escolaridade);
   const exp = [1, 2, 3].map(i => ({ e: T("exp" + i, 160), a: T("exp" + i + "_atv", 800) })).filter(x => x.e || x.a);
-  if (!exp[0]?.e || exp[0].e.length < 3) fail(400, "Conte pelo menos a sua experiência mais recente (empresa, cargo e período).");
-  const tempo = one("tempo", CAND.tempo) || fail(400, "Escolha o seu tempo de experiência na área.");
+  const tempo = one("tempo", CAND.tempo);
   let portfolio = "";
-  if (vaga === "videomaker") portfolio = link(T("portfolio", 300), "Cole o link do seu portfólio (Drive, Instagram, YouTube ou Vimeo).");
+  if (CAND.comPortfolio.includes(vaga)) portfolio = link(T("portfolio", 300), "Cole o link do seu portfólio.");
+  else if (!exp[0]?.e || exp[0].e.length < 3) fail(400, "Conte pelo menos a sua experiência mais recente (empresa, cargo e período).");
   const inicio = one("inicio", CAND.inicio) || fail(400, "Escolha quando pode começar.");
-  const regime = one("regime", CAND.regime) || fail(400, "Escolha o regime de trabalho.");
+  const regime = one("regime", CAND.regime);
   const pretensao = T("pretensao", 120); if (pretensao.length < 2) fail(400, "Informe a sua pretensão de remuneração.");
   const porque = T("porque", 1500); if (porque.length < 10) fail(400, "Conte por que você quer trabalhar na LND.");
   if (b.aceite !== true) fail(400, "Para enviar, autorize o uso dos seus dados para o processo seletivo.");
@@ -1233,8 +1248,7 @@ function candFicha(b) {
     ["Dados pessoais", keep([["Nome completo", nome], ["WhatsApp", whatsapp], ["E-mail", email], ["Cidade / bairro", cidade], ["Instagram", T("instagram", 80)], ["LinkedIn", asUrl(T("linkedin", 200))]])],
     ["Formação", keep([["Escolaridade", escolaridade], ["Curso / instituição", T("curso", 160)], ["Cursos e certificações", T("certificacoes", 600)]])],
     ["Experiência profissional", keep([...exp.flatMap((x, i) => [["Empresa " + (i + 1) + " / cargo / período", x.e], ["Atividades e resultados " + (i + 1), x.a]]), ["Tempo total na área", tempo]])],
-    vaga === "videomaker" ? ["Videomaker", keep([["Portfólio", portfolio], ["Captação presencial para empresas", [SN("v_captacao"), T("v_projetos", 40) && "projetos: " + T("v_projetos", 40)].filter(Boolean).join(" · ")], ["Equipamentos que domina", T("v_equip", 400)], ["Equipamento próprio", [SN("v_proprio"), T("v_proprio_quais", 300)].filter(Boolean).join(" · ")], ["Softwares de edição", T("v_softwares", 300)], ["Reels, Stories e vídeos verticais (9:16)", SN("v_vertical")], ["Já dirigiu gravação com pessoas em frente à câmera", SN("v_direcao")], ["Veículo ou deslocamento no Rio", SN("v_deslocamento")]])]
-      : ["Executivo Comercial", keep([["Vendas B2B", SN("c_b2b")], ["Segmentos em que já vendeu", T("c_segmentos", 400)], ["Contratos recorrentes / ticket médio", T("c_ticket", 400)], ["Metas e resultados alcançados", T("c_metas", 800)], ["Prospecção ativa e CRM", T("c_crm", 600)], ["Reuniões presenciais no Rio", SN("c_presencial")]])],
+    [CAND.vagas[vaga], keep([...(portfolio ? [["Portfólio", portfolio]] : []), ...CAND.blocos[vaga].map(([t, k, l]) => [l.replace(/\?$/, ""), t === "sn" ? SN(k) : T(k, k === "c_metas" ? 800 : 400)])])],
     ["Disponibilidade e condições", keep([["Início", inicio], ["Regime preferido", regime], ["Pretensão de remuneração", pretensao], ["Horários e dias (eventos e fins de semana)", T("horarios", 400)]])],
     ["Sobre você", keep([["Por que quer trabalhar na LND", porque], ["Projeto ou resultado de que mais se orgulha", T("orgulho", 1000)], ["Como conheceu a vaga", conheceu === "Outro" && conheceuOutro ? "Outro: " + conheceuOutro : conheceu], ["Currículo (link)", cv]])],
   ].filter(([, L]) => L.length);
