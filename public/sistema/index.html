@@ -43,6 +43,7 @@ main{max-width:940px;margin:0 auto;padding:16px max(3vw,12px) 80px;display:grid;
 .tabs{display:flex;gap:6px;padding:6px;overflow-x:auto}
 .tab{flex:1 0 auto;border:0;background:none;border-radius:11px;min-height:46px;padding:0 14px;font-weight:600;font-size:15px;color:var(--mut)}
 .tab[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.tab{display:inline-flex;align-items:center;justify-content:center;gap:7px}.tab-i{flex:0 0 auto;width:18px;height:18px;opacity:.9}.tab[aria-selected=true] .tab-i{opacity:1}
 .tab-mais{color:var(--ink)}.tabs-mais{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px;padding-top:6px;margin-top:2px;border-top:1px solid var(--line)}.tabs-mais .tab{flex:0 1 auto;min-height:40px;font-size:14px}
 /* aba deslizante: a marca da aba escolhida desliza até ela */
 .tabs{position:relative}.tabs.has-ink .tab{position:relative;z-index:1;transition:color .25s ease}.tabs.has-ink .tab[aria-selected=true]{background:none}
@@ -148,6 +149,8 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .tbl th,.tbl td{text-align:left;padding:10px 16px;border-top:1px solid var(--line);vertical-align:top}
 .tbl th{font-size:12px;color:var(--mut);font-weight:700}
 @media(max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl thead{display:none}.tbl tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.tbl td{border:0;padding:3px 16px}.tbl td::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);font-weight:700}}
+@media(min-width:601px) and (max-width:860px){.tabs{flex-wrap:wrap;overflow-x:visible}}
+@media(max-width:374px){.tabs>.tab:not(.tab-mais){flex-direction:column;gap:2px;min-height:52px;padding:4px 4px;font-size:13px;line-height:1.15}}
 .bars{display:grid;gap:8px;padding:0 16px 16px}
 .brow{display:grid;grid-template-columns:110px minmax(0,1fr) auto;text-align:left;gap:10px;align-items:center;font-size:14px}
 .btrack{height:12px;background:var(--soft);border:1px solid var(--line);border-radius:6px;overflow:hidden}
@@ -195,7 +198,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
 .acard a.btn{color:var(--ink)}
-@media(max-width:600px){.tabs{flex-wrap:wrap;overflow-x:visible}.tab{flex:1 1 30%;min-height:42px;padding:0 6px;font-size:14px}.logo span{display:none}.top{gap:8px}.top select{max-width:46vw}.opts{grid-template-columns:minmax(0,1fr)}.day{font-size:15px;border-radius:9px}.wk,.grid{gap:4px;padding-inline:6px}.mhead h2{font-size:19px}}
+@media(max-width:600px){.tabs{flex-wrap:wrap;overflow-x:visible}.tab{flex:1 1 30%;min-height:42px;padding:0 6px;font-size:14px}.tab{gap:5px}.tab-i{width:16px;height:16px}.logo span{display:none}.top{gap:8px}.top select{max-width:46vw}.opts{grid-template-columns:minmax(0,1fr)}.day{font-size:15px;border-radius:9px}.wk,.grid{gap:4px;padding-inline:6px}.mhead h2{font-size:19px}}
 @media(prefers-reduced-motion:no-preference){.panel{animation:up .22s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}}}
 /* Ajuda: botão flutuante e chat */
 #app main{padding-bottom:84px}
@@ -1643,6 +1646,29 @@ function vClients(){
      ${i.obs?`<div class="mut">Obs.: ${esc(i.obs)}</div>`:''}
      <div class="row"><button class="btn" data-editclient="${esc(c.id)}">Editar cadastro</button><button class="btn" data-open="${esc(c.id)}" data-to="cal">Calendário</button><button class="btn" data-open="${esc(c.id)}" data-to="acc">Contas</button><button class="link" data-delclient="${esc(c.id)}">Excluir</button></div></div>`}).join('')||'<div class="empty">Nenhum cliente encontrado.</div>'}</section>`;
 }
+/* ícones das abas do menu: traço simples, cor herdada do texto */
+const TAB_ICO={
+  panel:'<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  hoje:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  agenda:'<path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5M16 2v4M8 2v4M3 10h5M17.5 17.5 16 16.3V14"/><circle cx="16" cy="16" r="6"/>',
+  cal:'<path d="M8 2v4M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
+  board:'<path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3ZM6.2 5.3l3.1 3.9M12.4 3.4l3.1 4M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  fin:'<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  portal:'<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01Z"/>',
+  avulsos:'<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/>',
+  res:'<path d="M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3"/>',
+  ads:'<path d="m3 11 18-5v12L3 14v-3zM11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  hist:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2"/>',
+  acc:'<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+  types:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  sales:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17M16 7h6v6"/>',
+  team:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
+  contratos:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
+  clients:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  tut:'<path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0zM22 10v6M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>'
+};
+const tabIco=v=>TAB_ICO[v]?`<svg class="tab-i" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${TAB_ICO[v]}</svg>`:'';
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
@@ -1656,7 +1682,7 @@ function render(){
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=S.me?.role==='cliente'?['portal','cal','res','inbox']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
-  const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`;
+  const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${mais.map(tb).join('')}</div>`:'');tabInk();
   if(!S.cur&&!['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
   $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,clients:vClients}[S.view]();
