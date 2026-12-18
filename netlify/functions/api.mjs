@@ -2227,7 +2227,7 @@ async function hojeDe(me) {
     if (falhou) itens.push({ nivel: 1, view: "hist", texto: `${falhou} ${falhou === 1 ? "post falhou" : "posts falharam"} ao publicar nos últimos 7 dias` });
     if (f.publica && !f.nos3dias) itens.push({ nivel: 1, view: "cal", texto: f.proxima ? `Fila vazia até ${brDia(f.proxima.date)}: nada agendado nos próximos ${FILA_DIAS} dias` : `Fila vazia: nenhum post agendado${f.ultima ? " (último publicado em " + brDia(f.ultima.date) + ")" : ""}` });
     if (paraVoce.length) itens.push({ nivel: 2, view: "inbox", texto: `${paraVoce.length} ${paraVoce.length === 1 ? "comentário" : "comentários"} que a IA deixou para a equipe responder` });
-    if (aprov) itens.push({ nivel: 2, view: "cal", texto: `${aprov} ${aprov === 1 ? "post esperando" : "posts esperando"} aprovação do cliente` });
+    if (aprov) itens.push({ nivel: 2, view: "cal", acao: "apvwa", texto: `${aprov} ${aprov === 1 ? "post esperando" : "posts esperando"} aprovação do cliente` });
     if (aprov && cl.info?.aprovacao === "sim" && !isEmail(cl.info?.email)) itens.push({ nivel: 2, view: isAdmin(me) ? "clients" : "cal", texto: "O cliente não tem e-mail no cadastro, então não recebe o aviso de aprovação. Mande o link pelo WhatsApp ou cadastre o e-mail." });
     return { id: cl.id, name: cl.name, itens, fila: f };
   }));
@@ -2820,8 +2820,11 @@ async function route(req, parts) {
     if (me.role === "cliente") fail(403, "Só a equipe LND vê a lista da equipe.");
     const [users, docs, conf] = await Promise.all([getJ("users", []), getJ(KDOCS, []), ktConf()]);
     const nomes = users.filter(u => u.active !== false && u.role !== "cliente" && !/^claude/i.test(u.name || ""))
-      .map(u => ({ nome: u.name, funcao: u.info?.funcao || "", precisaContrato: !!conf.exigirEquipe && u.role === "equipe" && !ktAssinou(docs, u.id) }))
-      .sort((x, y) => x.nome.localeCompare(y.nome));
+      .map(u => ({ nome: u.name, funcao: u.info?.funcao || "", precisaContrato: !!conf.exigirEquipe && u.role === "equipe" && !ktAssinou(docs, u.id) }));
+    // quem tem contrato assinado mas não entra no sistema (freelancer só de diária) também aparece para escalar
+    for (const d of docs) if (d.tipo === "equipe" && !d.ref?.uid && d.status === "assinado" && d.parte?.nome && !nomes.some(n => n.nome.toLowerCase() === d.parte.nome.trim().toLowerCase()))
+      nomes.push({ nome: d.parte.nome.trim(), funcao: d.campos?.funcaoNome || "", precisaContrato: false, semAcesso: true });
+    nomes.sort((x, y) => x.nome.localeCompare(y.nome));
     return json({ nomes });
   }
 

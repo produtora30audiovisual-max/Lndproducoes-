@@ -250,6 +250,12 @@ function vagaUI(){const v=rv('vaga');f.querySelectorAll('[data-bloco]').forEach(
 f.addEventListener('change',e=>{if(e.target.name==='vaga')vagaUI();if(e.target.name==='conheceu')$('conheceuL').hidden=rv('conheceu')!=='Outro'});
 document.querySelectorAll('[data-vaga]').forEach(a=>a.addEventListener('click',()=>{const r=f.querySelector('input[name="vaga"][value="'+a.dataset.vaga+'"]');r.checked=true;vagaUI()}));
 $('addExp').onclick=()=>{if($('exp2').hidden){$('exp2').hidden=false;E['exp2'].focus()}else{$('exp3').hidden=false;E['exp3'].focus();$('addExp').hidden=true}};
+// rascunho salvo neste aparelho: se a pessoa sair no meio, a ficha volta preenchida (não guarda o aceite)
+const RK='lnd-ficha-rascunho';
+const guarda=()=>{try{const d={};for(const el of E){if(!el.name||el.type==='checkbox'||el.type==='submit')continue;if(el.type==='radio'){if(el.checked)d[el.name]=el.value}else if(el.value)d[el.name]=el.value}localStorage.setItem(RK,JSON.stringify({at:Date.now(),d}))}catch(x){}};
+try{const r=JSON.parse(localStorage.getItem(RK)||'null');if(r&&Date.now()-r.at<30*864e5){let n=0;for(const[k,v]of Object.entries(r.d||{})){const el=E[k];if(!el)continue;if(el.length&&el[0]?.type==='radio'){const o=[...el].find(x=>x.value===v);if(o){o.checked=true;n++}}else if('value' in el){el.value=v;n++}}
+  if(n){if(E['exp2']?.value)$('exp2').hidden=false;if(E['exp3']?.value){$('exp3').hidden=false;$('addExp').hidden=true};if(rv('conheceu')==='Outro')$('conheceuL').hidden=false;const av=document.createElement('p');av.className='draft-note';av.style.cssText='margin:0 0 12px;font-size:14px;opacity:.8';av.innerHTML='Voltamos com a ficha que você começou neste aparelho. <button type="button" style="border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0">Começar do zero</button>';av.querySelector('button').onclick=()=>{try{localStorage.removeItem(RK)}catch(x){}location.reload()};f.prepend(av)}}}catch(x){}
+let gt;f.addEventListener('input',()=>{clearTimeout(gt);gt=setTimeout(guarda,400)});f.addEventListener('change',guarda);
 vagaUI();
 f.addEventListener('submit',async e=>{
   e.preventDefault();
@@ -274,6 +280,7 @@ f.addEventListener('submit',async e=>{
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||'Não foi possível enviar agora. Tente de novo em instantes.');
     go.style.setProperty('--p','1');go.classList.add('is-done');go.textContent='Enviado!';await new Promise(ok=>setTimeout(ok,matchMedia('(prefers-reduced-motion: reduce)').matches?0:700));
+    try{localStorage.removeItem(RK)}catch(x){}
     f.hidden=true;$('done').hidden=false;$('doneTxt').textContent='Obrigado, '+body.nome.split(' ')[0]+'! A equipe da LND vai ler a sua ficha. Se o seu perfil combinar com a vaga, a gente chama você no WhatsApp.';
     $('done').scrollIntoView({block:'center'});
   }catch(x){err(x.message);go.disabled=false;go.textContent=goTxt;go.classList.remove('is-done');go.style.removeProperty('--p')}
