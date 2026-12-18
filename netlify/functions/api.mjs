@@ -2797,7 +2797,8 @@ async function route(req, parts) {
     needAdmin(me);
     if (!b && m === "GET") {
       const [docs, users, contracts, avulsos, clients, conf] = await Promise.all([getJ(KDOCS, []), getJ("users", []), getJ("contracts", []), getJ("avulsos", []), getJ("clients", []), ktConf()]);
-      const equipe = users.filter(u => u.active !== false && u.role === "equipe").map(u => { const d = ktDaPessoa(docs, u.id); return { id: u.id, name: u.name, funcao: u.info?.funcao || "", email: isEmail(u.info?.email) ? u.info.email.trim() : "", assinou: ktAssinou(docs, u.id), doc: d ? { id: d.id, status: d.status } : null }; });
+      // todo mundo que entra no sistema e não é cliente, menos quem está usando agora (administrador também pode precisar de contrato)
+      const equipe = users.filter(u => u.active !== false && u.role !== "cliente" && u.id !== me.id).sort((x, y) => (x.role === "equipe" ? 0 : 1) - (y.role === "equipe" ? 0 : 1) || x.name.localeCompare(y.name)).map(u => { const d = ktDaPessoa(docs, u.id); return { id: u.id, name: u.name, role: u.role, funcao: u.info?.funcao || "", email: isEmail(u.info?.email) ? u.info.email.trim() : "", assinou: ktAssinou(docs, u.id), doc: d ? { id: d.id, status: d.status } : null }; });
       const nm = Object.fromEntries(clients.map(c => [c.id, c.name]));
       const fontes = [...contracts.filter(c => c.status === "ativo").map(c => ({ ref: { ct: c.id }, nome: (nm[c.cid] || c.cliente) + " · " + c.servico, assinado: c.assinado === "sim" })),
         ...avulsos.filter(o => o.status === "aprovado").map(o => ({ ref: { av: o.id }, nome: (o.contratante || nm[o.cid] || "") + " · " + o.projeto + " (vídeo avulso)" }))];
