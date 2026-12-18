@@ -482,8 +482,11 @@ async function ktSugestao(tipo, ref) {
     const u = (await getJ("users", [])).find(x => x.id === ref.uid && x.active !== false && x.role !== "cliente");
     if (!u) fail(404, "Pessoa da equipe não encontrada.");
     const conf = await ktConf(), modelo = KT.funcaoDe(u.info?.funcao) || "outra";
+    // regime: o "Regime preferido" da candidatura com o mesmo e-mail (Trabalhe Conosco), se houver; senão freelancer
+    const em = String(u.info?.email || "").trim().toLowerCase(), cand = em ? (await getJ("candidaturas", [])).filter(x => String(x.email || "").toLowerCase() === em).sort((x, y) => y.at - x.at)[0] : null;
+    const regime = KT.regimeDe((cand?.ficha || []).flatMap(([, L]) => L).find(([k]) => k === "Regime preferido")?.[1]) || "freelancer";
     return { tipo, modelo, ref: { uid: u.id }, nomeRef: u.name, parte: KT.cleanParte({ nome: u.name, email: isEmail(u.info?.email) ? u.info.email.trim() : "", telefone: u.info?.telefone }),
-      campos: KT.cleanCampos(tipo, modelo, { funcaoNome: modelo === "outra" ? (u.info?.funcao || "") : "", remuneracao: KT.remuneracaoDe(u.pay), valorDiaria: KT.diariaDe(u.pay), pagamento: conf.pagamentoEquipe, inicio: spNow().date }) };
+      campos: KT.cleanCampos(tipo, modelo, { regime, valorMensal: u.pay?.tipo === "fixo" ? u.pay.valor : 0, funcaoNome: modelo === "outra" ? (u.info?.funcao || "") : "", remuneracao: KT.remuneracaoDe(u.pay), valorDiaria: KT.diariaDe(u.pay), pagamento: conf.pagamentoEquipe, inicio: spNow().date }) };
   }
   const clients = await getJ("clients", []);
   const parteDe = (cl, extra = {}) => { const i = cl?.info || {}; return KT.cleanParte({ nome: i.razao || cl?.name || extra.nome || "", doc: i.cnpj, rep: i.responsavel, email: extra.email || i.email, telefone: extra.telefone || i.telefone, endereco: i.endereco, cidade: i.cidade }); };
@@ -531,8 +534,16 @@ async function ktEmitir(id, me) {
     if (!d.parte?.nome) throw new HttpError(400, d.tipo === "equipe" ? "Preencha o nome completo do prestador." : "Preencha o nome ou a razão social do contratante.");
     const falta = [!conf.lnd.razao && "razão social", !conf.lnd.cnpj && "CNPJ", !conf.lnd.representante && "quem assina pela LND"].filter(Boolean);
     if (falta.length) throw new HttpError(400, `Antes de emitir, preencha os dados da LND (${falta.join(", ")}) em Contratos → Dados da LND e assinatura.`);
-    if (d.tipo === "equipe" && !d.campos.valorDiaria && !d.campos.remuneracao) throw new HttpError(400, "Preencha o valor da diária ou a remuneração do prestador.");
-    if (d.tipo === "equipe" && d.campos.valorDiaria && !d.campos.horasDiaria) throw new HttpError(400, "Preencha quantas horas tem cada diária.");
+    const rg = d.tipo === "equipe" ? d.campos.regime : "";
+    if (rg === "clt") {
+      if (!cpfOk(d.parte.doc)) throw new HttpError(400, "No contrato CLT, preencha o CPF do empregado (a carteira de trabalho digital é ligada ao CPF).");
+      if (!d.campos.valorMensal) throw new HttpError(400, "Preencha o salário mensal.");
+      if (!d.campos.inicio) throw new HttpError(400, "Preencha a data de admissão (campo Início).");
+    } else if (rg) {
+      if (rg === "pj" && !cnpjOk(d.parte.doc)) throw new HttpError(400, "No contrato PJ, preencha o CNPJ da empresa (ou MEI) do prestador.");
+      if (!d.campos.valorDiaria && !d.campos.remuneracao && !(rg === "pj" && d.campos.valorMensal)) throw new HttpError(400, rg === "pj" ? "Preencha o valor mensal, o valor da diária ou a remuneração do prestador." : "Preencha o valor da diária ou a remuneração do prestador.");
+      if (d.campos.valorDiaria && !(rg === "pj" && d.campos.valorMensal) && !d.campos.horasDiaria) throw new HttpError(400, "Preencha quantas horas tem cada diária.");
+    }
     d.lndNome = conf.lnd.representante || me.name;
     d.emitido = { at: Date.now(), por: me.name };
     d.texto = KT.montar(d, conf); d.hash = KT.hashTexto({ texto: d.texto, numero: d.numero });
@@ -2555,7 +2566,7 @@ async function route(req, parts) {
     if (b === "pdf") return new Response(KT.pdf(d, T), { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${KT.nomeArquivo(d)}"`, "cache-control": "no-store" } });
     const podeAssinar = conf.aceite && d.status === "enviado";
     if (b === "ver") return json({ numero: d.numero, hash: d.hash, tipo: d.tipo, status: d.status, exp: d.link.exp, texto: T, registros: KT.registros(d), lndNome: d.lndNome || "", assinado: d.status === "assinado" ? { nome: d.assinatura?.nome, at: d.assinatura?.at } : null,
-      podeAssinar, pj: d.tipo === "cliente" && String(d.parte?.doc || "").replace(/\D/g, "").length === 14, pre: { nome: d.tipo === "cliente" ? (d.parte?.rep || "") : (d.parte?.nome || ""), doc: d.tipo === "equipe" ? (d.parte?.doc || "") : "" } });
+      podeAssinar, papel: KT.papelDe(d), pj: String(d.parte?.doc || "").replace(/\D/g, "").length === 14, pre: { nome: String(d.parte?.doc || "").replace(/\D/g, "").length === 14 ? (d.parte?.rep || "") : (d.parte?.nome || ""), doc: String(d.parte?.doc || "").replace(/\D/g, "").length === 11 ? d.parte.doc : "" } });
     // assinar
     if (!conf.aceite) fail(403, "A assinatura por este link não está ligada. Fale com a LND para assinar.");
     if (d.status === "assinado") fail(409, "Este contrato já foi assinado.");
@@ -2572,7 +2583,7 @@ async function route(req, parts) {
       if (x.tipo === "equipe" && !x.parte.doc) x.parte.doc = x.assinatura.doc;
       x.status = "assinado"; out = x; });
     await ktLigaFinanceiro(out);
-    await notify({ kind: "contrato", view: "contratos", title: `Contrato assinado: ${out.parte.nome}`, text: `${out.numero} · ${T.sub}. Assinado por ${nome} pelo link do e-mail.${out.tipo === "equipe" ? " A pessoa já pode ser escalada na Agenda e na Produção." : ""}` });
+    await notify({ kind: "contrato", view: "contratos", title: `Contrato assinado: ${out.parte.nome}`, text: `${out.numero} · ${T.sub}. Assinado por ${nome} pelo link do e-mail.${out.tipo === "equipe" ? (out.campos.regime === "clt" ? " Contrato CLT: falta o registro da admissão (eSocial e carteira digital) e o exame admissional antes de começar." : " A pessoa já pode ser escalada na Agenda e na Produção.") : ""}` });
     let copia = null;
     if (isEmail(out.link?.para)) { const msg = KT.emailAssinado({ d: out, T, logo: logoUrl() }); const r = await sendEmail({ to: out.link.para, subject: msg.subject, text: msg.text, html: msg.html, idem: "contrato-assinado-" + out.id, attachments: [{ filename: KT.nomeArquivo(out), content: KT.pdf(out, T) }] }); copia = r.ok ? out.link.para : null; if (!r.ok) await emailFail("contrato", "Cópia do contrato assinado não saiu", `${out.parte.nome}: ${r.why}`); }
     return json({ ok: true, registros: KT.registros(out), copia });

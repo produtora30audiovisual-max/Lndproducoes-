@@ -19,13 +19,17 @@ const LACUNA = "____________________";
 const q = v => (String(v ?? "").trim() ? String(v).trim() : LACUNA);
 const ORD = ["PRIMEIRA", "SEGUNDA", "TERCEIRA", "QUARTA", "QUINTA", "SEXTA", "SÉTIMA", "OITAVA", "NONA", "DÉCIMA", "DÉCIMA PRIMEIRA", "DÉCIMA SEGUNDA", "DÉCIMA TERCEIRA", "DÉCIMA QUARTA", "DÉCIMA QUINTA", "DÉCIMA SEXTA"];
 const EXTENSO = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove", "vinte"];
-const ext = n => (n >= 0 && n <= 20 ? `${n} (${EXTENSO[n]})` : String(n));
+const EXT2 = { 24: "vinte e quatro", 30: "trinta", 36: "trinta e seis", 40: "quarenta", 44: "quarenta e quatro", 45: "quarenta e cinco", 60: "sessenta", 90: "noventa" };
+const ext = n => (n >= 0 && n <= 20 ? `${n} (${EXTENSO[n]})` : EXT2[n] ? `${n} (${EXT2[n]})` : String(n));
 const lista = arr => arr.filter(Boolean).map(x => "• " + x);
 // numera os parágrafos de uma cláusula (1.2, 1.3...) e deixa os itens de lista (•) como estão
 const numera = (arr, c, i0) => { let i = i0; return arr.map(x => x.startsWith("• ") ? x : `${c}.${i++} ${x}`); };
 
 /* ---------- funções da equipe e serviços aos clientes ---------- */
 // As 5 vagas da página Trabalhe Conosco, mais "outra função" para quem não se encaixa nelas.
+// Regime de contratação (os 3 do campo "Regime preferido" do Trabalhe Conosco). CLT é contrato de trabalho, não prestação de serviços.
+export const REGIMES = { freelancer: "Freelancer / por diária", pj: "PJ (empresa ou MEI)", clt: "CLT (carteira assinada)" };
+export const regimeDe = t => { const x = semAc(t); return /clt|carteira/.test(x) ? "clt" : /\bpj\b|pessoa juridica|\bmei\b/.test(x) ? "pj" : /freela|diaria|autonom/.test(x) ? "freelancer" : ""; };
 export const FUNCOES = { videomaker: "Videomaker", editor: "Editor de vídeo", fotografo: "Fotógrafo", socialmedia: "Social Mídia", comercial: "Executivo Comercial", outra: "Outra função" };
 export const SERVICOS = {
   plano: "Plano mensal de produção de conteúdo", avulso: "Vídeo avulso (captação e edição)", edicao: "Edição avulsa", foto: "Fotografia",
@@ -88,6 +92,9 @@ export function cleanCampos(tipo, modelo, b = {}, old = {}) {
   const n0 = (k, def, min, max) => { const v = b[k] ?? old[k]; const x = v === undefined || v === "" ? def : Math.round(num(v)); return Math.min(max, Math.max(min, x)); };
   const data = k => /^\d{4}-\d{2}-\d{2}$/.test(b[k] ?? old[k] ?? "") ? (b[k] ?? old[k]) : "";
   if (tipo === "equipe") return {
+    regime: Object.hasOwn(REGIMES, b.regime ?? old.regime) ? (b.regime ?? old.regime) : "freelancer",
+    valorMensal: b.valorMensal !== undefined ? r2(Math.max(0, num(b.valorMensal))) : (old.valorMensal || 0), // PJ: valor por mês · CLT: salário
+    cargaSemanal: n0("cargaSemanal", 44, 1, 44), horario: g("horario", 200), local: g("local", 200), experiencia: n0("experiencia", 90, 0, 90), beneficios: g("beneficios", 600),
     funcaoNome: g("funcaoNome", 60), atividades: g("atividades", 1200), remuneracao: g("remuneracao", 300), pagamento: g("pagamento", 300),
     // diária (pedido do Léo, 18/12): valor e quantidade de horas de cada diária; hora extra é opcional
     valorDiaria: b.valorDiaria !== undefined ? r2(Math.max(0, num(b.valorDiaria))) : (old.valorDiaria || 0), horasDiaria: n0("horasDiaria", 0, 0, 24),
@@ -144,34 +151,37 @@ const OBRIG_EQ = {
     "orientar o cliente a pagar sempre diretamente à LND e nunca receber valores em nome dela"],
 };
 
-function qualifLnd(c, papel) {
+function qualifLnd(c, papel, sigla = "LND") {
   const L = c.lnd || {};
-  return `${papel}: ${q(L.razao)}${L.fantasia ? `, nome fantasia ${L.fantasia}` : ""}, inscrita no CNPJ sob o nº ${q(L.cnpj)}, com endereço em ${q(L.endereco)}, ${q(L.cidade)}, neste ato representada por ${q(L.representante)}${L.cpfRep ? `, CPF nº ${L.cpfRep}` : ""}${L.email ? `, e-mail ${L.email}` : ""}, doravante chamada de LND.`;
+  return `${papel}: ${q(L.razao)}${L.fantasia ? `, nome fantasia ${L.fantasia}` : ""}, inscrita no CNPJ sob o nº ${q(L.cnpj)}, com endereço em ${q(L.endereco)}, ${q(L.cidade)}, neste ato representada por ${q(L.representante)}${L.cpfRep ? `, CPF nº ${L.cpfRep}` : ""}${L.email ? `, e-mail ${L.email}` : ""}, doravante chamada de ${sigla}.`;
 }
 function qualifParte(p, papel, sigla) {
   const pj = String(p.doc || "").replace(/\D/g, "").length === 14;
   return `${papel}: ${q(p.nome)}, inscrito(a) no ${pj ? "CNPJ" : "CPF/CNPJ"} sob o nº ${q(p.doc)}, com endereço em ${q(p.endereco)}${p.cidade ? ", " + p.cidade : ""}${p.email ? `, e-mail ${p.email}` : ""}${p.telefone ? `, telefone ${p.telefone}` : ""}${p.rep ? `, neste ato representado(a) por ${p.rep}` : ""}, doravante chamado(a) de ${sigla}.`;
 }
 
+function qualifEmpregado(p) {
+  return `EMPREGADO: ${q(p.nome)}, inscrito(a) no CPF sob o nº ${q(p.doc)}, com Carteira de Trabalho Digital vinculada a esse CPF, residente em ${q(p.endereco)}${p.cidade ? ", " + p.cidade : ""}${p.email ? `, e-mail ${p.email}` : ""}${p.telefone ? `, telefone ${p.telefone}` : ""}, doravante chamado(a) de EMPREGADO.`;
+}
 function clausulasEquipe(d, c) {
   const k = d.modelo, f = d.campos, funcao = k === "outra" ? (f.funcaoNome || "serviços audiovisuais") : FUNCOES[k];
   const ativ = k === "outra" ? f.atividades.split(/\n+/).map(x => x.trim().replace(/^[-•*]\s*/, "")).filter(Boolean) : (ATIV[k] || []);
   const C = [];
-  C.push({ t: "DO OBJETO", p: [`1.1 Este contrato tem por objeto a prestação de serviços autônomos de ${funcao} pelo PRESTADOR à LND, nos projetos da LND e dos clientes da LND para os quais o PRESTADOR for convocado, compreendendo:`,
+  C.push({ t: "DO OBJETO", p: [`1.1 Este contrato tem por objeto a prestação de serviços${f.regime === "pj" ? "" : " autônomos"} de ${funcao} pelo PRESTADOR à LND, nos projetos da LND e dos clientes da LND para os quais o PRESTADOR for convocado, compreendendo:`,
     ...lista(ativ.length ? ativ : [q(f.atividades)]),
     "1.2 Cada serviço será pedido por convocação da LND (pelo Sistema LND, por WhatsApp ou por e-mail), com data, horário, local, cliente e entregas esperadas."] });
   C.push({ t: "DA CONDIÇÃO PARA O INÍCIO DOS SERVIÇOS", p: ["2.1 O PRESTADOR só poderá prestar serviços à LND depois da assinatura deste contrato. Antes disso, não será escalado em diárias, não receberá pautas e não terá direito a remuneração."] });
   C.push({ t: "DA NATUREZA DA RELAÇÃO", p: [
     "3.1 A prestação de serviços é autônoma, regida pelos artigos 593 a 609 do Código Civil, e não cria vínculo empregatício entre as partes. Não há subordinação, horário fixo, frequência obrigatória nem exclusividade.",
     "3.2 O PRESTADOR pode aceitar ou recusar cada convocação e organiza a forma de executar o trabalho, respeitando as especificações técnicas do projeto e as orientações do cliente.",
-    "3.3 O PRESTADOR é responsável pelos próprios tributos e contribuições, inclusive pela emissão de recibo ou nota fiscal quando for MEI ou empresa.",
+    f.regime === "pj" ? "3.3 O PRESTADOR é pessoa jurídica (empresa ou MEI) regularmente inscrita no CNPJ e é responsável pelos próprios tributos, contribuições e obrigações fiscais, trabalhistas e previdenciárias, inclusive em relação às pessoas que colocar para executar os serviços." : "3.3 O PRESTADOR é responsável pelos próprios tributos e contribuições, inclusive pela emissão de recibo ou nota fiscal quando for MEI ou empresa.",
     "3.4 O PRESTADOR pode atender outros contratantes, desde que respeite as cláusulas de sigilo e de não aliciamento deste contrato."] });
   C.push({ t: "DA REMUNERAÇÃO", p: [
-    ...(f.valorDiaria ? [`4.1 Pelos serviços efetivamente prestados, a LND pagará ao PRESTADOR ${brl(f.valorDiaria)} por diária realizada, com até ${f.horasDiaria ? ext(f.horasDiaria) + " hora" + (f.horasDiaria === 1 ? "" : "s") : LACUNA + " horas"} de trabalho por diária, contadas da chegada ao local até a liberação pela LND.`,
+    ...(f.regime === "pj" && f.valorMensal ? [`4.1 Pelos serviços prestados, a LND pagará ao PRESTADOR ${brl(f.valorMensal)} por mês${f.remuneracao ? `, além de: ${f.remuneracao}` : ""}.`] : f.valorDiaria ? [`4.1 Pelos serviços efetivamente prestados, a LND pagará ao PRESTADOR ${brl(f.valorDiaria)} por diária realizada, com até ${f.horasDiaria ? ext(f.horasDiaria) + " hora" + (f.horasDiaria === 1 ? "" : "s") : LACUNA + " horas"} de trabalho por diária, contadas da chegada ao local até a liberação pela LND.`,
       f.horaExtra ? `4.1.1 Cada hora trabalhada além desse limite, quando pedida ou autorizada pela LND, será paga a ${brl(f.horaExtra)}.` : "4.1.1 Horas além desse limite só são pagas quando pedidas ou autorizadas antes pela LND, proporcionalmente ao valor da diária.",
       ...(f.remuneracao ? [`4.1.2 Além da diária: ${f.remuneracao}.`] : [])]
       : [`4.1 Pelos serviços efetivamente prestados, a LND pagará ao PRESTADOR: ${q(f.remuneracao)}.`]),
-    `4.2 O pagamento será feito ${q(f.pagamento || c.pagamentoEquipe)}.`,
+    `4.2 O pagamento será feito ${q(f.pagamento || c.pagamentoEquipe)}${f.regime === "pj" ? ", mediante a emissão de nota fiscal pelo PRESTADOR" : ""}.`,
     "4.3 Só geram pagamento os serviços realizados e registrados pela LND (diária marcada como realizada ou entrega concluída). Convocação aceita e não cumprida, sem aviso com pelo menos 48 (quarenta e oito) horas de antecedência, não gera pagamento.",
     "4.4 Despesas extras só serão reembolsadas quando autorizadas antes, por escrito, pela LND."] });
   C.push({ t: "DAS OBRIGAÇÕES DO PRESTADOR", p: ["5.1 São obrigações do PRESTADOR:", ...lista([
@@ -202,6 +212,45 @@ function clausulasEquipe(d, c) {
     `10.1 Este contrato vale a partir ${f.inicio ? "de " + brDate(f.inicio) : "da data da assinatura"}, por prazo indeterminado.`,
     `10.2 Qualquer das partes pode encerrar o contrato a qualquer momento, sem multa, com aviso por escrito (e-mail ou WhatsApp) com ${ext(f.aviso)} dia${f.aviso === 1 ? "" : "s"} de antecedência. Os serviços já prestados serão pagos e os materiais pendentes devem ser entregues.`,
     "10.3 O contrato pode ser encerrado na hora, sem aviso, em caso de descumprimento grave, como quebra de sigilo, falta sem aviso em diária, conduta inadequada com clientes ou uso indevido do material."] });
+  return C;
+}
+
+// CLT: contrato individual de trabalho (carteira assinada). Não é prestação de serviços: há subordinação, jornada e salário.
+function clausulasClt(d, c) {
+  const k = d.modelo, f = d.campos, funcao = k === "outra" ? (f.funcaoNome || "assistente audiovisual") : FUNCOES[k];
+  const ativ = k === "outra" ? f.atividades.split(/\n+/).map(x => x.trim().replace(/^[-•*]\s*/, "")).filter(Boolean) : (ATIV[k] || []);
+  const C = [];
+  C.push({ t: "DA FUNÇÃO", p: [`1.1 O EMPREGADO é admitido para exercer a função de ${funcao}, com as seguintes atividades principais:`, ...lista(ativ.length ? ativ : [q(f.atividades)]),
+    "1.2 O EMPREGADO também fará as tarefas compatíveis com a sua função e condição pessoal que a EMPREGADORA pedir, nos termos do parágrafo único do artigo 456 da CLT."] });
+  C.push({ t: "DA ADMISSÃO E DO PERÍODO DE EXPERIÊNCIA", p: [
+    `2.1 O EMPREGADO é admitido em ${f.inicio ? brDate(f.inicio) : LACUNA}, por prazo indeterminado, e só começa a trabalhar depois da assinatura deste contrato, do exame médico admissional e do registro da admissão.`,
+    ...(f.experiencia ? [`2.2 Os primeiros ${ext(f.experiencia)} dias são de experiência, nos termos do artigo 445, parágrafo único, da CLT${f.experiencia < 90 ? ", podendo ser prorrogados uma única vez, desde que a soma não passe de 90 (noventa) dias" : ""}. Se nenhuma das partes encerrar o contrato ao fim desse período, ele continua por prazo indeterminado.`] : [])] });
+  C.push({ t: "DA JORNADA DE TRABALHO", p: [
+    `3.1 A jornada é de até ${ext(f.cargaSemanal)} horas por semana, respeitado o limite de 8 (oito) horas por dia${f.horario ? `, no seguinte horário: ${f.horario}` : ", em horário definido pela EMPREGADORA conforme a agenda de gravações"}, com intervalo para descanso e refeição conforme a lei.`,
+    `3.2 O local de trabalho é ${q(f.local)}, e o EMPREGADO pode ser designado para trabalhar nos locais de gravação dos clientes da EMPREGADORA, na mesma cidade.`,
+    "3.3 As horas extras só podem ser feitas com pedido ou autorização da EMPREGADORA e serão pagas com adicional de, no mínimo, 50% (cinquenta por cento) sobre a hora normal, ou compensadas em banco de horas, se houver acordo escrito.",
+    "3.4 O registro de ponto será feito pelo meio indicado pela EMPREGADORA, quando exigido pela lei."] });
+  C.push({ t: "DO SALÁRIO", p: [
+    `4.1 O EMPREGADO receberá salário de ${f.valorMensal ? brl(f.valorMensal) : LACUNA} por mês, pago até o 5º (quinto) dia útil do mês seguinte ao trabalhado, nos termos do artigo 459, § 1º, da CLT.`,
+    "4.2 Do salário serão descontados os valores previstos em lei (como INSS e, quando houver, imposto de renda e vale-transporte) e os autorizados por escrito pelo EMPREGADO.",
+    ...(f.beneficios ? [`4.3 Benefícios: ${f.beneficios}.`] : [])] });
+  C.push({ t: "DOS DEVERES DO EMPREGADO", p: ["5.1 São deveres do EMPREGADO:", ...lista([
+    "cumprir a jornada e os horários combinados e avisar com antecedência qualquer falta ou atraso",
+    "executar o trabalho com qualidade técnica e seguir o padrão de qualidade e a identidade visual da EMPREGADORA e de cada cliente",
+    "tratar os clientes, a equipe e o público com respeito e cordialidade",
+    ...(OBRIG_EQ[k] || []),
+    "zelar pelos equipamentos e materiais da EMPREGADORA e devolvê-los quando pedido ou quando o contrato acabar"])] });
+  C.push({ t: "DOS DANOS", p: ["6.1 O EMPREGADO autoriza o desconto no salário dos prejuízos que causar à EMPREGADORA com dolo ou com culpa (por exemplo, perda ou mau uso de equipamento), nos termos do artigo 462, § 1º, da CLT, respeitados os limites da lei."] });
+  C.push({ t: "DOS DIREITOS AUTORAIS E DO USO DO MATERIAL", p: [
+    "7.1 Os vídeos, fotos, imagens brutas, edições, roteiros, textos, artes e arquivos de projeto produzidos pelo EMPREGADO no trabalho pertencem à EMPREGADORA. O EMPREGADO cede a ela, de forma total e definitiva, os direitos patrimoniais de autor sobre esse material, nos termos dos artigos 49 e 50 da Lei nº 9.610/1998, para uso em qualquer meio, pela EMPREGADORA e pelos clientes dela, sem pagamento além do salário.",
+    "7.2 O EMPREGADO só pode usar esse material no próprio portfólio depois que o cliente publicar o conteúdo e com autorização prévia por escrito da EMPREGADORA.",
+    "7.3 Os direitos morais de autor ficam preservados, nos termos da lei."] });
+  C.push({ t: "DO SIGILO E DA PROTEÇÃO DE DADOS", p: [
+    "8.1 O EMPREGADO manterá em sigilo, durante o contrato e depois do fim, as informações a que tiver acesso: dados dos clientes, valores, estratégias, roteiros e conteúdos ainda não publicados, senhas e acessos.",
+    "8.2 Os dados pessoais de clientes, de suas equipes e do público só podem ser usados para executar o trabalho, conforme a Lei nº 13.709/2018 (LGPD).",
+    "8.3 É proibido publicar bastidores, trechos ou conteúdos dos clientes nas próprias redes sem autorização por escrito da EMPREGADORA.",
+    "8.4 O acesso ao Sistema LND e às contas dos clientes é pessoal e intransferível."] });
+  C.push({ t: "DO ENCERRAMENTO", p: ["9.1 O contrato pode ser encerrado por qualquer das partes nos casos e na forma previstos na CLT, com o aviso prévio e as verbas que a lei garante."] });
   return C;
 }
 
@@ -299,17 +348,19 @@ function finais(d, c, n) {
   const i0 = extras.length ? 2 : 1;
   p.push(`${n}.${i0} As partes reconhecem como válida a assinatura deste contrato por meio eletrônico, nos termos do artigo 10, § 2º, da Medida Provisória nº 2.200-2/2001 e da Lei nº 14.063/2020, assim como a assinatura em papel.`);
   p.push(`${n}.${i0 + 1} As comunicações entre as partes podem ser feitas por e-mail ou WhatsApp, nos contatos indicados neste contrato.`);
-  p.push(`${n}.${i0 + 2} Fica eleito o foro da comarca de ${q(c.foro)} para resolver qualquer questão sobre este contrato.`);
+  p.push(d.tipo === "equipe" && f.regime === "clt" ? `${n}.${i0 + 2} Questões sobre este contrato serão resolvidas pela Justiça do Trabalho, conforme a lei. Este contrato não dispensa o registro do EMPREGADO e as demais obrigações da CLT.` : `${n}.${i0 + 2} Fica eleito o foro da comarca de ${q(c.foro)} para resolver qualquer questão sobre este contrato.`);
   return { t: "DAS DISPOSIÇÕES GERAIS", p };
 }
 
 // Monta o documento inteiro: título, partes e cláusulas numeradas (CLÁUSULA PRIMEIRA, SEGUNDA...)
+export const papelDe = d => d.tipo !== "equipe" ? "CONTRATANTE" : d.campos?.regime === "clt" ? "EMPREGADO" : "PRESTADOR";
+export const papelLnd = d => d.tipo !== "equipe" ? "CONTRATADA" : d.campos?.regime === "clt" ? "EMPREGADORA" : "CONTRATANTE";
 export function montar(d, c) {
-  const equipe = d.tipo === "equipe";
-  const titulo = equipe ? "Contrato de prestação de serviços autônomos" : "Contrato de prestação de serviços";
-  const sub = equipe ? (d.modelo === "outra" ? (d.campos.funcaoNome || "Outra função") : FUNCOES[d.modelo]) : (d.campos.servicoNome || SERVICOS[d.modelo]);
-  const partes = equipe ? [qualifLnd(c, "CONTRATANTE"), qualifParte(d.parte, "PRESTADOR", "PRESTADOR")] : [qualifLnd(c, "CONTRATADA"), qualifParte(d.parte, "CONTRATANTE", "CONTRATANTE")];
-  const corpo = equipe ? clausulasEquipe(d, c) : clausulasCliente(d, c);
+  const equipe = d.tipo === "equipe", rg = equipe ? d.campos.regime : "";
+  const titulo = !equipe ? "Contrato de prestação de serviços" : rg === "clt" ? "Contrato individual de trabalho" : rg === "pj" ? "Contrato de prestação de serviços entre empresas" : "Contrato de prestação de serviços autônomos";
+  const sub = equipe ? (d.modelo === "outra" ? (d.campos.funcaoNome || "Outra função") : FUNCOES[d.modelo]) + " · " + REGIMES[rg] : (d.campos.servicoNome || SERVICOS[d.modelo]);
+  const partes = [qualifLnd(c, papelLnd(d), rg === "clt" ? "EMPREGADORA" : "LND"), rg === "clt" ? qualifEmpregado(d.parte) : qualifParte(d.parte, papelDe(d), papelDe(d))];
+  const corpo = !equipe ? clausulasCliente(d, c) : rg === "clt" ? clausulasClt(d, c) : clausulasEquipe(d, c);
   corpo.push(finais(d, c, corpo.length + 1));
   const clausulas = corpo.map((x, i) => ({ t: `CLÁUSULA ${ORD[i] || i + 1} – ${x.t}`, p: x.p }));
   return { titulo, sub, partes, intro: "As partes acima identificadas têm entre si justo e combinado o presente contrato, que se regerá pelas cláusulas a seguir.", clausulas,
@@ -321,7 +372,7 @@ export const codigo = h => String(h || "").slice(0, 12).toUpperCase().replace(/(
 /* ---------- registro das assinaturas (sai no fim do contrato) ---------- */
 const quando = ms => new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 export function registros(d) {
-  const L = [], papel = d.tipo === "equipe" ? "PRESTADOR" : "CONTRATANTE";
+  const L = [], papel = papelDe(d);
   if (d.emitido) L.push(`Emitido pela LND em ${quando(d.emitido.at)}, por ${d.emitido.por}.`);
   const a = d.assinatura;
   if (a?.modo === "eletronica") L.push(`Assinado eletronicamente pelo ${papel}: ${a.nome}, documento ${a.doc}${a.cargo ? `, ${a.cargo}` : ""}, em ${quando(a.at)} (horário de Brasília), pelo link enviado para ${a.para || "o e-mail cadastrado"}${a.ip ? `, de IP ${a.ip}` : ""}. Ao assinar, marcou "Li o contrato inteiro e concordo com todas as cláusulas".`);
@@ -339,7 +390,7 @@ export function htmlCorpo(d, T, { logo = "/assets/home/imagem-47ec16c45a.png" } 
 ${T.partes.map(p => `<p>${esc(p)}</p>`).join("")}<p>${esc(T.intro)}</p>
 ${T.clausulas.map(cl => `<h2 style="color:#111;font-weight:bold;letter-spacing:.5px;margin:18px 0 8px">${esc(cl.t)}</h2>${cl.p.map(p => `<p${p.startsWith("• ") ? ' style="padding-left:14px"' : ""}>${esc(p)}</p>`).join("")}`).join("")}
 <p style="margin-top:16px">${esc(T.fecho)}</p><p>${esc(T.local)}, ${esc(d.emitido ? brDate(new Date(d.emitido.at).toISOString()) : "____ de ______________ de ______")}.</p>
-<div style="display:flex;gap:24px;flex-wrap:wrap">${sig(d.tipo === "equipe" ? "CONTRATANTE (LND)" : "CONTRATADA (LND)", d.lndNome)}${sig(d.tipo === "equipe" ? "PRESTADOR" : "CONTRATANTE", d.assinatura?.nome || d.parte?.nome)}</div>
+<div style="display:flex;gap:24px;flex-wrap:wrap">${sig(papelLnd(d) + " (LND)", d.lndNome)}${sig(papelDe(d), d.assinatura?.nome || d.parte?.nome)}</div>
 <div style="display:flex;gap:24px;flex-wrap:wrap">${sig("Testemunha 1 · CPF", "")}${sig("Testemunha 2 · CPF", "")}</div></div>
 ${regs.length ? `<div class="nota" style="border-top:1px solid #eee;margin-top:14px">${regs.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
 <div class="pe">LND Produções · Rio de Janeiro · producoeslnd.com.br<br>Contrato ${esc(d.numero || "")}${d.hash ? " · código " + esc(codigo(d.hash)) : ""}</div></div>`;
@@ -381,7 +432,7 @@ export function pdf(d, T) {
   y += 6; para(T.fecho); para(`${T.local}, ${d.emitido ? brDate(new Date(d.emitido.at).toISOString()) : "____ de ______________ de ______"}.`, { gap: 10 });
   const sig = (rot, nome, x) => { line(x, y, x + 210); text(nome || "", x, y + 12, 9, { bold: true }); text(rot, x, y + 23, 8, { color: MUT }); };
   ensure(150); y += 44;
-  sig(d.tipo === "equipe" ? "CONTRATANTE (LND)" : "CONTRATADA (LND)", d.lndNome || "", ML); sig(d.tipo === "equipe" ? "PRESTADOR" : "CONTRATANTE", d.assinatura?.nome || d.parte?.nome || "", ML + 250);
+  sig(papelLnd(d) + " (LND)", d.lndNome || "", ML); sig(papelDe(d), d.assinatura?.nome || d.parte?.nome || "", ML + 250);
   y += 62; sig("Testemunha 1 · CPF", "", ML); sig("Testemunha 2 · CPF", "", ML + 250); y += 34;
   const regs = registros(d);
   if (regs.length) { ensure(30); y += 6; line(ML, y, MR, "#d6d6d6"); y += 4; for (const r of regs) para(r, { size: 8, color: MUT, gap: 2 }); }
