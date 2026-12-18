@@ -377,7 +377,7 @@ const isCli=()=>S.me?.role==='cliente';
 const canOp=()=>!isCli()||selfSvc(client());
 async function refresh(){
   render();
-  if(S.view==='team'&&S.me?.role==='admin'){try{const [j,q,cd]=await Promise.all([api('users'),api('admin/equipe?mes='+(S.eq?.mes||'')),api('admin/candidaturas').catch(()=>null)]);S.users=j.users;S.eq=q;if(cd)S.cands=cd.candidaturas}catch(e){toast(e.message)}render()}
+  if(S.view==='team'&&S.me?.role==='admin'){try{const [j,q,cd]=await Promise.all([api('users'),api('admin/equipe?mes='+(S.eq?.mes||'')),api('admin/candidaturas').catch(()=>null),ktCarregar().catch(()=>null)]);S.users=j.users;S.eq=q;if(cd)S.cands=cd.candidaturas}catch(e){toast(e.message)}render()}
   if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{const [o,r]=await Promise.all([api('admin/overview'),api('admin/relatorios')]);S.ov=o;S.rels=r}catch(e){toast(e.message)}render();return}
   if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups')]);S.fin=f;S.backups=b.backups;S.drive=b.drive}catch(e){toast(e.message)}render();return}
@@ -1587,7 +1587,7 @@ function candsHTML(){
     ${V.map(c=>{const st=CST[c.status]||CST.novo;return `<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="mut" style="font-size:.8rem">${esc(c.vagaNome)}</span><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
      <div class="mut">${esc(c.cidade)} · ${esc(c.whatsapp)} · ${esc(c.email)} · ${new Date(c.at).toLocaleDateString('pt-BR')}</div>
      <details style="margin:6px 0"><summary style="cursor:pointer;font-weight:600">Ver ficha completa</summary>${(c.ficha||[]).map(([sec,R])=>`<div style="margin:10px 0 0"><b>${esc(sec)}</b>${R.map(([k,v])=>`<div><span class="mut">${esc(k)}:</span> ${/^https?:\/\//.test(v)?linkBtn(v,'Abrir'):`<span style="white-space:pre-wrap">${esc(v)}</span>`}</div>`).join('')}</div>`).join('')}</details>
-     <div class="row">${c.portfolio?linkBtn(c.portfolio,'Ver portfólio'):''}${linkBtn(`https://wa.me/${waNum(c.whatsapp)}?text=${encodeURIComponent(msg(c))}`,'Chamar no WhatsApp')}${linkBtn(`mailto:${c.email}`,'Mandar e-mail')}<select data-candst="${esc(c.id)}" aria-label="Status da candidatura">${Object.entries(CST).map(([k,[t]])=>`<option value="${k}" ${c.status===k?'selected':''}>${t}</option>`).join('')}</select><button class="link" data-candel="${esc(c.id)}">Apagar</button></div></div>`}).join('')||'<div class="empty">Nenhuma candidatura ainda.</div>'}</section>`;
+     <div class="row">${c.portfolio?linkBtn(c.portfolio,'Ver portfólio'):''}${linkBtn(`https://wa.me/${waNum(c.whatsapp)}?text=${encodeURIComponent(msg(c))}`,'Chamar no WhatsApp')}${linkBtn(`mailto:${c.email}`,'Mandar e-mail')}${(()=>{const k=S.kt&&ktDe({cand:c.id});return k?`<button class="btn" data-ktopen="${esc(k.id)}">Abrir contrato</button>`:`<button class="btn red" data-ktgerar='${esc(JSON.stringify({tipo:'equipe',ref:{cand:c.id}}))}' title="Cria o rascunho do contrato com os dados da ficha (vaga e regime preferido)">Contratar</button>`})()}<select data-candst="${esc(c.id)}" aria-label="Status da candidatura">${Object.entries(CST).map(([k,[t]])=>`<option value="${k}" ${c.status===k?'selected':''}>${t}</option>`).join('')}</select><button class="link" data-candel="${esc(c.id)}">Apagar</button></div></div>`}).join('')||'<div class="empty">Nenhuma candidatura ainda.</div>'}</section>`;
 }
 function vTeam(){
   const U=S.users,q=(S.q||'').toLowerCase();const nm=Object.fromEntries(S.clients.map(c=>[c.id,c.name]));
@@ -1787,6 +1787,9 @@ function vContratos(){
   const eq=K.equipe.map(u=>{const d=ktDe({uid:u.id});return `<div class="cli"><div class="row"><b style="flex:1">${esc(u.name)}</b>${d?ktTag(d.status):tagBad('Sem contrato')}</div>
     <div class="mut">${esc(u.funcao||'Função não cadastrada')}${u.email?' · '+esc(u.email):' · sem e-mail no cadastro'}${u.role==='admin'?' · administrador (não trava na Agenda)':!u.assinou&&K.conf.exigirEquipe?' · <b style="color:var(--bad)">não pode ser escalado até assinar</b>':''}</div>
     ${d?`<div class="row">${docBtn(d,{uid:u.id},'equipe')}</div>`:`<div class="row" style="flex-wrap:wrap;align-items:center"><span class="mut">Gerar contrato como:</span>${Object.entries(KT_REG).map(([k,l])=>`<button class="btn red" data-ktgerar='${esc(JSON.stringify({tipo:'equipe',ref:{uid:u.id},regime:k}))}'>${l}</button>`).join('')}</div>`}</div>`}).join('')||'<div class="empty">Ninguém da equipe cadastrado no sistema ainda. Cadastre cada pessoa na aba Equipe, em + Novo cadastro, com o perfil Equipe LND. Depois ela aparece aqui com os botões Freelancer, PJ e CLT.</div>';
+  const sem=K.docs.filter(d=>d.tipo==='equipe'&&!d.ref?.uid&&d.status!=='cancelado').map(d=>`<div class="cli"><div class="row"><b style="flex:1">${esc(d.parte?.nome||'Sem nome')}</b>${ktTag(d.status)}</div>
+    <div class="mut">${esc(d.modelo==='outra'?(d.campos.funcaoNome||'Outra função'):K.funcoes[d.modelo])} · ${esc({freelancer:'freelancer',pj:'PJ',clt:'CLT'}[d.campos.regime]||'freelancer')} · ${ktAcessoTxt(d)}</div>
+    <div class="row"><button class="btn" data-ktopen="${esc(d.id)}">Abrir contrato</button></div></div>`).join('');
   const cli=K.fontes.map(f=>{const d=ktDe(f.ref);return `<div class="cli"><div class="row"><b style="flex:1">${esc(f.nome)}</b>${d?ktTag(d.status):f.assinado?'<span class="role">assinado fora do sistema</span>':''}</div><div class="row">${docBtn(d,f.ref,'cliente')}</div></div>`}).join('')||'<div class="empty">Nenhum contrato ativo no Financeiro nem orçamento aprovado em Vídeos avulsos.</div>';
   const todos=K.docs.map(d=>`<div class="cli"><div class="row"><b style="flex:1">${esc(d.parte?.nome||d.nomeRef||'Sem nome')}</b>${ktTag(d.status)}</div>
     <div class="mut">${esc(d.numero)} · ${d.tipo==='equipe'?'Equipe · '+esc(d.modelo==='outra'?(d.campos.funcaoNome||'Outra função'):K.funcoes[d.modelo])+' · '+esc({freelancer:'freelancer',pj:'PJ',clt:'CLT'}[d.campos.regime]||'freelancer'):'Cliente · '+esc(d.campos.servicoNome||K.servicos[d.modelo])} · criado em ${new Date(d.criado).toLocaleDateString('pt-BR')}</div>
@@ -1795,15 +1798,33 @@ function vContratos(){
     <p class="mut">O sistema monta o contrato de prestação de serviços de cada função da equipe e de cada serviço para os clientes. Dá para imprimir, baixar o PDF e mandar por e-mail. ${K.conf.aceite?'A assinatura eletrônica pelo link do e-mail está ligada.':'A assinatura é feita fora do sistema (papel, gov.br ou Clicksign) e você registra aqui quando voltar assinado.'}</p>
     ${falta.length?`<div class="warnbox" style="margin:10px 0 0">Faltam dados da LND que entram no texto: ${esc(falta.join(', '))}. Toque em Dados da LND e assinatura antes de emitir.</div>`:''}
     <p class="mut" style="margin-top:8px">Os modelos são um ponto de partida: vale um advogado revisar antes de usar.</p></div></section>
-   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Equipe</h2><p class="mut">Escolha o tipo de contrato de cada pessoa: <b>Freelancer / por diária</b> (prestação de serviço, com valor da diária e horas), <b>PJ</b> (prestação de serviço com a empresa ou MEI da pessoa) ou <b>CLT</b> (carteira assinada).</p><p class="mut">${K.conf.exigirEquipe?'Quem é da equipe só pode ser escalado na Agenda ou ser responsável na Produção depois de assinar.':'A trava da Agenda e da Produção está desligada.'}</p></div></div>${eq}</section>
+   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Equipe</h2><p class="mut">Escolha o tipo de contrato de cada pessoa: <b>Freelancer / por diária</b> (prestação de serviço, com valor da diária e horas), <b>PJ</b> (prestação de serviço com a empresa ou MEI da pessoa) ou <b>CLT</b> (carteira assinada).</p><p class="mut">${K.conf.exigirEquipe?'Quem é da equipe só pode ser escalado na Agenda ou ser responsável na Produção depois de assinar.':'A trava da Agenda e da Produção está desligada.'}</p></div></div>${eq}
+    <div class="p16" style="border-top:1px solid var(--line)"><div class="row" style="flex-wrap:wrap"><div style="flex:1;min-width:220px"><h2>Quem não entra no sistema</h2><p class="mut">Freelancer que só presta o serviço não precisa de acesso. O contrato sai só com nome, e-mail e CPF. Se a pessoa for usar o sistema, marque no contrato: quando ela assinar, recebe por e-mail o link para criar o próprio acesso. Quem se candidatou pelo site tem o botão Contratar em Equipe → Candidaturas.</p></div><button class="btn red" data-ktsem>+ Contrato sem acesso ao sistema</button></div></div>${sem}</section>
    <section class="card"><div class="p16 row"><div style="flex:1"><h2>Clientes</h2><p class="mut">Contratos ativos do Financeiro e orçamentos aprovados de Vídeos avulsos.</p></div><button class="btn" data-ktcli>+ Outro cliente</button></div>${cli}</section>
    <section class="card"><div class="p16"><h2>Todos os contratos</h2></div>${todos}</section>`;
 }
 const KT_REG={freelancer:'Freelancer / por diária',pj:'PJ',clt:'CLT'};
+const ktAcessoTxt=d=>{const a=d.acesso,c=d.campos||{};if(d.ref?.uid)return 'já entra no sistema';if(a?.status==='concluido')return 'criou o acesso ao sistema'+(a.usuario?' ('+esc(a.usuario)+')':'');if(a?.status==='enviado')return 'link de acesso ao sistema mandado para '+esc(a.para)+' (vale até '+new Date(a.exp).toLocaleDateString('pt-BR')+')';if(a&&a.status!=='enviado')return '<b style="color:var(--bad)">link de acesso não saiu: '+esc(a.why||'erro')+'</b>';return c.acesso?'vai usar o sistema: recebe o link de acesso quando assinar':'não vai usar o sistema'};
+function ktSemDialog(){
+  const F=S.kt.funcoes;
+  dialog(`<h2>Contrato sem acesso ao sistema</h2><p class="mut">Para quem ainda não entra no Sistema LND. Depois você confere as condições no rascunho.</p>
+   <div class="opts" style="padding:0"><label class="f" style="grid-column:1/-1">Nome completo *<input name="nome" required maxlength="120" autocomplete="off"></label>
+   <label class="f">E-mail<input name="email" type="email" maxlength="120"></label>
+   <label class="f">CPF (ou CNPJ, se for PJ)<input name="doc" maxlength="20" inputmode="numeric"></label>
+   <label class="f">Função<select name="modelo">${Object.entries(F).map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label></div>
+   <div class="f">Tipo de contrato</div><div class="row" style="flex-wrap:wrap">${Object.entries({freelancer:'Freelancer / por diária',pj:'PJ (empresa ou MEI)',clt:'CLT (carteira assinada)'}).map(([k,l],i)=>`<label class="chk" style="padding:0;gap:6px"><input type="radio" name="regime" value="${k}" ${i?'':'checked'} style="width:auto"> ${l}</label>`).join('')}</div>
+   <label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="acesso"> Vai usar o Sistema LND (agenda de diárias e produção). Quando assinar, a pessoa recebe por e-mail o link para criar o próprio acesso, já como Equipe LND.</label>`,
+  async fd=>{const g=k=>String(fd.get(k)||'').trim();const modelo=g('modelo');
+    const {sugestao}=await api('contratos/sugestao',{method:'POST',body:{tipo:'equipe',ref:{modelo}}});
+    sugestao.parte={...sugestao.parte,nome:g('nome'),email:g('email'),doc:g('doc')};sugestao.campos={...sugestao.campos,regime:g('regime')||'freelancer',acesso:fd.get('acesso')==='on'};
+    const {doc}=await api('contratos',{method:'POST',body:sugestao});
+    await ktCarregar();if(S.view==='contratos')render();setTimeout(()=>{ktDialog(doc);toast('Rascunho criado. Confira as condições e salve.',6000)},0)});
+}
 async function ktGerar(tipo,ref,regime){
   await ktCarregar();
-  const ja=(ref.uid||ref.ct||ref.av)&&ktDe(ref);if(ja){ktDialog(ja);return} // já tem contrato (não cancelado) para essa pessoa, contrato ou orçamento
+  const ja=(ref.uid||ref.ct||ref.av||ref.cand)&&ktDe(ref);if(ja){ktDialog(ja);return} // já tem contrato (não cancelado) para essa pessoa, contrato, orçamento ou candidatura
   const {sugestao}=await api('contratos/sugestao',{method:'POST',body:{tipo,ref}});
+  const ja2=sugestao.ref?.uid&&ktDe({uid:sugestao.ref.uid});if(ja2){ktDialog(ja2);toast('Esta pessoa já entra no sistema e já tem contrato.',6000);return} // candidatura de quem já está na equipe
   if(regime)sugestao.campos.regime=regime; // o regime que você escolheu na lista vale mais que o da candidatura
   const {doc}=await api('contratos',{method:'POST',body:sugestao});
   await ktCarregar();if(S.view==='contratos')render();ktDialog(doc);toast('Rascunho criado. Confira os dados e salve.',6000);
@@ -1818,7 +1839,8 @@ function ktCampos(d){
   const c=d.campos,eq=d.tipo==='equipe',v=k=>esc(c[k]??''),num=k=>esc(String(c[k]??'').replace('.',','));
   const sel=(n,opts,cur)=>`<select name="${n}">${Object.entries(opts).map(([k,l])=>`<option value="${k}" ${cur===k?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
   if(eq){const rg=c.regime||'freelancer',clt=rg==='clt',pj=rg==='pj';
-    return `<div class="opts" style="padding:0">
+    const ac=d.ref?.uid?'':`<label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="acesso" ${c.acesso?'checked':''}> Vai usar o Sistema LND (agenda de diárias e produção). Quando assinar, a pessoa recebe por e-mail o link para criar o próprio acesso.</label>`;
+    return `${ac}<div class="opts" style="padding:0">
     <label class="f">Função${sel('modelo',S.kt.funcoes,d.modelo)}</label>
     <label class="f">Nome da função (se for outra)<input name="funcaoNome" maxlength="60" value="${v('funcaoNome')}"></label>
     <label class="f" style="grid-column:1/-1">Atividades (só para outra função, uma por linha)<textarea name="atividades" maxlength="1200">${v('atividades')}</textarea></label>
@@ -1858,11 +1880,12 @@ function ktCampos(d){
     <label class="f">Aviso para encerrar (dias)<input name="aviso" type="number" min="0" max="180" value="${v('aviso')}"></label></div>
     <label class="f">Condições adicionais (uma por linha, opcional)<textarea name="extras" maxlength="1500">${v('extras')}</textarea></label>`;
 }
-const KT_CAMPOS={equipe:['regime','valorMensal','cargaSemanal','horario','local','experiencia','beneficios','funcaoNome','atividades','valorDiaria','horasDiaria','horaExtra','remuneracao','pagamento','inicio','equipamento','aviso','extras'],cliente:['servicoNome','escopo','valor','cobranca','dia','sinalPct','inicio','fim','captacao','prazoEntrega','alteracoes','alteracaoValor','aprovacaoDias','aviso','extras']};
+const KT_CAMPOS={equipe:['acesso','regime','valorMensal','cargaSemanal','horario','local','experiencia','beneficios','funcaoNome','atividades','valorDiaria','horasDiaria','horaExtra','remuneracao','pagamento','inicio','equipamento','aviso','extras'],cliente:['servicoNome','escopo','valor','cobranca','dia','sinalPct','inicio','fim','captacao','prazoEntrega','alteracoes','alteracaoValor','aprovacaoDias','aviso','extras']};
 function ktDialog(d0){
   const d=(S.kt?.docs||[]).find(x=>x.id===d0.id)||d0,eq=d.tipo==='equipe',rasc=d.status==='rascunho',quem=eq?(d.campos?.regime==='clt'?'empregado':'prestador'):'contratante';
   const link=d.link?`<p class="mut">Link mandado para ${esc(d.link.para)} em ${new Date(d.link.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · vale até ${new Date(d.link.exp).toLocaleDateString('pt-BR')}</p>`:'';
   const asn=d.assinatura?`<p class="mut">${d.assinatura.modo==='eletronica'?`Assinado eletronicamente por <b>${esc(d.assinatura.nome)}</b> (CPF ${esc(d.assinatura.doc)}) em ${new Date(d.assinatura.at).toLocaleString('pt-BR')}.`:`Assinatura feita fora do sistema${d.assinatura.data?' em '+esc(brD(d.assinatura.data)):''}${d.assinatura.como?' ('+esc(d.assinatura.como)+')':''}, registrada por ${esc(d.assinatura.por)}.`}${d.assinatura.link?' '+impLink('Ver arquivo assinado',d.assinatura.link):''}</p>`:'';
+  let acoes2='';
   const acoes=[impBtn('Ver e imprimir',impHref('contrato-doc',d.id)),impBtn('Baixar PDF',impHref('contrato-pdf',d.id)),
     ...(d.status!=='assinado'&&d.status!=='cancelado'?[`<button type="button" class="btn red" data-ktenviar>${d.link?'Mandar de novo por e-mail':'Mandar por e-mail'}</button>`,`<button type="button" class="btn" data-ktfora>Registrar assinatura feita fora</button>`]:[]),
     ...(['emitido','enviado'].includes(d.status)?[`<button type="button" class="btn" data-kteditar>Editar contrato</button>`]:[]),
@@ -1871,13 +1894,14 @@ function ktDialog(d0){
     ...(d.status!=='cancelado'&&d.status!=='assinado'?[`<button type="button" class="link" data-ktcancel>Cancelar contrato</button>`]:[]),
     ...(d.status==='assinado'?[`<button type="button" class="link" data-ktcancel>Cancelar (encerrar) contrato</button>`]:[]),
     ...(['rascunho','cancelado'].includes(d.status)?[`<button type="button" class="link" data-ktdel>Apagar</button>`]:[])].join('');
-  const cab=`<h2>${eq?'Contrato da equipe':'Contrato de cliente'} · ${esc(d.numero)}${d.versao>1?' · versão '+d.versao:''}</h2><div class="row">${ktTag(d.status)}<span class="mut">${esc(d.nomeRef||'')}</span></div>${link}${asn}`;
+  if(eq&&!d.ref?.uid&&d.status==='assinado')acoes2=`<button type="button" class="btn red" data-ktacesso>${d.acesso?.status==='enviado'?'Mandar de novo o link de acesso':'Mandar link de acesso ao sistema'}</button>`;
+  const cab=`<h2>${eq?'Contrato da equipe':'Contrato de cliente'} · ${esc(d.numero)}${d.versao>1?' · versão '+d.versao:''}</h2><div class="row">${ktTag(d.status)}<span class="mut">${esc(d.nomeRef||'')}</span></div>${link}${asn}${eq&&!d.ref?.uid?`<p class="mut">Acesso ao sistema: ${ktAcessoTxt(d)}.</p>`:''}`;
   const regBox=eq&&rasc?`<div style="border:2px solid var(--red);border-radius:12px;padding:12px;display:grid;gap:8px"><b>Tipo de contrato (regime)</b><div class="row" style="flex-wrap:wrap">${Object.entries({freelancer:'Freelancer / por diária',pj:'PJ (empresa ou MEI)',clt:'CLT (carteira assinada)'}).map(([k,l])=>`<label class="chk" style="padding:0;gap:6px"><input type="radio" name="regime" value="${k}" ${(d.campos.regime||'freelancer')===k?'checked':''} style="width:auto"> ${l}</label>`).join('')}</div><span class="mut">${{freelancer:'Prestação de serviço por diária: preencha o valor da diária e as horas de cada diária.',pj:'Prestação de serviço com a empresa ou MEI da pessoa: preencha o CNPJ e o valor (por mês ou por diária).',clt:'Contrato de trabalho com carteira assinada: preencha CPF, salário e data de admissão.'}[d.campos.regime||'freelancer']}</span></div>`:eq?`<p class="mut">Regime: <b>${esc({freelancer:'Freelancer / por diária',pj:'PJ',clt:'CLT'}[d.campos.regime]||'Freelancer / por diária')}</b></p>`:'';
   const corpo=regBox+(rasc?`<p class="mut">Rascunho: confira e salve. Quando você emite ou manda por e-mail, o texto fica fixo e ganha um código de verificação.</p>
     <div class="f">Dados do ${quem}</div><div class="opts" style="padding:0">${KT_PARTE.filter(([k])=>eq&&d.campos.regime!=='pj'?k!=='rep':true).map(([k,l,t='text'])=>`<label class="f"${k==='endereco'?' style="grid-column:1/-1"':''}>${l}<input name="p_${k}" type="${t}" maxlength="${k==='endereco'?200:120}" value="${esc(d.parte?.[k]||'')}"></label>`).join('')}</div>
     <div class="f">Condições</div>${ktCampos(d)}`
     :`<p class="mut">${esc(d.parte?.nome||'')}${d.parte?.doc?' · '+esc(d.parte.doc):''}${d.parte?.email?' · '+esc(d.parte.email):''}</p>${d.status==='cancelado'?'':d.status==='assinado'?`<p class="mut">Contrato assinado não muda. Para mudar alguma condição, toque em Gerar novo contrato: este continua valendo até o novo ser assinado.</p>`:`<p class="mut">Para mudar alguma condição, toque em Editar contrato.${d.link?' O link já mandado para '+esc(d.link.para)+' para de valer, e depois você manda a versão nova.':''}</p>`}`);
-  $('panel').innerHTML=`<form class="p16" id="dlg" style="display:grid;gap:12px">${cab}${corpo}<div class="row" style="flex-wrap:wrap">${acoes}</div>
+  $('panel').innerHTML=`<form class="p16" id="dlg" style="display:grid;gap:12px">${cab}${corpo}<div class="row" style="flex-wrap:wrap">${acoes2}${acoes}</div>
     <div class="row">${rasc?'<button class="btn red">Salvar rascunho</button>':''}<button type="button" class="btn" data-close>Fechar</button></div><div class="aerr" id="dErr"></div></form>`;
   $('sheet').classList.add('open');
   const f=$('dlg'),err=m=>{$('dErr').textContent=m};
@@ -1892,6 +1916,8 @@ function ktDialog(d0){
   on('[data-ktenviar]',async()=>{await salvar();const cur=(S.kt.docs.find(x=>x.id===d.id)||d);const para=prompt(`Mandar o contrato ${cur.numero} para qual e-mail?\n\nO texto fica fixo, e o e-mail leva o PDF e o link para ${S.kt.conf.aceite?'ler e assinar':'ler e imprimir'}.`,cur.parte?.email||'');if(para===null)return;
     const j=await api('contratos/'+d.id+'/enviar',{method:'POST',body:{email:para.trim()}});await volta('Contrato mandado para '+j.para)});
   on('[data-ktfora]',async()=>ktForaDialog(d,salvar));
+  on('[data-ktacesso]',async()=>{const para=prompt(`Mandar para qual e-mail o link de acesso ao Sistema LND?\n\nA pessoa escolhe o nome de usuário e o PIN e entra como Equipe LND. O link vale 7 dias.`,d.acesso?.para||d.parte?.email||'');if(para===null)return;
+    const j=await api('contratos/'+d.id+'/acesso',{method:'POST',body:{email:para.trim()}});await ktCarregar();ktDialog(j.doc);toast('Link de acesso mandado para '+j.doc.acesso.para,7000)});
   on('[data-kteditar]',async()=>{if(d.link&&!confirm(`Editar o contrato ${d.numero}?\n\nO link mandado para ${d.link.para} para de valer. Depois de salvar, toque em Mandar por e-mail para mandar a versão nova.`))return;
     const j=await api('contratos/'+d.id+'/editar',{method:'POST'});await ktCarregar();if(S.view==='contratos')render();ktDialog(j.doc);toast('Contrato liberado para edição. Mude o que precisar e salve.',6000)});
   on('[data-ktnovo]',async()=>{if(!confirm('Gerar um novo contrato com as mesmas condições, para você editar? O contrato assinado continua valendo até o novo ser assinado.'))return;
@@ -1908,7 +1934,8 @@ function ktForaDialog(d,salvar){
     <label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="confirmo" required> Confirmo que ${esc(quem)} assinou este contrato.</label>
     <div class="row"><button class="btn red">Registrar</button><button type="button" class="btn" data-close>Cancelar</button></div><div class="aerr" id="dErr"></div></form>`;
   $('dlg').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target),b=e.target.querySelector('.red');b.disabled=true;
-    try{await salvar();await api('contratos/'+d.id+'/fora',{method:'POST',body:{data:fd.get('data'),como:fd.get('como'),link:String(fd.get('link')||'').trim(),confirmo:fd.get('confirmo')==='on'}});await ktCarregar();closeSheet();if(S.view==='contratos')render();toast('Assinatura registrada'+(d.tipo==='equipe'?'. A pessoa já pode ser escalada.':''),6000)}
+    try{await salvar();const j=await api('contratos/'+d.id+'/fora',{method:'POST',body:{data:fd.get('data'),como:fd.get('como'),link:String(fd.get('link')||'').trim(),confirmo:fd.get('confirmo')==='on'}});await ktCarregar();closeSheet();if(S.view==='contratos'||S.view==='team')render();
+      const a=j.acesso;toast('Assinatura registrada'+(d.tipo!=='equipe'?'':d.ref?.uid?'. A pessoa já pode ser escalada.':a?.status==='enviado'?'. O link para criar o acesso ao sistema foi para '+a.para+'.':a?'. O link de acesso não saiu: '+(a.why||'erro')+'. Abra o contrato e mande de novo.':'.'),8000)}
     catch(x){$('dErr').textContent=x.message;b.disabled=false}};
 }
 function ktConfDialog(){
@@ -1936,6 +1963,7 @@ document.addEventListener('click',async e=>{
     else if(ds.ktopen){if(!S.kt)await ktCarregar();const d=S.kt.docs.find(x=>x.id===ds.ktopen);if(d)ktDialog(d)}
     else if('ktconf' in ds){if(!S.kt)await ktCarregar();ktConfDialog()}
     else if('ktcli' in ds){if(!S.kt)await ktCarregar();ktCliDialog()}
+    else if('ktsem' in ds){if(!S.kt)await ktCarregar();ktSemDialog()}
   }catch(err){b.disabled=false;toast(err.message,7000)}
 });
 
