@@ -341,3 +341,6 @@ export async function rotaOrs(key, origem, destino) {
   const [ida, volta] = await Promise.all([trechoOrs(key, o.coord, d.coord), trechoOrs(key, d.coord, o.coord)]);
   return { ida, volta, achado: { origem: o.nome, destino: d.nome }, fonte: "openrouteservice" };
 }
+
+// Ferramentas de PDF usadas também pelos contratos (../lib/contrato.mjs)
+export const PDF = { widthOf, wrap, pdfStr, hex, PW, PH };

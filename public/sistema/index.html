@@ -335,6 +335,7 @@ async function refresh(){
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}render();return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
   if(S.view==='avulsos'&&S.me?.role!=='cliente'){S.orc=null;render();await orcCarregar();return}
+  if(S.view==='contratos'&&S.me?.role==='admin'){S.kt=null;render();try{await ktCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
   try{
@@ -1181,7 +1182,7 @@ function vFin(){
   ${F.avulsos.length?`<section class="card"><div class="p16"><h2>Vídeos avulsos aprovados</h2><p class="mut">Escolha qual opção o cliente fechou e lance o que já entrou. O custo de transporte e alimentação vem do orçamento; troque pelo valor real se for diferente.</p></div>${F.avulsos.map(a=>`<div class="cli"><div class="row"><b style="flex:1">${esc(a.projeto)}</b><span class="role" style="${a.falta?'':'color:var(--ok);border-color:currentColor'}">${a.falta?'falta '+brl2(a.falta):'recebido'}</span></div><div class="mut">${esc(a.contratante)}${a.dataGravacao?' · gravação '+esc(brD(a.dataGravacao)):''} · ${esc(a.opcoes[a.opcao]?.titulo||'')} · <b class="num">${brl2(a.total)}</b> · custo ${brl2(a.logistica)}${a.custoReal==null&&a.logistica?' (estimado)':''}</div><div class="row">${a.falta?`<button class="btn" data-avrec="${esc(a.id)}">Registrar recebimento</button>`:''}<button class="link" data-avedit="${esc(a.id)}">Detalhes</button></div></div>`).join('')}</section>`:''}
 
   ${F.vencendo.length?`<section class="card"><div class="p16"><h2>Contratos vencendo em 30 dias</h2><p class="mut">Hora de conversar sobre renovação.</p></div>${F.vencendo.map(x=>`<div class="typ"><b>${esc(x.cliente)}</b> · ${esc(x.servico)} · termina ${esc(brD(x.fim))}</div>`).join('')}</section>`:''}
-  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div><button class="btn red" data-newct>+ Contrato</button></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(brD(c.fim)):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.link?linkBtn(c.link,'Ver contrato'):''}${impBtn('Imprimir ficha',impHref('contrato',c.id))}${c.pagoMes?impLink('Imprimir recibo',impHref('recibo','contrato',c.id,F.mes)):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div>${c.pagoMes?reciboLinha(c.pagamentos[F.mes]?.recibo,{tipo:'contrato',id:c.id,mes:F.mes},c.emailRecibo):''}${c.sistema&&(c.status==='ativo'||c.cadastro)?cadLinha(c.cadastro,{tipo:'contrato',id:c.id,para:c.emailRecibo||''},c.acesso,c.temPag):''}</div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
+  <section class="card"><div class="p16 row"><div style="flex:1"><h2>Contratos</h2><p class="mut">Produção, Social Media, Videocast e outros serviços com contrato à parte.</p></div><button class="btn red" data-newct>+ Contrato</button></div>${F.contracts.map(c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role">${c.status==='ativo'?(c.pagoMes?'pago no mês':'ativo'):'encerrado'}</span></div><div class="mut">${esc(c.servico)} · <b class="num">${brl2(c.valor)}</b>${c.tipo==='mensal'?'/mês · vence dia '+c.dia:' · pagamento único'} · ${c.assinado==='sim'?'contrato assinado':'<b style="color:var(--bad)">falta assinar</b>'}${c.fim?' · até '+esc(brD(c.fim)):''}</div><div class="row"><button class="btn" data-ctedit="${esc(c.id)}">Editar</button>${c.contratoDoc?`<button class="btn" data-ktopen="${esc(c.contratoDoc)}">Contrato do sistema</button>`:c.assinado!=='sim'?`<button class="btn" data-ktgerar='${esc(JSON.stringify({tipo:'cliente',ref:{ct:c.id}}))}'>Gerar contrato</button>`:''}${c.link?linkBtn(c.link,'Ver contrato'):''}${impBtn('Imprimir ficha',impHref('contrato',c.id))}${c.pagoMes?impLink('Imprimir recibo',impHref('recibo','contrato',c.id,F.mes)):''}${c.status==='ativo'&&c.pagoMes?`<button class="link" data-ctdesfaz="${esc(c.id)}">Desfazer pagamento do mês</button>`:''}</div>${c.pagoMes?reciboLinha(c.pagamentos[F.mes]?.recibo,{tipo:'contrato',id:c.id,mes:F.mes},c.emailRecibo):''}${c.sistema&&(c.status==='ativo'||c.cadastro)?cadLinha(c.cadastro,{tipo:'contrato',id:c.id,para:c.emailRecibo||''},c.acesso,c.temPag):''}</div>`).join('')||'<div class="empty">Nenhum contrato cadastrado. Toque em + Contrato.</div>'}</section>
   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Cópias de segurança</h2><p class="mut">O sistema guarda uma cópia de todos os dados toda segunda-feira (as 12 mais recentes)${S.drive?.ligado?' e manda a mesma cópia para a pasta do Google Drive':'. Baixe e guarde no seu computador de vez em quando'}.</p>${driveLine()}</div><button class="btn" data-bkp>Fazer cópia agora</button></div>${(S.backups||[]).slice(0,6).map(n=>`<div class="typ row"><span style="flex:1">${esc(n.split('_').slice(0,2).join(' · ').replace('h',':'))} · ${esc(n.split('_')[2]==='manual'?'manual':'automática')}</span><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="/api/admin/backups/${encodeURIComponent(n)}" download>Baixar</a></div>`).join('')||'<div class="empty">Nenhuma cópia ainda.</div>'}</section>`;
 }
 const finReload=async()=>{S.fin=await api('admin/financeiro?mes='+(S.fin?.mes||''))};
@@ -1295,6 +1296,7 @@ function fichasHTML(){
   const tot=E.fichas.reduce((n,f)=>n+f.falta,0);
   return `<section class="card"><div class="p16 row" style="flex-wrap:wrap"><div style="flex:1;min-width:200px"><h1 class="t">Equipe no mês</h1><p class="mut">Diárias, vídeos entregues, pautas atrasadas e o que falta pagar a cada um${tot?` · falta pagar <b class="num">${brl2(tot)}</b> no total`:''}. Só administrador vê os valores.</p></div>${mesNav(E.mes,'eqmes')}</div>
    ${E.fichas.map(f=>`<div class="cli"><div class="row"><b style="flex:1;font-size:17px">${esc(f.name)}</b>${f.atrasadas.length?tagBad(f.atrasadas.length+' atrasada'+(f.atrasadas.length>1?'s':'')):''}<span class="role">${esc(f.funcao||ROLE[f.role])}</span></div>
+     ${f.contrato?(f.contrato.assinou?'<div class="mut">Contrato de prestação de serviços assinado</div>':`<div style="color:var(--bad)">Sem contrato assinado${f.contrato.status==='enviado'?' (enviado, falta assinar)':''}: não pode ser escalado na Agenda nem ser responsável na Produção. Veja na aba Contratos.</div>`):''}
      <div class="mut">${f.pay.tipo?`Cachê ${brl2(f.pay.valor)} ${esc(PAYT[f.pay.tipo])} · deve <b class="num">${brl2(f.devido)}</b> · pago ${brl2(f.pago)} · falta <b class="num" style="${f.falta?'color:var(--bad)':''}">${brl2(f.falta)}</b>`:'Sem cachê cadastrado. Toque em Editar cadastro, mais abaixo, para definir.'}</div>
      <div class="mut">${f.diarias.length} diária${f.diarias.length===1?'':'s'} realizada${f.diarias.length===1?'':'s'} · ${f.entregues.length} vídeo${f.entregues.length===1?'':'s'} entregue${f.entregues.length===1?'':'s'} · ${f.andamento.length} pauta${f.andamento.length===1?'':'s'} em andamento</div>
      ${f.semMarcar.length?`<div style="color:var(--warn)">${f.semMarcar.length} diária${f.semMarcar.length>1?'s':''} já passou e não está marcada como realizada na Agenda: ${f.semMarcar.map(e=>esc(brD(e.date).slice(0,5)+' '+(e.cliente||''))).join(', ')}. Só a diária realizada conta no cachê.</div>`:''}
@@ -1556,12 +1558,12 @@ function render(){
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],['avulsos','Vídeos avulsos']);T.unshift(['hoje','Hoje'])}
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['clients','Clientes'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'])}
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','clients','agenda','avulsos','tut'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(t[0]));
   $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
-  if(!S.cur&&!['panel','hoje','fin','sales','team','clients','agenda','avulsos','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
 }
 
@@ -1703,6 +1705,150 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 });
 document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset?.orcst)return;try{await api('avulsos/'+t.dataset.orcst,{method:'PUT',body:{somenteStatus:true,status:t.value}});const o=S.orc.orcamentos.find(x=>x.id===t.dataset.orcst);if(o)o.status=t.value;toast('Situação atualizada')}catch(err){toast(err.message);render()}});
+
+/* ---------- Contratos: gerados pelo sistema para a equipe (cada função) e para os clientes (cada serviço) ---------- */
+const KT_ST={rascunho:['Rascunho','var(--mut)'],emitido:['Emitido, falta enviar','var(--warn)'],enviado:['Enviado, falta assinar','var(--warn)'],assinado:['Assinado','var(--ok)'],cancelado:['Cancelado','var(--mut)']};
+const ktTag=st=>{const x=KT_ST[st]||KT_ST.rascunho;return `<span class="role" style="color:${x[1]};border-color:currentColor">${x[0]}</span>`};
+const ktCarregar=async()=>{S.kt=await api('contratos')};
+const ktDe=ref=>(S.kt?.docs||[]).filter(d=>d.status!=='cancelado'&&Object.entries(ref).every(([k,v])=>d.ref?.[k]===v)).sort((a,b)=>b.criado-a.criado)[0];
+function vContratos(){
+  const K=S.kt;if(!K)return '<section class="card"><div class="p16"><h1 class="t">Contratos</h1></div><div class="empty">Carregando…</div></section>';
+  const L=K.conf.lnd,falta=[!L.razao&&'razão social',!L.cnpj&&'CNPJ',!L.endereco&&'endereço',!L.representante&&'representante'].filter(Boolean);
+  const docBtn=(d,ref,tipo)=>d?`<button class="btn" data-ktopen="${esc(d.id)}">Abrir contrato</button>`:`<button class="btn red" data-ktgerar='${esc(JSON.stringify({tipo,ref}))}'>Gerar contrato</button>`;
+  const eq=K.equipe.map(u=>{const d=ktDe({uid:u.id});return `<div class="cli"><div class="row"><b style="flex:1">${esc(u.name)}</b>${d?ktTag(d.status):tagBad('Sem contrato')}</div>
+    <div class="mut">${esc(u.funcao||'Função não cadastrada')}${u.email?' · '+esc(u.email):' · sem e-mail no cadastro'}${!u.assinou&&K.conf.exigirEquipe?' · <b style="color:var(--bad)">não pode ser escalado até assinar</b>':''}</div>
+    <div class="row">${docBtn(d,{uid:u.id},'equipe')}</div></div>`}).join('')||'<div class="empty">Ninguém com perfil Equipe LND. Cadastre em Equipe → + Novo cadastro.</div>';
+  const cli=K.fontes.map(f=>{const d=ktDe(f.ref);return `<div class="cli"><div class="row"><b style="flex:1">${esc(f.nome)}</b>${d?ktTag(d.status):f.assinado?'<span class="role">assinado fora do sistema</span>':''}</div><div class="row">${docBtn(d,f.ref,'cliente')}</div></div>`}).join('')||'<div class="empty">Nenhum contrato ativo no Financeiro nem orçamento aprovado em Vídeos avulsos.</div>';
+  const todos=K.docs.map(d=>`<div class="cli"><div class="row"><b style="flex:1">${esc(d.parte?.nome||d.nomeRef||'Sem nome')}</b>${ktTag(d.status)}</div>
+    <div class="mut">${esc(d.numero)} · ${d.tipo==='equipe'?'Equipe · '+esc(d.modelo==='outra'?(d.campos.funcaoNome||'Outra função'):K.funcoes[d.modelo]):'Cliente · '+esc(d.campos.servicoNome||K.servicos[d.modelo])} · criado em ${new Date(d.criado).toLocaleDateString('pt-BR')}</div>
+    <div class="row"><button class="btn" data-ktopen="${esc(d.id)}">Abrir</button>${impLink('Imprimir',impHref('contrato-doc',d.id))}</div></div>`).join('')||'<div class="empty">Nenhum contrato gerado ainda.</div>';
+  return `<section class="card"><div class="p16"><div class="row" style="flex-wrap:wrap"><h1 class="t" style="flex:1">Contratos</h1><button class="btn" data-ktconf>Dados da LND e assinatura</button></div>
+    <p class="mut">O sistema monta o contrato de prestação de serviços de cada função da equipe e de cada serviço para os clientes. Dá para imprimir, baixar o PDF e mandar por e-mail. ${K.conf.aceite?'A assinatura eletrônica pelo link do e-mail está ligada.':'A assinatura é feita fora do sistema (papel, gov.br ou Clicksign) e você registra aqui quando voltar assinado.'}</p>
+    ${falta.length?`<div class="warnbox" style="margin:10px 0 0">Faltam dados da LND que entram no texto: ${esc(falta.join(', '))}. Toque em Dados da LND e assinatura antes de emitir.</div>`:''}
+    <p class="mut" style="margin-top:8px">Os modelos são um ponto de partida: vale um advogado revisar antes de usar.</p></div></section>
+   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Equipe</h2><p class="mut">${K.conf.exigirEquipe?'Quem é da equipe só pode ser escalado na Agenda ou ser responsável na Produção depois de assinar.':'A trava da Agenda e da Produção está desligada.'}</p></div></div>${eq}</section>
+   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Clientes</h2><p class="mut">Contratos ativos do Financeiro e orçamentos aprovados de Vídeos avulsos.</p></div><button class="btn" data-ktcli>+ Outro cliente</button></div>${cli}</section>
+   <section class="card"><div class="p16"><h2>Todos os contratos</h2></div>${todos}</section>`;
+}
+async function ktGerar(tipo,ref){
+  await ktCarregar();
+  const ja=(ref.uid||ref.ct||ref.av)&&ktDe(ref);if(ja){ktDialog(ja);return} // já tem contrato (não cancelado) para essa pessoa, contrato ou orçamento
+  const {sugestao}=await api('contratos/sugestao',{method:'POST',body:{tipo,ref}});
+  const {doc}=await api('contratos',{method:'POST',body:sugestao});
+  await ktCarregar();if(S.view==='contratos')render();ktDialog(doc);toast('Rascunho criado. Confira os dados e salve.',6000);
+}
+function ktCliDialog(){
+  dialog(`<h2>Contrato de cliente</h2><p class="mut">Escolha o cliente. Os dados do cadastro entram no rascunho e você confere antes de emitir.</p>
+   <label class="f">Cliente<select name="cid"><option value="">— cliente fora do sistema (preencho no rascunho) —</option>${(S.kt?.clientes||S.clients).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>`,
+  async fd=>{const cid=String(fd.get('cid')||'');setTimeout(()=>ktGerar('cliente',cid?{cid}:{}).catch(e=>toast(e.message,7000)),0)});
+}
+const KT_PARTE=[['nome','Nome completo / razão social *'],['doc','CPF ou CNPJ'],['rep','Representante (empresa)'],['email','E-mail','email'],['telefone','Telefone / WhatsApp','tel'],['endereco','Endereço'],['cidade','Cidade / UF']];
+function ktCampos(d){
+  const c=d.campos,eq=d.tipo==='equipe',v=k=>esc(c[k]??''),num=k=>esc(String(c[k]??'').replace('.',','));
+  const sel=(n,opts,cur)=>`<select name="${n}">${Object.entries(opts).map(([k,l])=>`<option value="${k}" ${cur===k?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
+  if(eq)return `<div class="opts" style="padding:0">
+    <label class="f">Função${sel('modelo',S.kt.funcoes,d.modelo)}</label>
+    <label class="f">Nome da função (se for outra)<input name="funcaoNome" maxlength="60" value="${v('funcaoNome')}"></label>
+    <label class="f" style="grid-column:1/-1">Atividades (só para outra função, uma por linha)<textarea name="atividades" maxlength="1200">${v('atividades')}</textarea></label>
+    <label class="f">Valor da diária (R$)<input name="valorDiaria" inputmode="decimal" value="${c.valorDiaria?num('valorDiaria'):''}" placeholder="Ex.: 300,00"></label>
+    <label class="f">Horas de cada diária<input name="horasDiaria" type="number" min="1" max="24" value="${c.horasDiaria||''}" placeholder="Ex.: 8"></label>
+    <label class="f">Valor da hora extra (R$, opcional)<input name="horaExtra" inputmode="decimal" value="${c.horaExtra?num('horaExtra'):''}"></label>
+    <label class="f" style="grid-column:1/-1">Outra remuneração (por vídeo, fixo, comissão)<input name="remuneracao" maxlength="300" value="${v('remuneracao')}" placeholder="Ex.: R$ 40,00 por vídeo entregue"></label>
+    <label class="f" style="grid-column:1/-1">Forma e prazo de pagamento<input name="pagamento" maxlength="300" value="${v('pagamento')}"></label>
+    <label class="f">Início<input name="inicio" type="date" value="${v('inicio')}"></label>
+    <label class="f">Equipamento${sel('equipamento',{proprio:'Próprio do prestador',lnd:'Da LND',ambos:'Próprio e da LND',nao:'Não se aplica'},c.equipamento)}</label>
+    <label class="f">Aviso para encerrar (dias)<input name="aviso" type="number" min="0" max="90" value="${v('aviso')}"></label></div>
+    <label class="f">Condições adicionais (uma por linha, opcional)<textarea name="extras" maxlength="1500">${v('extras')}</textarea></label>`;
+  return `<div class="opts" style="padding:0">
+    <label class="f">Serviço (modelo)${sel('modelo',S.kt.servicos,d.modelo)}</label>
+    <label class="f">Nome do serviço no contrato<input name="servicoNome" maxlength="100" value="${v('servicoNome')}"></label>
+    <label class="f" style="grid-column:1/-1">O que está incluído (um item por linha) *<textarea name="escopo" maxlength="2500" rows="5">${v('escopo')}</textarea></label>
+    <label class="f">Valor (R$) *<input name="valor" inputmode="decimal" value="${num('valor')}"></label>
+    <label class="f">Cobrança${sel('cobranca',{mensal:'Mensal',unico:'Pagamento único na contratação',sinal:'Sinal + saldo na entrega'},c.cobranca)}</label>
+    <label class="f">Dia de vencimento (mensal)<input name="dia" type="number" min="1" max="28" value="${v('dia')}"></label>
+    <label class="f">Sinal (%)<input name="sinalPct" type="number" min="0" max="100" value="${v('sinalPct')}"></label>
+    <label class="f">Início<input name="inicio" type="date" value="${v('inicio')}"></label>
+    <label class="f">Fim (opcional)<input name="fim" type="date" value="${v('fim')}"></label>
+    <label class="f" style="grid-column:1/-1">Captação ou gravação (data, horário, local)<input name="captacao" maxlength="300" value="${v('captacao')}"></label>
+    <label class="f">Prazo de entrega<input name="prazoEntrega" maxlength="160" value="${v('prazoEntrega')}" placeholder="Ex.: 7 dias úteis após a gravação"></label>
+    <label class="f">Alterações sem custo<input name="alteracoes" type="number" min="0" max="20" value="${v('alteracoes')}"></label>
+    <label class="f">Valor de cada alteração extra (R$)<input name="alteracaoValor" inputmode="decimal" value="${num('alteracaoValor')}"></label>
+    <label class="f">Dias úteis para aprovar<input name="aprovacaoDias" type="number" min="1" max="30" value="${v('aprovacaoDias')}"></label>
+    <label class="f">Aviso para encerrar (dias)<input name="aviso" type="number" min="0" max="180" value="${v('aviso')}"></label></div>
+    <label class="f">Condições adicionais (uma por linha, opcional)<textarea name="extras" maxlength="1500">${v('extras')}</textarea></label>`;
+}
+const KT_CAMPOS={equipe:['funcaoNome','atividades','valorDiaria','horasDiaria','horaExtra','remuneracao','pagamento','inicio','equipamento','aviso','extras'],cliente:['servicoNome','escopo','valor','cobranca','dia','sinalPct','inicio','fim','captacao','prazoEntrega','alteracoes','alteracaoValor','aprovacaoDias','aviso','extras']};
+function ktDialog(d0){
+  const d=(S.kt?.docs||[]).find(x=>x.id===d0.id)||d0,eq=d.tipo==='equipe',rasc=d.status==='rascunho',quem=eq?'prestador':'contratante';
+  const link=d.link?`<p class="mut">Link mandado para ${esc(d.link.para)} em ${new Date(d.link.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · vale até ${new Date(d.link.exp).toLocaleDateString('pt-BR')}</p>`:'';
+  const asn=d.assinatura?`<p class="mut">${d.assinatura.modo==='eletronica'?`Assinado eletronicamente por <b>${esc(d.assinatura.nome)}</b> (CPF ${esc(d.assinatura.doc)}) em ${new Date(d.assinatura.at).toLocaleString('pt-BR')}.`:`Assinatura feita fora do sistema${d.assinatura.data?' em '+esc(brD(d.assinatura.data)):''}${d.assinatura.como?' ('+esc(d.assinatura.como)+')':''}, registrada por ${esc(d.assinatura.por)}.`}${d.assinatura.link?' '+impLink('Ver arquivo assinado',d.assinatura.link):''}</p>`:'';
+  const acoes=[impBtn('Ver e imprimir',impHref('contrato-doc',d.id)),impBtn('Baixar PDF',impHref('contrato-pdf',d.id)),
+    ...(d.status!=='assinado'&&d.status!=='cancelado'?[`<button type="button" class="btn red" data-ktenviar>${d.link?'Mandar de novo por e-mail':'Mandar por e-mail'}</button>`,`<button type="button" class="btn" data-ktfora>Registrar assinatura feita fora</button>`]:[]),
+    ...(rasc?[`<button type="button" class="btn" data-ktemitir>Emitir sem enviar</button>`]:[]),
+    ...(d.status!=='cancelado'&&d.status!=='assinado'?[`<button type="button" class="link" data-ktcancel>Cancelar contrato</button>`]:[]),
+    ...(d.status==='assinado'?[`<button type="button" class="link" data-ktcancel>Cancelar (encerrar) contrato</button>`]:[]),
+    ...(['rascunho','cancelado'].includes(d.status)?[`<button type="button" class="link" data-ktdel>Apagar</button>`]:[])].join('');
+  const cab=`<h2>${eq?'Contrato da equipe':'Contrato de cliente'} · ${esc(d.numero)}</h2><div class="row">${ktTag(d.status)}<span class="mut">${esc(d.nomeRef||'')}</span></div>${link}${asn}`;
+  const corpo=rasc?`<p class="mut">Rascunho: confira e salve. Quando você emite ou manda por e-mail, o texto fica fixo e ganha um código de verificação.</p>
+    <div class="f">Dados do ${quem}</div><div class="opts" style="padding:0">${KT_PARTE.filter(([k])=>eq?k!=='rep':true).map(([k,l,t='text'])=>`<label class="f"${k==='endereco'?' style="grid-column:1/-1"':''}>${l}<input name="p_${k}" type="${t}" maxlength="${k==='endereco'?200:120}" value="${esc(d.parte?.[k]||'')}"></label>`).join('')}</div>
+    <div class="f">Condições</div>${ktCampos(d)}`
+    :`<p class="mut">${esc(d.parte?.nome||'')}${d.parte?.doc?' · '+esc(d.parte.doc):''}${d.parte?.email?' · '+esc(d.parte.email):''}</p>${d.status==='cancelado'?'':`<p class="mut">O texto está fixo. Para mudar alguma condição, cancele e gere outro contrato.</p>`}`;
+  $('panel').innerHTML=`<form class="p16" id="dlg" style="display:grid;gap:12px">${cab}${corpo}<div class="row" style="flex-wrap:wrap">${acoes}</div>
+    <div class="row">${rasc?'<button class="btn red">Salvar rascunho</button>':''}<button type="button" class="btn" data-close>Fechar</button></div><div class="aerr" id="dErr"></div></form>`;
+  $('sheet').classList.add('open');
+  const f=$('dlg'),err=m=>{$('dErr').textContent=m};
+  const ler=()=>{const fd=new FormData(f);return {modelo:fd.get('modelo'),parte:Object.fromEntries(KT_PARTE.map(([k])=>[k,String(fd.get('p_'+k)||'').trim()])),campos:Object.fromEntries(KT_CAMPOS[d.tipo].map(k=>[k,String(fd.get(k)??'').trim()]))}};
+  const salvar=async()=>{if(!rasc)return d;const j=await api('contratos/'+d.id,{method:'PUT',body:ler()});await ktCarregar();return j.doc};
+  const volta=async(msg)=>{await ktCarregar();closeSheet();if(S.view==='contratos')render();else if(S.view==='team'){await eqReload().catch(()=>{});render()}if(msg)toast(msg,7000)};
+  f.onsubmit=async e=>{e.preventDefault();try{await salvar();toast('Rascunho salvo');ktDialog(d)}catch(x){err(x.message)}};
+  f.querySelectorAll('a.btn').forEach(a=>a.addEventListener('click',async ev=>{if(!rasc)return;ev.preventDefault();const w=window.open('about:blank','_blank');try{await salvar();if(w)w.location=a.href;else location.href=a.href}catch(x){if(w)w.close();err(x.message)}}));
+  const on=(sel,fn)=>{const el=f.querySelector(sel);if(el)el.onclick=async()=>{el.disabled=true;err('');try{await fn()}catch(x){err(x.message)}el.disabled=false}};
+  on('[data-ktemitir]',async()=>{await salvar();if(!confirm('Emitir o contrato? O texto fica fixo e não dá mais para editar (só cancelando e gerando outro).'))return;await api('contratos/'+d.id+'/emitir',{method:'POST'});await volta('Contrato emitido. Agora dá para imprimir para assinar no papel ou mandar por e-mail.')});
+  on('[data-ktenviar]',async()=>{await salvar();const cur=(S.kt.docs.find(x=>x.id===d.id)||d);const para=prompt(`Mandar o contrato ${cur.numero} para qual e-mail?\n\nO texto fica fixo, e o e-mail leva o PDF e o link para ${S.kt.conf.aceite?'ler e assinar':'ler e imprimir'}.`,cur.parte?.email||'');if(para===null)return;
+    const j=await api('contratos/'+d.id+'/enviar',{method:'POST',body:{email:para.trim()}});await volta('Contrato mandado para '+j.para)});
+  on('[data-ktfora]',async()=>ktForaDialog(d,salvar));
+  on('[data-ktcancel]',async()=>{if(!confirm(d.status==='assinado'?'Cancelar este contrato assinado? Ele passa a contar como encerrado e, se for da equipe, a pessoa volta a não poder ser escalada.':'Cancelar este contrato? O link do e-mail para de valer.'))return;await api('contratos/'+d.id+'/cancelar',{method:'POST'});await volta('Contrato cancelado')});
+  on('[data-ktdel]',async()=>{if(!confirm('Apagar este contrato da lista?'))return;await api('contratos/'+d.id,{method:'DELETE'});await volta('Contrato apagado')});
+}
+function ktForaDialog(d,salvar){
+  const quem=d.parte?.nome||(d.tipo==='equipe'?'o prestador':'o contratante');
+  $('panel').innerHTML=`<form class="p16" id="dlg" style="display:grid;gap:12px"><h2>Assinatura feita fora do sistema</h2><p class="mut">Use quando ${esc(quem)} assinou no papel, pelo gov.br ou na Clicksign. O sistema só registra; quem assina é a pessoa.</p>
+    <div class="opts" style="padding:0"><label class="f">Data da assinatura<input name="data" type="date" value="${esc(key(new Date()))}"></label>
+    <label class="f">Como foi<select name="como"><option>Assinado no papel</option><option>Assinado pelo gov.br</option><option>Assinado na Clicksign</option><option>Outro</option></select></label></div>
+    <label class="f">Link do arquivo assinado (Drive, Clicksign, PDF)<input name="link" type="url" maxlength="400" placeholder="https://"></label>
+    <label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="confirmo" required> Confirmo que ${esc(quem)} assinou este contrato.</label>
+    <div class="row"><button class="btn red">Registrar</button><button type="button" class="btn" data-close>Cancelar</button></div><div class="aerr" id="dErr"></div></form>`;
+  $('dlg').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target),b=e.target.querySelector('.red');b.disabled=true;
+    try{await salvar();await api('contratos/'+d.id+'/fora',{method:'POST',body:{data:fd.get('data'),como:fd.get('como'),link:String(fd.get('link')||'').trim(),confirmo:fd.get('confirmo')==='on'}});await ktCarregar();closeSheet();if(S.view==='contratos')render();toast('Assinatura registrada'+(d.tipo==='equipe'?'. A pessoa já pode ser escalada.':''),6000)}
+    catch(x){$('dErr').textContent=x.message;b.disabled=false}};
+}
+function ktConfDialog(){
+  const c=S.kt.conf,L=c.lnd,v=k=>esc(L[k]||'');
+  dialog(`<h2>Dados da LND e assinatura</h2><p class="mut">Esses dados entram no texto de todo contrato novo. Contratos já emitidos não mudam.</p>
+   <div class="opts" style="padding:0"><label class="f">Razão social *<input name="razao" maxlength="120" value="${v('razao')}"></label>
+   <label class="f">Nome fantasia<input name="fantasia" maxlength="120" value="${v('fantasia')}"></label>
+   <label class="f">CNPJ *<input name="cnpj" maxlength="20" value="${v('cnpj')}"></label>
+   <label class="f">E-mail da LND<input name="email" type="email" maxlength="120" value="${v('email')}"></label>
+   <label class="f" style="grid-column:1/-1">Endereço *<input name="endereco" maxlength="200" value="${v('endereco')}"></label>
+   <label class="f">Cidade / UF<input name="cidade" maxlength="120" value="${v('cidade')}"></label>
+   <label class="f">Foro (cidade dos processos)<input name="foro" maxlength="80" value="${esc(c.foro)}"></label>
+   <label class="f">Quem assina pela LND *<input name="representante" maxlength="120" value="${v('representante')}"></label>
+   <label class="f">CPF de quem assina pela LND<input name="cpfRep" maxlength="20" value="${v('cpfRep')}"></label></div>
+   <label class="f">Pagamento da equipe (texto padrão do contrato)<input name="pagamentoEquipe" maxlength="300" value="${esc(c.pagamentoEquipe)}"></label>
+   <label class="f">O link do e-mail vale (dias)<input name="validadeLink" type="number" min="3" max="90" value="${esc(c.validadeLink)}"></label>
+   <label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="exigirEquipe" ${c.exigirEquipe?'checked':''}> Só deixar escalar na Agenda e pôr como responsável na Produção quem já assinou o contrato.</label>
+   <label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="aceite" ${c.aceite?'checked':''}> Ligar a assinatura eletrônica pelo link do e-mail: a pessoa lê o contrato, confirma nome e CPF e marca que concorda. O sistema guarda data, hora, IP e o código do texto. Vale como assinatura eletrônica simples (Lei 14.063/2020). Desligado, a assinatura é feita fora do sistema.</label>`,
+  async fd=>{const g=k=>String(fd.get(k)||'').trim();const j=await api('contratos/config',{method:'PUT',body:{lnd:Object.fromEntries(['razao','fantasia','cnpj','email','endereco','cidade','representante','cpfRep'].map(k=>[k,g(k)])),foro:g('foro'),pagamentoEquipe:g('pagamentoEquipe'),validadeLink:g('validadeLink'),exigirEquipe:fd.get('exigirEquipe')==='on',aceite:fd.get('aceite')==='on'}});S.kt.conf=j.conf;toast('Dados salvos')});
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
+  try{
+    if(ds.ktgerar){b.disabled=true;const {tipo,ref}=JSON.parse(ds.ktgerar);await ktGerar(tipo,ref);b.disabled=false}
+    else if(ds.ktopen){if(!S.kt)await ktCarregar();const d=S.kt.docs.find(x=>x.id===ds.ktopen);if(d)ktDialog(d)}
+    else if('ktconf' in ds){if(!S.kt)await ktCarregar();ktConfDialog()}
+    else if('ktcli' in ds){if(!S.kt)await ktCarregar();ktCliDialog()}
+  }catch(err){b.disabled=false;toast(err.message,7000)}
+});
 
 /* ---------- eventos ---------- */
 document.addEventListener('change',async e=>{const t=e.target;if(t.dataset?.candst){try{const j=await api('admin/candidaturas/'+t.dataset.candst,{method:'PUT',body:{status:t.value}});Object.assign(S.cands.find(x=>x.id===j.candidatura.id),j.candidatura);render();toast('Candidatura atualizada')}catch(err){toast(err.message)}return}if(t.dataset?.leadst){try{const j=await api('admin/leads/'+t.dataset.leadst,{method:'PUT',body:{status:t.value}});Object.assign(S.leads.find(x=>x.id===j.lead.id),j.lead);render();toast('Pedido atualizado')}catch(err){toast(err.message)}}});

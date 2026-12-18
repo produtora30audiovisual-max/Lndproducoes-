@@ -21,6 +21,7 @@ import * as CX from "../lib/caixa.mjs";
 import * as RC from "../lib/recibo.mjs";
 import * as CD from "../lib/cadastro.mjs";
 import * as IMP from "../lib/imprimir.mjs";
+import * as KT from "../lib/contrato.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -158,7 +159,7 @@ async function notify(n) {
   if (!n.noEmail) try { await emailTeam(item); } catch (err) { console.error("emailTeam", err); }
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura", "contrato"].includes(n.kind));
 async function emailTeam(item) {
   if (!emailOn()) return;
   const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && isEmail(u.info?.email));
@@ -181,12 +182,13 @@ const htmlEsc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&l
 // Texto do sistema (com *negrito* no estilo WhatsApp) em HTML simples para o e-mail
 const textHtml = t => `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:600px">${htmlEsc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, "<br>")}</div>`;
 const plain = t => String(t).replace(/\*([^*\n]+)\*/g, "$1");
-async function sendEmail({ to, subject, text, idem, html, replyTo }) {
+async function sendEmail({ to, subject, text, idem, html, replyTo, attachments }) {
   let list = [].concat(to).map(x => String(x || "").trim()).filter(isEmail);
   if (!list.length) return { ok: false, why: "Sem e-mail válido cadastrado.", semEmail: true };
   if (!emailOn()) return { ok: false, why: "Envio de e-mail ainda não configurado (falta RESEND_API_KEY ou EMAIL_FROM no Netlify).", off: true };
   if (env("EMAIL_TEST_TO")) { subject = `[teste: para ${list.join(", ")}] ${subject}`; list = [env("EMAIL_TEST_TO")]; }
   const body = { from: fromAddr(), to: list, subject: String(subject).slice(0, 200), text: plain(text), html: html || textHtml(text) };
+  if (Array.isArray(attachments) && attachments.length) body.attachments = attachments.map(x => ({ filename: x.filename, content: Buffer.from(x.content).toString("base64") })); // ex.: PDF do contrato
   if (isEmail(replyTo)) body.reply_to = String(replyTo).trim();
   else if (isEmail(env("EMAIL_REPLY_TO"))) body.reply_to = env("EMAIL_REPLY_TO");
   try {
@@ -265,7 +267,8 @@ function cleanContract(b, old = {}) {
     valor: b.valor !== undefined ? money(b.valor) : (old.valor || 0), tipo: (b.tipo ?? old.tipo) === "unico" ? "unico" : "mensal",
     inicio: /^\d{4}-\d\d-\d\d$/.test(b.inicio ?? old.inicio ?? "") ? (b.inicio ?? old.inicio) : spNow().date, fim: /^\d{4}-\d\d-\d\d$/.test(b.fim ?? old.fim ?? "") ? (b.fim ?? old.fim) : "",
     dia: Math.min(28, Math.max(1, parseInt(b.dia ?? old.dia ?? 10, 10) || 10)), status: ["ativo", "encerrado"].includes(b.status ?? old.status) ? (b.status ?? old.status) : "ativo",
-    assinado: (b.assinado ?? old.assinado) === "sim" ? "sim" : "nao", link: pick("link", 400), obs: pick("obs", 900), pagamentos: old.pagamentos || {} };
+    assinado: (b.assinado ?? old.assinado) === "sim" ? "sim" : "nao", link: pick("link", 400), obs: pick("obs", 900), pagamentos: old.pagamentos || {},
+    ...(old.cadastro ? { cadastro: old.cadastro } : {}), ...(old.contratoDoc ? { contratoDoc: old.contratoDoc } : {}) }; // editar não perde o convite de cadastro nem o contrato gerado pelo sistema
 }
 // Entradas, saídas, o que sobra e o que falta pagar à equipe, num mês (YYYY-MM). As contas ficam em ../lib/caixa.mjs.
 async function caixaDados() {
@@ -445,11 +448,120 @@ async function cadPorToken(t) {
   return { h, rec, O };
 }
 
+
+// ---------- contratos gerados pelo sistema (equipe e clientes) ----------
+// Lista "contratos-doc": cada contrato tem tipo (equipe ou cliente), modelo (função ou serviço), de onde veio (ref), as partes, os campos
+// e o status: rascunho → emitido (texto congelado, código de verificação) → enviado (link por e-mail) → assinado; ou cancelado.
+// Assinatura: pelo link do e-mail (só se o aceite eletrônico estiver ligado em Contratos → Dados da LND) ou registrada pelo
+// administrador quando foi feita fora do sistema (papel, gov.br, Clicksign). O sistema nunca assina por ninguém.
+// Regra do Léo (18/12): quem é da equipe só presta serviço depois de assinar. Agenda (campo Equipe) e Produção (Responsável) recusam a pessoa antes disso.
+const KDOCS = "contratos-doc";
+const ktConf = async () => KT.cleanConf({}, await getJ("contratos-config", {}));
+const ktLinkKey = h => "contrato-link/" + h;
+const ktNumero = () => "CT-" + spNow().date.slice(0, 7).replace("-", "") + "-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+const ktTexto = (d, conf) => d.texto || KT.montar(d, conf);
+const ktAtivo = d => d.status !== "cancelado";
+// Situação do contrato de uma pessoa da equipe: o mais recente que não foi cancelado
+const ktDaPessoa = (docs, id) => docs.filter(d => d.tipo === "equipe" && d.ref?.uid === id && ktAtivo(d)).sort((x, y) => y.criado - x.criado)[0] || null;
+const ktAssinou = (docs, id) => docs.some(d => d.tipo === "equipe" && d.ref?.uid === id && d.status === "assinado");
+const pubKt = d => { const { texto, link, ...r } = d; return { ...r, link: link ? { at: link.at, exp: link.exp, para: link.para } : null }; };
+// Antes de escalar alguém (Agenda) ou pôr como responsável (Produção): quem é da equipe precisa ter assinado.
+// Só olha os nomes que entraram agora (editar uma diária antiga sem mexer na equipe continua funcionando).
+async function ktChecaEscala(novo, antes = "") {
+  if (!String(novo || "").trim()) return;
+  const conf = await ktConf(); if (!conf.exigirEquipe) return;
+  const [users, docs] = await Promise.all([getJ("users", []), getJ(KDOCS, [])]);
+  const faltam = users.filter(u => u.active !== false && u.role === "equipe" && nameIn(novo, u.name) && !nameIn(antes, u.name) && !ktAssinou(docs, u.id)).map(u => u.name);
+  if (faltam.length) fail(409, `${faltam.join(", ")} ainda não ${faltam.length > 1 ? "assinaram" : "assinou"} o contrato de prestação de serviços. Só dá para escalar depois da assinatura (aba Contratos).`);
+}
+const cpfOk = v => { const d = String(v || "").replace(/\D/g, ""); if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false; const dv = n => { let s = 0; for (let i = 0; i < n; i++) s += +d[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === +d[9] && dv(10) === +d[10]; };
+const cnpjOk = v => { const d = String(v || "").replace(/\D/g, ""); if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false; const dv = n => { const w = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]; let s = 0; for (let i = 0; i < n; i++) s += +d[i] * w[i]; const r = s % 11; return r < 2 ? 0 : 11 - r; }; return dv(12) === +d[12] && dv(13) === +d[13]; };
+// Sugestão de contrato a partir de uma pessoa da equipe, de um contrato do Financeiro, de um orçamento de vídeo avulso ou de um cliente
+async function ktSugestao(tipo, ref) {
+  if (tipo === "equipe") {
+    const u = (await getJ("users", [])).find(x => x.id === ref.uid && x.active !== false && x.role !== "cliente");
+    if (!u) fail(404, "Pessoa da equipe não encontrada.");
+    const conf = await ktConf(), modelo = KT.funcaoDe(u.info?.funcao) || "outra";
+    return { tipo, modelo, ref: { uid: u.id }, nomeRef: u.name, parte: KT.cleanParte({ nome: u.name, email: isEmail(u.info?.email) ? u.info.email.trim() : "", telefone: u.info?.telefone }),
+      campos: KT.cleanCampos(tipo, modelo, { funcaoNome: modelo === "outra" ? (u.info?.funcao || "") : "", remuneracao: KT.remuneracaoDe(u.pay), valorDiaria: KT.diariaDe(u.pay), pagamento: conf.pagamentoEquipe, inicio: spNow().date }) };
+  }
+  const clients = await getJ("clients", []);
+  const parteDe = (cl, extra = {}) => { const i = cl?.info || {}; return KT.cleanParte({ nome: i.razao || cl?.name || extra.nome || "", doc: i.cnpj, rep: i.responsavel, email: extra.email || i.email, telefone: extra.telefone || i.telefone, endereco: i.endereco, cidade: i.cidade }); };
+  if (ref.ct) {
+    const ct = (await getJ("contracts", [])).find(x => x.id === ref.ct); if (!ct) fail(404, "Contrato do Financeiro não encontrado.");
+    const cl = ct.cid ? clients.find(c => c.id === ct.cid) : null;
+    const nomeSv = ct.servico || cl?.info?.plano || "", modelo = KT.servicoDe(nomeSv) !== "geral" ? KT.servicoDe(nomeSv) : KT.servicoDe(cl?.info?.plano);
+    const pk = (await getPackages()).find(x => semAc(x.name) === semAc(nomeSv));
+    return { tipo, modelo, ref: { ct: ct.id, cid: ct.cid || "" }, nomeRef: (cl?.name || ct.cliente) + " · " + ct.servico,
+      parte: parteDe(cl, { nome: ct.cliente, email: emailContrato(ct, clients), telefone: ct.telefone }),
+      campos: KT.cleanCampos(tipo, modelo, { servicoNome: nomeSv, escopo: pk ? pk.desc.split(/\s+·\s+|\.\s+(?=[A-ZÀ-Ú])/).join("\n") : "", valor: ct.valor, cobranca: ct.tipo === "mensal" ? "mensal" : "unico", dia: ct.dia, inicio: ct.inicio, fim: ct.fim }) };
+  }
+  if (ref.av) {
+    const o = (await getJ("avulsos", [])).find(x => x.id === ref.av); if (!o) fail(404, "Orçamento não encontrado.");
+    const i = Number.isInteger(o.opcao) && o.opcoes[o.opcao] ? o.opcao : 0, op = o.opcoes[i], calc = ORC.calcular(o, o.valores);
+    const cl = o.cid ? clients.find(c => c.id === o.cid) : null, modelo = op.tipo === "edicao" ? "edicao" : "avulso";
+    const quando = [o.dataGravacao ? brDate(o.dataGravacao) + (o.horario ? " às " + o.horario : "") : "", o.diarias > 1 ? `${o.diarias} diárias` : "", o.local ? "em " + o.local : ""].filter(Boolean).join(", ");
+    return { tipo, modelo, ref: { av: o.id, cid: o.cid || "" }, nomeRef: (o.contratante || cl?.name || "") + " · " + o.projeto,
+      parte: parteDe(cl, { nome: o.contratante, email: emailAvulso(o, clients) }),
+      campos: KT.cleanCampos(tipo, modelo, { servicoNome: (o.servico || ORC.TIPOS[op.tipo]) + " · " + o.projeto, escopo: [op.titulo, ORC.temEdicao(op) && op.videos ? "Entrega: " + ORC.qtdVideos(op.videos) : "", ...(op.itens || [])].filter(Boolean).join("\n"),
+        valor: calc.opcoes[i].total, cobranca: "sinal", sinalPct: o.sinalPct, captacao: quando, prazoEntrega: o.prazo, alteracoes: o.valores?.alteracoesGratis ?? 3, alteracaoValor: o.valores?.alteracaoValor ?? 25 }) };
+  }
+  if (ref.cid) {
+    const cl = clients.find(c => c.id === ref.cid); if (!cl) fail(404, "Cliente não encontrado.");
+    const modelo = KT.servicoDe(cl.info?.plano);
+    return { tipo, modelo, ref: { cid: cl.id }, nomeRef: cl.name, parte: parteDe(cl), campos: KT.cleanCampos(tipo, modelo, { servicoNome: cl.info?.plano || "", valor: money(cl.info?.valor), dia: cl.info?.vencimento, inicio: cl.info?.inicio }) };
+  }
+  return { tipo, modelo: "geral", ref: {}, nomeRef: "", parte: KT.cleanParte({}), campos: KT.cleanCampos(tipo, "geral", {}) };
+}
+function ktLimpa(b, old = {}) {
+  const tipo = (old.tipo || b.tipo) === "equipe" ? "equipe" : "cliente";
+  const lista = tipo === "equipe" ? KT.FUNCOES : KT.SERVICOS;
+  const modelo = Object.hasOwn(lista, b.modelo) ? b.modelo : (old.modelo || (tipo === "equipe" ? "outra" : "geral"));
+  const r = b.ref || old.ref || {};
+  const ref = tipo === "equipe" ? { uid: String(r.uid || "").slice(0, 30) } : Object.fromEntries(["ct", "av", "cid"].filter(k => r[k]).map(k => [k, String(r[k]).slice(0, 40)]));
+  if (tipo === "equipe" && !ref.uid) fail(400, "Escolha a pessoa da equipe.");
+  return { ...old, tipo, modelo, ref, nomeRef: String(b.nomeRef ?? old.nomeRef ?? "").slice(0, 160), parte: KT.cleanParte(b.parte || {}, old.parte || {}), campos: KT.cleanCampos(tipo, modelo, b.campos || {}, old.campos || {}), atualizado: Date.now() };
+}
+// Emite: congela o texto (com os dados da LND de hoje) e grava o código de verificação. Depois disso o texto não muda mais.
+async function ktEmitir(id, me) {
+  const conf = await ktConf();
+  return mutItem(KDOCS, id, d => {
+    if (d.status === "cancelado") throw new HttpError(400, "Este contrato foi cancelado. Gere um novo.");
+    if (d.texto) return;
+    if (!d.parte?.nome) throw new HttpError(400, d.tipo === "equipe" ? "Preencha o nome completo do prestador." : "Preencha o nome ou a razão social do contratante.");
+    const falta = [!conf.lnd.razao && "razão social", !conf.lnd.cnpj && "CNPJ", !conf.lnd.representante && "quem assina pela LND"].filter(Boolean);
+    if (falta.length) throw new HttpError(400, `Antes de emitir, preencha os dados da LND (${falta.join(", ")}) em Contratos → Dados da LND e assinatura.`);
+    if (d.tipo === "equipe" && !d.campos.valorDiaria && !d.campos.remuneracao) throw new HttpError(400, "Preencha o valor da diária ou a remuneração do prestador.");
+    if (d.tipo === "equipe" && d.campos.valorDiaria && !d.campos.horasDiaria) throw new HttpError(400, "Preencha quantas horas tem cada diária.");
+    d.lndNome = conf.lnd.representante || me.name;
+    d.emitido = { at: Date.now(), por: me.name };
+    d.texto = KT.montar(d, conf); d.hash = KT.hashTexto({ texto: d.texto, numero: d.numero });
+    if (d.status === "rascunho") d.status = "emitido";
+  }, "Contrato não encontrado.");
+}
+// Quando o contrato do cliente é assinado, o contrato do Financeiro passa a "contrato assinado"
+async function ktLigaFinanceiro(d, link) {
+  if (d.tipo !== "cliente" || !d.ref?.ct) return;
+  await mutItem("contracts", d.ref.ct, ct => { ct.assinado = "sim"; ct.contratoDoc = d.id; if (link) ct.link = String(link).slice(0, 400); }).catch(err => console.error("ktLigaFinanceiro", err));
+}
+// Link do e-mail: o código fica depois do # (a página manda no corpo), o servidor guarda só o hash
+async function ktPorToken(t) {
+  if (!tokOk(t)) fail(404, "Link inválido. Peça um novo para a LND.");
+  const h = tokHash(t), rec = await getJ(ktLinkKey(h), null);
+  if (!rec) fail(404, "Este link não vale mais. Peça um novo para a LND.");
+  if (rec.exp < Date.now()) fail(410, "Este link venceu. Peça um novo para a LND (é só responder o e-mail).");
+  const d = (await getJ(KDOCS, [])).find(x => x.id === rec.id);
+  if (!d || d.link?.h !== h || d.status === "cancelado") fail(404, "Este link não vale mais. Peça um novo para a LND.");
+  return { h, rec, d };
+}
+const ktIp = req => String(req.headers.get("x-nf-client-connection-ip") || (req.headers.get("x-forwarded-for") || "").split(",")[0] || "").trim().slice(0, 60);
+
 // ---------- versões de imprimir ----------
 // GET /api/imprimir/recibo/contrato/<id>/<mes> · /recibo/avulso/<id>/<rid> · /recibo/equipe/<id>   (só administrador)
 // GET /api/imprimir/contrato/<id> (ficha) · /venda/<pedido> (recibo de compra do site)               (só administrador)
 // GET /api/imprimir/orcamento/<id>  PDF do orçamento aberto no navegador, para imprimir              (equipe e administrador)
 // GET /api/imprimir/relatorio/<cliente>[?mes=AAAA-MM]  relatório de resultados                       (o cliente só o dele)
+// GET /api/imprimir/contrato-doc/<id> · /contrato-pdf/<id>  contrato gerado pelo sistema                (só administrador)
 const paginaImp = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "same-origin" } });
 async function imprimir(req, [tipo, x, y, z2]) {
   try {
@@ -469,6 +581,15 @@ async function imprimir(req, [tipo, x, y, z2]) {
       if (!ct) fail(404, "Contrato não encontrado.");
       const cli = ct.cid ? (await getJ("clients", [])).find(c => c.id === ct.cid) : null;
       return paginaImp(IMP.pagina({ titulo: "Ficha do contrato · " + (ct.cliente || cli?.name || ct.servico), corpo: IMP.fichaContrato(ct, cli) }));
+    }
+    if (tipo === "contrato-doc" || tipo === "contrato-pdf") { // contrato gerado pelo sistema (rascunho sai com a marca de rascunho)
+      needAdmin(me);
+      const d = (await getJ(KDOCS, [])).find(c => c.id === x);
+      if (!d) fail(404, "Contrato não encontrado.");
+      const T = ktTexto(d, await ktConf());
+      if (tipo === "contrato-pdf") return new Response(KT.pdf(d, T), { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${KT.nomeArquivo(d)}"`, "cache-control": "no-store" } });
+      const aviso = d.status === "rascunho" ? `<div style="background:#fff4d6;color:#7a5600;padding:10px 28px;font-size:13px">Rascunho: o texto ainda pode mudar. Ele fica fixo quando a LND emite ou envia o contrato.</div>` : d.status === "cancelado" ? `<div style="background:#fde2e2;color:#9b1c1c;padding:10px 28px;font-size:13px">Contrato cancelado.</div>` : "";
+      return paginaImp(IMP.pagina({ titulo: T.titulo + " · " + (d.parte?.nome || ""), corpo: aviso + KT.htmlCorpo(d, T) }));
     }
     if (tipo === "venda") {
       needAdmin(me);
@@ -2405,6 +2526,36 @@ async function route(req, parts) {
     }
   }
 
+
+  // Contrato pelo link do e-mail (sem sessão: o código do link é a chave, vem no corpo). Ler, baixar o PDF e, se o aceite eletrônico estiver ligado, assinar.
+  if (a === "contrato" && ["ver", "pdf", "assinar"].includes(b) && m === "POST") {
+    const { h, d } = await ktPorToken(body.t), conf = await ktConf(), T = ktTexto(d, conf);
+    if (b === "pdf") return new Response(KT.pdf(d, T), { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${KT.nomeArquivo(d)}"`, "cache-control": "no-store" } });
+    const podeAssinar = conf.aceite && d.status === "enviado";
+    if (b === "ver") return json({ numero: d.numero, hash: d.hash, tipo: d.tipo, status: d.status, exp: d.link.exp, texto: T, registros: KT.registros(d), lndNome: d.lndNome || "", assinado: d.status === "assinado" ? { nome: d.assinatura?.nome, at: d.assinatura?.at } : null,
+      podeAssinar, pj: d.tipo === "cliente" && String(d.parte?.doc || "").replace(/\D/g, "").length === 14, pre: { nome: d.tipo === "cliente" ? (d.parte?.rep || "") : (d.parte?.nome || ""), doc: d.tipo === "equipe" ? (d.parte?.doc || "") : "" } });
+    // assinar
+    if (!conf.aceite) fail(403, "A assinatura por este link não está ligada. Fale com a LND para assinar.");
+    if (d.status === "assinado") fail(409, "Este contrato já foi assinado.");
+    if (d.status !== "enviado") fail(400, "Este contrato não está esperando assinatura.");
+    const nome = String(body.nome || "").replace(/\s+/g, " ").trim().slice(0, 100), doc = String(body.doc || "").trim().slice(0, 20), cargo = String(body.cargo || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (nome.length < 5 || !/\S+\s+\S+/.test(nome)) fail(400, "Escreva o seu nome completo.");
+    if (!cpfOk(doc)) fail(400, "Confira o seu CPF: o número não é válido.");
+    if (body.aceite !== true) fail(400, "Para assinar, marque que leu o contrato inteiro e concorda com todas as cláusulas.");
+    if (body.hash !== d.hash) fail(409, "O contrato mudou desde que você abriu a página. Atualize a página e leia de novo.");
+    let out;
+    await mutJ(KDOCS, [], arr => { const x = arr.find(y => y.id === d.id);
+      if (!x || x.link?.h !== h || x.status !== "enviado") throw new HttpError(409, "Este contrato não está mais esperando assinatura.");
+      x.assinatura = { modo: "eletronica", nome, doc: doc.replace(/\D/g, "").replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4"), cargo, at: Date.now(), ip: ktIp(req), ua: String(req.headers.get("user-agent") || "").slice(0, 200), para: x.link.para, hash: x.hash };
+      if (x.tipo === "equipe" && !x.parte.doc) x.parte.doc = x.assinatura.doc;
+      x.status = "assinado"; out = x; });
+    await ktLigaFinanceiro(out);
+    await notify({ kind: "contrato", view: "contratos", title: `Contrato assinado: ${out.parte.nome}`, text: `${out.numero} · ${T.sub}. Assinado por ${nome} pelo link do e-mail.${out.tipo === "equipe" ? " A pessoa já pode ser escalada na Agenda e na Produção." : ""}` });
+    let copia = null;
+    if (isEmail(out.link?.para)) { const msg = KT.emailAssinado({ d: out, T, logo: logoUrl() }); const r = await sendEmail({ to: out.link.para, subject: msg.subject, text: msg.text, html: msg.html, idem: "contrato-assinado-" + out.id, attachments: [{ filename: KT.nomeArquivo(out), content: KT.pdf(out, T) }] }); copia = r.ok ? out.link.para : null; if (!r.ok) await emailFail("contrato", "Cópia do contrato assinado não saiu", `${out.parte.nome}: ${r.why}`); }
+    return json({ ok: true, registros: KT.registros(out), copia });
+  }
+
   // Versões de imprimir (abre numa aba nova, com sessão): erros viram página, não JSON
   if (a === "imprimir" && m === "GET") return imprimir(req, parts.slice(1));
 
@@ -2469,7 +2620,8 @@ async function route(req, parts) {
   if (a === "admin" && b === "equipe" && m === "GET") {
     needAdmin(me);
     const mes = mesOk(new URL(req.url).searchParams.get("mes"), MONTH()), D = await caixaDados();
-    const fichas = D.users.filter(u => u.active !== false && u.role !== "cliente").map(u => ({ ...CX.fichaDe(u, mes, D), email: isEmail(u.info?.email) ? u.info.email.trim() : "" }));
+    const docs = await getJ(KDOCS, []);
+    const fichas = D.users.filter(u => u.active !== false && u.role !== "cliente").map(u => ({ ...CX.fichaDe(u, mes, D), email: isEmail(u.info?.email) ? u.info.email.trim() : "", contrato: u.role === "equipe" ? { assinou: ktAssinou(docs, u.id), status: ktDaPessoa(docs, u.id)?.status || "" } : null }));
     return json({ mes, hoje: D.hoje, fichas, emailOn: emailOn() });
   }
 
@@ -2606,6 +2758,61 @@ async function route(req, parts) {
     }
   }
 
+
+  // Contratos gerados pelo sistema (só administradores): aba Contratos
+  if (a === "contratos") {
+    needAdmin(me);
+    if (!b && m === "GET") {
+      const [docs, users, contracts, avulsos, clients, conf] = await Promise.all([getJ(KDOCS, []), getJ("users", []), getJ("contracts", []), getJ("avulsos", []), getJ("clients", []), ktConf()]);
+      const equipe = users.filter(u => u.active !== false && u.role === "equipe").map(u => { const d = ktDaPessoa(docs, u.id); return { id: u.id, name: u.name, funcao: u.info?.funcao || "", email: isEmail(u.info?.email) ? u.info.email.trim() : "", assinou: ktAssinou(docs, u.id), doc: d ? { id: d.id, status: d.status } : null }; });
+      const nm = Object.fromEntries(clients.map(c => [c.id, c.name]));
+      const fontes = [...contracts.filter(c => c.status === "ativo").map(c => ({ ref: { ct: c.id }, nome: (nm[c.cid] || c.cliente) + " · " + c.servico, assinado: c.assinado === "sim" })),
+        ...avulsos.filter(o => o.status === "aprovado").map(o => ({ ref: { av: o.id }, nome: (o.contratante || nm[o.cid] || "") + " · " + o.projeto + " (vídeo avulso)" }))];
+      return json({ docs: docs.map(pubKt).sort((x, y) => y.criado - x.criado), conf, equipe, fontes, clientes: clients.map(c => ({ id: c.id, name: c.name })), funcoes: KT.FUNCOES, servicos: KT.SERVICOS, emailOn: emailOn() });
+    }
+    if (b === "config" && m === "PUT") { let conf; await mutJ("contratos-config", {}, o => { conf = KT.cleanConf(body, o); Object.assign(o, conf); }); return json({ conf }); }
+    if (b === "sugestao" && m === "POST") return json({ sugestao: await ktSugestao(body.tipo === "equipe" ? "equipe" : "cliente", body.ref || {}) });
+    if (!b && m === "POST") {
+      const d = { ...ktLimpa(body), id: "kt" + uid(10), numero: ktNumero(), status: "rascunho", criado: Date.now(), por: me.name };
+      if (d.tipo === "equipe" && !(await getJ("users", [])).some(u => u.id === d.ref.uid && u.active !== false)) fail(404, "Pessoa da equipe não encontrada.");
+      await addItem(KDOCS, d); return json({ doc: pubKt(d) });
+    }
+    if (b && !c && m === "PUT") { const d = await mutItem(KDOCS, b, x => { if (x.texto || x.status !== "rascunho") throw new HttpError(400, "Este contrato já foi emitido e o texto não muda mais. Para mudar, cancele e gere outro."); Object.assign(x, ktLimpa(body, x)); }, "Contrato não encontrado."); return json({ doc: pubKt(d) }); }
+    if (b && !c && m === "DELETE") { await mutJ(KDOCS, [], arr => { const i = arr.findIndex(x => x.id === b); if (i < 0) return; if (!["rascunho", "cancelado"].includes(arr[i].status)) throw new HttpError(400, "Só dá para apagar rascunho ou contrato cancelado."); arr.splice(i, 1); }); return json({ ok: true }); }
+    if (b && c === "emitir" && m === "POST") return json({ doc: pubKt(await ktEmitir(b, me)) });
+    if (b && c === "enviar" && m === "POST") { // emite (se ainda não emitiu), cria o link e manda o e-mail com o PDF
+      const para = String(body.email || "").trim();
+      if (!isEmail(para)) fail(400, "Informe o e-mail de quem vai receber o contrato.");
+      if (!emailOn()) fail(400, "O envio de e-mail não está configurado (RESEND_API_KEY e EMAIL_FROM no Netlify). Imprima ou baixe o PDF e mande por WhatsApp.");
+      let d = await ktEmitir(b, me);
+      if (d.status === "assinado") fail(400, "Este contrato já foi assinado.");
+      const conf = await ktConf(), t = crypto.randomBytes(32).toString("base64url"), h = tokHash(t), at = Date.now(), exp = at + conf.validadeLink * 864e5;
+      await store().setJSON(ktLinkKey(h), { id: d.id, exp, criado: at });
+      const link = (env("URL") || "https://producoeslnd.com.br") + "/contrato/#t=" + t;
+      const T = ktTexto(d, conf), msg = KT.emailEnvio({ d, T, link, exp, aceite: conf.aceite, logo: logoUrl() });
+      const r = await sendEmail({ to: para, subject: msg.subject, text: msg.text, html: msg.html, idem: "contrato-" + d.id + "-" + at, attachments: [{ filename: KT.nomeArquivo(d), content: KT.pdf(d, T) }] });
+      if (!r.ok) { await store().delete(ktLinkKey(h)).catch(() => {}); fail(502, "O e-mail não saiu: " + r.why); }
+      const velho = d.link?.h;
+      d = await mutItem(KDOCS, b, x => { x.link = { h, at, exp, para }; x.status = x.status === "assinado" ? x.status : "enviado"; x.envios = [...(x.envios || []), { para, at, por: me.name }].slice(-10); if (!x.parte.email) x.parte.email = para; }, "Contrato não encontrado.");
+      if (velho && velho !== h) await store().delete(ktLinkKey(velho)).catch(() => {}); // o link anterior para de valer
+      return json({ doc: pubKt(d), para });
+    }
+    if (b && c === "fora" && m === "POST") { // assinatura feita fora do sistema (papel, gov.br, Clicksign): o administrador só registra
+      const data = /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : spNow().date, como = String(body.como || "").trim().slice(0, 80), link = String(body.link || "").trim().slice(0, 400);
+      if (link && !/^https:\/\//i.test(link)) fail(400, "O link do arquivo assinado precisa começar com https://");
+      if (body.confirmo !== true) fail(400, "Confirme que a outra parte assinou o contrato.");
+      await ktEmitir(b, me);
+      const d = await mutItem(KDOCS, b, x => { if (x.status === "assinado") throw new HttpError(400, "Este contrato já está assinado."); x.assinatura = { modo: "fora", data, como, link, por: me.name, at: Date.now() }; x.status = "assinado"; if (x.link?.h) { store().delete(ktLinkKey(x.link.h)).catch(() => {}); } }, "Contrato não encontrado.");
+      await ktLigaFinanceiro(d, link);
+      return json({ doc: pubKt(d) });
+    }
+    if (b && c === "cancelar" && m === "POST") {
+      const d = await mutItem(KDOCS, b, x => { x.status = "cancelado"; x.cancelado = { at: Date.now(), por: me.name }; if (x.link?.h) store().delete(ktLinkKey(x.link.h)).catch(() => {}); }, "Contrato não encontrado.");
+      return json({ doc: pubKt(d) });
+    }
+    fail(404, "Rota de contratos não encontrada.");
+  }
+
   // Candidaturas da página Trabalhe Conosco (só administradores)
   if (a === "admin" && b === "candidaturas") {
     needAdmin(me);
@@ -2694,9 +2901,10 @@ async function route(req, parts) {
     if (!b && m === "GET") return json({ events: mine.filter(ev => me.role !== "cliente" || canClient(me, ev.cid)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)) });
     if (me.role === "cliente") fail(403, "Só a equipe LND pode editar a agenda.");
     const avisa = async (ev, novo) => { const cn = ev.cid ? ((await getJ("clients", [])).find(x => x.id === ev.cid)?.name || "") : "interna"; await notify({ kind: "agenda", cid: ev.cid || null, view: "agenda", title: (novo ? "Nova diária: " : "Diária alterada: ") + ev.title + (cn ? " · " + cn : ""), text: `${ev.date.split("-").reverse().join("/")} às ${ev.time}${ev.local ? " · " + ev.local : ""}${ev.equipe ? " · equipe: " + ev.equipe : ""} · ${ev.status}. Quem assinou "Minha agenda no Google" recebe sozinho; os outros podem tocar em "Google Agenda" na diária.` }); };
-    if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); await addItem("agenda", ev); await avisa(ev, true); return json({ event: ev }); }
+    if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); if (ev.status !== "cancelada") await ktChecaEscala(ev.equipe); await addItem("agenda", ev); await avisa(ev, true); return json({ event: ev }); }
     const i = all.findIndex(ev => ev.id === b); if (i < 0) fail(404, "Evento não encontrado.");
     if (m === "PUT") {
+      { const pre = cleanEvent(body, all[i]); if (pre.status !== "cancelada") await ktChecaEscala(pre.equipe, all[i].equipe); } // quem entrou agora na equipe precisa ter assinado
       let old, ev;
       await mutJ("agenda", [], arr => { const j = arr.findIndex(x => x.id === b); if (j < 0) throw new HttpError(404, "Evento não encontrado."); old = arr[j]; arr[j] = ev = cleanEvent(body, arr[j]); });
       if (["date", "time", "local", "equipe", "status"].some(f => old[f] !== ev[f])) await avisa(ev, false);
@@ -3188,11 +3396,11 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       }
       if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
       if (d === "ideas" && m === "POST") { const n = Math.min(8, Math.max(3, parseInt(body.n, 10) || 5)); return json(await aiQueue(req, cl, "pautas", ideasPrompt(cl, n), 1400, { n })); }
-      if (!d && m === "POST") { const cd = cleanCard(body); await addItem(k, cd); return json({ card: cd }); }
+      if (!d && m === "POST") { const cd = cleanCard(body); await ktChecaEscala(cd.owner); await addItem(k, cd); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
       if (e === "script" && m === "POST") return json(await aiQueue(req, cl, "roteiro", scriptPrompt(cl, cards[i]), 1800, { cardId: cards[i].id }));
       if (e === "caption" && m === "POST") { if (!String(cards[i].script || "").trim()) fail(400, "Escreva ou gere o roteiro antes da legenda."); return json(await aiQueue(req, cl, "legenda-card", cardCaptionPrompt(cl, cards[i]), 1200, { cardId: cards[i].id })); }
-      if (!e && m === "PUT") { let cd; await mutJ(k, [], arr => { const j = arr.findIndex(x => x.id === d); if (j < 0) throw new HttpError(404, "Card não encontrado."); arr[j] = cd = cleanCard(body, arr[j]); }); return json({ card: cd }); }
+      if (!e && m === "PUT") { await ktChecaEscala(cleanCard(body, cards[i]).owner, cards[i].owner); let cd; await mutJ(k, [], arr => { const j = arr.findIndex(x => x.id === d); if (j < 0) throw new HttpError(404, "Card não encontrado."); arr[j] = cd = cleanCard(body, arr[j]); }); return json({ card: cd }); }
       if (!e && m === "DELETE") { await delItem(k, d); return json({ ok: true }); }
     }
 
