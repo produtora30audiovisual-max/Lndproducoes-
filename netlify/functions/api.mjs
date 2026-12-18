@@ -632,7 +632,7 @@ async function acessoPorToken(t) {
 // ---------- versões de imprimir ----------
 // GET /api/imprimir/recibo/contrato/<id>/<mes> · /recibo/avulso/<id>/<rid> · /recibo/equipe/<id>   (só administrador)
 // GET /api/imprimir/contrato/<id> (ficha) · /venda/<pedido> (recibo de compra do site)               (só administrador)
-// GET /api/imprimir/orcamento/<id>  PDF do orçamento aberto no navegador, para imprimir              (equipe e administrador)
+// GET /api/imprimir/orcamento/<id>  PDF do orçamento aberto no navegador, para imprimir              (só administrador)
 // GET /api/imprimir/relatorio/<cliente>[?mes=AAAA-MM]  relatório de resultados                       (o cliente só o dele)
 // GET /api/imprimir/contrato-doc/<id> · /contrato-pdf/<id>  contrato gerado pelo sistema                (só administrador)
 const paginaImp = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "same-origin" } });
@@ -672,7 +672,7 @@ async function imprimir(req, [tipo, x, y, z2]) {
       return paginaImp(IMP.pagina({ titulo: "Recibo · pedido " + o.id, corpo: IMP.reciboVenda(o) }));
     }
     if (tipo === "orcamento") {
-      if (me.role === "cliente") fail(403, "Só a equipe LND imprime orçamentos.");
+      if (!isAdmin(me)) fail(403, "Só administradores imprimem orçamentos.");
       const o = (await getJ("avulsos", [])).find(v => v.id === x);
       if (!o) fail(404, "Orçamento não encontrado.");
       const pdf = ORC.pdfOrcamento(o, o.valores, ORC.calcular(o, o.valores)); // o mesmo PDF que vai para o cliente (sem transporte nem alimentação)
@@ -3251,7 +3251,7 @@ async function route(req, parts) {
 
   // Vídeos avulsos: orçamentos com transporte (rota + tarifa estilo Uber) e alimentação (McOferta Big Mac), com PDF no layout da LND. Só equipe e admin.
   if (a === "avulsos") {
-    if (me.role === "cliente") fail(403, "Só a equipe LND faz orçamentos de vídeos avulsos.");
+    if (!isAdmin(me)) fail(403, "Só administradores fazem orçamentos de vídeos avulsos."); // regra do Léo (18/12): orçamento só para administrador
     const cfgNow = async () => ({ ...ORC.DEFAULT_CONFIG(), ...(await getJ("avulsos-config", {})) });
     if (!b && m === "GET") {
       const list = (await getJ("avulsos", [])).slice().sort((x, y) => (y.updated || y.created) - (x.updated || x.created));

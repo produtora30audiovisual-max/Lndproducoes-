@@ -410,7 +410,7 @@ async function refresh(){
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups')]);S.fin=f;S.backups=b.backups;S.drive=b.drive}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}render();return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
-  if(S.view==='avulsos'&&S.me?.role!=='cliente'){S.orc=null;render();api('agenda').then(j=>{S.agenda=j.events;if(S.view==='avulsos')render()}).catch(()=>{});await orcCarregar();return}
+  if(S.view==='avulsos'&&S.me?.role==='admin'){S.orc=null;render();api('agenda').then(j=>{S.agenda=j.events;if(S.view==='avulsos')render()}).catch(()=>{});await orcCarregar();return}
   if(S.view==='contratos'&&S.me?.role==='admin'){S.kt=null;render();try{await ktCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
@@ -1648,7 +1648,7 @@ function render(){
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
-  if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],['avulsos','Vídeos avulsos']);T.unshift(['hoje','Hoje'])}
+  if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]));T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'])}
   T.push(['tut','Tutoriais']);
