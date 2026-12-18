@@ -4,6 +4,7 @@ Disallow: /sistema/
 Disallow: /aprovar/
 Disallow: /cadastro/
 Disallow: /contrato/
+Disallow: /acesso/
 Disallow: /api/
 
 Sitemap: https://producoeslnd.com.br/sitemap.xml

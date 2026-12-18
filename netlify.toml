@@ -25,6 +25,15 @@
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-store"
 
+# Acesso ao sistema pelo link do contrato da equipe: mesmo cuidado da página de cadastro
+[[headers]]
+  for = "/acesso/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
 # Contrato pelo link do e-mail: mesmo cuidado da página de cadastro (o código fica depois do #)
 [[headers]]
   for = "/contrato/*"

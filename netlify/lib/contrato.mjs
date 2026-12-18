@@ -101,6 +101,8 @@ export function cleanCampos(tipo, modelo, b = {}, old = {}) {
     horaExtra: b.horaExtra !== undefined ? r2(Math.max(0, num(b.horaExtra))) : (old.horaExtra || 0),
     inicio: data("inicio"), equipamento: ["proprio", "lnd", "ambos", "nao"].includes(b.equipamento ?? old.equipamento) ? (b.equipamento ?? old.equipamento) : (modelo === "comercial" ? "nao" : "proprio"),
     aviso: n0("aviso", 7, 0, 90), extras: g("extras", 1500),
+    // "Vai usar o Sistema LND": quando a pessoa ainda não tem acesso, o sistema manda o link para ela criar o acesso assim que o contrato é assinado
+    acesso: [true, "on", "true", "sim"].includes(b.acesso ?? old.acesso),
   };
   const valor = b.valor !== undefined ? r2(Math.max(0, num(b.valor))) : (old.valor || 0);
   const cobr = ["mensal", "unico", "sinal"].includes(b.cobranca ?? old.cobranca) ? (b.cobranca ?? old.cobranca) : (MENSAL.includes(modelo) ? "mensal" : "sinal");
@@ -483,5 +485,16 @@ export function emailAssinado({ d, T, logo }) {
   const subject = `Contrato assinado · ${T.sub || "LND Produções"} · ${d.numero}`;
   const text = `Olá${nome ? ", " + nome : ""}!\n\nRecebemos a sua assinatura do contrato nº ${d.numero} (${T.sub}). A sua cópia, com o registro da assinatura, está anexa em PDF.\n\nCódigo de verificação: ${codigo(d.hash)}\n\nLND Produções`;
   const html = wrapMail(logo, `<p>Olá${nome ? ", " + esc(nome) : ""}!</p><p>Recebemos a sua assinatura do contrato nº <b>${esc(d.numero)}</b> (${esc(T.sub || "")}). A sua cópia, com o registro da assinatura, está anexa em PDF.</p><p style="color:#666;font-size:13px">Código de verificação: ${esc(codigo(d.hash))}</p>`);
+  return { subject, text, html };
+}
+// Contrato da equipe assinado por quem ainda não entra no sistema: link para a pessoa criar o próprio acesso (usuário e PIN)
+export function emailAcesso({ d, link, exp, logo }) {
+  const nome = String(d.parte?.nome || "").split(" ")[0];
+  const venc = new Date(exp).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const subject = `Seu acesso ao Sistema LND · ${d.numero}`;
+  const text = `Olá${nome ? ", " + nome : ""}!\n\nSeu contrato com a LND Produções (nº ${d.numero}) foi assinado. Agora é só criar o seu acesso ao Sistema LND, onde ficam a agenda de diárias e a produção dos clientes.\n\nCriar meu acesso: ${link}\n\nVocê escolhe o seu nome de usuário e o seu PIN. O link vale até ${venc} e funciona uma vez só. Qualquer dúvida, é só responder este e-mail.\n\nLND Produções`;
+  const html = wrapMail(logo, `<p>Olá${nome ? ", " + esc(nome) : ""}!</p><p>Seu contrato com a LND Produções (nº <b>${esc(d.numero)}</b>) foi assinado. Agora é só criar o seu acesso ao <b>Sistema LND</b>, onde ficam a agenda de diárias e a produção dos clientes.</p>
+<p style="margin:22px 0"><a href="${esc(link)}" style="background:#e10600;color:#fff;text-decoration:none;font-weight:bold;padding:13px 22px;border-radius:10px;display:inline-block">Criar meu acesso</a></p>
+<p style="color:#666;font-size:13px">Você escolhe o seu nome de usuário e o seu PIN. O link vale até ${esc(venc)} e funciona uma vez só. Qualquer dúvida, é só responder este e-mail.</p>`);
   return { subject, text, html };
 }
