@@ -43,6 +43,19 @@ main{max-width:940px;margin:0 auto;padding:16px max(3vw,12px) 80px;display:grid;
 .tabs{display:flex;gap:6px;padding:6px;overflow-x:auto}
 .tab{flex:1 0 auto;border:0;background:none;border-radius:11px;min-height:46px;padding:0 14px;font-weight:600;font-size:15px;color:var(--mut)}
 .tab[aria-selected=true]{background:var(--ink);color:var(--bg)}
+/* aba deslizante: a marca da aba escolhida desliza até ela */
+.tabs{position:relative}.tabs.has-ink .tab{position:relative;z-index:1;transition:color .25s ease}.tabs.has-ink .tab[aria-selected=true]{background:none}
+.tab-ink{position:absolute;z-index:0;left:0;top:0;border-radius:11px;background:var(--ink);pointer-events:none;transition:transform .42s cubic-bezier(.34,1.35,.5,1),width .42s cubic-bezier(.34,1.35,.5,1),height .3s ease}
+/* botão vira progresso */
+.btn-prog{position:relative;overflow:hidden;isolation:isolate}.btn-prog::before{content:"";position:absolute;inset:0;z-index:-1;background:currentColor;opacity:.2;transform:scaleX(var(--p,0));transform-origin:left center;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+/* segurar pra confirmar */
+.hold-bg{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:20px}
+.hold-box{background:var(--card);color:var(--ink);border-radius:16px;max-width:420px;width:100%;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.hold-box p{margin:0 0 6px;white-space:pre-line}.hold-box .mut{font-size:14px;margin-bottom:16px}.hold-box .row{gap:8px;display:flex}
+.hold-go{flex:1;position:relative;overflow:hidden;isolation:isolate;height:48px;border:0;border-radius:10px;background:color-mix(in srgb,var(--red) 18%,var(--card));color:var(--red);font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hold-go::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--red);transform:scaleX(0);transform-origin:left center;transition:transform .25s ease}
+.hold-go.is-holding::before{transform:scaleX(1);transition:transform var(--hold,1.1s) linear}.hold-go.is-holding,.hold-go.is-ok{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.55)}.hold-go.is-ok::before{transform:scaleX(1)}
+@media(prefers-reduced-motion:reduce){.tab-ink,.btn-prog::before,.tabs.has-ink .tab{transition:none}}
 .p16{padding:16px}
 h1.t{font-size:clamp(24px,4vw,32px);line-height:1.1;margin:0 0 4px}
 h2{font-size:19px;margin:0}
@@ -251,6 +264,32 @@ try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 {const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
 
 let tt;
+/* botão vira progresso: bprog(b,0..1) enche o botão; bprog(b) limpa */
+function bprog(b,p){if(!b)return;if(p==null){b.classList.remove('btn-prog');b.style.removeProperty('--p');return}b.classList.add('btn-prog');b.style.setProperty('--p',String(Math.max(0,Math.min(1,p))))}
+/* segurar pra confirmar: no lugar do OK/Cancelar, a pessoa segura o botão até encher (1,1s). Devolve true/false. */
+function segure(msg,rotulo='Segure para confirmar'){return new Promise(fim=>{
+  const bg=document.createElement('div'),volta=document.activeElement;bg.className='hold-bg';
+  bg.innerHTML=`<div class="hold-box" role="alertdialog" aria-modal="true" aria-labelledby="holdMsg"><p id="holdMsg"></p><p class="mut">Segure o botão vermelho até encher.</p><div class="row"><button class="btn" data-hno>Cancelar</button><button class="hold-go" data-hgo></button></div></div>`;
+  bg.querySelector('#holdMsg').textContent=msg;const g=bg.querySelector('[data-hgo]');g.textContent=rotulo;document.body.appendChild(bg);g.focus();
+  let tm=0,feito=false;const ms=1100;g.style.setProperty('--hold',ms+'ms');
+  const sai=ok=>{if(feito)return;feito=true;clearTimeout(tm);document.removeEventListener('keydown',esc,true);setTimeout(()=>{bg.remove();volta&&volta.focus&&volta.focus()},ok?220:0);fim(ok)};
+  const comeca=e=>{if(feito||tm)return;e&&e.preventDefault();g.classList.add('is-holding');tm=setTimeout(()=>{tm=0;g.classList.remove('is-holding');g.classList.add('is-ok');navigator.vibrate&&navigator.vibrate(30);sai(true)},ms)};
+  const solta=()=>{if(feito||!tm)return;clearTimeout(tm);tm=0;g.classList.remove('is-holding');bg.querySelector('.mut').textContent='Quase! Segure até a barra encher.'};
+  g.addEventListener('pointerdown',comeca);['pointerup','pointerleave','pointercancel'].forEach(ev=>g.addEventListener(ev,solta));
+  g.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat)comeca(e)});g.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')solta()});
+  g.addEventListener('click',e=>e.preventDefault());g.addEventListener('contextmenu',e=>e.preventDefault());
+  bg.querySelector('[data-hno]').onclick=()=>sai(false);bg.addEventListener('click',e=>{if(e.target===bg)sai(false)});
+  const esc=e=>{if(e.key==='Escape'){e.stopPropagation();sai(false)}};document.addEventListener('keydown',esc,true);
+})}
+/* aba deslizante: a marca sai da aba anterior e desliza até a escolhida */
+let tabPos=null;
+function tabInk(){const nav=$('tabs');if(!nav)return;const on=nav.querySelector('.tab[aria-selected=true]');let k=nav.querySelector('.tab-ink');
+  if(!on){if(k)k.remove();nav.classList.remove('has-ink');tabPos=null;return}
+  if(!k){k=document.createElement('i');k.className='tab-ink';k.setAttribute('aria-hidden','true');nav.prepend(k)}
+  const nv={x:on.offsetLeft,y:on.offsetTop,w:on.offsetWidth,h:on.offsetHeight},put=q=>{k.style.width=q.w+'px';k.style.height=q.h+'px';k.style.transform=`translate(${q.x}px,${q.y}px)`};
+  if(tabPos){k.style.transition='none';put(tabPos);k.offsetWidth;k.style.transition=''}
+  put(nv);nav.classList.add('has-ink');tabPos=nv}
+addEventListener('resize',()=>{tabPos=null;const k=document.querySelector('#tabs .tab-ink');if(k){k.style.transition='none';tabInk();k.offsetWidth;k.style.transition=''}});
 function toast(m,ms=4500){$('tmsg').textContent=m;$('toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('show'),ms)}
 
 async function iaWait(j,b,label){if(j.status==='erro')throw new Error(j.error);if(!j.jobId||j.status==='ok')return j;const t0=Date.now();
@@ -498,16 +537,16 @@ async function openCarousel(){
       if(st.busy)return;const leg=$('crLeg').value.trim();if(!leg){$('crE').textContent='A legenda está vazia.';return}
       st.busy=true;const b=$('crGo');b.disabled=true;$('crE').textContent='';
       try{const bs=await blobs(),urls=[];
-        for(const [k,bl] of bs.entries()){b.textContent=`Enviando arte ${k+1} de ${bs.length}…`;
+        for(const [k,bl] of bs.entries()){b.textContent=`Enviando arte ${k+1} de ${bs.length}…`;bprog(b,(k+.5)/(bs.length+1));
           const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:`carrossel-${k+1}.png`,contentType:'image/png'}});
           const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':'image/png'},body:bl});if(!up.ok)throw new Error('Falha ao enviar a arte '+(k+1));urls.push(pre.publicUrl)}
         const cv0=$('crEd').querySelector('canvas'),th=document.createElement('canvas');th.width=160;th.height=200;th.getContext('2d').drawImage(cv0,0,0,160,200);
-        b.textContent='Agendando…';
+        b.textContent='Agendando…';bprog(b,.92);
         const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('crType').value,caption:leg,captionBy:'ia',mediaUrls:urls,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('crNow').checked}});
         S.posts.push(j.post);if(j.quota)S.quota=j.quota;$('sheet').classList.remove('open');render();
         toast(j.post.status==='aprovacao'?'Carrossel enviado para aprovação do cliente.':$('crNow').checked?'Publicando o carrossel agora.':`Carrossel agendado: ${br(j.post.date)} ${j.post.time}`,7000);
       }catch(e){$('crE').textContent=e.message}
-      st.busy=false;b.disabled=false;b.textContent='Agendar carrossel'};
+      st.busy=false;b.disabled=false;bprog(b);b.textContent='Agendar carrossel'};
   };
   $('crGen').onclick=async()=>{const b=$('crGen');b.disabled=true;b.textContent='A IA está escrevendo as lâminas…';$('crE').textContent='';
     try{let j=await api(`clients/${S.cur}/carousel`,{method:'POST',body:{tema:$('crTema').value,slides:$('crN').value}});
@@ -565,17 +604,17 @@ async function openImage(opt={}){
       b.disabled=false;b.textContent='✨ Gerar outra legenda'};
     $('giGo').onclick=async()=>{if(st.busy)return;const leg=$('giLeg').value.trim();if(!leg){$('giE').textContent='Gere ou escreva a legenda antes de agendar.';return}
       st.busy=true;const b=$('giGo');b.disabled=true;$('giE').textContent='';
-      try{b.textContent='Enviando a imagem…';const bl=await blob();
+      try{b.textContent='Enviando a imagem…';bprog(b,.4);const bl=await blob();
         const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'imagem-ia.jpg',contentType:'image/jpeg'}});
         const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':'image/jpeg'},body:bl});if(!up.ok)throw new Error('Falha ao enviar a imagem.');
         const cv=$('giCv'),th=document.createElement('canvas');th.width=th.height=160;const k=Math.max(160/cv.width,160/cv.height);th.getContext('2d').drawImage(cv,(160-cv.width*k)/2,(160-cv.height*k)/2,cv.width*k,cv.height*k);
-        b.textContent='Agendando…';
+        b.textContent='Agendando…';bprog(b,.9);
         const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('giType').value,caption:leg,captionBy:'ia',mediaUrl:pre.publicUrl,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('giNow').checked,...(opt.card?{cardId:opt.card.id}:{})}});
         S.posts.push(j.post);if(j.quota)S.quota=j.quota;if(j.card&&S.board){const x=S.board.find(y=>y.id===j.card.id);if(x)Object.assign(x,j.card)}
         $('sheet').classList.remove('open');render();
         toast(j.post.status==='aprovacao'?'Enviado para aprovação do cliente.':$('giNow').checked?'Publicando agora.':`Agendado: ${br(j.post.date)} ${j.post.time}`,7000);
       }catch(e){$('giE').textContent=e.message}
-      st.busy=false;b.disabled=false;b.textContent='Agendar post'};
+      st.busy=false;b.disabled=false;bprog(b);b.textContent='Agendar post'};
   };
   $('giGen').onclick=async()=>{if(st.busy)return;const b=$('giGen');b.disabled=true;$('giE').textContent='';st.busy=true;
     try{let j=await api(`clients/${S.cur}/imagem`,{method:'POST',body:{descricao:$('giDesc').value,formato:$('giFmt').value,cores:$('giCores').value,comTexto:$('giTxt').checked}});
@@ -641,15 +680,15 @@ async function openVideo(opt={}){
       if(f.size>200*1024*1024){$('gvE').textContent='O vídeo passa de 200 MB. Exporte uma versão mais leve.';return}
       body.file=f}
     st.busy=true;b.disabled=true;
-    try{if(body.file){const f=body.file;delete body.file;b.textContent='Enviando o vídeo…';
+    try{if(body.file){const f=body.file;delete body.file;b.textContent='Enviando o vídeo…';bprog(b,.35);
         const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
         const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':f.type},body:f});if(!up.ok)throw new Error('Falha ao enviar o vídeo.');
         body.mediaUrl=pre.publicUrl;body.titulo=body.titulo||f.name}
-      b.textContent='Pedindo a análise…';
+      b.textContent='Pedindo a análise…';bprog(b,.6);
       const j=await api(`clients/${S.cur}/video/revisar`,{method:'POST',body});
       const r=await vidWait(j,b);$('gvOut').innerHTML=vidReviewHTML(r.result);toast('Análise pronta');
     }catch(e){$('gvE').textContent=e.message}
-    st.busy=false;b.disabled=false;b.textContent='Analisar de novo'};
+    st.busy=false;b.disabled=false;bprog(b);b.textContent='Analisar de novo'};
 }
 
 /* ---------- telas ---------- */
@@ -759,12 +798,12 @@ function boostDialog(p){
     const j=await api(`clients/${S.cur}/ads/boost`,{method:'POST',body:{postId:p.id,accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),audience:fd.get('audience'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
     let r=j;
     if(j.queued){const b=$('dlg').querySelector('.red');b.dataset.busy='1';const t0=Date.now();
-      while(true){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
+      while(true){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';bprog(b,Math.min(.95,(Date.now()-t0+3000)/60000));$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
         await new Promise(ok=>setTimeout(ok,3000));
         r=await api(`clients/${S.cur}/ads/boost/${j.jobId}`);
         if(r.status==='ok')break;
-        if(r.status==='erro'){b.textContent='Impulsionar';$('dErr').textContent='';throw new Error(r.error)}
-        if(Date.now()-t0>180000){b.textContent='Impulsionar';throw new Error('Ainda processando na Meta. Confira na aba Tráfego daqui a alguns minutos, antes de tentar de novo.')}}}
+        if(r.status==='erro'){bprog(b);b.textContent='Impulsionar';$('dErr').textContent='';throw new Error(r.error)}
+        if(Date.now()-t0>180000){bprog(b);b.textContent='Impulsionar';throw new Error('Ainda processando na Meta. Confira na aba Tráfego daqui a alguns minutos, antes de tentar de novo.')}}}
     (p.boosts||(p.boosts=[])).push({amount});if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount;toast((r.message||'Impulsionamento criado.')+(r.warnings?.length?' Aviso: '+r.warnings[0]:''),8000)});
   const b=$('dlg').querySelector('.red');b.textContent='Impulsionar';
   S.boostPost=p;locWire();hookWire(()=>[[p,'']]);
@@ -822,11 +861,11 @@ async function abDialog(){
     if(fd.get('postA')===fd.get('postB'))throw new Error('Escolha dois vídeos diferentes.');
     const j=await api(`clients/${S.cur}/ads/abtest`,{method:'POST',body:{postA:fd.get('postA'),postB:fd.get('postB'),accountId,adAccountId,locations:S.locSel||[],radius:fd.get('radius'),goal:fd.get('goal'),audience:fd.get('audience'),amount,days:fd.get('days'),ageMin:fd.get('ageMin'),ageMax:fd.get('ageMax'),confirm:fd.get('ok')==='on',nonce:Date.now()}});
     const b=$('dlg').querySelector('.red'),t0=Date.now(),res={};b.dataset.busy='1';
-    while(Object.keys(res).length<2){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
+    while(Object.keys(res).length<2){b.textContent='Enviando para a Meta… '+Math.round((Date.now()-t0)/1000)+'s';bprog(b,Math.min(.95,(Date.now()-t0+3000)/60000));$('dErr').textContent='Pode levar até 1 minuto. Não feche esta tela.';
       await new Promise(ok=>setTimeout(ok,3000));
       for(const id of j.jobs){if(res[id])continue;const r=await api(`clients/${S.cur}/ads/boost/${id}`);if(r.status==='ok'||r.status==='erro')res[id]=r}
       if(Date.now()-t0>180000)break}
-    const R=Object.values(res),ok=R.filter(r=>r.status==='ok').length;b.textContent='Testar';
+    const R=Object.values(res),ok=R.filter(r=>r.status==='ok').length;bprog(b);b.textContent='Testar';
     if(S.adsAcc)S.adsAcc.gastoImpulsos+=amount*ok;
     if(ok<2){const er=R.find(r=>r.status==='erro');toast(ok?'Só um dos vídeos foi criado'+(er?': '+er.error:'.')+' Confira na aba Tráfego.':(er?er.error:'Ainda processando na Meta. Confira na aba Tráfego daqui a alguns minutos.'),10000)}
     else toast('Teste criado: os dois vídeos estão em análise na Meta.',8000);
@@ -1287,7 +1326,7 @@ function avDialog(a){
    <p class="mut">Deixe o custo em branco para usar a estimativa do orçamento.</p>
    ${a.recebidos.length?`<div class="f">Já entrou</div>${a.recebidos.map(r=>`<div class="row"><span style="flex:1">${esc(brD(r.data))} · ${esc(r.parte)} · <b class="num">${brl2(r.valor)}</b></span>${impLink('Imprimir recibo',impHref('recibo','avulso',a.id,r.id))}<button type="button" class="link" data-avdesf="${esc(r.id)}">Desfazer</button></div>${reciboLinha(r.recibo,{tipo:'avulso',id:a.id,rid:r.id},a.emailRecibo)}`).join('')}`:''}`,
   async fd=>{await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'opcao',opcao:fd.get('opcao')}});await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'custo',valor:String(fd.get('custo')||'').trim()}});toast('Avulso atualizado');await finReload()});
-  $('dlg').querySelectorAll('[data-avdesf]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const r=a.recebidos.find(x=>x.id===b.dataset.avdesf);if(r?.recibo?.status==='enviado'&&!confirm(`O recibo deste recebimento já foi para ${r.recibo.para}. Desfazer mesmo assim?`))return;b.disabled=true;const j=await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'desfazer',rid:b.dataset.avdesf}});await finReload();closeSheet();render();toast(j.reciboEnviado?desfazMsg(j.reciboEnviado):'Recebimento desfeito',7000)});
+  $('dlg').querySelectorAll('[data-avdesf]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const r=a.recebidos.find(x=>x.id===b.dataset.avdesf);if(r?.recibo?.status==='enviado'&&!await segure(`O recibo deste recebimento já foi para ${r.recibo.para}. Desfazer mesmo assim?`,'Segure para desfazer'))return;b.disabled=true;const j=await api('caixa-avulso/'+a.id,{method:'POST',body:{acao:'desfazer',rid:b.dataset.avdesf}});await finReload();closeSheet();render();toast(j.reciboEnviado?desfazMsg(j.reciboEnviado):'Recebimento desfeito',7000)});
   $('dlg').querySelectorAll('[data-rcbre]').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();b.disabled=true;try{await reciboReenviar(JSON.parse(b.dataset.rcbre));closeSheet()}catch(err){toast(err.message,7000)}b.disabled=false});
 }
 function fichasHTML(){
@@ -1561,7 +1600,7 @@ function render(){
   if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'])}
   T.push(['tut','Tutoriais']);
   const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(t[0]));
-  $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');
+  $('tabs').innerHTML=tabs.map(([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${l}</button>`).join('');tabInk();
   if(!S.cur&&!['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
   $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
@@ -1697,7 +1736,7 @@ document.addEventListener('click',async e=>{
     else if(ds.orcedit)orcEditor(S.orc.orcamentos.find(x=>x.id===ds.orcedit));
     else if(ds.orcdup){const o=S.orc.orcamentos.find(x=>x.id===ds.orcdup);if(o)orcEditor(o,true)}
     else if(ds.orcpdf||ds.orcshare){b.disabled=true;try{await orcPdf(ds.orcpdf||ds.orcshare,!!ds.orcshare)}finally{b.disabled=false}}
-    else if(ds.orcdel){const o=S.orc.orcamentos.find(x=>x.id===ds.orcdel);if(o&&confirm(`Excluir o orçamento "${o.projeto}"? Isso não tem volta.`)){await api('avulsos/'+o.id,{method:'DELETE'});toast('Orçamento excluído');await orcCarregar()}}
+    else if(ds.orcdel){const o=S.orc.orcamentos.find(x=>x.id===ds.orcdel);if(o&&await segure(`Excluir o orçamento "${o.projeto}"? Isso não tem volta.`,'Segure para excluir')){await api('avulsos/'+o.id,{method:'DELETE'});toast('Orçamento excluído');await orcCarregar()}}
     else if(ds.orcadd!==undefined){orcLer();if(S.orcDraft.opcoes.length<4)S.orcDraft.opcoes.push({tipo:'captacao_edicao',titulo:'',servico:'',videos:1,itens:[]});orcDraw()}
     else if(ds.orcrm!==undefined){orcLer();S.orcDraft.opcoes.splice(+ds.orcrm,1);orcDraw()}
     else if(ds.orcrota!==undefined){const d=orcLer();if(!d.endereco){$('dErr').textContent='Preencha o endereço da gravação.';return}b.disabled=true;b.textContent='Calculando…';
@@ -1827,8 +1866,8 @@ function ktDialog(d0){
     const j=await api('contratos/'+d.id+'/editar',{method:'POST'});await ktCarregar();if(S.view==='contratos')render();ktDialog(j.doc);toast('Contrato liberado para edição. Mude o que precisar e salve.',6000)});
   on('[data-ktnovo]',async()=>{if(!confirm('Gerar um novo contrato com as mesmas condições, para você editar? O contrato assinado continua valendo até o novo ser assinado.'))return;
     const j=await api('contratos/'+d.id+'/novo',{method:'POST'});await ktCarregar();if(S.view==='contratos')render();ktDialog(j.doc);toast('Novo contrato criado como rascunho.',6000)});
-  on('[data-ktcancel]',async()=>{if(!confirm(d.status==='assinado'?'Cancelar este contrato assinado? Ele passa a contar como encerrado e, se for da equipe, a pessoa volta a não poder ser escalada.':'Cancelar este contrato? O link do e-mail para de valer.'))return;await api('contratos/'+d.id+'/cancelar',{method:'POST'});await volta('Contrato cancelado')});
-  on('[data-ktdel]',async()=>{if(!confirm('Apagar este contrato da lista?'))return;await api('contratos/'+d.id,{method:'DELETE'});await volta('Contrato apagado')});
+  on('[data-ktcancel]',async()=>{if(!await segure(d.status==='assinado'?'Cancelar este contrato assinado? Ele passa a contar como encerrado e, se for da equipe, a pessoa volta a não poder ser escalada.':'Cancelar este contrato? O link do e-mail para de valer.','Segure para cancelar'))return;await api('contratos/'+d.id+'/cancelar',{method:'POST'});await volta('Contrato cancelado')});
+  on('[data-ktdel]',async()=>{if(!await segure('Apagar este contrato da lista?','Segure para apagar'))return;await api('contratos/'+d.id,{method:'DELETE'});await volta('Contrato apagado')});
 }
 function ktForaDialog(d,salvar){
   const quem=d.parte?.nome||(d.tipo==='equipe'?'o prestador':'o contratante');
@@ -1884,14 +1923,14 @@ document.addEventListener('click',async e=>{
   else if(ds.a){const p=S.posts.find(x=>x.id===ds.id);if(!p)return;
     if(ds.a==='det'){const el=$('d-'+p.id);el.hidden=!el.hidden;b.setAttribute('aria-expanded',!el.hidden);return}
     b.disabled=true;
-    if(ds.a==='del'){if(!confirm('Remover esta publicação da fila? Ela não vai ao ar.')){b.disabled=false;return}await api(`clients/${S.cur}/posts/${p.id}`,{method:'DELETE'});S.posts=S.posts.filter(x=>x!==p);toast('Publicação removida da fila')}
+    if(ds.a==='del'){if(!await segure('Remover esta publicação da fila? Ela não vai ao ar.','Segure para remover')){b.disabled=false;return}await api(`clients/${S.cur}/posts/${p.id}`,{method:'DELETE'});S.posts=S.posts.filter(x=>x!==p);toast('Publicação removida da fila')}
     if(ds.a==='retry'){const j=await api(`clients/${S.cur}/posts/${p.id}/retry`,{method:'POST'});Object.assign(p,j.post);toast(j.aviso||'Reenvio solicitado',7000)}
     render()}
   else if(ds.acc){const id=ds.acc,acc=(S.accounts||[]).find(a=>a.id===id),nm=acc?accLabel(acc):'esta conta',vai=!S.paused.includes(id);
     if(!confirm(vai?`Pausar ${nm}? Ela deixa de receber as próximas publicações até ser reativada.`:`Reativar ${nm}? Ela volta a receber as publicações.`))return;const P=S.paused.includes(id)?S.paused.filter(x=>x!==id):[...S.paused,id];await saveClient({paused:P});S.paused=P;render();toast(P.includes(id)?'Conta pausada: não recebe novas publicações':'Conta reativada')}
   else if(ds.conn){b.disabled=true;const j=await api(`clients/${S.cur}/connect/${ds.conn}`);location.href=j.authUrl}
-  else if(ds.rs){const[t,s]=ds.rs.split('|');if(!confirm(`Excluir o horário ${s} de ${tname(t)}? Os posts já agendados não mudam.`))return;const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
-  else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}if(!confirm(`Excluir o tipo ${tname(ds.rt)} e todos os horários dele? Os posts já agendados não mudam.`))return;await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
+  else if(ds.rs){const[t,s]=ds.rs.split('|');if(!await segure(`Excluir o horário ${s} de ${tname(t)}? Os posts já agendados não mudam.`,'Segure para excluir'))return;const T=types().map(x=>x.id===t?{...x,slots:x.slots.filter(y=>y!==s)}:x);await saveClient({types:T});render()}
+  else if(ds.rt){if(types().length<2){toast('Mantenha pelo menos um tipo.');return}if(!await segure(`Excluir o tipo ${tname(ds.rt)} e todos os horários dele? Os posts já agendados não mudam.`,'Segure para excluir'))return;await saveClient({types:types().filter(x=>x.id!==ds.rt)});render()}
   else if('mptest' in ds){b.disabled=true;b.textContent='Testando…';S.mpTest=await api('admin/mp');render()}
   else if(b.id==='bell')notifDialog();
   else if(ds.nt){const n=S.notif.items.find(x=>x.id===ds.nt);closeSheet();if(n?.cid&&S.clients.find(c=>c.id===n.cid)){S.cur=n.cid;$('client').value=n.cid}if(n?.view){S.view=n.view;await refresh()}}
@@ -1903,14 +1942,14 @@ document.addEventListener('click',async e=>{
   else if(ds.desppago||ds.despdesfaz){b.disabled=true;await api(`despesas/${ds.desppago||ds.despdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,...(ds.despdesfaz?{desfazer:true}:{})}});await finReload();render();toast(ds.despdesfaz?'Pagamento desfeito':'Pagamento registrado')}
   else if(ds.eqpag){const x=S.fin.aPagarEq.find(y=>y.id===ds.eqpag);if(x)eqPagDialog(x,S.fin.mes,finReload)}
   else if(ds.eqpag2){const f=S.eq.fichas.find(y=>y.id===ds.eqpag2);if(f)eqPagDialog(f,S.eq.mes,eqReload)}
-  else if(ds.pgdel){const pg=(S.eq?.fichas||[]).flatMap(f=>f.pagamentos).find(p=>p.id===ds.pgdel);if(!confirm(pg?.recibo?.status==='enviado'?`O comprovante deste pagamento já foi para ${pg.recibo.para}. Desfazer mesmo assim?`:'Desfazer este pagamento à equipe?'))return;b.disabled=true;const j=await api('equipe-pag/'+ds.pgdel,{method:'DELETE'});if(S.view==='fin')await finReload();else await eqReload();render();toast(j.reciboEnviado?desfazMsg(j.reciboEnviado).replace('recibo','comprovante'):'Pagamento desfeito',7000)}
+  else if(ds.pgdel){const pg=(S.eq?.fichas||[]).flatMap(f=>f.pagamentos).find(p=>p.id===ds.pgdel);if(!await segure(pg?.recibo?.status==='enviado'?`O comprovante deste pagamento já foi para ${pg.recibo.para}. Desfazer mesmo assim?`:'Desfazer este pagamento à equipe?','Segure para desfazer'))return;b.disabled=true;const j=await api('equipe-pag/'+ds.pgdel,{method:'DELETE'});if(S.view==='fin')await finReload();else await eqReload();render();toast(j.reciboEnviado?desfazMsg(j.reciboEnviado).replace('recibo','comprovante'):'Pagamento desfeito',7000)}
   else if(ds.rcbre){b.disabled=true;try{await reciboReenviar(JSON.parse(ds.rcbre))}finally{b.disabled=false}}
   else if(ds.cadlink){b.disabled=true;try{await cadEnviar(JSON.parse(ds.cadlink))}finally{b.disabled=false}}
   else if(ds.avrec){const a=S.fin.avulsos.find(x=>x.id===ds.avrec);if(a)avRecDialog(a)}
   else if(ds.avedit){const a=S.fin.avulsos.find(x=>x.id===ds.avedit);if(a)avDialog(a)}
   else if(ds.ctedit)ctDialog(S.fin.contracts.find(x=>x.id===ds.ctedit));
   else if(ds.ctpago){const x=S.fin.pendentes.find(y=>y.id===ds.ctpago);if(x)ctPagDialog(x)}
-  else if(ds.ctdesfaz){const c=S.fin.contracts.find(y=>y.id===ds.ctdesfaz),r=c?.pagamentos?.[S.fin.mes]?.recibo;if(!confirm(r?.status==='enviado'?`O recibo deste mês já foi para ${r.para}. Desfazer o pagamento mesmo assim?`:'Desfazer o pagamento deste mês?'))return;b.disabled=true;const j=await api(`contracts/${ds.ctdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,desfazer:true}});await finReload();render();toast(desfazMsg(j.reciboEnviado),7000)}
+  else if(ds.ctdesfaz){const c=S.fin.contracts.find(y=>y.id===ds.ctdesfaz),r=c?.pagamentos?.[S.fin.mes]?.recibo;if(!await segure(r?.status==='enviado'?`O recibo deste mês já foi para ${r.para}. Desfazer o pagamento mesmo assim?`:'Desfazer o pagamento deste mês?','Segure para desfazer'))return;b.disabled=true;const j=await api(`contracts/${ds.ctdesfaz}/pago`,{method:'POST',body:{mes:S.fin.mes,desfazer:true}});await finReload();render();toast(desfazMsg(j.reciboEnviado),7000)}
   else if('bkp' in ds){b.disabled=true;b.textContent='Copiando…';const j=await api('admin/backups',{method:'POST',body:{}});const bb=await api('admin/backups');S.backups=bb.backups;S.drive=bb.drive;render();toast(`Cópia feita: ${j.keys} itens guardados${j.drive?'. Enviando para o Drive…':''}`)}
   else if(ds.seek){const v=$('tv-'+ds.seek);v.currentTime=+ds.t;v.scrollIntoView({block:'center',behavior:'smooth'});v.play().catch(()=>{})}
   else if(ds.carousel)openCarousel();

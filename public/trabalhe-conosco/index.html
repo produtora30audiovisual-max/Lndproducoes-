@@ -93,6 +93,14 @@ textarea:focus{border-color:var(--vermelho);outline:0}
 .trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:center;color:var(--mut);font-size:14px}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.btn{--s:1;transform:scale(var(--s));transition:transform .55s cubic-bezier(.34,1.9,.5,1),background-color .2s ease}
+.btn:active{--s:.93;transition-duration:.08s}
+.btn-prog{position:relative;overflow:hidden;isolation:isolate}
+.btn-prog::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(255,255,255,.28);transform:scaleX(var(--p,0));transform-origin:left center;transition:transform 2.5s cubic-bezier(.1,.7,.2,1)}
+.btn-prog.is-done{background:#0b8a3a}
+.btn-prog.is-done::before{transition:transform .3s ease}
+.btn-prog:disabled{opacity:1}
+@media (prefers-reduced-motion:reduce){.btn,.btn:active{transform:none;transition:none}.btn-prog::before{transition:none}}
 </style>
 </head>
 <body>
@@ -226,7 +234,7 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
     <input class="trap" type="text" name="site" tabindex="-1" autocomplete="off" aria-hidden="true">
     <p class="priv">Seus dados são usados só no processo seletivo da LND. Eles ficam com a equipe da LND, não são vendidos nem usados para outro fim, e você pode pedir para apagar quando quiser.</p>
     <label class="ace"><input type="checkbox" name="aceite"><span>Autorizo a LND Produções a armazenar e utilizar meus dados exclusivamente para fins de processo seletivo, conforme a LGPD e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>. <span class="req">*</span></span></label>
-    <button class="btn" id="go" style="width:100%">Enviar candidatura</button>
+    <button class="btn btn-prog" id="go" style="width:100%">Enviar candidatura</button>
     <p class="err" id="err" role="alert"></p>
   </form>
   <div class="form done" id="done" hidden role="status"><b>Candidatura recebida!</b><p id="doneTxt"></p></div>
@@ -259,14 +267,16 @@ f.addEventListener('submit',async e=>{
   if((body.pretensao||'').length<2)return err('Informe a sua pretensão de remuneração.','pretensao');
   if((body.porque||'').length<10)return err('Conte por que você quer trabalhar na LND.','porque');
   if(!body.aceite)return err('Para enviar, autorize o uso dos seus dados para o processo seletivo.','aceite');
-  $('go').disabled=true;$('err').textContent='';
+  const go=$('go'),goTxt=go.textContent;
+  go.disabled=true;$('err').textContent='';go.textContent='Enviando…';go.style.setProperty('--p','.05');requestAnimationFrame(()=>go.style.setProperty('--p','.85'));
   try{
     const r=await fetch('/api/candidatura',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.error||'Não foi possível enviar agora. Tente de novo em instantes.');
+    go.style.setProperty('--p','1');go.classList.add('is-done');go.textContent='Enviado!';await new Promise(ok=>setTimeout(ok,matchMedia('(prefers-reduced-motion: reduce)').matches?0:700));
     f.hidden=true;$('done').hidden=false;$('doneTxt').textContent='Obrigado, '+body.nome.split(' ')[0]+'! A equipe da LND vai ler a sua ficha. Se o seu perfil combinar com a vaga, a gente chama você no WhatsApp.';
     $('done').scrollIntoView({block:'center'});
-  }catch(x){err(x.message);$('go').disabled=false}
+  }catch(x){err(x.message);go.disabled=false;go.textContent=goTxt;go.classList.remove('is-done');go.style.removeProperty('--p')}
 });
 }
 </script>

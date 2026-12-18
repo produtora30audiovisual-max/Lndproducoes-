@@ -493,6 +493,20 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     .elec-svg,.elec-flash,.fx-dust{display:none;}
     .cube{transition:none;}
   }
+  /* ---------- botões vivos: elástico, ímã e vira progresso ---------- */
+  .btn{--mx:0px;--my:0px;--s:1;transform:translate3d(var(--mx),var(--my),0) scale(var(--s));transition:background-color .2s ease,color .2s ease,border-color .2s ease,transform .55s cubic-bezier(.34,1.9,.5,1);}
+  .btn:active{--s:.92;transition-duration:.08s;}
+  .btn.is-ima{transition:background-color .2s ease,color .2s ease,border-color .2s ease,transform .16s ease-out;}
+  .btn-prog{position:relative;overflow:hidden;isolation:isolate;}
+  .btn-prog::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(255,255,255,.28);transform:scaleX(var(--p,0));transform-origin:left center;transition:transform .7s cubic-bezier(.2,.8,.2,1);}
+  .btn-prog.is-busy{cursor:wait;}
+  .btn-prog.is-done{background:#0b8a3a;}
+  .btn-prog.is-done::before{opacity:0;transition:opacity .3s ease;}
+  @media (prefers-reduced-motion:reduce){
+    .btn,.btn:active,.btn.is-ima{transform:none;transition:background-color .2s ease,color .2s ease,border-color .2s ease;}
+    .btn-prog::before{transition:none;}
+  }
+
 </style>
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
@@ -598,7 +612,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <li><a href="/trabalhe-conosco/">Trabalhe conosco</a></li>
     </ul>
     <a class="nav-sys" href="/sistema/">Sistema</a>
-    <a class="btn btn--dark" href="#contato">Falar agora</a>
+    <a class="btn btn--dark" href="#contato" data-ima>Falar agora</a>
   </div>
 <div class="progress" aria-hidden="true"><i></i></div>
 </header>
@@ -613,7 +627,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <h1 class="h-display"><span class="ln"><span>Apareça.</span></span><span class="ln"><span>Ou <span class="red" id="dust">desapareça.</span></span></span></h1>
       <p class="lead">Empresas que aparecem faturam mais. A LND transforma vídeo em percepção, autoridade e vendas — não em mais um arquivo guardado no celular.</p>
       <div class="ctas">
-        <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener">Quero minha produção</a>
+        <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
         <a class="btn btn--ghost" href="#servicos">Ver o que fazemos</a>
       </div>
     </div>
@@ -870,7 +884,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     </div>
     <p class="plans-note">Contrate online com Pix ou cartão e receba o recibo por e-mail. Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte.</p>
     <p class="plans-note" style="margin-top:12px">Precisa de um vídeo só, ou só da edição? Fazemos <b>vídeo avulso</b> e <b>edição avulsa</b> sob orçamento. <a href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20um%20or%C3%A7amento%20de%20v%C3%ADdeo%20avulso%20com%20a%20LND!" target="_blank" rel="noopener">Pedir orçamento no WhatsApp</a>.</p>
-    <div class="sys-band"><div><h3>Publicação automática nas redes</h3><p>Suba fotos e vídeos uma vez e o sistema da LND distribui em todas as redes do seu negócio, no horário certo.</p></div><a class="btn btn--red" href="/publicacao-automatica/">Conhecer e testar grátis</a></div>
+    <div class="sys-band"><div><h3>Publicação automática nas redes</h3><p>Suba fotos e vídeos uma vez e o sistema da LND distribui em todas as redes do seu negócio, no horário certo.</p></div><a class="btn btn--red" href="/publicacao-automatica/" data-ima>Conhecer e testar grátis</a></div>
   </div>
 </section>
 
@@ -895,7 +909,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         </div>
         <input type="text" name="site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:.9rem;line-height:1.4"><input type="checkbox" name="aceite" required style="margin-top:3px"><span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>, e concordo que a LND use meus dados para me responder.</span></label>
-        <button type="submit" class="btn btn--red form-submit">Enviar</button>
+        <button type="submit" class="btn btn--red form-submit btn-prog">Enviar</button>
       </form>
     </div>
   </div>
@@ -977,10 +991,11 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     e.preventDefault();
     var v = function(id){ return document.getElementById(id).value.trim(); };
     var form = e.target;
+    if (form.querySelector('.form-submit.is-busy')) return; /* já enviando: não abre o WhatsApp duas vezes */
     if (form.elements['site'] && form.elements['site'].value) return; /* campo armadilha: robô */
     if (!form.elements['aceite'].checked) { alert('Marque que aceita os Termos de Uso e a Política de Privacidade.'); return; }
     /* registra o lead no sistema da LND (Vendas → Leads) */
-    fetch('/api/contato', {
+    var enviado = fetch('/api/contato', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
       body: JSON.stringify({ nome: v('f_nome'), email: v('f_email'), numero: v('f_numero'), empresa: v('f_empresa'), mensagem: v('f_msg'), aceite: true, origem: 'site' })
     }).catch(function(){});
@@ -992,6 +1007,16 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       'Mensagem: ' + v('f_msg');
     window.lndConversaoContato && window.lndConversaoContato('formulario');
     window.open('https://wa.me/5521970131471?text=' + encodeURIComponent(texto), '_blank');
+    /* botão vira progresso: enche enquanto o contato é registrado e confirma */
+    var bt = form.querySelector('.form-submit');
+    if (bt && !bt.classList.contains('is-busy')) {
+      var txt = bt.textContent;
+      bt.classList.add('is-busy'); bt.textContent = 'Enviando…'; bt.style.setProperty('--p', '.15');
+      requestAnimationFrame(function(){ bt.style.setProperty('--p', '.75'); });
+      var fim = function(){ bt.style.setProperty('--p', '1'); setTimeout(function(){ bt.classList.add('is-done'); bt.textContent = 'Pronto! Abrimos o WhatsApp'; }, 450);
+        setTimeout(function(){ bt.classList.remove('is-busy', 'is-done'); bt.style.removeProperty('--p'); bt.textContent = txt; }, 4500); };
+      enviado.then(fim, fim);
+    }
   });
 
   /* clique em qualquer botão de WhatsApp conta como contato no Google Ads */
@@ -1326,6 +1351,23 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   document.getElementById('pixCopy').addEventListener('click', copy);
   root.addEventListener('click', function(e){ if(e.target === root) close(); });
   document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && root.classList.contains('open')) close(); });
+})();
+</script>
+<script>
+/* botão ímã: no computador, o botão principal puxa de leve na direção do mouse */
+(function(){
+  if (!window.matchMedia || !matchMedia('(hover:hover) and (pointer:fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('[data-ima]').forEach(function(b){
+    var raf = 0;
+    b.addEventListener('mousemove', function(e){
+      if (raf) return;
+      raf = requestAnimationFrame(function(){ raf = 0;
+        var r = b.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
+        b.classList.add('is-ima'); b.style.setProperty('--mx', (x * 10).toFixed(1) + 'px'); b.style.setProperty('--my', (y * 7).toFixed(1) + 'px');
+      });
+    });
+    b.addEventListener('mouseleave', function(){ b.classList.remove('is-ima'); b.style.setProperty('--mx', '0px'); b.style.setProperty('--my', '0px'); });
+  });
 })();
 </script>
 </body>
