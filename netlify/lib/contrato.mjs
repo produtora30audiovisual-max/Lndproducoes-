@@ -373,7 +373,8 @@ export const codigo = h => String(h || "").slice(0, 12).toUpperCase().replace(/(
 const quando = ms => new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 export function registros(d) {
   const L = [], papel = papelDe(d);
-  if (d.emitido) L.push(`Emitido pela LND em ${quando(d.emitido.at)}, por ${d.emitido.por}.`);
+  if (d.emitido) L.push(`Emitido pela LND em ${quando(d.emitido.at)}, por ${d.emitido.por}${d.versao > 1 ? ` (versão ${d.versao}; as versões anteriores deste contrato não valem mais)` : ""}.`);
+  if (d.substitui) L.push(`Este contrato substitui o contrato nº ${d.substitui} a partir da assinatura.`);
   const a = d.assinatura;
   if (a?.modo === "eletronica") L.push(`Assinado eletronicamente pelo ${papel}: ${a.nome}, documento ${a.doc}${a.cargo ? `, ${a.cargo}` : ""}, em ${quando(a.at)} (horário de Brasília), pelo link enviado para ${a.para || "o e-mail cadastrado"}${a.ip ? `, de IP ${a.ip}` : ""}. Ao assinar, marcou "Li o contrato inteiro e concordo com todas as cláusulas".`);
   if (a?.modo === "fora") L.push(`Assinatura do ${papel} feita fora do sistema${a.data ? ` em ${brDate(a.data)}` : ""}${a.como ? ` (${a.como})` : ""}, registrada por ${a.por} em ${quando(a.at)}.`);

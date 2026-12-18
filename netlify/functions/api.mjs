@@ -546,7 +546,7 @@ async function ktEmitir(id, me) {
     }
     d.lndNome = conf.lnd.representante || me.name;
     d.emitido = { at: Date.now(), por: me.name };
-    d.texto = KT.montar(d, conf); d.hash = KT.hashTexto({ texto: d.texto, numero: d.numero });
+    d.texto = KT.montar(d, conf); d.hash = KT.hashTexto({ texto: d.texto, numero: d.numero, versao: d.versao || 1 });
     if (d.status === "rascunho") d.status = "emitido";
   }, "Contrato não encontrado.");
 }
@@ -2839,6 +2839,25 @@ async function route(req, parts) {
       const d = await mutItem(KDOCS, b, x => { if (x.status === "assinado") throw new HttpError(400, "Este contrato já está assinado."); x.assinatura = { modo: "fora", data, como, link, por: me.name, at: Date.now() }; x.status = "assinado"; if (x.link?.h) { store().delete(ktLinkKey(x.link.h)).catch(() => {}); } }, "Contrato não encontrado.");
       await ktLigaFinanceiro(d, link);
       return json({ doc: pubKt(d) });
+    }
+    if (b && c === "editar" && m === "POST") { // volta um contrato emitido ou enviado (ainda não assinado) para rascunho: o link antigo para de valer
+      let velho = null;
+      const d = await mutItem(KDOCS, b, x => {
+        if (x.status === "assinado") throw new HttpError(400, "Contrato assinado não muda. Gere um novo contrato com as condições novas.");
+        if (x.status === "cancelado") throw new HttpError(400, "Este contrato foi cancelado. Gere um novo.");
+        if (x.status === "rascunho") return;
+        velho = x.link?.h || null;
+        x.versoes = [...(x.versoes || []), { versao: x.versao || 1, hash: x.hash, emitido: x.emitido, link: x.link ? { para: x.link.para, at: x.link.at } : null, reaberto: { at: Date.now(), por: me.name } }].slice(-10);
+        x.versao = (x.versao || 1) + 1;
+        delete x.texto; delete x.hash; delete x.emitido; x.link = null; x.status = "rascunho";
+      }, "Contrato não encontrado.");
+      if (velho) await store().delete(ktLinkKey(velho)).catch(() => {});
+      return json({ doc: pubKt(d) });
+    }
+    if (b && c === "novo" && m === "POST") { // contrato assinado não muda: gera um novo com as mesmas condições, para editar (o atual vale até o novo ser assinado)
+      const o = (await getJ(KDOCS, [])).find(x => x.id === b); if (!o) fail(404, "Contrato não encontrado.");
+      const d = { ...ktLimpa({ tipo: o.tipo, modelo: o.modelo, ref: o.ref, nomeRef: o.nomeRef, parte: o.parte, campos: o.campos }), id: "kt" + uid(10), numero: ktNumero(), status: "rascunho", criado: Date.now(), por: me.name, substitui: o.numero };
+      await addItem(KDOCS, d); return json({ doc: pubKt(d) });
     }
     if (b && c === "cancelar" && m === "POST") {
       const d = await mutItem(KDOCS, b, x => { x.status = "cancelado"; x.cancelado = { at: Date.now(), por: me.name }; if (x.link?.h) store().delete(ktLinkKey(x.link.h)).catch(() => {}); }, "Contrato não encontrado.");
