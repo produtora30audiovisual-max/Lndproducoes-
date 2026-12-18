@@ -1,0 +1,107 @@
+/* LND: visual de cinema (18/12). Tudo aqui só muda o visual; sem suporte, o site fica como antes. */
+
+/* ---------- 3. vídeo que sai do card e ocupa a largura toda (computador) ---------- */
+.cine-tela{display:none;}
+@media (min-width:960px){
+  .cine-tela{display:block;position:relative;background:var(--preto);padding:0;overflow:hidden;--h:min(76vh,44vw);}
+  .cine-frame{position:relative;height:var(--h);background:radial-gradient(ellipse 60% 70% at 50% 50%,rgba(252,1,1,.22),transparent 70%),#050405;overflow:hidden;}
+  .cine-frame video,.cine-frame .cine-poster{position:absolute;left:50%;top:0;height:100%;width:auto;aspect-ratio:9/16;transform:translateX(-50%);object-fit:cover;background:#000;}
+  .cine-frame .cine-poster{z-index:0;}
+  .cine-frame video{z-index:1;}
+  .cine-bar{position:absolute;left:0;right:0;height:9%;background:#000;z-index:3;transform:scaleY(1);}
+  .cine-bar.top{top:0;transform-origin:top;}
+  .cine-bar.bot{bottom:0;transform-origin:bottom;}
+  .cine-hud{position:absolute;inset:0;z-index:4;pointer-events:none;color:#fff;font-weight:700;font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;font-variant-numeric:tabular-nums;}
+  .cine-hud span{position:absolute;top:calc(9% + 14px);}
+  .cine-hud .l{left:var(--gut);display:flex;align-items:center;gap:8px;}
+  .cine-hud .l b{width:9px;height:9px;border-radius:50%;background:var(--vermelho);animation:rec 1.2s steps(1) infinite;}
+  .cine-hud .r{right:var(--gut);opacity:.8;}
+  .cine-hud .b{top:auto;bottom:calc(9% + 14px);left:50%;transform:translateX(-50%);opacity:.75;font-weight:600;letter-spacing:.3em;}
+}
+@supports (animation-timeline:view()){
+  @media (min-width:960px) and (prefers-reduced-motion:no-preference){
+    .cine-frame{animation:cineAbre linear both;animation-timeline:view();animation-range:entry 25% cover 50%;}
+    .cine-bar{animation:cineBarra linear both;animation-timeline:view();animation-range:entry 25% cover 50%;}
+    .cine-hud{animation:cineHud linear both;animation-timeline:view();animation-range:cover 35% cover 50%;}
+  }
+}
+@keyframes cineAbre{
+  from{clip-path:inset(5% calc(50% - var(--h) * .28125) 5% calc(50% - var(--h) * .28125) round 14px);}
+  to{clip-path:inset(0 0 0 0 round 0);}
+}
+@keyframes cineBarra{from{transform:scaleY(0);}to{transform:scaleY(1);}}
+@keyframes cineHud{from{opacity:0;}to{opacity:1;}}
+
+/* ---------- 1. títulos saem do desfoque para o foco ---------- */
+@supports (animation-timeline:view()){
+  @media (prefers-reduced-motion:no-preference){
+    main section:not(.hero):not(.manifesto):not(.proc):not(#case) h2.h-display,
+    #servicos h3.h-display,.case-quote{animation:cineFocoM linear both;animation-timeline:view();animation-range:entry 0% entry 100%;}
+  }
+  @media (min-width:760px) and (prefers-reduced-motion:no-preference){
+    main section:not(.hero):not(.manifesto):not(.proc):not(#case) h2.h-display,
+    #servicos h3.h-display,.case-quote{animation-name:cineFoco;}
+  }
+}
+@keyframes cineFoco{from{opacity:0;filter:blur(14px);transform:scale(1.05);}70%{filter:blur(1px);}to{opacity:1;filter:none;transform:none;}}
+@keyframes cineFocoM{from{opacity:0;transform:translateY(.35em);}to{opacity:1;transform:none;}}
+
+/* ---------- 2. íris de foco na foto do case ---------- */
+.case-photo{background:#0b0a0a;}
+.case-photo .cine-iris-bg{position:absolute;inset:-24px;background:var(--iris-src) center/cover;filter:blur(14px) brightness(.42) saturate(.55);z-index:0;}
+.case-photo img{position:relative;z-index:1;}
+.case-photo::after{z-index:2;}
+.case-photo figcaption{z-index:3;}
+.cine-anel{position:absolute;left:50%;top:50%;width:24.7%;aspect-ratio:1;border:1.5px solid rgba(255,255,255,.85);border-radius:50%;transform:translate(-50%,-50%) scale(5.2);opacity:0;z-index:2;pointer-events:none;box-shadow:0 0 0 1px rgba(252,1,1,.35),0 0 28px rgba(255,255,255,.12);}
+@supports (animation-timeline:view()){
+  @media (prefers-reduced-motion:no-preference){
+    .case-photo img{animation:cineIris linear both;animation-timeline:view();animation-range:entry 15% cover 55%;}
+    .cine-anel{animation:cineAnel linear both;animation-timeline:view();animation-range:entry 15% cover 55%;}
+  }
+}
+@keyframes cineIris{
+  from{clip-path:circle(14% at 50% 50%);filter:grayscale(.3) contrast(1.08) brightness(.86) blur(5px);}
+  45%{filter:grayscale(.3) contrast(1.08) brightness(.86) blur(0);}
+  to{clip-path:circle(72% at 50% 50%);filter:grayscale(.3) contrast(1.08) brightness(.86);}
+}
+@keyframes cineAnel{
+  from{transform:translate(-50%,-50%) scale(1);opacity:1;}
+  75%{opacity:.7;}
+  to{transform:translate(-50%,-50%) scale(5.2);opacity:0;}
+}
+
+/* ---------- 4. grão de filme e vinheta nas seções pretas ---------- */
+.sec--dark,.cine-tela{position:relative;isolation:isolate;}
+.cine-grao{position:absolute;inset:0;overflow:hidden;z-index:-1;pointer-events:none;}
+.cine-tela .cine-grao{z-index:5;}
+.cine-grao::before{content:"";position:absolute;inset:-60px;opacity:.09;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");}
+.cine-grao::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 85% 80% at 50% 50%,transparent 55%,rgba(0,0,0,.5) 100%);}
+@media (min-width:760px) and (prefers-reduced-motion:no-preference){
+  .cine-grao::before{animation:cineGrao .9s steps(6) infinite;}
+}
+@keyframes cineGrao{
+  0%{transform:translate(0,0);}20%{transform:translate(-22px,14px);}40%{transform:translate(18px,-26px);}
+  60%{transform:translate(-12px,-8px);}80%{transform:translate(26px,20px);}100%{transform:translate(0,0);}
+}
+
+/* ---------- 5. claquete em cada seção ---------- */
+main>section{position:relative;}
+.cine-claq{position:absolute;top:clamp(14px,2.2vw,26px);right:var(--gut);z-index:2;margin:0;display:flex;align-items:center;gap:8px;font:700 .68rem/1 var(--corpo);letter-spacing:.14em;text-transform:uppercase;font-variant-numeric:tabular-nums;color:rgba(13,11,12,.42);pointer-events:none;user-select:none;}
+.cine-claq b{width:7px;height:7px;border-radius:50%;background:var(--vermelho);}
+.cine-claq i{font-style:normal;font-weight:600;opacity:.8;}
+.sec--dark .cine-claq,.cine-tela .cine-claq{color:rgba(247,245,242,.5);}
+.sec--red .cine-claq{color:rgba(255,255,255,.72);}
+.sec--red .cine-claq b{background:#fff;}
+@media (max-width:559px){.cine-claq i{display:none;}}
+
+/* ---------- 6. vídeo dentro de "presença." ---------- */
+.cine-letra{position:absolute;left:0;top:0;pointer-events:none;opacity:0;transition:opacity .5s ease;}
+.cine-letra.on{opacity:1;}
+.manifesto h2 .wd.cine-oca .ch{transition:color .5s ease;}
+.manifesto h2.cine-ligado .wd.cine-oca .ch{color:transparent;}
+
+@media (prefers-reduced-motion:reduce){
+  .cine-hud .l b{animation:none;}
+  .cine-letra{display:none;}
+}
