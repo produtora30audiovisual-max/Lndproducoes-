@@ -399,7 +399,7 @@ async function cadOrigem(tipo, id, obj) {
     if (!o) return null;
     const cid = o.cid && clients.some(c => c.id === o.cid) ? o.cid : cliPorEmail(o.buyer?.email, clients);
     const cl = cid ? clients.find(c => c.id === cid) : null;
-    return { tipo, id: o.id, pago: o.status === "pago", cid: cl?.id || "", cl, cad: o.cadastro || null,
+    return { tipo, id: o.id, pago: o.status === "pago", cid: cl?.id || "", cl, cad: o.cadastro || null, sistema: ["presenca", "impacto", "dominio"].includes(o.pkg) || planoSistema(o.pkgName),
       para: isEmail(o.buyer?.email) ? o.buyer.email.trim() : "", empresa: cl?.name || o.buyer?.company || o.buyer?.name || "", servico: o.pkgName || "",
       pre: { responsavel: o.buyer?.name, telefone: o.buyer?.whatsapp, email: o.buyer?.email },
       plano: { plano: o.pkgName, valor: o.amount ? String(o.amount).replace(".", ",") : "", inicio: o.paidDate || "" } };
@@ -430,7 +430,7 @@ async function gravaCad(tipo, id, cad) {
 async function conviteAuto(tipo, id, obj) {
   try {
     const O = await cadOrigem(tipo, id, obj);
-    if (!O || !O.pago || O.cad || (O.tipo === "contrato" && !O.sistema)) return null; // contrato sem plano do sistema: sem link automático
+    if (!O || !O.pago || O.cad || !O.sistema) return null; // contrato ou compra sem plano do sistema: sem link automático
     if (acessoDe(O.cid, await getJ("users", [])).length) return null;
     const cad = await emitirConvite(O, { por: "automático" });
     if (obj) obj.cadastro = juntaCad(obj.cadastro, cad); else await gravaCad(tipo, id, cad);
