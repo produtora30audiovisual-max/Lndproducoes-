@@ -13,6 +13,7 @@
 //   EMAIL_FROM      remetente dos e-mails, ex.: LND Produções <avisos@producoeslnd.com.br> (o domínio precisa estar verificado na Resend)
 //   ORS_API_KEY (opcional) chave grátis do OpenRouteService (HeiGIT, chamadas em api.heigit.org): calcula km e tempo da rota de carro nos orçamentos de vídeos avulsos
 //   GOOGLE_MAPS_API_KEY (opcional) chave do Google Maps com a "Routes API": usada só se não houver ORS_API_KEY. Sem nenhuma das duas, a equipe digita km e minutos
+//   AJUDA_MODEL (opcional, padrão claude-haiku-5-5) modelo do chat de Ajuda · AJUDA_LIMITE_PESSOA (opcional, padrão 30; administrador tem o dobro) perguntas por pessoa por dia · AJUDA_LIMITE_DIA (opcional, padrão 300) perguntas por dia somando todo mundo
 //   EMAIL_REPLY_TO (opcional) e-mail que recebe as respostas dos clientes · EMAIL_TEST_TO (opcional) manda TODOS os e-mails só para este endereço, para testar
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
@@ -23,6 +24,7 @@ import * as CD from "../lib/cadastro.mjs";
 import * as IMP from "../lib/imprimir.mjs";
 import * as KT from "../lib/contrato.mjs";
 import * as AV from "../lib/avisos.mjs";
+import * as AJ from "../lib/ajuda.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -1009,6 +1011,36 @@ const capOut = t => { t = String(t || ""); const m = /<legenda>([\s\S]*?)(<\/leg
 // tira aspas só quando elas embrulham o texto inteiro; a aspa de abertura do gancho ("Frase." 🎥) fica
 const unwrapQ = t => { const x = String(t || "").trim(); return /^["“][^"“”]*["”]$/.test(x) ? x.slice(1, -1).trim() : x; };
 async function logAiError(msg) { try { await setJ("ai-last-error", { msg, at: Date.now() }); } catch {} }
+
+// ---------- Ajuda (chat que orienta o uso do sistema) ----------
+// O nível vem do perfil logado (AJ.nivelDe). A IA só recebe a base desse nível; não lê dados de ninguém e não faz ações.
+const ajudaLim = me => { const n = k => { const v = parseInt(env(k), 10); return Number.isFinite(v) && v > 0 ? v : 0; }; const p = n("AJUDA_LIMITE_PESSOA") || 30; return { pessoa: isAdmin(me) ? p * 2 : p, total: n("AJUDA_LIMITE_DIA") || 300 }; };
+async function ajudaIA(system, msgs) {
+  const key = env("ANTHROPIC_API_KEY");
+  if (!key) throw new HttpError(503, "A Ajuda ainda não está ligada (falta a chave da IA no servidor). Fale com a LND.");
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 9000);
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST", signal: ctl.signal,
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: env("AJUDA_MODEL") || "claude-haiku-5-5", max_tokens: 700, thinking: { type: "disabled" },
+        system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: msgs }),
+    });
+    let j; try { j = JSON.parse(await r.text()); } catch { j = {}; }
+    if (!r.ok) {
+      const msg = j.error?.message || "erro " + r.status;
+      await logAiError("Ajuda: " + msg);
+      throw new HttpError(502, /credit|balance|billing/i.test(msg) ? "A Ajuda está fora do ar agora (conta da IA sem créditos). Fale com a LND." : r.status === 429 || r.status === 529 ? "A Ajuda está ocupada agora. Tente de novo em 1 minuto." : "A Ajuda não conseguiu responder agora. Tente de novo.");
+    }
+    const text = (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
+    if (!text) throw new HttpError(502, "A Ajuda não conseguiu responder essa. Tente escrever de outro jeito.");
+    return text.slice(0, 3000);
+  } catch (err) {
+    if (err.name === "AbortError") throw new HttpError(504, "A Ajuda demorou demais. Tente de novo.");
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(502, "Falha de conexão com a Ajuda. Tente de novo.");
+  } finally { clearTimeout(t); }
+}
 // Gera a legenda. Lança HttpError com o motivo em português se não conseguir.
 // Clientes de advocacia: publicidade segue o Provimento 205/2021 do CFOAB.
 function isLegal(cl) {
@@ -2799,6 +2831,29 @@ async function route(req, parts) {
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
     return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
+  }
+
+  // Ajuda: chat de dúvidas sobre o uso do sistema. Nível pelo login, nunca pelo que a pessoa escreve.
+  if (a === "ajuda" && !b) {
+    const nivel = AJ.nivelDe(me), lim = ajudaLim(me), dia = spNow().date, ck = "ajudacount/" + dia;
+    if (m === "GET") { const c = await getJ(ck, { total: 0, por: {} }); return json({ nivel, nomeNivel: AJ.NOME_NIVEL[nivel], sugestoes: AJ.SUGESTOES[nivel], usadas: c.por?.[me.id] || 0, limite: lim.pessoa, ligada: !!env("ANTHROPIC_API_KEY") }); }
+    if (m !== "POST") fail(405, "Método não permitido.");
+    const { pergunta, msgs } = AJ.limpaConversa(body.historico, body.pergunta);
+    if (pergunta.length < 2) fail(400, "Escreva a sua dúvida.");
+    if (!env("ANTHROPIC_API_KEY")) fail(503, "A Ajuda ainda não está ligada (falta a chave da IA no servidor). Fale com a LND.");
+    const usadas = await mutJ(ck, { total: 0, por: {} }, v => {
+      v.por = v.por || {}; const n = v.por[me.id] || 0;
+      if (n >= lim.pessoa) throw new HttpError(429, `Você chegou ao limite de ${lim.pessoa} perguntas da Ajuda por hoje. Amanhã libera de novo.`);
+      if ((v.total || 0) >= lim.total) throw new HttpError(429, "A Ajuda chegou ao limite de perguntas do dia. Tente amanhã ou fale com a LND.");
+      v.por[me.id] = n + 1; v.total = (v.total || 0) + 1; return v.por[me.id];
+    });
+    try {
+      const resposta = await ajudaIA(AJ.sistemaPrompt(nivel, me.name), msgs);
+      return json({ resposta, usadas, limite: lim.pessoa });
+    } catch (err) { // não deu resposta: a pergunta não conta
+      try { await mutJ(ck, { total: 0, por: {} }, v => { if (v.por?.[me.id] > 0) { v.por[me.id]--; v.total = Math.max(0, (v.total || 1) - 1); } }); } catch {}
+      throw err;
+    }
   }
 
   if (a === "notif") {

@@ -197,6 +197,25 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .acard a.btn{color:var(--ink)}
 @media(max-width:600px){.tabs{flex-wrap:wrap;overflow-x:visible}.tab{flex:1 1 30%;min-height:42px;padding:0 6px;font-size:14px}.logo span{display:none}.top{gap:8px}.top select{max-width:46vw}.opts{grid-template-columns:minmax(0,1fr)}.day{font-size:15px;border-radius:9px}.wk,.grid{gap:4px;padding-inline:6px}.mhead h2{font-size:19px}}
 @media(prefers-reduced-motion:no-preference){.panel{animation:up .22s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}}}
+/* Ajuda: botão flutuante e chat */
+#app main{padding-bottom:84px}
+.aj-fab{position:fixed;right:16px;bottom:16px;z-index:9;height:52px;padding:0 18px 0 14px;border-radius:999px;border:0;background:var(--red);color:#fff;font-weight:800;font-size:16px;display:flex;align-items:center;gap:8px;box-shadow:0 10px 30px -8px rgba(0,0,0,.45)}
+.aj-fab i{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#fff;color:var(--red);font-style:normal;font-weight:900}
+.aj{position:fixed;right:16px;bottom:16px;z-index:12;width:min(400px,calc(100vw - 24px));height:min(600px,calc(100vh - 32px));background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 70px -20px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden}
+.aj[hidden]{display:none}
+.aj-h{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--line)}
+.aj-h b{flex:1;font-size:17px}.aj-h small{display:block;font-weight:500;color:var(--mut);font-size:12px}
+.aj-m{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--soft)}
+.aj-b{max-width:88%;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.aj-b.eu{align-self:flex-end;background:var(--ink);color:var(--bg);border-bottom-right-radius:4px}
+.aj-b.ia{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.aj-b.err{border-color:var(--bad);color:var(--bad)}
+.aj-sug{display:flex;flex-wrap:wrap;gap:6px}.aj-sug .chip{min-height:34px;font-size:13px;text-align:left}
+.aj-f{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+.aj-f textarea{flex:1;min-height:44px;max-height:120px;resize:none;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:10px 12px;font:inherit;font-size:16px}
+.aj-p{padding:0 12px 10px;font-size:12px;color:var(--mut)}
+@media(max-width:560px){.aj{right:0;bottom:0;width:100vw;height:100dvh;border-radius:0}.aj-fab{right:12px;bottom:12px;height:48px}}
+@media print{.aj,.aj-fab{display:none!important}}
 </style>
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
@@ -244,6 +263,13 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
     <nav class="card tabs" role="tablist" id="tabs"></nav>
     <div id="view"></div>
   </main>
+  <button type="button" class="aj-fab" id="ajBtn" aria-haspopup="dialog" aria-controls="aj"><i>?</i>Ajuda</button>
+  <section class="aj" id="aj" role="dialog" aria-modal="false" aria-labelledby="ajT" hidden>
+    <div class="aj-h"><b id="ajT">Ajuda do Sistema LND<small id="ajSub">Tire dúvidas sobre como usar o sistema</small></b><button type="button" class="sq" id="ajLimpa" title="Nova conversa" aria-label="Nova conversa">↺</button><button type="button" class="sq" id="ajX" aria-label="Fechar a Ajuda">✕</button></div>
+    <div class="aj-m" id="ajM" aria-live="polite"></div>
+    <form class="aj-f" id="ajF"><textarea id="ajQ" rows="1" maxlength="600" placeholder="Escreva sua dúvida…" aria-label="Sua dúvida"></textarea><button class="btn red" id="ajGo">Enviar</button></form>
+    <div class="aj-p">A Ajuda só orienta: ela não vê nem muda os seus dados. As respostas são da IA e podem errar. <span id="ajUso"></span></div>
+  </section>
 </div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span></div>
@@ -352,6 +378,7 @@ async function boot(){
 }
 async function start(silent){
   const j=await api('me',{auth:silent});
+  if(AJ.uid!==j.user.id){AJ.msgs=[];AJ.info=null;AJ.uid=j.user.id;$('aj').hidden=true;$('ajBtn').hidden=false}
   S.me=j.user;S.clients=j.clients;S.zernio=j.zernio;S.ia=j.ia;S.imagem=j.imagem;S.gemini=j.gemini;S.email=j.email;
   if(!S.clients.find(c=>c.id===S.cur))S.cur=S.clients[0]?.id||null;
   $('auth').hidden=true;$('app').hidden=false;
@@ -2107,6 +2134,38 @@ $('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localSto
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
 setInterval(()=>{if(S.me&&S.cur&&['cal','hist'].includes(S.view)&&!S.busy&&!document.hidden)(cur=>api(`clients/${cur}/posts?month=all`).then(j=>{if(S.cur!==cur)return;S.posts=j.posts;S.now=j.now;S.postsCli=cur;if(!$('sheet').classList.contains('open')||S.openDay)render()}).catch(()=>{}))(S.cur)},90000);
+/* ---------- Ajuda: chat que orienta o uso do sistema (nível decidido no servidor pelo login) ---------- */
+const AJ={msgs:[],info:null,uid:null,busy:false};
+function ajRender(){
+  const m=$('ajM');if(!m)return;
+  const ola=AJ.info?`Oi, ${esc(S.me?.name||'')}! Sou a Ajuda do Sistema LND. Pergunte como fazer algo no sistema que eu te mostro o caminho.`:'Carregando…';
+  const sug=!AJ.msgs.length&&AJ.info?.sugestoes?.length?`<div class="aj-sug">${AJ.info.sugestoes.map(t=>`<button type="button" class="chip" data-ajsug="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:'';
+  m.innerHTML=`<div class="aj-b ia">${ola}</div>${sug}`+AJ.msgs.map(x=>`<div class="aj-b ${x.de==='eu'?'eu':'ia'}${x.err?' err':''}">${esc(x.t)}</div>`).join('')+(AJ.busy?'<div class="aj-b ia">Escrevendo…</div>':'');
+  m.scrollTop=m.scrollHeight;
+  $('ajUso').textContent=AJ.info?`Hoje: ${AJ.info.usadas} de ${AJ.info.limite} perguntas.`:'';
+  $('ajGo').disabled=AJ.busy;
+}
+async function ajAbre(){
+  if(AJ.uid!==S.me?.id){AJ.msgs=[];AJ.info=null;AJ.uid=S.me?.id}
+  $('aj').hidden=false;$('ajBtn').hidden=true;ajRender();$('ajQ').focus();
+  if(!AJ.info)try{AJ.info=await api('ajuda');ajRender()}catch(err){AJ.msgs.push({de:'ajuda',t:err.message,err:true});ajRender()}
+}
+function ajFecha(){$('aj').hidden=true;$('ajBtn').hidden=false;$('ajBtn').focus()}
+async function ajEnvia(q){
+  q=String(q||'').trim();if(!q||AJ.busy)return;
+  const historico=AJ.msgs.filter(x=>!x.err).slice(-8).map(x=>({de:x.de,t:x.t}));
+  AJ.msgs.push({de:'eu',t:q});AJ.busy=true;$('ajQ').value='';ajRender();
+  try{const j=await api('ajuda',{method:'POST',body:{pergunta:q,historico}});AJ.msgs.push({de:'ajuda',t:j.resposta});if(AJ.info){AJ.info.usadas=j.usadas;AJ.info.limite=j.limite}}
+  catch(err){AJ.msgs.push({de:'ajuda',t:err.message,err:true})}
+  AJ.busy=false;ajRender();$('ajQ').focus();
+}
+$('ajBtn').onclick=ajAbre;$('ajX').onclick=ajFecha;
+$('ajLimpa').onclick=()=>{if(AJ.busy)return;AJ.msgs=[];ajRender();$('ajQ').focus()};
+$('ajF').onsubmit=e=>{e.preventDefault();ajEnvia($('ajQ').value)};
+$('ajQ').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ajEnvia($('ajQ').value)}});
+$('ajM').addEventListener('click',e=>{const b=e.target.closest('[data-ajsug]');if(b)ajEnvia(b.dataset.ajsug)});
+$('aj').addEventListener('keydown',e=>{if(e.key==='Escape')ajFecha()});
+
 boot();
 }
 </script>
