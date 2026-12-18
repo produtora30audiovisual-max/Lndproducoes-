@@ -22,6 +22,7 @@ import * as RC from "../lib/recibo.mjs";
 import * as CD from "../lib/cadastro.mjs";
 import * as IMP from "../lib/imprimir.mjs";
 import * as KT from "../lib/contrato.mjs";
+import * as AV from "../lib/avisos.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -1888,6 +1889,64 @@ async function approveAndSchedule(cl, posts, p, who) {
   return p;
 }
 function addMinutes(t, n) { const x = mins(t) + n; return String(Math.floor(x / 60) % 24).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0"); }
+// Decisão do cliente pelo link (de um post ou da empresa inteira), sem login
+async function decidirPeloLink(cl, key, posts, p, body) {
+  if (!["aprovacao", "ajuste"].includes(p.status)) return pubApproval(cl, p);
+  const before = snap(p);
+  const who = String(body.name || "Cliente").trim().slice(0, 60) || "Cliente";
+  if (body.decision === "ajuste") {
+    const note = String(body.note || "").trim().slice(0, 600);
+    if (!note) fail(400, "Conte o que precisa ajustar.");
+    p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note, decidedAt: Date.now(), by: who + " (link)" };
+  } else if (body.decision === "aprovar") {
+    await approveAndSchedule(cl, posts, p, who + " (link)");
+  } else fail(400, "Decisão inválida.");
+  await patchItem(key, before, p);
+  await syncCard(cl, p);
+  await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${who} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${who} aprovou. Publicação em ${brDate(p.date)} às ${p.time}.` });
+  return pubApproval(cl, p);
+}
+// Link de aprovação da empresa: um link só, que mostra todos os conteúdos esperando o ok do cliente
+async function apvCliLink(cl) {
+  let t = cl.apvToken;
+  if (!t) { const novo = crypto.randomBytes(18).toString("base64url"); t = (await mutItem("clients", cl.id, x => { if (!x.apvToken) x.apvToken = novo; return x; }, "Cliente não encontrado.")).apvToken; cl.apvToken = t; }
+  if (!(await getJ("approval-cli/" + t, null))) await setJ("approval-cli/" + t, { cid: cl.id });
+  return (env("URL") || "https://producoeslnd.com.br") + "/aprovar/?c=" + encodeURIComponent(t);
+}
+// prazo para aprovar sem perder o horário: 10 min antes do post (mesma regra da tela do cliente)
+const prazoAprov = p => new Date(Date.parse(p.date + "T" + p.time + ":00Z") - 10 * 60e3).toISOString().slice(0, 16).replace("T", " ");
+const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const prazoTxt = s => { const d = new Date(s.slice(0, 10) + "T12:00:00Z"); return `${SEMANA[d.getUTCDay()]} ${s.slice(8, 10)}/${s.slice(5, 7)} às ${s.slice(11, 16)}`; };
+// De hora em hora (8h às 20h): e-mail ao cliente quando tem conteúdo novo para aprovar, e um lembrete quando o prazo está chegando.
+// No máximo 1 e-mail por cliente por rodada. Cliente sem e-mail no cadastro aparece na tela Hoje da equipe.
+async function aprovacaoAvisos() {
+  if (!emailOn()) return { enviados: 0, motivo: "e-mail desligado" };
+  const now = spNow(), agora = now.date + " " + now.time;
+  const em20h = new Date(Date.parse(now.date + "T" + now.time + ":00Z") + 20 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+  const clients = (await getJ("clients", [])).filter(cl => ["ativo", "teste"].includes(cl.status || "ativo") && cl.info?.aprovacao === "sim");
+  let enviados = 0; const semEmail = [];
+  for (const cl of clients) {
+    try {
+      const key = "posts/" + cl.id, posts = await getJ(key, []);
+      const pend = posts.filter(p => p.status === "aprovacao").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
+      if (!pend.length) continue;
+      if (!isEmail(cl.info?.email)) { semEmail.push(cl.name); continue; }
+      const novos = pend.filter(p => !p.approval?.avisadoAt);
+      const urgentes = pend.filter(p => !p.approval?.lembreteAt && prazoAprov(p) > agora && prazoAprov(p) <= em20h && p.approval?.avisadoAt && p.approval.avisadoAt < Date.now() - 2 * 3600e3);
+      const tipo = novos.length ? "novo" : urgentes.length ? "lembrete" : null;
+      if (!tipo) continue;
+      const futuros = pend.filter(p => prazoAprov(p) > agora), alvo = tipo === "novo" ? novos : urgentes;
+      const msg = AV.aprovacao({ contato: cl.info?.responsavel, empresa: cl.name, n: pend.length, lembrete: tipo === "lembrete", link: await apvCliLink(cl), logo: logoUrl(), prazo: futuros.length ? prazoTxt(prazoAprov(futuros[0])) : "" });
+      const idem = "aprov-" + cl.id + "-" + tipo + "-" + crypto.createHash("sha1").update(alvo.map(p => p.id).sort().join(",")).digest("hex").slice(0, 16);
+      const r = await sendEmail({ to: cl.info.email, subject: msg.subject, text: msg.text, html: msg.html, idem });
+      if (!r.ok) { await emailFail("aprovacao", "Aviso de aprovação não saiu", `${cl.name}: ${r.why}`); continue; }
+      enviados++;
+      const ids = new Set(pend.map(p => p.id)), urg = new Set(urgentes.map(p => p.id)), t = Date.now();
+      await mutJ(key, [], arr => { for (const x of arr) if (ids.has(x.id) && x.status === "aprovacao") x.approval = { ...(x.approval || {}), avisadoAt: x.approval?.avisadoAt || t, ...(urg.has(x.id) ? { lembreteAt: t } : {}) }; });
+    } catch (err) { console.error("aprovacaoAvisos", cl.id, err); }
+  }
+  return { enviados, semEmail };
+}
 const pubApproval = (cl, p) => ({ client: cl.name, caption: p.caption, mediaUrl: p.mediaUrl, kind: p.kind, thumb: p.thumb, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", decision: p.approval?.decision || null, type: (cl.types.find(t => t.id === p.type) || {}).name || "" });
 
 // ---------- esteira de produção ----------
@@ -1969,7 +2028,9 @@ function cleanEvent(e0, prev = {}) {
     end: /^\d\d:\d\d$/.test(e0.end || "") ? e0.end : (prev.end || ""), title: String(e0.title ?? prev.title ?? "Diária de captação").slice(0, 100),
     local: String(e0.local ?? prev.local ?? "").slice(0, 200), equipe: String(e0.equipe ?? prev.equipe ?? "").slice(0, 200),
     equipamento: String(e0.equipamento ?? prev.equipamento ?? "").slice(0, 300), notas: String(e0.notas ?? prev.notas ?? "").slice(0, 1000),
-    status: ["confirmada", "a confirmar", "realizada", "cancelada"].includes(e0.status) ? e0.status : (prev.status || "a confirmar"), updated: Date.now() };
+    status: ["confirmada", "a confirmar", "realizada", "cancelada"].includes(e0.status) ? e0.status : (prev.status || "a confirmar"),
+    orc: String(e0.orc ?? prev.orc ?? "").replace(/[^\w-]/g, "").slice(0, 24), // orçamento de vídeo avulso que virou esta diária
+    updated: Date.now() };
 }
 // ---------- diárias no Google Agenda de quem grava: assinatura por link secreto (sem login do Google, sem chave) ----------
 const semAcento = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -2090,7 +2151,10 @@ const brDia = d => d ? d.split("-").reverse().slice(0, 2).join("/") : "";
 async function hojeDe(me) {
   const now = spNow(), amanha = addDays(now.date, 1);
   const clients = (await getJ("clients", [])).filter(cl => canClient(me, cl.id) && !["encerrado", "pausado"].includes(cl.status || "ativo"));
-  const agenda = (await getJ("agenda", [])).filter(ev => ev.status !== "cancelada" && (ev.date === now.date || ev.date === amanha) && (!ev.cid || canClient(me, ev.cid) || me.role === "equipe"));
+  const agendaAll = (await getJ("agenda", [])).filter(ev => ev.status !== "cancelada" && (!ev.cid || canClient(me, ev.cid) || me.role === "equipe"));
+  const agenda = agendaAll.filter(ev => ev.date === now.date || ev.date === amanha);
+  // diárias que já passaram (últimos 45 dias) e ninguém marcou: o cachê só conta a diária marcada como realizada
+  const semMarcar = agendaAll.filter(ev => ev.date < now.date && ev.date >= addDays(now.date, -45) && ev.status !== "realizada");
   const nomes = Object.fromEntries(clients.map(c => [c.id, c.name]));
   const out = await Promise.all(clients.map(async cl => {
     const posts = await getJ("posts/" + cl.id, []);
@@ -2105,6 +2169,7 @@ async function hojeDe(me) {
     if (f.publica && !f.nos3dias) itens.push({ nivel: 1, view: "cal", texto: f.proxima ? `Fila vazia até ${brDia(f.proxima.date)}: nada agendado nos próximos ${FILA_DIAS} dias` : `Fila vazia: nenhum post agendado${f.ultima ? " (último publicado em " + brDia(f.ultima.date) + ")" : ""}` });
     if (paraVoce.length) itens.push({ nivel: 2, view: "inbox", texto: `${paraVoce.length} ${paraVoce.length === 1 ? "comentário" : "comentários"} que a IA deixou para a equipe responder` });
     if (aprov) itens.push({ nivel: 2, view: "cal", texto: `${aprov} ${aprov === 1 ? "post esperando" : "posts esperando"} aprovação do cliente` });
+    if (aprov && cl.info?.aprovacao === "sim" && !isEmail(cl.info?.email)) itens.push({ nivel: 2, view: isAdmin(me) ? "clients" : "cal", texto: "O cliente não tem e-mail no cadastro, então não recebe o aviso de aprovação. Mande o link pelo WhatsApp ou cadastre o e-mail." });
     return { id: cl.id, name: cl.name, itens, fila: f };
   }));
   return {
@@ -2112,6 +2177,8 @@ async function hojeDe(me) {
     clientes: out.sort((x, y) => (x.itens.length ? Math.min(...x.itens.map(i => i.nivel)) : 9) - (y.itens.length ? Math.min(...y.itens.map(i => i.nivel)) : 9) || x.name.localeCompare(y.name)),
     diarias: agenda.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 8)
       .map(ev => ({ id: ev.id, date: ev.date, time: ev.time, title: ev.title, cliente: ev.cid ? (nomes[ev.cid] || "") : "interna", local: ev.local || "", status: ev.status })),
+    semMarcar: semMarcar.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(-12)
+      .map(ev => ({ id: ev.id, date: ev.date, time: ev.time, title: ev.title, cliente: ev.cid ? (nomes[ev.cid] || "") : "interna", equipe: ev.equipe || "", status: ev.status })),
   };
 }
 // Uma vez por dia (de manhã): avisa a equipe quando um cliente que publica ficou sem posts na fila dos próximos dias.
@@ -2306,6 +2373,40 @@ async function route(req, parts) {
 
   if (a === "logout" && m === "POST") return json({ ok: true }, 200, { "set-cookie": cookie("", 0) });
 
+  // Esqueci meu PIN: manda um link por e-mail (vale 30 min, uma vez só) para o próprio usuário criar um PIN novo.
+  // Não vale para administrador (ele usa o código de primeiro acesso). A resposta é sempre a mesma, para não revelar quem existe.
+  if (a === "pin-esqueci" && m === "POST") {
+    const name = String(body.name || "").trim().toLowerCase().slice(0, 40);
+    const msg = "Se esse usuário tiver e-mail no cadastro, mandamos agora um link para criar um PIN novo. Confira a caixa de entrada e o spam. Sem e-mail? Fale com a LND.";
+    if (!name) fail(400, "Digite o seu usuário.");
+    await mutJ("pin-reset-ritmo", [], arr => { const t = Date.now(); while (arr.length && arr[0] < t - 3600e3) arr.shift(); if (arr.length >= 20) throw new HttpError(429, "Muitos pedidos agora. Tente de novo em alguns minutos."); arr.push(t); });
+    const u = (await getJ("users", [])).find(x => x.active !== false && x.name.toLowerCase() === name);
+    if (!u || u.role === "admin" || !emailOn()) return json({ ok: true, msg });
+    let para = isEmail(u.info?.email) ? u.info.email.trim() : "";
+    if (!para && u.role === "cliente" && (u.clients || []).length === 1) { const cl = (await getJ("clients", [])).find(x => x.id === u.clients[0]); if (isEmail(cl?.info?.email)) para = cl.info.email.trim(); }
+    if (!para) { await notify({ kind: "seguranca", view: "team", title: `${u.name} esqueceu o PIN`, text: "Pediu um PIN novo, mas não tem e-mail no cadastro. Crie um PIN novo para ele em Equipe." }); return json({ ok: true, msg }); }
+    const ultimo = await getJ("pin-reset-ult/" + u.id, null);
+    if (ultimo && Date.now() - ultimo.at < 3 * 60e3) return json({ ok: true, msg });
+    await setJ("pin-reset-ult/" + u.id, { at: Date.now() });
+    const tok = crypto.randomBytes(24).toString("base64url"), h = crypto.createHash("sha256").update(tok).digest("hex"), exp = Date.now() + 30 * 60e3;
+    await setJ("pin-reset/" + h, { uid: u.id, ver: u.ver, exp });
+    const mail = AV.novoPin({ nome: u.name, usuario: u.name, link: (env("URL") || "https://producoeslnd.com.br") + "/sistema/#novopin=" + tok, validade: CD.venceEm(exp), logo: logoUrl() });
+    const r = await sendEmail({ to: para, subject: mail.subject, text: mail.text, html: mail.html, idem: "pin-" + h.slice(0, 24) });
+    if (!r.ok) { await store().delete("pin-reset/" + h).catch(() => {}); await emailFail("pin", "E-mail de PIN novo não saiu", `${u.name}: ${r.why}`); }
+    return json({ ok: true, msg });
+  }
+  if (a === "pin-novo" && m === "POST") {
+    const tok = String(body.token || ""), h = crypto.createHash("sha256").update(tok).digest("hex");
+    const ref = tok.length >= 20 ? await getJ("pin-reset/" + h, null) : null;
+    if (!ref || ref.exp < Date.now()) fail(400, "Este link não vale mais. Peça outro em \"Esqueci meu PIN\".");
+    if (!validPin(body.pin)) fail(400, "O PIN novo precisa ter de 4 a 8 números.");
+    const salt = uid(16), pinHash = hashPin(body.pin, salt);
+    await mutItem("users", ref.uid, x => { if (x.ver !== ref.ver || x.active === false) throw new HttpError(400, "Este link não vale mais. Peça outro em \"Esqueci meu PIN\"."); x.salt = salt; x.pinHash = pinHash; x.ver++; }, "Usuário não encontrado.");
+    await store().delete("pin-reset/" + h).catch(() => {});
+    await setJ("tries/" + ref.uid, { n: 0, until: 0 });
+    return json({ ok: true });
+  }
+
   if (a === "packages" && m === "GET") {
     return json({ packages: (await getPackages()).filter(p => p.active && (p.price > 0 || p.venda === "proposta")).map(({ id, name, desc, price, kind, cat, venda }) => ({ id, name, desc, price, kind, cat, venda })) });
   }
@@ -2390,21 +2491,18 @@ async function route(req, parts) {
     const p = posts.find(x => x.id === ref.pid);
     if (!cl || !p) fail(404, "Publicação não encontrada.");
     if (m === "GET") return json({ item: pubApproval(cl, p) });
+    if (m === "POST") return json({ item: await decidirPeloLink(cl, key, posts, p, body) });
+  }
+  if (a === "aprovar-cli" && b) {
+    const ref = await getJ("approval-cli/" + b, null);
+    const cl = ref && (await getJ("clients", [])).find(x => x.id === ref.cid && x.apvToken === b && !["encerrado", "excluido"].includes(x.status));
+    if (!cl) fail(404, "Link de aprovação inválido. Peça um novo para a equipe da LND.");
+    const key = "posts/" + cl.id, posts = await getJ(key, []);
+    if (m === "GET") return json({ client: cl.name, items: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 40).map(p => ({ id: p.id, ...pubApproval(cl, p) })) });
     if (m === "POST") {
-      if (!["aprovacao", "ajuste"].includes(p.status)) return json({ item: pubApproval(cl, p) });
-      const before = snap(p);
-      const who = String(body.name || "Cliente").trim().slice(0, 60) || "Cliente";
-      if (body.decision === "ajuste") {
-        const note = String(body.note || "").trim().slice(0, 600);
-        if (!note) fail(400, "Conte o que precisa ajustar.");
-        p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note, decidedAt: Date.now(), by: who + " (link)" };
-      } else if (body.decision === "aprovar") {
-        await approveAndSchedule(cl, posts, p, who + " (link)");
-      } else fail(400, "Decisão inválida.");
-      await patchItem(key, before, p);
-      await syncCard(cl, p);
-      await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${who} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${who} aprovou. Publicação em ${brDate(p.date)} às ${p.time}.` });
-      return json({ item: pubApproval(cl, p) });
+      const p = posts.find(x => x.id === String(body.pid || ""));
+      if (!p) fail(404, "Publicação não encontrada.");
+      return json({ item: { id: p.id, ...(await decidirPeloLink(cl, key, posts, p, body)) } });
     }
   }
 
@@ -2488,6 +2586,10 @@ async function route(req, parts) {
   if (a === "internal" && b === "anuncios" && m === "POST") {
     if (!(await cronOk(req, "cron-anuncios"))) fail(403, "Proibido.");
     return json(await adsWatchStep());
+  }
+  if (a === "internal" && b === "aprovacao" && m === "POST") {
+    if (!(await cronOk(req, "cron-aprovacao"))) fail(403, "Proibido.");
+    return json(await aprovacaoAvisos());
   }
   if (a === "internal" && b === "fila" && m === "POST") {
     if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");
@@ -2612,6 +2714,16 @@ async function route(req, parts) {
   if (a === "hoje" && m === "GET") {
     if (me.role === "cliente") fail(403, "Só a equipe LND tem a tela Hoje.");
     return json(await hojeDe(me));
+  }
+
+  // Nomes da equipe para escolher com um toque (Agenda: Equipe; Produção: Responsável), com a situação do contrato
+  if (a === "equipe-nomes" && m === "GET") {
+    if (me.role === "cliente") fail(403, "Só a equipe LND vê a lista da equipe.");
+    const [users, docs, conf] = await Promise.all([getJ("users", []), getJ(KDOCS, []), ktConf()]);
+    const nomes = users.filter(u => u.active !== false && u.role !== "cliente" && !/^claude/i.test(u.name || ""))
+      .map(u => ({ nome: u.name, funcao: u.info?.funcao || "", precisaContrato: !!conf.exigirEquipe && u.role === "equipe" && !ktAssinou(docs, u.id) }))
+      .sort((x, y) => x.nome.localeCompare(y.nome));
+    return json({ nomes });
   }
 
   if (a === "2fa") {
@@ -3186,6 +3298,7 @@ async function route(req, parts) {
     }
     const cl = await getClient(me, b);
 
+    if (c === "aprovar-link" && m === "GET") { if (me.role === "cliente") fail(403, "Só a equipe LND pega o link de aprovação."); return json({ link: await apvCliLink(cl) }); }
     if (c === "exclusao" && m === "GET") { needAdmin(me); return json(await exclusaoResumo(cl)); }
     if (c === "excluir" && m === "POST") {
       needAdmin(me);

@@ -70,7 +70,38 @@ function show(it){
     catch(e){$('err').textContent=e.message;[...f.querySelectorAll('button')].forEach(b=>b.disabled=false)}};
   f.onsubmit=e=>{e.preventDefault();send('aprovar')};$('sendAdj').onclick=()=>send('ajuste');
 }
-fetch('/api/aprovar/'+encodeURIComponent(t)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);show(j.item)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});
+/* link da empresa (?c=): todos os conteúdos esperando aprovação numa página só, com "Aprovar todos" */
+const c=new URLSearchParams(location.search).get('c')||'';
+const sem=['dom','seg','ter','qua','qui','sex','sáb'];
+const quando=it=>{const d=new Date(it.date+'T12:00:00');return sem[d.getDay()]+' '+br(it.date).slice(0,5)+' às '+it.time};
+let L=[];
+function lista(cli){
+  const m=$('m'),pend=L.filter(x=>x.status==='aprovacao'),aj=L.filter(x=>x.status==='ajuste'),ok=L.filter(x=>x.feito==='ok');
+  if(!pend.length){m.innerHTML=`<div class="card done"><b>✓</b><h1>${ok.length?'Tudo certo!':'Nada para aprovar agora'}</h1><p class="mut">${ok.length?`${ok.length===1?'O conteúdo aprovado entrou':'Os '+ok.length+' conteúdos aprovados entraram'} na fila de publicação. Obrigado!`:'Quando a LND preparar conteúdo novo, você recebe o aviso por e-mail.'}${aj.length?` ${aj.length===1?'1 pedido de ajuste está':aj.length+' pedidos de ajuste estão'} com a equipe.`:''}</p></div>`;return}
+  m.innerHTML=`<div class="card"><h1>${esc(cli)}</h1><p class="mut">${pend.length===1?'1 conteúdo espera':pend.length+' conteúdos esperam'} o seu ok. Confira o vídeo e a legenda de cada um.</p>
+    <label>Seu nome<input id="nome" required maxlength="60" value="${esc(nm)}" autocomplete="name"></label>
+    ${pend.length>1?`<button class="ok" id="todos">Aprovar todos (${pend.length})</button>`:''}<div class="err" id="err0" role="alert"></div></div>
+   ${L.map((it,i)=>it.feito==='ok'?`<div class="card"><b style="color:var(--ok)">✓ Aprovado</b><p class="mut">Entra na fila para ${esc(br(it.date))} às ${esc(it.time)}.</p></div>`
+     :it.status==='ajuste'?`<div class="card"><b>Ajuste pedido</b><p class="mut">${esc(it.note)}</p><p class="mut">A equipe está ajustando e manda de novo.</p></div>`
+     :`<div class="card" data-i="${i}"><p class="mut">${esc(it.type?it.type+' · ':'')}previsto para ${esc(quando(it))}</p>
+      ${it.kind==='video'?`<video src="${esc(it.mediaUrl)}" controls playsinline preload="metadata" poster="${esc(it.thumb||'')}"></video>`:`<img class="m" src="${esc(it.mediaUrl)}" alt="">`}
+      <div class="cap">${esc(it.caption)}</div>
+      <div class="row"><button class="ok" data-ap="${i}">Aprovar</button><button data-aj="${i}">Pedir ajuste</button></div>
+      <label hidden id="nl${i}">O que precisa mudar?<textarea id="nt${i}" maxlength="600"></textarea></label><button hidden id="sa${i}" data-sa="${i}">Enviar pedido de ajuste</button><div class="err" id="er${i}" role="alert"></div></div>`).join('')}`;
+}
+async function decide(i,decision,note){const it=L[i],name=($('nome')?.value||'').trim();if(!name)throw new Error('Escreva seu nome lá em cima.');
+  try{localStorage.setItem('lnd-apv-nome',name);nm=name}catch(e){}
+  const r=await fetch('/api/aprovar-cli/'+encodeURIComponent(c),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:it.id,decision,name,note})});const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro');
+  Object.assign(it,j.item);if(decision==='aprovar'&&j.item.status!=='aprovacao'&&j.item.status!=='ajuste')it.feito='ok'}
+if(c){let cli='';
+  const er=(i,msg)=>{const e=$(i>=0?'er'+i:'err0');if(e)e.textContent=msg};
+  document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
+    if(b.id==='todos'){if(!($('nome').value||'').trim()){er(-1,'Escreva seu nome.');return}b.disabled=true;let falhou='';for(let i=0;i<L.length;i++)if(L[i].status==='aprovacao'&&!L[i].feito){try{await decide(i,'aprovar')}catch(x){falhou=x.message}}lista(cli);if(falhou)er(-1,'Um não foi aprovado: '+falhou);return}
+    if(ds.ap!==undefined){b.disabled=true;try{await decide(+ds.ap,'aprovar');lista(cli)}catch(x){er(+ds.ap,x.message);b.disabled=false}return}
+    if(ds.aj!==undefined){$('nl'+ds.aj).hidden=false;$('sa'+ds.aj).hidden=false;$('nt'+ds.aj).focus();return}
+    if(ds.sa!==undefined){const i=+ds.sa,note=$('nt'+i).value.trim();if(!note){er(i,'Conte o que precisa ajustar.');return}b.disabled=true;try{await decide(i,'ajuste',note);lista(cli)}catch(x){er(i,x.message);b.disabled=false}}});
+  fetch('/api/aprovar-cli/'+encodeURIComponent(c)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);cli=j.client;L=j.items;lista(cli)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});
+}else fetch('/api/aprovar/'+encodeURIComponent(t)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);show(j.item)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});
 }
 </script>
 </body>
