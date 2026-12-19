@@ -819,6 +819,58 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         <figcaption>Perfil oficial verificado</figcaption>
       </figure>
     </div>
+    <!-- Mapa 3D das 13 lojas da Estrela Móveis (efeito do Reel, 19/12). Bloco fechado: CSS e JS próprios, não mexe no contador nem no mosaico. -->
+    <figure class="mapa3d" id="mapa3d" role="img" aria-label="Mapa do Rio de Janeiro e de Nova Iguaçu com as 13 lojas da Estrela Móveis: Barra 2, Madureira 4, Campo Grande 2, Bangu 1, Tomás Coelho 2, Carioca 1 e Nova Iguaçu 1">
+      <style>.mapa3d{grid-column:1/-1;margin:0;position:relative;--tilt:44deg}
+.m3-stage{perspective:1500px;perspective-origin:50% 10%;max-width:760px;margin:-9% auto 0;pointer-events:none}
+.m3-plane{position:relative;aspect-ratio:1000/905;transform-style:preserve-3d;transform:rotateX(var(--tilt)) scale(var(--sc,1));transform-origin:50% 62%;transition:transform 1.7s cubic-bezier(.2,.7,.1,1)}
+.m3-plane svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.m3-slab{transform:translateZ(-12px)}.m3-slab.s2{transform:translateZ(-24px)}
+.m3-slab path{fill:#100d0e;stroke:#3d0606;stroke-width:3}
+.m3-slab.s2 path{fill:#080607;stroke:none}
+.m3-land{fill:url(#m3g);stroke:none}.m3-land.ni{fill:#1d191a}
+.m3-edge{fill:none;stroke:#FC0101;stroke-width:3;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:0;filter:drop-shadow(0 0 5px rgba(252,1,1,.75))}
+.m3-edge.ni{stroke-opacity:.55;stroke-width:2}
+.m3-pin,.m3-ring,.m3-lbl{position:absolute;left:var(--x);top:var(--y);width:0;height:0;transform-style:preserve-3d}
+.m3-pin i{position:absolute;left:-7px;bottom:0;width:14px;height:24px;transform-origin:50% 100%;transform:rotateX(calc(var(--tilt) * -1))}
+.m3-pin i::before{content:'';position:absolute;left:0;top:0;width:14px;height:14px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#FC0101;box-shadow:inset 0 0 0 4px #FC0101,inset 0 0 0 7px #fff,0 4px 10px rgba(0,0,0,.5)}
+.m3-pin i::after{content:'';position:absolute;left:6px;bottom:0;width:2px;height:8px;background:linear-gradient(#FC0101,transparent)}
+.m3-ring::before{content:'';position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #FC0101;opacity:0}
+.m3-lbl span,.m3-lbl{font:700 11px/1 Inter,system-ui,sans-serif}
+.m3-lbl{width:auto;white-space:nowrap;transform-origin:0 0;transform:rotateX(calc(var(--tilt) * -1)) translate(-50%,-44px);color:#f7f5f2;background:rgba(13,11,12,.86);border:1px solid rgba(255,255,255,.18);padding:5px 9px;border-radius:999px;height:auto;letter-spacing:.04em;text-transform:uppercase}
+.m3-lbl.h{transform:rotateX(calc(var(--tilt) * -1)) translate(-50%,-66px)}
+.m3-lbl.l{transform:rotateX(calc(var(--tilt) * -1)) translate(calc(-100% - 2px),-40px)}
+.m3-lbl.r{transform:rotateX(calc(var(--tilt) * -1)) translate(2px,-40px)}
+.m3-lbl b{color:#FC0101;margin-left:4px}
+.m3-cap{position:relative;text-align:center;font-weight:600;font-size:.95rem;color:rgba(247,245,242,.72);margin-top:4px}
+.m3-cap b{color:#f7f5f2}
+.mapa3d.pre:not(.on) .m3-plane{--sc:1.16;transform:rotateX(66deg) scale(1.16)}
+.mapa3d.pre:not(.on) .m3-edge{stroke-dashoffset:1}
+.mapa3d.pre:not(.on) .m3-pin,.mapa3d.pre:not(.on) .m3-lbl{opacity:0}
+.mapa3d.on .m3-edge{animation:m3edge 1.6s .2s ease-out both}
+.mapa3d.on .m3-pin i{animation:m3drop .75s cubic-bezier(.3,1.3,.5,1) both;animation-delay:calc(1.2s + var(--d) * .11s)}
+.mapa3d.on .m3-ring::before{animation:m3ring .9s ease-out both;animation-delay:calc(1.55s + var(--d) * .11s)}
+.mapa3d.on .m3-lbl{animation:m3lbl .5s ease-out both;animation-delay:calc(1.6s + var(--d) * .11s)}
+@keyframes m3edge{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes m3drop{0%{transform:rotateX(calc(var(--tilt) * -1)) translateY(-130px);opacity:0}55%{transform:rotateX(calc(var(--tilt) * -1)) translateY(0);opacity:1}78%{transform:rotateX(calc(var(--tilt) * -1)) translateY(-14px)}100%{transform:rotateX(calc(var(--tilt) * -1)) translateY(0);opacity:1}}
+@keyframes m3ring{0%{transform:scale(.3);opacity:.95}100%{transform:scale(2.4);opacity:0}}
+@keyframes m3lbl{from{opacity:0}to{opacity:1}}
+@media (max-width:640px){.m3-lbl{display:none}}
+.m3-leg{display:none;list-style:none;margin:10px 0 0;padding:0;justify-content:center;flex-wrap:wrap;gap:6px}
+.m3-leg li{font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:6px 9px;color:#f7f5f2}
+.m3-leg li b{color:#FC0101;margin-left:4px}
+@media (max-width:640px){.m3-leg{display:flex}}
+@media (prefers-reduced-motion:reduce){.m3-plane{transition:none}.mapa3d .m3-ring{display:none}.mapa3d .m3-edge,.mapa3d .m3-pin i,.mapa3d .m3-lbl{animation:none!important;opacity:1}.mapa3d .m3-plane{transform:rotateX(var(--tilt))!important}.mapa3d .m3-edge{stroke-dashoffset:0!important}.mapa3d .m3-pin,.mapa3d .m3-lbl{opacity:1!important}}</style>
+      <div class="m3-stage" aria-hidden="true"><div class="m3-plane">
+        <svg class="m3-slab s2" viewBox="0 0 1000 905"><path d="M791 478 L706 467 L620 484 L561 525 L506 526 L475 487 L333 524 L321 554 L209 563 L175 565 L75 612 L31 647 L105 693 L184 761 L276 788 L390 873 L471 833 L577 805 L699 795 L747 803 L830 779 L969 700 L924 613 L881 616Z M217 861 L299 857 L296 826 L219 845Z M932 465 L866 439 L801 480 L839 516Z"/><path d="M656 282 L604 230 L632 195 L582 141 L624 109 L604 43 L540 31 L463 76 L337 121 L274 188 L283 214 L326 179 L362 185 L399 255 L381 273 L410 386 L296 383 L265 436 L282 505 L209 563 L321 554 L333 524 L475 487 L473 466 L559 409 L591 413 L557 344 L570 312Z"/></svg>
+        <svg class="m3-slab" viewBox="0 0 1000 905"><path d="M791 478 L706 467 L620 484 L561 525 L506 526 L475 487 L333 524 L321 554 L209 563 L175 565 L75 612 L31 647 L105 693 L184 761 L276 788 L390 873 L471 833 L577 805 L699 795 L747 803 L830 779 L969 700 L924 613 L881 616Z M217 861 L299 857 L296 826 L219 845Z M932 465 L866 439 L801 480 L839 516Z"/><path d="M656 282 L604 230 L632 195 L582 141 L624 109 L604 43 L540 31 L463 76 L337 121 L274 188 L283 214 L326 179 L362 185 L399 255 L381 273 L410 386 L296 383 L265 436 L282 505 L209 563 L321 554 L333 524 L475 487 L473 466 L559 409 L591 413 L557 344 L570 312Z"/></svg>
+        <svg class="m3-top" viewBox="0 0 1000 905"><defs><linearGradient id="m3g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2e2829"/><stop offset="1" stop-color="#171314"/></linearGradient></defs><path class="m3-land ni" d="M656 282 L604 230 L632 195 L582 141 L624 109 L604 43 L540 31 L463 76 L337 121 L274 188 L283 214 L326 179 L362 185 L399 255 L381 273 L410 386 L296 383 L265 436 L282 505 L209 563 L321 554 L333 524 L475 487 L473 466 L559 409 L591 413 L557 344 L570 312Z"/><path class="m3-land" d="M791 478 L706 467 L620 484 L561 525 L506 526 L475 487 L333 524 L321 554 L209 563 L175 565 L75 612 L31 647 L105 693 L184 761 L276 788 L390 873 L471 833 L577 805 L699 795 L747 803 L830 779 L969 700 L924 613 L881 616Z M217 861 L299 857 L296 826 L219 845Z M932 465 L866 439 L801 480 L839 516Z"/><path class="m3-edge ni" pathLength="1" d="M656 282 L604 230 L632 195 L582 141 L624 109 L604 43 L540 31 L463 76 L337 121 L274 188 L283 214 L326 179 L362 185 L399 255 L381 273 L410 386 L296 383 L265 436 L282 505 L209 563 L321 554 L333 524 L475 487 L473 466 L559 409 L591 413 L557 344 L570 312Z"/><path class="m3-edge" pathLength="1" d="M791 478 L706 467 L620 484 L561 525 L506 526 L475 487 L333 524 L321 554 L209 563 L175 565 L75 612 L31 647 L105 693 L184 761 L276 788 L390 873 L471 833 L577 805 L699 795 L747 803 L830 779 L969 700 L924 613 L881 616Z M217 861 L299 857 L296 826 L219 845Z M932 465 L866 439 L801 480 L839 516Z"/></svg>
+        <span class="m3-ring" style="--x:53.19%;--y:44.04%;--d:0"></span><span class="m3-ring" style="--x:51.09%;--y:64.77%;--d:1"></span><span class="m3-ring" style="--x:36.24%;--y:69.13%;--d:2"></span><span class="m3-ring" style="--x:38.04%;--y:69.13%;--d:3"></span><span class="m3-ring" style="--x:69.63%;--y:63.69%;--d:4"></span><span class="m3-ring" style="--x:68.23%;--y:64.57%;--d:5"></span><span class="m3-ring" style="--x:71.03%;--y:64.57%;--d:6"></span><span class="m3-ring" style="--x:69.63%;--y:62.14%;--d:7"></span><span class="m3-ring" style="--x:73.85%;--y:62.63%;--d:8"></span><span class="m3-ring" style="--x:75.65%;--y:62.63%;--d:9"></span><span class="m3-ring" style="--x:92.86%;--y:69.67%;--d:10"></span><span class="m3-ring" style="--x:64.65%;--y:85.99%;--d:11"></span><span class="m3-ring" style="--x:66.45%;--y:85.99%;--d:12"></span><span class="m3-pin" style="--x:53.19%;--y:44.04%;--d:0"><i></i></span><span class="m3-pin" style="--x:51.09%;--y:64.77%;--d:1"><i></i></span><span class="m3-pin" style="--x:36.24%;--y:69.13%;--d:2"><i></i></span><span class="m3-pin" style="--x:38.04%;--y:69.13%;--d:3"><i></i></span><span class="m3-pin" style="--x:69.63%;--y:63.69%;--d:4"><i></i></span><span class="m3-pin" style="--x:68.23%;--y:64.57%;--d:5"><i></i></span><span class="m3-pin" style="--x:71.03%;--y:64.57%;--d:6"><i></i></span><span class="m3-pin" style="--x:69.63%;--y:62.14%;--d:7"><i></i></span><span class="m3-pin" style="--x:73.85%;--y:62.63%;--d:8"><i></i></span><span class="m3-pin" style="--x:75.65%;--y:62.63%;--d:9"><i></i></span><span class="m3-pin" style="--x:92.86%;--y:69.67%;--d:10"><i></i></span><span class="m3-pin" style="--x:64.65%;--y:85.99%;--d:11"><i></i></span><span class="m3-pin" style="--x:66.45%;--y:85.99%;--d:12"><i></i></span><span class="m3-lbl t" style="--x:53.19%;--y:44.04%;--d:0">Nova Iguaçu <b>1</b></span><span class="m3-lbl t" style="--x:51.09%;--y:64.77%;--d:1">Bangu <b>1</b></span><span class="m3-lbl t" style="--x:37.14%;--y:69.13%;--d:3">Campo Grande <b>2</b></span><span class="m3-lbl h" style="--x:69.63%;--y:63.74%;--d:7">Madureira <b>4</b></span><span class="m3-lbl r" style="--x:74.75%;--y:62.63%;--d:9">Tomás Coelho <b>2</b></span><span class="m3-lbl t" style="--x:92.86%;--y:69.67%;--d:10">Carioca <b>1</b></span><span class="m3-lbl t" style="--x:65.55%;--y:85.99%;--d:12">Barra <b>2</b></span>
+      </div></div>
+      <ul class="m3-leg" aria-hidden="true"><li>Madureira<b>4</b></li><li>Campo Grande<b>2</b></li><li>Tomás Coelho<b>2</b></li><li>Barra<b>2</b></li><li>Nova Iguaçu<b>1</b></li><li>Bangu<b>1</b></li><li>Carioca<b>1</b></li></ul>
+      <figcaption class="m3-cap"><b>13 lojas</b> da Estrela Móveis, no Rio e em Nova Iguaçu.</figcaption>
+      <script>(function(){var f=document.getElementById('mapa3d');if(!f||!('IntersectionObserver' in window))return;if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;f.classList.add('pre');var io=new IntersectionObserver(function(e){if(e[0].isIntersecting){f.classList.add('on');io.disconnect();}},{threshold:.35});io.observe(f);})();</script>
+    </figure>
     <p class="case-quote">Você não está contratando um vídeo. Está terceirizando uma <span class="red">operação de conteúdo.</span></p>
   </div>
 </section>

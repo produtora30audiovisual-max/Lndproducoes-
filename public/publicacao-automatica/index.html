@@ -116,6 +116,57 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
 
 <section class="alt"><div class="w">
   <h2>Tudo num <em>lugar só</em></h2>
+  <!-- Celular explodindo (efeito do Reel, 19/12): o sistema abre em camadas conforme a página rola. Bloco fechado com CSS e JS próprios. -->
+  <div class="xp" id="xp" role="img" aria-label="Celular com o sistema da LND aberto em camadas: calendário de publicações, aprovação por link e resultados">
+    <style>.xp{--p:1;position:relative;margin:8px 0 clamp(28px,5vw,56px)}
+.xp-stage{position:relative;height:clamp(420px,52vw,540px);perspective:1300px;display:grid;place-items:center}
+.xp-phone{position:relative;width:clamp(170px,20vw,214px);aspect-ratio:9/18.6;transform-style:preserve-3d;transform:rotateX(calc(10deg * var(--p))) rotateY(calc(-52deg * var(--p))) rotateZ(calc(-3deg * var(--p)))}
+.xp-l{position:absolute;inset:0;border-radius:30px;transform-style:preserve-3d;transform:translateY(calc((var(--i) - 1.5) * 14px * var(--p))) translateZ(calc((var(--i) - 1.5) * var(--gap,118px) * var(--p)));overflow:hidden}
+.xp-case{background:linear-gradient(150deg,#2b2627,#121011 60%);border:1px solid rgba(255,255,255,.12);box-shadow:0 30px 60px rgba(0,0,0,.55)}
+.xp-case::before{content:'';position:absolute;left:14px;top:14px;width:58px;height:58px;border-radius:18px;background:#1a1617;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),18px 18px 0 -12px #0b0909,38px 38px 0 -30px #0b0909}
+.xp-case::after{content:'LND';position:absolute;left:0;right:0;bottom:44%;text-align:center;font:400 30px/1 'Anton',Impact,sans-serif;letter-spacing:.08em;color:rgba(247,245,242,.14)}
+.xp-scr{background:#0d0b0c;border:1px solid rgba(255,255,255,.16);padding:30px 13px 13px;display:flex;flex-direction:column;gap:9px;box-shadow:0 0 0 1px rgba(0,0,0,.6),0 18px 40px rgba(0,0,0,.45)}
+.xp-scr::before{content:'';position:absolute;top:9px;left:50%;width:54px;height:13px;margin-left:-27px;border-radius:9px;background:#000}
+.xp-h{display:flex;justify-content:space-between;align-items:baseline;font:700 10px/1.1 Inter,sans-serif;color:rgba(247,245,242,.6);text-transform:uppercase;letter-spacing:.06em}
+.xp-h b{font:400 17px/1 'Anton',Impact,sans-serif;color:#f7f5f2;letter-spacing:.02em}
+.xp-cal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.xp-cal-g i{aspect-ratio:1;border-radius:4px;background:rgba(255,255,255,.06);position:relative}
+.xp-cal-g i.on::after{content:'';position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#FC0101;box-shadow:0 0 6px rgba(252,1,1,.8)}
+.xp-row{height:30px;border-radius:9px;background:rgba(255,255,255,.05);display:flex;align-items:center;gap:7px;padding:0 8px;font:600 9px Inter,sans-serif;color:rgba(247,245,242,.75)}
+.xp-row::before{content:'';width:7px;height:7px;border-radius:50%;background:#FC0101;flex:none}
+.xp-thumb{aspect-ratio:9/10;border-radius:14px;background:radial-gradient(120% 90% at 30% 20%,rgba(252,1,1,.55),transparent 60%),linear-gradient(160deg,#2a2425,#0e0c0d);display:grid;place-items:center}
+.xp-thumb::after{content:'';border-left:18px solid rgba(255,255,255,.9);border-top:11px solid transparent;border-bottom:11px solid transparent;margin-left:5px}
+.xp-ln{height:6px;border-radius:3px;background:rgba(255,255,255,.12)}.xp-ln.s{width:62%}
+.xp-ok{margin-top:auto;height:34px;border-radius:999px;background:#25D366;color:#06210f;font:800 11px/34px Inter,sans-serif;text-align:center;text-transform:uppercase;letter-spacing:.06em}
+.xp-bars{display:flex;align-items:flex-end;gap:6px;height:44%;padding-top:8px;border-bottom:1px solid rgba(255,255,255,.12)}
+.xp-bars i{flex:1;border-radius:4px 4px 0 0;background:linear-gradient(#FC0101,#7a0202);height:var(--h)}
+.xp-kpi{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.xp-kpi span{border-radius:9px;background:rgba(255,255,255,.05);padding:8px;font:600 8px/1.3 Inter,sans-serif;color:rgba(247,245,242,.6);text-transform:uppercase}
+.xp-kpi span b{display:block;height:7px;width:70%;border-radius:3px;background:rgba(247,245,242,.5);margin-top:5px}
+.xp-card{position:absolute;max-width:220px;padding:12px 14px;border-radius:16px;background:rgba(20,17,18,.9);border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 34px rgba(0,0,0,.45);opacity:calc((var(--p) - .45) * 2.2);transform:translateY(calc((1 - var(--p)) * 30px))}
+.xp-card b{display:block;font:400 24px/1 'Anton',Impact,sans-serif;text-transform:uppercase;color:#FC0101;margin-bottom:4px}
+.xp-card span{display:block;font-size:13px;line-height:1.35;color:rgba(247,245,242,.78)}
+.xp-card.c1{left:4%;top:12%}.xp-card.c2{right:3%;top:34%}.xp-card.c3{left:9%;bottom:8%}
+@media (max-width:700px){.xp{--gap:64px}.xp-stage{height:400px}.xp-phone{width:140px}.xp-card{position:relative;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;max-width:none;flex:1 1 140px}.xp-cards{display:flex;flex-wrap:wrap;gap:10px;margin-top:-10px}.xp-card b{font-size:20px}}
+@media (min-width:701px){.xp-cards{position:absolute;inset:0;pointer-events:none}}</style>
+    <div class="xp-stage" aria-hidden="true">
+      <div class="xp-phone">
+        <div class="xp-l xp-case" style="--i:0"></div>
+        <div class="xp-l xp-scr" style="--i:1"><div class="xp-h"><b>Resultados</b>Dezembro</div><div class="xp-bars"><i style="--h:28%"></i><i style="--h:40%"></i><i style="--h:34%"></i><i style="--h:55%"></i><i style="--h:62%"></i><i style="--h:78%"></i><i style="--h:92%"></i></div><div class="xp-kpi"><span>Visualizações<b></b></span><span>Alcance<b></b></span><span>Engajamento<b></b></span><span>Relatório<b></b></span></div></div>
+        <div class="xp-l xp-scr" style="--i:2"><div class="xp-h"><b>Aprovação</b>Post 12</div><div class="xp-thumb"></div><div class="xp-ln"></div><div class="xp-ln s"></div><div class="xp-ok">Aprovar</div></div>
+        <div class="xp-l xp-scr" style="--i:3"><div class="xp-h"><b>Calendário</b>Dezembro</div><div class="xp-cal-g"><i></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i></div><div class="xp-row">Reels · 18h</div><div class="xp-row">Stories · 12h</div><div class="xp-row">TikTok · 19h</div></div>
+      </div>
+    </div>
+    <div class="xp-cards" aria-hidden="true">
+      <div class="xp-card c1"><b>8 redes</b><span>numa publicação só</span></div>
+      <div class="xp-card c2"><b>Aprovar</b><span>nada vai ao ar sem o seu ok</span></div>
+      <div class="xp-card c3"><b>Relatório</b><span>todo mês, pronto para ler</span></div>
+    </div>
+    <script>(function(){var x=document.getElementById('xp');if(!x)return;var R=matchMedia('(prefers-reduced-motion: reduce)');if(R.matches||!('IntersectionObserver' in window)){x.style.setProperty('--p',1);return;}
+var raf=0,vis=false;function upd(){raf=0;var r=x.getBoundingClientRect(),h=innerHeight;var p=(h*.92-r.top)/(h*.55);p=p<0?0:p>1?1:p;x.style.setProperty('--p',p.toFixed(3));}
+function on(){if(!raf)raf=requestAnimationFrame(upd);}
+new IntersectionObserver(function(e){vis=e[0].isIntersecting;if(vis){addEventListener('scroll',on,{passive:true});addEventListener('resize',on);on();}else{removeEventListener('scroll',on);removeEventListener('resize',on);}}).observe(x);upd();})();</script>
+  </div>
   <div class="feats">
     <div class="ft"><span>✅</span><h3>Aprovação por link</h3><p>O dono aprova cada post pelo WhatsApp antes de publicar, sem login e sem senha. Nada vai ao ar sem o “Aprovar”.</p></div>
     <div class="ft"><span>💬</span><h3>Caixa de entrada</h3><p>Comentários e directs de todas as redes juntos, com resposta sugerida pela IA e resposta automática opcional para comentários simples.</p></div>
