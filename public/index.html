@@ -525,14 +525,14 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 .rl{position:relative;display:block;aspect-ratio:9/16;border-radius:18px;overflow:hidden;scroll-snap-align:start;background:var(--grafite);border:1px solid var(--linha-escura);color:#fff;text-decoration:none;isolation:isolate;}
 .rl img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s var(--ease,ease);}
 .rl::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(0,0,0,.25) 0,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 52%,rgba(0,0,0,.88));}
-.rl-play{position:absolute;left:50%;top:48.5%;z-index:2;transform:translate(-50%,-50%);display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:var(--vermelho);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.45);transition:transform .25s ease;}
-.rl-play svg{width:24px;height:24px;margin-left:3px;}
-.rl:hover .rl-play,.rl:focus-visible .rl-play{transform:translate(-50%,-50%) scale(1.08);}
+.rl-play{position:absolute;right:12px;bottom:14px;z-index:3;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:var(--vermelho);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.45);transition:transform .25s ease;}
+.rl-play svg{width:22px;height:22px;margin-left:3px;}
+.rl:hover .rl-play,.rl:focus-visible .rl-play{transform:scale(1.08);}
 .rl-go{display:inline-flex;align-items:center;gap:6px;margin-top:4px;font:700 .7rem/1 var(--corpo);letter-spacing:.06em;text-transform:uppercase;color:#fff;}
 .rl-go::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--vermelho);}
 .rl-ig{position:absolute;top:10px;right:10px;z-index:2;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:rgba(0,0,0,.45);backdrop-filter:blur(4px);}
 .rl-ig svg{width:17px;height:17px;}
-.rl-cap{position:absolute;left:12px;right:12px;bottom:12px;z-index:2;display:grid;gap:4px;}
+.rl-cap{position:absolute;left:12px;right:70px;bottom:12px;z-index:2;display:grid;gap:4px;}
 .rl-cap b{font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:1.12rem;line-height:1;}
 .rl-cap small{font-size:.74rem;line-height:1.25;opacity:.82;}
 .reels-foot{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin-top:22px;}
@@ -1547,9 +1547,9 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       });
     }).catch(function(){});
   }
-  /* botão verde do WhatsApp some onde já há botão de WhatsApp na tela (fim dos planos, contato e rodapé), para não cobrir texto */
+  /* botão verde do WhatsApp some onde já há botão de WhatsApp na tela (fim dos Reels, fim dos planos, contato e rodapé), para não cobrir texto */
   var fab = document.querySelector('.whatsapp-fab');
-  var zonas = document.querySelectorAll('.plans-note, #contato, .site-footer');
+  var zonas = document.querySelectorAll('.reels-foot, .plans-note, #contato, .site-footer');
   if(fab && zonas.length && 'IntersectionObserver' in window){
     var vis = new Set();
     var io = new IntersectionObserver(function(es){
