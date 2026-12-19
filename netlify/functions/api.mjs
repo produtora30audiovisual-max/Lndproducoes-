@@ -3865,7 +3865,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           const mo = spNow().date.slice(0, 7), linked = new Set(cards.map(x => x.postId).filter(Boolean));
           const stg = { aprovacao: "aprovacao", ajuste: "aprovacao", agendada: "agendado", publicada: "publicado", ressalva: "publicado" };
           for (const p of allP) if (p.date.startsWith(mo) && stg[p.status] && !linked.has(p.id))
-            out.push({ id: "post-" + p.id, auto: true, stage: stg[p.status], title: (t0 => !t0 || looksLikeFile(t0) || p.captionBy === "padrao" || t0.startsWith(cl.name + " ·") ? "Vídeo de " + p.date.split("-").reverse().slice(0, 2).join("/") : t0.slice(0, 80))(String(p.cardTitle || p.caption || "").split("\n")[0].trim()), post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } });
+            out.push({ id: "post-" + p.id, auto: true, stage: stg[p.status], title: (t0 => t0 ? t0.slice(0, 80) : (p.kind === "video" ? "Vídeo" : "Post") + " de " + p.date.split("-").reverse().slice(0, 2).join("/") + (p.time ? " às " + p.time : ""))(p.cardTitle ? String(p.cardTitle).trim() : p.captionBy === "padrao" ? "" : (String(p.caption || "").split("\n").map(l => l.trim()).find(l => l && !looksLikeFile(l) && !l.startsWith(cl.name + " ·") && !l.startsWith("#")) || "")), post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } });
         }
         return json({ cards: out, stages: STAGES });
       }

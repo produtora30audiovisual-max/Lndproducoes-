@@ -394,23 +394,23 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   #intro .ov-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;}
   #intro .ov-scan{position:absolute;inset:0;pointer-events:none;opacity:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 2px,transparent 2px 5px);mix-blend-mode:overlay;}
   /* timeline (CSS puro) — começa quando #intro recebe .go */
-  #intro.go .ov-img{animation:ovImg 6s cubic-bezier(.16,.7,.2,1) .05s forwards;}
-  #intro.go .ov-imgwrap{animation:ovGl 5.2s steps(1,end) 0s 1;}
-  #intro.go .ov-glow{animation:ovGlow 6s ease-in-out .05s forwards;}
-  #intro.go .ov-stage{animation:ovShake .32s linear 1.55s 1,ovShake .32s linear 1.95s 1,ovShake .5s linear 3.62s 1;}
-  #intro.go .ov-a{animation:ovAOut .35s ease-in 3.5s forwards;}
-  #intro.go .ov-a .ov-small{animation:ovSlideX .6s cubic-bezier(.2,.8,.2,1) .8s forwards;}
-  #intro.go .ov-a .l-ov{animation:ovSlam .55s cubic-bezier(.2,1.2,.3,1) 1.5s forwards;}
-  #intro.go .ov-a .l-ng{animation:ovSlam .55s cubic-bezier(.2,1.2,.3,1) 1.9s forwards;}
-  #intro.go .ov-a .ov-sub{animation:ovSlideX .6s cubic-bezier(.2,.8,.2,1) 2.55s forwards;}
-  #intro.go .ov-a .ov-sub i{animation:ovBar .7s cubic-bezier(.2,.8,.2,1) 2.75s forwards;}
-  #intro.go .ov-b{animation:ovBIn .01s linear 3.62s forwards;}
-  #intro.go .ov-b .l-fu{animation:ovWipe .45s cubic-bezier(.7,0,.2,1) 3.68s forwards,ovTxtGl .5s steps(1,end) 3.68s 1;}
-  #intro.go .ov-b .l-pa{animation:ovWipe .5s cubic-bezier(.7,0,.2,1) 3.98s forwards,ovTxtGl .5s steps(1,end) 3.98s 1;}
-  #intro.go .ov-b .ov-sub{animation:ovSlideX .5s cubic-bezier(.2,.8,.2,1) 4.55s forwards;}
-  #intro.go .ov-b .ov-sub i{animation:ovBar .6s cubic-bezier(.2,.8,.2,1) 4.7s forwards;}
-  #intro.go .ov-flash{animation:ovFlash1 .3s ease-out 1.5s 1,ovFlash2 .45s ease-out 3.6s 1;}
-  #intro.go .ov-scan{animation:ovScan .5s steps(1,end) 3.6s 1;}
+  #intro.go .ov-img{animation:ovImg 3.6s cubic-bezier(.16,.7,.2,1) 0.03s forwards;}
+  #intro.go .ov-imgwrap{animation:ovGl 3.12s steps(1,end) 0s 1;}
+  #intro.go .ov-glow{animation:ovGlow 3.6s ease-in-out 0.03s forwards;}
+  #intro.go .ov-stage{animation:ovShake 0.19s linear 0.93s 1,ovShake 0.19s linear 1.17s 1,ovShake 0.3s linear 2.17s 1;}
+  #intro.go .ov-a{animation:ovAOut 0.21s ease-in 2.1s forwards;}
+  #intro.go .ov-a .ov-small{animation:ovSlideX 0.36s cubic-bezier(.2,.8,.2,1) 0.48s forwards;}
+  #intro.go .ov-a .l-ov{animation:ovSlam 0.33s cubic-bezier(.2,1.2,.3,1) 0.9s forwards;}
+  #intro.go .ov-a .l-ng{animation:ovSlam 0.33s cubic-bezier(.2,1.2,.3,1) 1.14s forwards;}
+  #intro.go .ov-a .ov-sub{animation:ovSlideX 0.36s cubic-bezier(.2,.8,.2,1) 1.53s forwards;}
+  #intro.go .ov-a .ov-sub i{animation:ovBar 0.42s cubic-bezier(.2,.8,.2,1) 1.65s forwards;}
+  #intro.go .ov-b{animation:ovBIn 0.01s linear 2.17s forwards;}
+  #intro.go .ov-b .l-fu{animation:ovWipe 0.27s cubic-bezier(.7,0,.2,1) 2.21s forwards,ovTxtGl 0.3s steps(1,end) 2.21s 1;}
+  #intro.go .ov-b .l-pa{animation:ovWipe 0.3s cubic-bezier(.7,0,.2,1) 2.39s forwards,ovTxtGl 0.3s steps(1,end) 2.39s 1;}
+  #intro.go .ov-b .ov-sub{animation:ovSlideX 0.3s cubic-bezier(.2,.8,.2,1) 2.73s forwards;}
+  #intro.go .ov-b .ov-sub i{animation:ovBar 0.36s cubic-bezier(.2,.8,.2,1) 2.82s forwards;}
+  #intro.go .ov-flash{animation:ovFlash1 0.18s ease-out 0.9s 1,ovFlash2 0.27s ease-out 2.16s 1;}
+  #intro.go .ov-scan{animation:ovScan 0.3s steps(1,end) 2.16s 1;}
   @keyframes ovImg{0%{opacity:0;transform:scale(1.22);filter:brightness(.25) saturate(.4);}14%{opacity:1;filter:brightness(1) saturate(1);}60%{opacity:1;transform:scale(1.07);filter:brightness(1) saturate(1);}61%{filter:brightness(1.5) saturate(1.3) contrast(1.15);}66%{filter:brightness(1) saturate(1);}100%{opacity:1;transform:scale(1);filter:brightness(.95) saturate(1.05);}}
   @keyframes ovGl{0%{transform:none;}60.5%{transform:translate(-6px,0);}61.5%{transform:translate(7px,2px);}62.5%{transform:translate(-4px,-2px);}63.5%{transform:none;}100%{transform:none;}}
   @keyframes ovGlow{0%{opacity:0;}20%{opacity:.7;}58%{opacity:.7;}62%{opacity:1;}100%{opacity:.85;}}
@@ -515,6 +515,53 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 <link rel="stylesheet" href="/assets/cine/cine-abbdfdbcbf.css">
 <link rel="stylesheet" href="/assets/motion/motion-39ebbcd36e.css">
 <link rel="stylesheet" href="/assets/3d/lnd3d-bc28df038b.css">
+<style>
+/* ---------- 19/12: nota 10 do cliente ---------- */
+.reels{padding-block:clamp(56px,8vw,104px);overflow:hidden;}
+.reels-head{display:grid;gap:14px;margin-bottom:clamp(22px,3vw,34px);}
+.reels-head h2{font-size:clamp(2.4rem,6vw,4.6rem);line-height:.95;margin:0;}
+.reels-head .lead{margin:0;max-width:34em;}
+.reels-row{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(150px,44vw,236px);gap:12px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:var(--gut);padding:4px var(--gut) 18px;scrollbar-width:thin;scrollbar-color:var(--vermelho) transparent;-webkit-overflow-scrolling:touch;}
+.rl{position:relative;display:block;aspect-ratio:9/16;border-radius:18px;overflow:hidden;scroll-snap-align:start;background:var(--grafite);border:1px solid var(--linha-escura);color:#fff;text-decoration:none;isolation:isolate;}
+.rl img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s var(--ease,ease);}
+.rl::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(0,0,0,.25) 0,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 52%,rgba(0,0,0,.88));}
+.rl-play{position:absolute;right:12px;bottom:14px;z-index:3;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:var(--vermelho);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.45);transition:transform .25s ease;}
+.rl-play svg{width:22px;height:22px;margin-left:3px;}
+.rl:hover .rl-play,.rl:focus-visible .rl-play{transform:scale(1.08);}
+.rl-go{display:inline-flex;align-items:center;gap:6px;margin-top:4px;font:700 .7rem/1 var(--corpo);letter-spacing:.06em;text-transform:uppercase;color:#fff;}
+.rl-go::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--vermelho);}
+.rl-ig{position:absolute;top:10px;right:10px;z-index:2;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:rgba(0,0,0,.45);backdrop-filter:blur(4px);}
+.rl-ig svg{width:17px;height:17px;}
+.rl-cap{position:absolute;left:12px;right:70px;bottom:12px;z-index:2;display:grid;gap:4px;}
+.rl-cap b{font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:1.12rem;line-height:1;}
+.rl-cap small{font-size:.74rem;line-height:1.25;opacity:.82;}
+.reels-foot{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin-top:22px;}
+.reels-more{color:inherit;font-weight:700;font-size:.9rem;text-underline-offset:4px;}
+@media (min-width:1100px){.reels-row{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;overflow:visible;max-width:1200px;margin-inline:auto;padding:4px var(--gut) 8px;}.reels-row .rl{flex:0 0 calc((100% - 54px)/4);}.rl-cap b{font-size:1.35rem;}}
+.plan-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;margin:16px 0 0;}
+.plan-price b{font-family:var(--display);font-weight:400;font-size:2.3rem;line-height:1;white-space:nowrap;letter-spacing:.01em;}
+.plan-price small{font-weight:600;font-size:.85rem;color:var(--texto-2);}
+.plan--rec .plan-price small{color:rgba(247,245,242,.7);}
+.sting-box{position:relative;aspect-ratio:16/9;border-radius:var(--r);background:radial-gradient(70% 80% at 50% 50%,#2a1113 0,#0D0B0C 72%);border:1px solid var(--linha-escura);display:grid;place-items:center;overflow:hidden;}
+.sting-box p{margin:0;font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:clamp(2rem,4.6vw,3.8rem);line-height:1;color:var(--branco);letter-spacing:.01em;text-align:center;}
+.sting-rec{position:absolute;top:14px;left:16px;display:flex;align-items:center;gap:6px;font:800 .7rem/1 var(--corpo);letter-spacing:.12em;color:#fff;}
+.sting-rec b{width:8px;height:8px;border-radius:50%;background:var(--vermelho);animation:stingRec 1.2s steps(1,end) infinite;}
+@keyframes stingRec{50%{opacity:0;}}
+.sting-tc{position:absolute;bottom:14px;right:16px;font:700 .62rem/1 var(--corpo);letter-spacing:.3em;text-transform:uppercase;opacity:.55;}
+.sting-c{position:absolute;width:18px;height:18px;border:2px solid rgba(247,245,242,.7);}
+.sting-c.c1{top:34px;left:16px;border-right:0;border-bottom:0;}.sting-c.c2{top:34px;right:16px;border-left:0;border-bottom:0;}
+.sting-c.c3{bottom:34px;left:16px;border-right:0;border-top:0;}.sting-c.c4{bottom:34px;right:16px;border-left:0;border-top:0;}
+.whatsapp-fab{transition:opacity .3s ease,transform .3s ease;}
+.statement .h-display{line-height:1.1;}
+@media (max-width:759px){.rl-go{display:none;}.rl-cap{right:66px;}}
+.whatsapp-fab.fab-off{opacity:0;pointer-events:none;transform:translateY(12px);}
+@media (max-width:759px){
+  .mapa3d{display:none;}
+  .whatsapp-fab{width:52px;height:52px;}
+  .whatsapp-fab svg{width:27px;height:27px;}
+}
+@media (prefers-reduced-motion: reduce){.sting-rec b{animation:none;}.rl img{transition:none;}}
+</style>
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1459948134864840&ev=PageView&noscript=1" alt=""></noscript>
@@ -538,65 +585,44 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     <div class="ov-scan"></div>
     <div class="ov-flash"></div>
   </div>
-  <video id="introVid" muted playsinline preload="auto" disablepictureinpicture></video>
   <button type="button" class="intro-skip" id="introSkip">Pular intro</button>
-  <button type="button" class="intro-snd" id="introSnd" aria-pressed="false">Ativar som</button>
 </div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><filter id="fx-bolt" x="-10%" y="-25%" width="120%" height="150%"><feTurbulence id="fxT" type="fractalNoise" baseFrequency=".035 .06" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G" result="d"/><feGaussianBlur in="d" stdDeviation="1.3" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="d"/></feMerge></filter></defs></svg>
 <script>
 (function(){
+  /* abertura (19/12): só na primeira visita do aparelho e com no máximo ~4 s; o vídeo da 2ª abertura saiu */
   var de = document.documentElement, skip = false;
-  try{ skip = /[?&]semintro/.test(location.search) || (sessionStorage.getItem('lndIntro') === '1' && !/[?&]intro/.test(location.search)); }catch(e){}
+  try{ skip = /[?&]semintro/.test(location.search) || (localStorage.getItem('lndIntroVista') === '1' && !/[?&]intro/.test(location.search)); }catch(e){}
   if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) skip = true;
   window.__lndIntro = {done: skip};
   if(skip) return;
   de.classList.add('intro-on');
-  var ended = false, root, v, vidOK = true, vidStarted = false, DUR = 6100;
+  var ended = false, root, DUR = 3700;
   function finish(){
     if(ended) return; ended = true;
-    try{ sessionStorage.setItem('lndIntro','1'); }catch(e){}
+    try{ localStorage.setItem('lndIntroVista', '1'); }catch(e){}
     if(root) root.classList.add('out');
     setTimeout(function(){
       de.classList.remove('intro-on');
-      if(v){ try{ v.pause(); }catch(e){} v.removeAttribute('src'); v.load(); }
       window.__lndIntro.done = true;
       window.dispatchEvent(new Event('lndintroend'));
-    }, 520);
+    }, 450);
   }
   function start(){
-    root = document.getElementById('intro'); v = document.getElementById('introVid');
+    root = document.getElementById('intro');
     var img = document.getElementById('ovImg'), began = false;
-    // vídeo (2ª intro): escolhe 16:9 ou 9:16 e já deixa carregando enquanto a 1ª intro toca
-    var files = {l:'lnd-intro-16x9.mp4', p:'lnd-intro-9x16.mp4'};
-    var order = (window.innerWidth / window.innerHeight >= 1) ? [files.l, files.p] : [files.p, files.l], idx = 0;
-    function loadVid(){ v.src = order[idx]; v.load(); }
-    v.addEventListener('playing', function(){ vidStarted = true; });
-    v.addEventListener('ended', finish);
-    v.addEventListener('error', function(){
-      if(vidStarted) return finish();
-      if(idx < order.length - 1){ idx++; loadVid(); if(root.classList.contains('vid')) v.play().catch(function(){}); }
-      else { vidOK = false; if(root.classList.contains('vid')) finish(); }
-    });
-    loadVid();
-    function toVideo(){
-      if(ended) return;
-      if(!vidOK) return finish();
-      root.classList.add('vid');
-      try{ v.currentTime = 0; }catch(e){}
-      var pr = v.play(); if(pr && pr.catch) pr.catch(function(){ v.muted = true; v.play().catch(function(){}); });
-      setTimeout(function(){ if(!ended && !vidStarted) finish(); }, 10000);
-    }
     document.getElementById('introSkip').addEventListener('click', function(e){ e.stopPropagation(); finish(); });
     document.addEventListener('keydown', function(e){ if(!ended && (e.key === 'Escape' || e.key === 'Enter')) finish(); });
     function go(){
       if(began || ended) return; began = true;
       root.classList.add('go');
-      setTimeout(toVideo, DUR);
+      setTimeout(finish, DUR);
     }
     var ready = (img.decode ? img.decode().catch(function(){}) : Promise.resolve());
-    var fonts = (document.fonts && document.fonts.ready) ? Promise.race([document.fonts.ready, new Promise(function(r){ setTimeout(r, 900); })]) : Promise.resolve();
+    var fonts = (document.fonts && document.fonts.ready) ? Promise.race([document.fonts.ready, new Promise(function(r){ setTimeout(r, 500); })]) : Promise.resolve();
     Promise.all([ready, fonts]).then(function(){ requestAnimationFrame(go); });
-    setTimeout(go, 1800);
+    setTimeout(go, 700);
+    setTimeout(finish, 4800); /* teto: nunca passa de ~5 s */
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
@@ -611,15 +637,14 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   <div class="wrap nav">
     <a class="logo-link" href="#topo" aria-label="LND Produções — início"><img class="logo-img" src="/assets/home/imagem-0f69e7f205.png" alt="LND Produções" width="40" height="40"></a>
     <ul class="nav-links">
+      <li><a href="#trabalhos">Trabalhos</a></li>
       <li><a href="#servicos">Serviços</a></li>
       <li><a href="#case">Case</a></li>
       <li><a href="#planos">Planos</a></li>
-      <li><a href="/sistema/">Sistema</a></li>
       <li><a href="#contato">Contato</a></li>
       <li><a href="/trabalhe-conosco/">Trabalhe conosco</a></li>
     </ul>
-    <a class="nav-sys" href="/sistema/">Sistema</a>
-    <a class="btn btn--dark" href="#contato" data-ima>Falar agora</a>
+    <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Falar agora</a>
   </div>
 <div class="progress" aria-hidden="true"><i></i></div>
 </header>
@@ -635,7 +660,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <p class="lead">Empresas que aparecem faturam mais. A LND transforma vídeo em percepção, autoridade e vendas — não em mais um arquivo guardado no celular.</p>
       <div class="ctas">
         <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
-        <a class="btn btn--ghost" href="#servicos">Ver o que fazemos</a>
+        <a class="btn btn--ghost" href="#trabalhos">Ver trabalhos reais</a>
       </div>
     </div>
     <div class="hero-media">
@@ -662,6 +687,62 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 </section>
 
 
+<!-- Trabalhos reais (19/12): Reels de clientes que o Léo escolheu; cada card abre o Reel no Instagram com um toque (no celular, no app). Sem vídeo carregado aqui: só as capas. -->
+<section id="trabalhos" class="sec sec--dark reels" aria-labelledby="trab-tit">
+  <div class="wrap reels-head">
+    <h2 id="trab-tit" class="h-display">Trabalho real.<br><span class="red">Toque e assista.</span></h2>
+    <p class="lead muted">Reels que a LND gravou e editou para clientes, do jeito que foram ao ar no Instagram.</p>
+  </div>
+  <div class="reels-row" role="list">
+    <a class="rl" role="listitem" href="https://www.instagram.com/reel/DfuusRzNGui/" target="_blank" rel="noopener" aria-label="Assistir no Instagram: Patrão dos Imóveis, Black do Patrão · visita">
+      <img src="/assets/reels/DfuusRzNGui.webp" alt="" width="360" height="640" loading="lazy" decoding="async">
+      <span class="rl-ig" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="rl-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      <span class="rl-cap"><b>Patrão dos Imóveis</b><small>Black do Patrão · visita</small><span class="rl-go">Assistir no Instagram</span></span>
+    </a>
+    <a class="rl" role="listitem" href="https://www.instagram.com/reel/DgzpkC-xqdz/" target="_blank" rel="noopener" aria-label="Assistir no Instagram: Dr. Thacísio Rios, Advocacia · Cidade da Polícia">
+      <img src="/assets/reels/DgzpkC-xqdz.webp" alt="" width="360" height="640" loading="lazy" decoding="async">
+      <span class="rl-ig" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="rl-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      <span class="rl-cap"><b>Dr. Thacísio Rios</b><small>Advocacia · Cidade da Polícia</small><span class="rl-go">Assistir no Instagram</span></span>
+    </a>
+    <a class="rl" role="listitem" href="https://www.instagram.com/reel/Db9sfjXR56i/" target="_blank" rel="noopener" aria-label="Assistir no Instagram: Lissis Cenografia, Resultado do vídeo · Sesc">
+      <img src="/assets/reels/Db9sfjXR56i.webp" alt="" width="360" height="640" loading="lazy" decoding="async">
+      <span class="rl-ig" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="rl-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      <span class="rl-cap"><b>Lissis Cenografia</b><small>Resultado do vídeo · Sesc</small><span class="rl-go">Assistir no Instagram</span></span>
+    </a>
+    <a class="rl" role="listitem" href="https://www.instagram.com/reel/DfbfjK8xl4Z/" target="_blank" rel="noopener" aria-label="Assistir no Instagram: Campanha de novembro, Resultado do vídeo">
+      <img src="/assets/reels/DfbfjK8xl4Z.webp" alt="" width="360" height="640" loading="lazy" decoding="async">
+      <span class="rl-ig" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="rl-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      <span class="rl-cap"><b>Campanha de novembro</b><small>Resultado do vídeo</small><span class="rl-go">Assistir no Instagram</span></span>
+    </a>
+    <a class="rl" role="listitem" href="https://www.instagram.com/reel/Dgw5ymiRvFx/" target="_blank" rel="noopener" aria-label="Assistir no Instagram: Dr. Thacísio Rios, Advocacia · Reels de autoridade">
+      <img src="/assets/reels/Dgw5ymiRvFx.webp" alt="" width="360" height="640" loading="lazy" decoding="async">
+      <span class="rl-ig" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="rl-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      <span class="rl-cap"><b>Dr. Thacísio Rios</b><small>Advocacia · Reels de autoridade</small><span class="rl-go">Assistir no Instagram</span></span>
+    </a>
+    <a class="rl" role="listitem" href="https://www.instagram.com/reel/DhBvz8qhzGR/" target="_blank" rel="noopener" aria-label="Assistir no Instagram: Estrela Móveis, Treinamento de vendas · dia 1">
+      <img src="/assets/reels/DhBvz8qhzGR.webp" alt="" width="360" height="640" loading="lazy" decoding="async">
+      <span class="rl-ig" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="rl-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      <span class="rl-cap"><b>Estrela Móveis</b><small>Treinamento de vendas · dia 1</small><span class="rl-go">Assistir no Instagram</span></span>
+    </a>
+    <a class="rl" role="listitem" href="https://www.instagram.com/reel/DhEkrDGT7V4/" target="_blank" rel="noopener" aria-label="Assistir no Instagram: Estrela Móveis, Treinamento de vendas · dia 2">
+      <img src="/assets/reels/DhEkrDGT7V4.webp" alt="" width="360" height="640" loading="lazy" decoding="async">
+      <span class="rl-ig" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></span>
+      <span class="rl-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+      <span class="rl-cap"><b>Estrela Móveis</b><small>Treinamento de vendas · dia 2</small><span class="rl-go">Assistir no Instagram</span></span>
+    </a>
+  </div>
+  <div class="wrap reels-foot">
+    <a class="btn btn--red" href="#planos">Ver planos e preços</a>
+    <a class="reels-more" href="https://instagram.com/lndproducoes.rj" target="_blank" rel="noopener">Ver mais no Instagram</a>
+  </div>
+</section>
+
 <!-- Câmera de filme em 3D realista (19/12): fotos renderizadas de um modelo real (Poly Haven, CC0) que giram com a rolagem; no fim a imagem entra na lente e o Reel passa dentro. Div, não section, para não mudar a numeração das cenas. -->
 <div class="c3" id="camera" data-c3 data-quadros="/assets/3d/gimbal-5dbaa572/" data-tela="[[0.5824,0.0609,0.4786,0.0651,0.4793,0.3436,0.5798,0.3345,-0.923],[0.5824,0.0609,0.4786,0.0651,0.4793,0.3436,0.5798,0.3345,-0.923],[0.5823,0.0608,0.4786,0.0651,0.4793,0.3436,0.5797,0.3344,-0.923],[0.582,0.0608,0.4784,0.0651,0.4791,0.3436,0.5794,0.3344,-0.922],[0.5814,0.0606,0.478,0.065,0.4787,0.3436,0.5788,0.3342,-0.919],[0.5803,0.0603,0.4774,0.0648,0.4782,0.3436,0.5778,0.334,-0.915],[0.5788,0.06,0.4766,0.0646,0.4773,0.3436,0.5763,0.3336,-0.909],[0.5766,0.0594,0.4754,0.0642,0.4762,0.3437,0.5742,0.3331,-0.9],[0.5736,0.0588,0.4738,0.0638,0.4746,0.3437,0.5713,0.3325,-0.888],[0.5697,0.0579,0.4718,0.0632,0.4727,0.3438,0.5675,0.3317,-0.87],[0.5647,0.0569,0.4694,0.0625,0.4703,0.3439,0.5627,0.3309,-0.846],[0.5583,0.0558,0.4665,0.0616,0.4675,0.344,0.5565,0.3299,-0.815],[0.5503,0.0545,0.4632,0.0606,0.4643,0.3442,0.5488,0.3289,-0.773],[0.5406,0.0531,0.4595,0.0594,0.4607,0.3445,0.5394,0.328,-0.718],[0.5289,0.0517,0.4555,0.0579,0.4569,0.3449,0.5281,0.3272,-0.648],[0.515,0.0501,0.4515,0.0562,0.4529,0.3453,0.5146,0.3266,-0.558],[0.4988,0.0486,0.4476,0.0541,0.4491,0.3458,0.4988,0.3264,-0.448],[0.4803,0.047,0.4443,0.0516,0.4459,0.3464,0.4808,0.3266,-0.312],[0.4597,0.0452,0.4421,0.0486,0.4437,0.3469,0.4608,0.3274,-0.152],[0.4377,0.0432,0.4416,0.045,0.4432,0.3473,0.4393,0.3288,0.034],[0.4157,0.0407,0.4436,0.0406,0.445,0.3474,0.4177,0.3308,0.235],[0.3979,0.038,0.4477,0.0363,0.4489,0.3471,0.4002,0.3328,0.414],[0.3846,0.035,0.4531,0.0321,0.4542,0.3465,0.3871,0.3345,0.564],[0.3753,0.0318,0.4593,0.0282,0.4602,0.3457,0.3779,0.336,0.683],[0.3692,0.0286,0.4657,0.0247,0.4664,0.3448,0.3719,0.337,0.776],[0.3658,0.0255,0.4718,0.0216,0.4724,0.3438,0.3685,0.3378,0.846],[0.3643,0.0225,0.4776,0.0189,0.4781,0.3429,0.3669,0.3383,0.897],[0.3641,0.0198,0.4828,0.0165,0.4831,0.342,0.3667,0.3385,0.933],[0.3649,0.0173,0.4873,0.0146,0.4876,0.3412,0.3674,0.3386,0.958],[0.3661,0.0151,0.4912,0.0129,0.4914,0.3405,0.3685,0.3386,0.974],[0.3675,0.0133,0.4944,0.0116,0.4945,0.3399,0.3699,0.3386,0.985],[0.3689,0.0118,0.497,0.0106,0.4971,0.3394,0.3712,0.3385,0.991],[0.3701,0.0106,0.4991,0.0098,0.4991,0.339,0.3724,0.3384,0.995],[0.3712,0.0097,0.5006,0.0091,0.5006,0.3387,0.3734,0.3383,0.997],[0.372,0.009,0.5017,0.0087,0.5017,0.3385,0.3742,0.3383,0.998],[0.3726,0.0086,0.5025,0.0084,0.5024,0.3383,0.3747,0.3382,0.999],[0.3729,0.0083,0.5029,0.0082,0.5029,0.3382,0.3751,0.3382,0.999],[0.3731,0.0082,0.5032,0.0081,0.5031,0.3382,0.3753,0.3382,0.999],[0.3732,0.0081,0.5032,0.0081,0.5032,0.3382,0.3753,0.3382,0.999],[0.3732,0.0081,0.5033,0.0081,0.5032,0.3382,0.3754,0.3382,0.999],[0.3732,0.0081,0.5033,0.0081,0.5032,0.3382,0.3754,0.3382,0.999],[0.3732,0.0084,0.5034,0.0084,0.5033,0.3387,0.3754,0.3387,0.999],[0.3733,0.0092,0.5037,0.0092,0.5037,0.3401,0.3755,0.3401,0.999],[0.3735,0.0107,0.5044,0.0107,0.5043,0.3428,0.3756,0.3428,0.999],[0.3738,0.0132,0.5055,0.0132,0.5054,0.3473,0.3759,0.3473,0.999],[0.3743,0.0171,0.5072,0.0171,0.5071,0.3542,0.3764,0.3542,0.999],[0.375,0.0226,0.5096,0.0226,0.5095,0.364,0.377,0.364,0.999],[0.3759,0.0303,0.5129,0.0303,0.5127,0.3777,0.3778,0.3777,0.999],[0.3771,0.0407,0.5174,0.0407,0.5171,0.3961,0.379,0.3961,0.999],[0.3787,0.0544,0.5233,0.0544,0.523,0.4206,0.3804,0.4206,0.999],[0.3807,0.0725,0.531,0.0725,0.5306,0.4529,0.3823,0.4529,1.0],[0.3833,0.0964,0.5412,0.0964,0.5407,0.4956,0.3847,0.4956,1.0],[0.3862,0.1234,0.5525,0.1234,0.552,0.5438,0.3874,0.5438,1.0],[0.3888,0.1483,0.563,0.1483,0.5624,0.5886,0.3898,0.5886,1.0],[0.3911,0.1707,0.5723,0.1707,0.5718,0.6289,0.3919,0.6289,1.0],[0.393,0.1901,0.5804,0.1901,0.5799,0.6638,0.3937,0.6638,1.0],[0.3946,0.2061,0.5871,0.2061,0.5866,0.6928,0.3952,0.6928,1.0],[0.3958,0.2188,0.5924,0.2188,0.5919,0.7158,0.3964,0.7158,1.0],[0.3968,0.2282,0.5963,0.2282,0.5959,0.7329,0.3972,0.7329,1.0],[0.3974,0.2347,0.599,0.2347,0.5986,0.7447,0.3978,0.7447,1.0],[0.3978,0.2387,0.6007,0.2387,0.6003,0.752,0.3982,0.752,1.0],[0.398,0.2408,0.6016,0.2408,0.6012,0.7558,0.3984,0.7558,1.0],[0.3981,0.2416,0.6019,0.2416,0.6015,0.7572,0.3985,0.7572,1.0],[0.3981,0.2417,0.6019,0.2417,0.6015,0.7574,0.3985,0.7574,1.0]]" data-video="/assets/home/video-94bc93e024.mp4" role="region" aria-label="Celular no gimbal da LND gravando">
   <div class="c3-pin">
@@ -674,23 +755,19 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   </div>
 </div>
 
-<section class="cine-tela" aria-label="Vídeo de apresentação da LND em tela cheia">
-  <div class="cine-frame">
-    <img class="cine-poster" src="/assets/cine/poster-caf6ee6ab4.jpg" alt="" loading="lazy" decoding="async">
-    <video muted loop playsinline preload="none" data-src="/assets/home/video-94bc93e024.mp4" aria-hidden="true"></video>
-    <span class="cine-bar top" aria-hidden="true"></span><span class="cine-bar bot" aria-hidden="true"></span>
-    <div class="cine-hud" aria-hidden="true"><span class="l"><b></b>REC · Cena 02</span><span class="r">Take 01 · 30 fps</span><span class="b">LND Produções</span></div>
-  </div>
-</section>
+<!-- faixa de cinema retirada em 19/12: repetia o vídeo do topo e do gimbal -->
 
 
 <section class="sec sec--dark statement">
   <div class="wrap statement-grid">
     <h2 class="h-display">Seu concorrente não é melhor que você.<br><span class="red">Talvez ele só esteja aparecendo mais.</span></h2>
-    <figure class="sting">
-      <video autoplay muted loop playsinline aria-label="Assinatura animada da LND Produções">
-        <source src="/assets/home/video-d51c624f31.mp4" type="video/mp4">
-      </video>
+    <figure class="sting sting--txt">
+      <div class="sting-box" role="img" aria-label="Ou desapareça.">
+        <span class="sting-rec" aria-hidden="true"><b></b>REC</span>
+        <span class="sting-c c1" aria-hidden="true"></span><span class="sting-c c2" aria-hidden="true"></span><span class="sting-c c3" aria-hidden="true"></span><span class="sting-c c4" aria-hidden="true"></span>
+        <p aria-hidden="true">Ou <span class="red">desapareça.</span></p>
+        <span class="sting-tc" aria-hidden="true">LND Produções</span>
+      </div>
     </figure>
   </div>
 </section>
@@ -921,7 +998,8 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     <div class="plans-grid">
       <article class="plan">
         <h3>LND Presença</h3>
-        <div class="cap">Até 15 vídeos/mês</div>
+        <div class="cap">Plano 15 · até 15 vídeos/mês</div>
+        <div class="plan-price"><b data-preco="presenca">R$ 5.900</b><small>/mês</small></div>
         <p class="plan-desc">Ideal para quem está estruturando a presença digital.</p>
         <ul>
           <li>Planejamento mensal de conteúdo</li>
@@ -935,7 +1013,8 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <article class="plan plan--rec">
         <span class="plan-tag">Recomendado</span>
         <h3>LND Impacto</h3>
-        <div class="cap">Até 30 vídeos/mês</div>
+        <div class="cap">Plano 30 · até 30 vídeos/mês</div>
+        <div class="plan-price"><b data-preco="impacto">R$ 8.900</b><small>/mês</small></div>
         <p class="plan-desc">O plano principal pra operar conteúdo com consistência.</p>
         <ul>
           <li>Estratégia de conteúdo + roteiros</li>
@@ -949,7 +1028,8 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       </article>
       <article class="plan">
         <h3>LND Domínio</h3>
-        <div class="cap">Até 45 vídeos/mês</div>
+        <div class="cap">Plano 45 · até 45 vídeos/mês</div>
+        <div class="plan-price"><b data-preco="dominio">R$ 11.900</b><small>/mês</small></div>
         <p class="plan-desc">Pra quem precisa de uma operação mais intensa.</p>
         <ul>
           <li>Planejamento estratégico + calendário</li>
@@ -964,6 +1044,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <article class="plan">
         <h3>LND Dia de Conteúdo</h3>
         <div class="cap">Uma diária intensiva</div>
+        <div class="plan-price"><b data-preco="dia">R$ 3.500</b><small>pagamento único</small></div>
         <p class="plan-desc">Porta de entrada pra quem ainda não quer mensalidade.</p>
         <ul>
           <li>1 diária de captação</li>
@@ -975,7 +1056,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
               <a class="btn btn--pay" href="/contratar/?p=dia">Contratar online</a>
       </article>
     </div>
-    <p class="plans-note">Contrate online com Pix ou cartão e receba o recibo por e-mail. Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte.</p>
+    <p class="plans-note">Preços sem surpresa: é o mesmo valor do pagamento online. Contrate com Pix ou cartão e receba o recibo por e-mail. Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte.</p>
     <p class="plans-note" style="margin-top:12px">Precisa de um vídeo só, ou só da edição? Fazemos <b>vídeo avulso</b> e <b>edição avulsa</b> sob orçamento. <a href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20um%20or%C3%A7amento%20de%20v%C3%ADdeo%20avulso%20com%20a%20LND!" target="_blank" rel="noopener">Pedir orçamento no WhatsApp</a>.</p>
     <div class="sys-band"><div><h3>Publicação automática nas redes</h3><p>Suba fotos e vídeos uma vez e o sistema da LND distribui em todas as redes do seu negócio, no horário certo.</p></div><a class="btn btn--red" href="/publicacao-automatica/" data-ima>Conhecer e testar grátis</a></div>
   </div>
@@ -984,11 +1065,11 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 <section id="contato" class="sec sec--dark apply">
   <div class="wrap apply-grid">
     <div>
-      <h2 class="h-display">A gente escolhe com quem trabalha.</h2>
-      <p class="lead">Por mês, só 6 projetos entram na nossa agenda. Conta pra gente o seu e vemos se faz sentido.</p>
+      <h2 class="h-display">Conta o seu projeto.<br><span class="red">A gente monta a proposta.</span></h2>
+      <p class="lead">A agenda de captação abre poucas datas novas por mês. Mande o seu pedido aqui ou no WhatsApp e a gente responde com a proposta.</p>
       <div class="apply-actions">
-        <a class="btn btn--red only-small" href="#formulario" id="applyBtn">Aplicar para uma vaga</a>
-        <a class="btn btn--ghost" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener">Falar com a LND</a>
+        <a class="btn btn--red only-small" href="#formulario" id="applyBtn">Pedir proposta</a>
+        <a class="btn btn--ghost" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener">Falar no WhatsApp</a>
       </div>
     </div>
     <div id="formulario">
@@ -1002,7 +1083,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         </div>
         <input type="text" name="site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:.9rem;line-height:1.4"><input type="checkbox" name="aceite" required style="margin-top:3px"><span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>, e concordo que a LND use meus dados para me responder.</span></label>
-        <button type="submit" class="btn btn--red form-submit btn-prog">Enviar</button>
+        <button type="submit" class="btn btn--red form-submit btn-prog">Pedir proposta</button>
       </form>
     </div>
   </div>
@@ -1023,7 +1104,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         <a href="https://www.tiktok.com/@lndproducoes.rj" target="_blank" rel="noopener" aria-label="TikTok"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></a>
         <a href="https://www.youtube.com/@lndproducoes" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg></a>
       </div>
-      <p class="foot-legal" style="margin:14px 0 0;font-size:.85rem;opacity:.75"><a href="/publicacao-automatica/" style="color:inherit">Publicação automática</a> · <a href="/trabalhe-conosco/" style="color:inherit">Trabalhe conosco</a> · <a href="/termos/" style="color:inherit">Termos de Uso</a> · <a href="/privacidade/" style="color:inherit">Privacidade</a></p>
+      <p class="foot-legal" style="margin:14px 0 0;font-size:.85rem;opacity:.75"><a href="/sistema/" style="color:inherit">Área do cliente</a> · <a href="/publicacao-automatica/" style="color:inherit">Publicação automática</a> · <a href="/trabalhe-conosco/" style="color:inherit">Trabalhe conosco</a> · <a href="/termos/" style="color:inherit">Termos de Uso</a> · <a href="/privacidade/" style="color:inherit">Privacidade</a></p>
       <p class="foot-legal" style="margin:6px 0 0;font-size:.78rem;opacity:.6">CNPJ 53.922.367/0001-29 · Rio de Janeiro/RJ</p>
     </div>
   </div>
@@ -1052,7 +1133,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     });
   }
 
-  /* botão "Aplicar para uma vaga" leva ao primeiro campo */
+  /* botão "Pedir proposta" leva ao primeiro campo */
   var ab = document.getElementById('applyBtn');
   if(ab){ ab.addEventListener('click', function(){ setTimeout(function(){ var f = document.getElementById('f_nome'); if(f) f.focus({preventScroll:true}); }, 400); }); }
 
@@ -1254,18 +1335,21 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         if(t > .35){ state = 'ref'; t0 = now; }
       } else if(state === 'ref'){
         draw(t, true);
-        if(t > REF){ state = 'idle'; el.style.color = ''; cv.style.display = 'none'; schedule(); return; }
+        if(t > REF){ state = 'feito'; el.style.color = ''; cv.style.display = 'none'; return; }
       }
       raf = requestAnimationFrame(loop);
     }
     function go(){
       if(!vis || state !== 'idle') return;
       build(); cv.style.display = 'block'; el.style.color = 'transparent';
-      state = 'dis'; t0 = performance.now(); raf = requestAnimationFrame(loop);
+      state = 'ref'; t0 = performance.now(); raf = requestAnimationFrame(loop);
     }
     function schedule(){ clearTimeout(timer); if(vis && state === 'idle') timer = setTimeout(go, hold); }
-    function abort(){ cancelAnimationFrame(raf); clearTimeout(timer); state = 'idle'; el.style.color = ''; cv.style.display = 'none'; schedule(); }
+    function abort(){ cancelAnimationFrame(raf); clearTimeout(timer); state = 'feito'; el.style.color = ''; cv.style.display = 'none'; }
     var rt = 0; W.addEventListener('resize', function(){ clearTimeout(rt); rt = setTimeout(function(){ if(state !== 'idle') abort(); }, 150); });
+    /* 19/12: a palavra só se forma uma vez (poeira → texto, ~2 s) e fica fixa; antes sumia e voltava em loop */
+    hold = 250; el.style.color = 'transparent';
+    var safe = setTimeout(function(){ if(state === 'idle'){ state = 'feito'; el.style.color = ''; } }, 9000);
     afterIntro(function(){ seen(el, function(v){ vis = v; if(v) schedule(); else clearTimeout(timer); }, [0, .4]); });
   })();
 
@@ -1370,7 +1454,6 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     hideAll();
     seen(h, function(v, ratio){
       if(v && ratio >= .5 && !played){ played = true; runDrop(); }
-      if(ratio === 0 && played){ token++; cancelAnimationFrame(raf); amp = 0; shakeApply(); hideAll(); played = false; }
     }, [0, .5]);
   })();
 })();
@@ -1454,7 +1537,33 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   }).catch(function(){});
 })();
 </script>
-<script defer src="/assets/cine/cine-be567aefa8.js"></script>
+<script>
+(function(){
+  /* preços dos planos: os mesmos do pagamento online (/api/packages); o texto da página fica como reserva */
+  var el = document.querySelectorAll('[data-preco]');
+  if(el.length && window.fetch){
+    fetch('/api/packages').then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if(!j || !j.packages) return;
+      el.forEach(function(b){
+        var p = j.packages.find(function(x){ return x.id === b.getAttribute('data-preco'); });
+        if(p && p.price > 0) b.textContent = 'R$ ' + Number(p.price).toLocaleString('pt-BR', {minimumFractionDigits: p.price % 1 ? 2 : 0, maximumFractionDigits: 2});
+      });
+    }).catch(function(){});
+  }
+  /* botão verde do WhatsApp some onde já há botão de WhatsApp na tela (fim dos Reels, fim dos planos, contato e rodapé), para não cobrir texto */
+  var fab = document.querySelector('.whatsapp-fab');
+  var zonas = document.querySelectorAll('.reels-foot, .plans-note, #contato, .site-footer');
+  if(fab && zonas.length && 'IntersectionObserver' in window){
+    var vis = new Set();
+    var io = new IntersectionObserver(function(es){
+      es.forEach(function(e){ if(e.isIntersecting) vis.add(e.target); else vis.delete(e.target); });
+      fab.classList.toggle('fab-off', vis.size > 0);
+    }, {rootMargin: '0px 0px -40px 0px'});
+    zonas.forEach(function(z){ io.observe(z); });
+  }
+})();
+</script>
+<script defer src="/assets/cine/cine-057ac1c44e.js"></script>
 <script defer src="/assets/motion/motion-5497a94e88.js"></script>
 <script defer src="/assets/3d/lnd3d-c36b4289f8.js"></script>
 </body>
