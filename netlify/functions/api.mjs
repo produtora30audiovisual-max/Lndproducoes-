@@ -757,6 +757,37 @@ const zPlat = x => { const bad = /fail|error/.test(x.status || ""), url = x.plat
   // a Zernio às vezes demora a trocar o status da rede (ex.: TikTok) mesmo com o post já no ar: link da rede = publicado
   return { platform: x.platform, accountId: x.accountId?._id || x.accountId, status: url && !bad ? "published" : x.status, error: x.error || x.errorMessage ? ptZ(String(x.error || x.errorMessage), 400) : null, url, pid: x.platformPostId || null }; };
 const platBad = x => /fail|error/.test(x.status || "");
+// Story do Instagram: o mesmo vídeo do Reels sai também nos Stories, num post separado na Zernio (sem legenda).
+// Fica em p.story { accountId, zid, status, error, url, pid }, fora de p.platforms, para o Reenviar e o status
+// de cada rede não confundirem o Reels com o Story (os dois usam a mesma conta do Instagram).
+const STORY_MAX_S = 60; // o Instagram só aceita Story de vídeo com até 60 segundos
+const storyEntry = p => p.story?.accountId ? { platform: "instagram", story: true, accountId: p.story.accountId, status: p.story.status || "pending", error: p.story.error || null, url: p.story.url || null, pid: p.story.pid || null } : null;
+const allPlats = p => (p.platforms || []).concat(storyEntry(p) || []);
+function applyStoryZ(p, zp) {
+  if (!p.story || !zp) return;
+  const x = (Array.isArray(zp.platforms) ? zp.platforms.map(zPlat) : []).find(y => y.platform === "instagram");
+  if (x) Object.assign(p.story, { status: x.status, error: x.error, url: x.url, pid: x.pid });
+  else if (STATUS[zp.status] === "falhou") Object.assign(p.story, { status: "failed" });
+}
+// Cria o post do Story na Zernio. Falhou: o Reels segue normal e o Story fica "falhou", com Reenviar.
+async function zStory(cl, p, now) {
+  const acc = p.story?.accountId; if (!acc) return;
+  const payload = { mediaItems: [{ url: p.mediaUrl, type: "video" }], platforms: [{ platform: "instagram", accountId: acc, platformSpecificData: { contentType: "story" } }],
+    timezone: TZ, externalId: cl.id + ":" + p.id + ":story", ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }) };
+  const idem = "lnd-" + p.id + (p.approval ? "-a" : "") + "-story" + (p.story.tries ? "-" + p.story.tries : "");
+  const send = body => z("/posts", { method: "POST", ms: 12000, headers: { "Idempotency-Key": idem + (body.content ? "-c" : "") }, body: JSON.stringify(body) });
+  try {
+    let j;
+    try { zLast = null; j = await send(payload); }
+    catch (err) { if (zLast?.status === 400 && /content/i.test(zLast.text)) j = await send({ ...payload, content: "." }); else throw err; } // v1 pedindo "content": o Story não mostra texto
+    const zp = j.post || j;
+    Object.assign(p.story, { zid: zp._id || null, status: "pending", error: null, url: null, pid: null });
+    applyStoryZ(p, zp);
+  } catch (err) {
+    if (err.zTimeout) { Object.assign(p.story, { status: "pending", error: null }); return; } // a Zernio pode ter criado: a próxima tentativa usa a mesma chave
+    Object.assign(p.story, { zid: null, status: "failed", error: String(err.message || "Não foi possível agendar o Story.").slice(0, 400) });
+  }
+}
 function applyZ(p, zp) {
   if (!zp) return;
   p.status = STATUS[zp.status] || p.status;
@@ -768,7 +799,7 @@ function applyZ(p, zp) {
 function settleZ(p) {
   const rs = p.retryState || {};
   if (Array.isArray(p.platforms)) p.platforms = p.platforms.map(x => rs[x.accountId] ? { ...x, ...rs[x.accountId] } : x);
-  const pl = p.platforms || [];
+  const pl = allPlats(p);
   if (!pl.length || !["agendada", "ressalva", "falhou", "publicada"].includes(p.status)) return;
   if (pl.every(x => x.status === "published")) p.status = "publicada";
   else if (pl.every(x => x.status === "published" || platBad(x))) p.status = pl.some(x => x.status === "published") ? "ressalva" : "falhou";
@@ -782,6 +813,7 @@ async function syncZ(p) {
       for (const x of (rp.platforms || []).map(zPlat)) if (r.accountIds.includes(x.accountId)) (p.retryState ||= {})[x.accountId] = { status: x.status, error: x.error, url: x.url, pid: x.pid };
     } catch { /* tenta na próxima */ }
   }
+  if (p.story?.zid) { try { const sj = await z("/posts/" + p.story.zid, { ms: 5000 }); applyStoryZ(p, sj.post || sj); } catch { /* tenta na próxima */ } }
   applyZ(p, zp);
 }
 
@@ -873,7 +905,7 @@ async function criarCliente(name, info0) {
 // Um registro mínimo (id, nome) fica em "clientes-excluidos" só para o Financeiro continuar mostrando o nome.
 const EXCLUIDOS = "clientes-excluidos";
 async function zDel(path) { zLast = null; try { await z(path, { method: "DELETE", ms: 12000 }); } catch (e) { if (zLast?.status === 404) return; throw e; } }
-const agendadoZ = p => p.status === "agendada" && p.zernioPostId && !(p.platforms || []).some(x => x.status === "published");
+const agendadoZ = p => p.status === "agendada" && p.zernioPostId && !allPlats(p).some(x => x.status === "published");
 async function exclusaoResumo(cl) {
   const hoje = spNow().date;
   const [users, contracts, avulsos, agenda, posts, orders] = await Promise.all(["users", "contracts", "avulsos", "agenda", "posts/" + cl.id, "orders"].map(k => getJ(k, [])));
@@ -894,7 +926,7 @@ async function excluirCliente(me, cl, { zernio = false, encerrar = true } = {}) 
   // 1) posts agendados: cancela na Zernio antes de tudo (para nada sair nas redes depois)
   const posts = await getJ(key, []); let cancelados = 0; const falhas = [];
   for (const p of posts.filter(agendadoZ)) {
-    try { await zDel("/posts/" + p.zernioPostId); cancelados++; await mutItem(key, p.id, x => { x.status = "cancelada"; }).catch(() => {}); }
+    try { await zDel("/posts/" + p.zernioPostId); if (p.story?.zid) await zDel("/posts/" + p.story.zid).catch(() => {}); cancelados++; await mutItem(key, p.id, x => { x.status = "cancelada"; }).catch(() => {}); }
     catch (e) { falhas.push(p.date.split("-").reverse().join("/") + " " + p.time); }
   }
   if (falhas.length) fail(502, `Não consegui cancelar na Zernio ${falhas.length > 1 ? "as publicações de " : "a publicação de "}${falhas.slice(0, 5).join(", ")}. O cliente não foi excluído. Tente de novo em alguns minutos.`);
@@ -1161,7 +1193,7 @@ async function results(cl, days) {
   const reach = p => p.m.views || p.m.impressions || p.m.reach;
   // a Zernio lista um item por rede; os posts da LND são reconhecidos pelo id ou pelo link do post em cada rede
   const sysP = await getJ("posts/" + cl.id, []), normU = u => String(u || "").replace(/^https?:\/\/(www\.|m\.)?/i, "").replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
-  const mine = new Set(sysP.map(p => p.zernioPostId).filter(Boolean)), mineU = new Set(sysP.flatMap(p => (p.platforms || []).map(x => normU(x.url))).filter(Boolean));
+  const mine = new Set(sysP.flatMap(p => [p.zernioPostId, p.story?.zid]).filter(Boolean)), mineU = new Set(sysP.flatMap(p => allPlats(p).map(x => normU(x.url))).filter(Boolean));
   return {
     from, to, days, count: posts.length, total, er: erOf(total), nets,
     sistema: posts.filter(p => (p.lnd = mine.has(p.zid) || mine.has(p.pid) || p.urls.some(u => mineU.has(normU(u))))).length, porRede: true, stories: posts.filter(p => p.story).length,
@@ -2001,6 +2033,14 @@ async function zPublish(cl, p, now) {
   p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
   if (accs.some(x => x.platform === "pinterest")) p.pinLink = pinLink;
+  // Também nos Stories: só vídeo, com Instagram conectado e até 60 s
+  if (p.stories && !p.story?.zid) {
+    const ig = accs.find(x => x.platform === "instagram");
+    if (p.kind !== "video") p.warnings.push("Story não sai: só vídeo vai também para os Stories.");
+    else if (!ig) p.warnings.push("Story não sai: o Instagram não está conectado (ou está pausado) neste cliente.");
+    else if (p.dur > STORY_MAX_S + 0.5) p.warnings.push(`Story não sai: o vídeo tem ${Math.round(p.dur)} s e o Story do Instagram aceita até ${STORY_MAX_S} s. O Reels sai normal.`);
+    else { p.story = { accountId: ig.id, status: "pending" }; await zStory(cl, p, now); if (p.story.status === "failed") p.warnings.push("O Story não foi agendado: " + p.story.error + " Toque em Reenviar depois."); }
+  }
   applyZ(p, zp);
   return p;
 }
@@ -4138,6 +4178,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
         if (looksLikeFile(caption)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda ou deixe a IA gerar.");
         const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
+        if (body.story === true && p.kind === "video") { p.stories = true; const dur = Number(body.dur); if (dur > 0 && dur < 36000) p.dur = Math.round(dur * 10) / 10; }
         if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
           const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
           if (cd0) { p.cardTitle = String(cd0.title || "").slice(0, 120); if (String(cd0.script || "").trim()) p.script = String(cd0.script).slice(0, 6000); } else p.cardId = null;
@@ -4185,8 +4226,9 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada."); await syncCard(cl, { ...p, status: "cancelada" }); return json({ ok: true });
       }
       if (!e && m === "DELETE") {
-        if (p.status !== "agendada" || (p.platforms || []).some(x => x.status === "published")) fail(400, "Só dá para remover publicações que ainda não saíram em nenhuma rede.");
+        if (p.status !== "agendada" || allPlats(p).some(x => x.status === "published")) fail(400, "Só dá para remover publicações que ainda não saíram em nenhuma rede.");
         if (p.zernioPostId) await z("/posts/" + p.zernioPostId, { method: "DELETE" });
+        if (p.story?.zid) await z("/posts/" + p.story.zid, { method: "DELETE" }).catch(() => {}); // Story separado na Zernio
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada.");
         await syncCard(cl, { ...p, status: "cancelada" });
         return json({ ok: true });
@@ -4217,18 +4259,41 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           if (okPut && pinNovo) p.pinLink = pinNovo;
         }
         const failed = plats.filter(x => platBad(x) && x.accountId);
-        if (!failed.length) fail(400, "Nenhuma rede com falha para reenviar.");
-        // retry da Zernio só nas redes que falharam (sem body ela reenvia também as pendentes, e isso duplicaria)
-        let j = null, aviso = null; zLast = null;
-        try { j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST", ms: 14000, body: JSON.stringify({ platforms: failed.map(x => ({ platform: x.platform, accountId: x.accountId })) }) }); }
-        catch (err) {
-          if (err.zTimeout) aviso = "Reenvio pedido. A Zernio está processando; o status atualiza sozinho em alguns minutos.";
-          else if (zLast?.status === 409 && /publishing/i.test(zLast.text)) fail(409, "A Zernio ainda está publicando este post em outra rede. Tente Reenviar de novo em alguns minutos.");
-          else if (zLast?.status === 400 && /invalid_resource_state|already/i.test(zLast.text)) { try { await syncZ(p); } catch {} await patchItem(key, before, p); return json({ post: p, aviso: "Essa rede já tinha saído. Status atualizado." }); }
-          else throw err;
+        const stBad = !!(p.story && platBad(storyEntry(p))); // Story do Instagram (post separado na Zernio)
+        if (!failed.length && !stBad) fail(400, "Nenhuma rede com falha para reenviar.");
+        let j = null, aviso = null, ja = false;
+        if (failed.length) {
+          // retry da Zernio só nas redes que falharam (sem body ela reenvia também as pendentes, e isso duplicaria)
+          zLast = null;
+          try { j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST", ms: 14000, body: JSON.stringify({ platforms: failed.map(x => ({ platform: x.platform, accountId: x.accountId })) }) }); }
+          catch (err) {
+            if (err.zTimeout) aviso = "Reenvio pedido. A Zernio está processando; o status atualiza sozinho em alguns minutos.";
+            else if (zLast?.status === 409 && /publishing/i.test(zLast.text)) fail(409, "A Zernio ainda está publicando este post em outra rede. Tente Reenviar de novo em alguns minutos.");
+            else if (zLast?.status === 400 && /invalid_resource_state|already/i.test(zLast.text)) { ja = true; try { await syncZ(p); } catch {} }
+            else throw err;
+          }
+          if (j) applyZ(p, j.post || j);
+          else if (!ja) p.platforms = plats.map(x => failed.includes(x) ? { ...x, status: "pending", error: null } : x);
         }
-        if (j) applyZ(p, j.post || j);
-        else p.platforms = plats.map(x => failed.includes(x) ? { ...x, status: "pending", error: null } : x);
+        if (stBad) {
+          if (p.story.zid) {
+            zLast = null;
+            try { const sj = await z(`/posts/${p.story.zid}/retry`, { method: "POST", ms: 14000, body: JSON.stringify({ platforms: [{ platform: "instagram", accountId: p.story.accountId }] }) });
+              Object.assign(p.story, { status: "pending", error: null }); applyStoryZ(p, sj.post || sj); }
+            catch (err) {
+              if (err.zTimeout || (zLast?.status === 409 && /publishing/i.test(zLast.text))) { Object.assign(p.story, { status: "pending", error: null }); aviso ||= "Reenvio do Story pedido. O status atualiza sozinho em alguns minutos."; }
+              else if (zLast?.status === 400 && /invalid_resource_state|already/i.test(zLast.text)) { try { const sj = await z("/posts/" + p.story.zid, { ms: 5000 }); applyStoryZ(p, sj.post || sj); } catch {} aviso ||= "O Story já tinha saído. Status atualizado."; }
+              else if (failed.length) aviso = "As outras redes foram reenviadas, mas o Story não: " + err.message;
+              else throw err;
+            }
+          } else { // o Story nem chegou a ser criado na Zernio: cria agora (publica na hora)
+            p.story.tries = (p.story.tries || 0) + 1;
+            await zStory(cl, p, true);
+            if (p.story.status === "failed") { if (failed.length) aviso = "As outras redes foram reenviadas, mas o Story não: " + p.story.error; else fail(502, p.story.error); }
+          }
+          settleZ(p);
+        }
+        if (ja && !j && !stBad) { await patchItem(key, before, p); return json({ post: p, aviso: "Essa rede já tinha saído. Status atualizado." }); }
         p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
         if (p.status !== before.status) await syncCard(cl, p);
