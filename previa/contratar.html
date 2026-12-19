@@ -121,7 +121,7 @@ let P=[],cur=null;
 const CATS=[['producao','Produção audiovisual'],['foto','Fotografia de produto'],['automacao','Publicação automática nas redes'],['trafego','Gestão de tráfego pago'],['whatsapp','Atendimento no WhatsApp com IA','Os planos de atendimento começam com a implantação, paga uma única vez.'],['contrato','Serviços com contrato próprio','Estes serviços têm contrato de prestação de serviço separado, com escopo sob medida. Peça a proposta e a gente monta com você.'],['outros','Outros serviços']];
 const q=new URLSearchParams(location.search);
 async function load(){
-  try{const r=Promise.resolve({ok:true,json:()=>Promise.resolve({packages:[
+  try{const r=await Promise.resolve({ok:true,json:()=>Promise.resolve({packages:[
   { id: "presenca", cat: "producao", name: "LND Presença", desc: "Até 15 vídeos/mês · até 1 diária de captação", price: 5900, kind: "mensal", active: true },
   { id: "impacto", cat: "producao", name: "LND Impacto", desc: "Até 30 vídeos/mês · até 2 diárias de captação", price: 8900, kind: "mensal", active: true },
   { id: "dominio", cat: "producao", name: "LND Domínio", desc: "Até 45 vídeos/mês · até 3 diárias de captação", price: 11900, kind: "mensal", active: true },
