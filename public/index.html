@@ -148,6 +148,39 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .svc p{margin:0;color:var(--texto-2);max-width:26em;}
   @media (min-width:700px){.svc-grid{grid-template-columns:repeat(2,1fr);}}
   @media (min-width:1040px){.svc-grid{grid-template-columns:repeat(3,1fr);}}
+  /* serviços (19/12): todos os serviços, cada um com WhatsApp; preço "a partir de" vem de /api/packages */
+  .svx{margin-top:8px;}
+  .svx-g{margin:0 0 34px;}
+  .svx-gt{font:800 .8rem/1 var(--corpo);letter-spacing:.14em;text-transform:uppercase;color:var(--vermelho);margin:0 0 14px;}
+  .svx-grid{display:grid;gap:12px;grid-template-columns:1fr;}
+  .svx-c{background:#fff;border:1px solid var(--linha);border-radius:16px;padding:18px 18px 16px;display:flex;flex-direction:column;transition:border-color .2s ease,transform .2s ease;}
+  .svx-c:hover{border-color:var(--vermelho);transform:translateY(-2px);}
+  .svx-c h4{font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:1.45rem;line-height:1.05;margin:0 0 6px;}
+  .svx-c p{margin:0;color:var(--texto-2);font-size:.95rem;line-height:1.45;}
+  .svx-c .svx-p{margin:10px 0 0;color:var(--preto);font-size:.85rem;}
+  .svx-p b{font-size:1.05rem;white-space:nowrap;}
+  .svx-p small{color:var(--texto-2);margin-left:2px;}
+  .svx-a{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:auto;padding-top:14px;}
+  .svx-b{display:inline-flex;align-items:center;min-height:42px;padding:0 18px;border-radius:999px;background:var(--preto);color:var(--branco);font:800 .74rem/1 var(--corpo);letter-spacing:.06em;text-transform:uppercase;text-decoration:none;}
+  .svx-b:hover{background:var(--vermelho);}
+  .svx-b2{color:var(--preto);font-weight:700;font-size:.85rem;text-decoration:underline;text-underline-offset:3px;}
+  .svx-foot{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 10px;}
+  @media (min-width:700px){.svx-grid{grid-template-columns:repeat(2,1fr);}}
+  @media (min-width:1040px){.svx-grid{grid-template-columns:repeat(3,1fr);}}
+  .sobre-grid{display:grid;gap:32px;align-items:center;}
+  .sobre .lead{max-width:36em;}
+  .sobre-fatos{list-style:none;margin:0;padding:0;display:grid;gap:12px;}
+  .sobre-fatos li{display:flex;align-items:baseline;gap:14px;border-top:2px solid var(--preto);padding-top:12px;}
+  .sobre-fatos b{font-family:var(--display);font-weight:400;font-size:clamp(2.2rem,4vw,3rem);line-height:1;color:var(--vermelho);min-width:2.2ch;}
+  .sobre-fatos span{color:var(--texto-2);}
+  @media (min-width:900px){.sobre-grid{grid-template-columns:1.4fr 1fr;gap:64px;}}
+  .hero-chips{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0;}
+  .hero-chips a{padding:7px 13px;border:1px solid var(--linha);border-radius:999px;font-size:.8rem;font-weight:700;color:inherit;text-decoration:none;}
+  .hero-chips a:hover{border-color:var(--vermelho);color:var(--vermelho);}
+  .apply-info{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:8px;font-size:.95rem;}
+  .apply-info li{display:flex;gap:12px;}
+  .apply-info span{min-width:86px;color:rgba(247,245,242,.6);font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;padding-top:3px;}
+  .apply-info a{color:inherit;}
 
   .gear{margin-top:clamp(56px,8vw,104px);}
   .gear-head{display:grid;gap:14px;margin-bottom:34px;align-items:end;}
@@ -662,6 +695,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
         <a class="btn btn--ghost" href="#trabalhos">Ver trabalhos reais</a>
       </div>
+      <p class="hero-chips"><a href="#servicos">Vídeo</a><a href="#servicos">Foto</a><a href="#servicos">Drone</a><a href="#servicos">Eventos</a><a href="#servicos">Tráfego pago</a><a href="#servicos">Atendimento com IA</a></p>
     </div>
     <div class="hero-media">
       <video class="hero-video" autoplay muted loop playsinline aria-label="Vídeo de apresentação da LND Produções: sua marca precisa aparecer, a gente produz">
@@ -775,16 +809,31 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 <section id="servicos" class="sec">
   <div class="wrap">
     <div class="sec-head">
-      <h2 class="h-display h2">O que a gente produz.</h2>
-      <p class="lead muted">Cada formato tem um trabalho: prender atenção, dar autoridade ou colocar sua marca na conversa na hora certa.</p>
+      <h2 class="h-display h2">Tudo o que a LND faz.</h2>
+      <p class="lead muted">Vídeo, foto, drone e marketing com a mesma equipe. Toque no serviço e fale com a gente no WhatsApp.</p>
     </div>
-    <div class="svc-grid">
-      <article class="svc"><h3>Reels &amp; Redes</h3><p>Vídeos feitos pra reter atenção nos primeiros 3 segundos e virar resultado.</p></article>
-      <article class="svc"><h3>Institucional</h3><p>Posicionamento sério pra empresa parecer tão profissional quanto realmente é.</p></article>
-      <article class="svc"><h3>Eventos &amp; After Movie</h3><p>Cobertura completa com entrega estratégica, não arquivo bruto.</p></article>
-      <article class="svc"><h3>Real Time</h3><p>Conteúdo entregue ainda durante o evento. Presença que gera buzz na hora.</p></article>
-      <article class="svc"><h3>Foto &amp; Drone</h3><p>Imagem aérea e still fotográfico integrados à narrativa.</p></article>
-      <article class="svc"><h3>Estratégia de Marca</h3><p>Roteiro, gancho, CTA e distribuição — do início ao fim.</p></article>
+    <div class="svx">
+      <div class="svx-g"><h3 class="svx-gt">Vídeo</h3><div class="svx-grid">
+        <article class="svx-c"><h4>Reels e vídeos para redes</h4><p>Planos mensais com roteiro, gravação e edição. Até 45 vídeos por mês.</p><p class="svx-p">a partir de <b data-apartir="producao:presenca">R$ 5.900</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20reels%20e%20v%C3%ADdeos%20para%20redes%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="#planos">Ver planos</a></div></article>
+        <article class="svx-c"><h4>Vídeo institucional</h4><p>Apresente a empresa com a seriedade que ela tem.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20institucional%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c"><h4>Eventos e after movie</h4><p>Cobertura completa do evento, entregue editada.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20eventos%20e%20after%20movie%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c"><h4>Conteúdo em tempo real</h4><p>Vídeos entregues ainda durante o evento, pra postar na hora.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20conte%C3%BAdo%20em%20tempo%20real%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c"><h4>Imagens com drone</h4><p>Tomadas aéreas da sua loja, obra, imóvel ou evento.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20imagens%20com%20drone%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c"><h4>Videocast para empresas</h4><p>3 câmeras, áudio profissional, edição e cortes para as redes.</p><p class="svx-p">a partir de <b data-apartir="contrato:videocast">R$ 3.500</b></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20videocast%20para%20empresas%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c"><h4>Vídeo ou edição avulsa</h4><p>Um vídeo só, ou só a edição do material que você já tem.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20ou%20edi%C3%A7%C3%A3o%20avulsa%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+      </div></div>
+      <div class="svx-g"><h3 class="svx-gt">Fotografia</h3><div class="svx-grid">
+        <article class="svx-c"><h4>Foto de produto e catálogo</h4><p>Fotos tratadas de produto e de ambiente, para site, marketplace e redes.</p><p class="svx-p">a partir de <b data-apartir="foto">R$ 1.490</b></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20foto%20de%20produto%20e%20cat%C3%A1logo%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/contratar/">Ver pacotes</a></div></article>
+        <article class="svx-c"><h4>Foto de campanha</h4><p>Produto, ambiente e pessoas usando, com direção de arte.</p><p class="svx-p">a partir de <b data-apartir="foto:foto-campanha">R$ 4.490</b></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20foto%20de%20campanha%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+      </div></div>
+      <div class="svx-g"><h3 class="svx-gt">Marketing e vendas</h3><div class="svx-grid">
+        <article class="svx-c"><h4>Social media completo</h4><p>Planejamento, stories, carrosséis, artes e respostas a comentários e direct.</p><p class="svx-p">a partir de <b data-apartir="contrato:social-media">R$ 1.997</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20social%20media%20completo%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c"><h4>Gestão de tráfego pago</h4><p>Anúncios no Instagram, Facebook, Google e TikTok, com relatório.</p><p class="svx-p">a partir de <b data-apartir="trafego">R$ 1.497</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20gest%C3%A3o%20de%20tr%C3%A1fego%20pago%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/contratar/">Ver pacotes</a></div></article>
+        <article class="svx-c"><h4>Atendimento com IA no WhatsApp</h4><p>Atende 24h, responde dúvidas e passa o cliente pronto pra sua equipe.</p><p class="svx-p">a partir de <b data-apartir="whatsapp:whatsapp-ia">R$ 597</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20atendimento%20com%20IA%20no%20WhatsApp%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/contratar/">Ver pacotes</a></div></article>
+        <article class="svx-c"><h4>Publicação automática nas redes</h4><p>Suba o vídeo uma vez e ele sai em todas as redes, no melhor horário.</p><p class="svx-p">a partir de <b data-apartir="automacao">R$ 197</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20publica%C3%A7%C3%A3o%20autom%C3%A1tica%20nas%20redes%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/publicacao-automatica/">Conhecer</a></div></article>
+        <article class="svx-c"><h4>Estratégia de marca</h4><p>Roteiro, gancho e chamada pra ação, do início ao fim.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20estrat%C3%A9gia%20de%20marca%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+      </div></div>
+      <p class="svx-foot"><a class="btn btn--red" href="/contratar/">Ver todos os preços</a><a class="btn btn--ghost" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20um%20or%C3%A7amento%20com%20a%20LND%21" target="_blank" rel="noopener">Pedir orçamento no WhatsApp</a></p>
     </div>
 
     <div class="gear">
@@ -981,6 +1030,22 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   </div>
 </section>
 
+<!-- Quem é a LND (19/12): só fatos que já estão no site -->
+<section id="sobre" class="sec sobre" aria-labelledby="sobre-tit">
+  <div class="wrap sobre-grid">
+    <div>
+      <h2 class="h-display h2" id="sobre-tit">Quem é a LND.</h2>
+      <p class="lead">A LND Produções é uma produtora audiovisual do Rio de Janeiro. A mesma equipe pensa o roteiro, grava, fotografa, edita e cuida de colocar o conteúdo no ar, com equipamento próprio de câmera, áudio, gimbal e drone.</p>
+      <p class="muted">Trabalhamos para empresas como Estrela Móveis, Patrão dos Imóveis, Dr. Thacísio Rios e Lissis Cenografia.</p>
+    </div>
+    <ul class="sobre-fatos">
+      <li><b>481</b><span>vídeos para a Estrela Móveis</span></li>
+      <li><b>RJ</b><span>Rio de Janeiro e região</span></li>
+      <li><b>1</b><span>equipe para vídeo, foto, drone e marketing</span></li>
+    </ul>
+  </div>
+</section>
+
 <section class="sec--red manifesto" data-cine-video="/assets/home/video-94bc93e024.mp4" data-cine-foto="/assets/cine/poster-caf6ee6ab4.jpg">
   <div class="wave" id="wave" aria-hidden="true"></div>
   <div class="wrap">
@@ -1071,6 +1136,11 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         <a class="btn btn--red only-small" href="#formulario" id="applyBtn">Pedir proposta</a>
         <a class="btn btn--ghost" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener">Falar no WhatsApp</a>
       </div>
+      <ul class="apply-info">
+        <li><span>WhatsApp</span><a href="https://wa.me/5521970131471" target="_blank" rel="noopener">(21) 97013-1471</a></li>
+        <li><span>Instagram</span><a href="https://instagram.com/lndproducoes.rj" target="_blank" rel="noopener">@lndproducoes.rj</a></li>
+        <li><span>Onde</span>Rio de Janeiro/RJ</li>
+      </ul>
     </div>
     <div id="formulario">
       <form class="form" id="lndForm">
@@ -1550,9 +1620,23 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       });
     }).catch(function(){});
   }
+  /* "a partir de" nos serviços: menor preço ativo da categoria (cat) ou do pacote (cat:id); some se não houver */
+  var ap = document.querySelectorAll('[data-apartir]');
+  if(ap.length && window.fetch){
+    fetch('/api/packages').then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if(!j || !j.packages) return;
+      ap.forEach(function(b){
+        var k = b.getAttribute('data-apartir').split(':');
+        var L = j.packages.filter(function(x){ return x.active !== false && x.price > 0 && (k[1] ? x.id === k[1] : (x.cat || '') === k[0]); });
+        if(!L.length){ b.parentNode.hidden = true; return; }
+        var v = Math.min.apply(null, L.map(function(x){ return x.price; }));
+        b.textContent = 'R$ ' + Number(v).toLocaleString('pt-BR', {maximumFractionDigits: 2});
+      });
+    }).catch(function(){});
+  }
   /* botão verde do WhatsApp some onde já há botão de WhatsApp na tela (fim dos Reels, fim dos planos, contato e rodapé), para não cobrir texto */
   var fab = document.querySelector('.whatsapp-fab');
-  var zonas = document.querySelectorAll('.reels-foot, .plans-note, #contato, .site-footer');
+  var zonas = document.querySelectorAll('.reels-foot, .svx-foot, .plans-note, #contato, .site-footer');
   if(fab && zonas.length && 'IntersectionObserver' in window){
     var vis = new Set();
     var io = new IntersectionObserver(function(es){
