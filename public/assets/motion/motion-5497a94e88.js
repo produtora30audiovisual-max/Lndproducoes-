@@ -1,4 +1,4 @@
-/* LND: motion do site (19/12). Logo em traço, vídeo dentro de "Apareça." e contador rolando no case. */
+/* LND: motion do site (19/12). Logo em traço e contador rolando no case. */
 (function(){
   var D = document, W = window;
   var calm = W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -40,80 +40,6 @@
       setTimeout(function(){ link.classList.remove('mo-logo-go', 'mo-logo-pre', 'mo-logo-wrap'); if(svg.parentNode) svg.parentNode.removeChild(svg); }, 2100);
     }
     afterIntro(function(){ setTimeout(go, 150); });
-  })();
-
-  /* ===== 12. vídeo dentro de "Apareça.": a câmera afasta até a palavra caber ===== */
-  (function(){
-    if(calm || !W.HTMLCanvasElement) return;
-    var h1 = D.querySelector('.hero h1'), vid = D.querySelector('.hero-video');
-    var span = h1 && h1.querySelector('.ln > span');
-    if(!h1 || !vid || !span) return;
-    var tn = span.firstChild; if(!tn || tn.nodeType !== 3) return;
-    var host = h1.parentNode, cv, ctx, marker, boxes = [], dpr = 1, M = {}, on = false, vis = true, raf = 0, last = 0, t0 = 0;
-    var FPS = small ? 66 : 40, ZOOM = 1700;
-    function setup(){
-      marker = D.createElement('i'); marker.setAttribute('aria-hidden', 'true');
-      marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
-      span.appendChild(marker);
-      cv = D.createElement('canvas'); cv.className = 'mo-letra'; cv.setAttribute('aria-hidden', 'true');
-      host.appendChild(cv); ctx = cv.getContext('2d');
-    }
-    function measure(){
-      var hr = host.getBoundingClientRect(), sr = span.getBoundingClientRect(), cs = getComputedStyle(h1);
-      var pad = 24, txt = tn.data, i, r = D.createRange();
-      dpr = Math.min(2, W.devicePixelRatio || 1);
-      var x0 = sr.left - hr.left - pad, y0 = sr.top - hr.top - pad, w = sr.width + pad * 2, hh = sr.height + pad * 2;
-      cv.style.left = x0 + 'px'; cv.style.top = y0 + 'px'; cv.style.width = w + 'px'; cv.style.height = hh + 'px';
-      cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr);
-      boxes = [];
-      for(i = 0; i < txt.length; i++){
-        if(!txt[i].trim()) continue;
-        r.setStart(tn, i); r.setEnd(tn, i + 1);
-        var b = r.getBoundingClientRect();
-        boxes.push({t: txt[i].toUpperCase(), x: b.left - hr.left - x0});
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
-      ctx.textBaseline = 'alphabetic';
-      M = {w: w, h: hh, base: marker.getBoundingClientRect().top - hr.top - y0, lw: Math.max(1, parseFloat(cs.fontSize) / 90)};
-    }
-    function draw(now){
-      var w = M.w, hh = M.h; if(!w) return;
-      var k = Math.min(1, (now - t0) / ZOOM), z = 1 + 1.6 * Math.pow(1 - k, 3);
-      /* as letras primeiro (máscara), depois o vídeo só por dentro delas */
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.clearRect(0, 0, w, hh);
-      ctx.fillStyle = '#0D0B0C';
-      boxes.forEach(function(b){ ctx.fillText(b.t, b.x, M.base); });
-      var sw = vid.videoWidth, sh = vid.videoHeight;
-      if(sw && sh && vid.readyState >= 2){
-        ctx.globalCompositeOperation = 'source-atop';
-        var s = Math.max(w / sw, hh / sh) * z, dw = sw * s, dh = sh * s;
-        try{ ctx.drawImage(vid, (w - dw) / 2, (hh - dh) / 2.4, dw, dh); }catch(e){}
-        ctx.fillStyle = 'rgba(13,11,12,.22)'; ctx.fillRect(0, 0, w, hh);
-      }
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.lineWidth = M.lw; ctx.strokeStyle = 'rgba(13,11,12,.55)';
-      boxes.forEach(function(b){ ctx.strokeText(b.t, b.x, M.base); });
-    }
-    function loop(now){
-      raf = 0;
-      if(!on || !vis || D.hidden) return;
-      if(now - last >= FPS){ last = now; draw(now); }
-      raf = requestAnimationFrame(loop);
-    }
-    function kick(){ if(on && vis && !raf) raf = requestAnimationFrame(loop); }
-    function start(){
-      setup(); measure(); on = true; t0 = performance.now(); draw(t0);
-      h1.classList.add('mo-oca'); cv.classList.add('on');
-      kick();
-    }
-    afterIntro(function(){ setTimeout(function(){ try{ start(); }catch(e){ if(cv) cv.remove(); h1.classList.remove('mo-oca'); on = false; } }, 1150); });
-    seen(h1, function(v){ vis = v; kick(); }, {rootMargin: '80px 0px'});
-    D.addEventListener('visibilitychange', kick);
-    var rz = 0;
-    W.addEventListener('resize', function(){ clearTimeout(rz); rz = setTimeout(function(){ if(on){ measure(); draw(performance.now()); } }, 150); });
-    if(D.fonts && D.fonts.ready) D.fonts.ready.then(function(){ if(on){ measure(); draw(performance.now()); } });
   })();
 
   /* ===== 02. contador rolando: 481 vídeos e 13 lojas do case; também o contador "desde 2027" (W.__lndOdo) ===== */

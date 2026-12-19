@@ -22,13 +22,6 @@
 @keyframes moBrilho{0%{opacity:1;transform:translateX(0);}100%{opacity:1;transform:translateX(1800px);}}
 @keyframes moSai{to{opacity:0;}}
 
-/* 12. vídeo dentro de "Apareça." */
-.hero-copy{position:relative;}
-.mo-letra{position:absolute;left:0;top:0;pointer-events:none;opacity:0;transition:opacity .6s ease;z-index:1;}
-.mo-letra.on{opacity:1;}
-.hero h1 .ln:first-child>span{transition:color .6s ease;}
-.hero h1.mo-oca .ln:first-child>span{color:transparent;}
-
 /* 02. contador rolando */
 .mo-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
 .mo-odo{display:inline-flex;font-variant-numeric:tabular-nums;}
@@ -41,7 +34,6 @@
 @keyframes moTrava{0%{transform:scale(1);text-shadow:none;}35%{transform:scale(1.08);text-shadow:0 0 .35em rgba(252,1,1,.75);}100%{transform:scale(1);text-shadow:none;}}
 
 @media (prefers-reduced-motion:reduce){
-  .mo-logo,.mo-letra,.mo-barra{display:none!important;}
+  .mo-logo,.mo-barra{display:none!important;}
   .mo-logo-pre .logo-img{opacity:1;}
-  .hero h1.mo-oca .ln:first-child>span{color:inherit;}
 }
