@@ -184,9 +184,16 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .svx-f.svx-f--wide{aspect-ratio:16/9;}
   .svx-f.svx-f--tall{aspect-ratio:4/5;background:#111;}
   .svx-f{display:block;width:calc(100% + 36px);max-width:none;margin:0 -18px 14px;aspect-ratio:5/4;height:auto;object-fit:cover;}
+  .svx-yt{display:block;position:relative;width:calc(100% + 36px);margin:0 -18px 14px;padding:0;border:0;background:#000;aspect-ratio:16/9;cursor:pointer;overflow:hidden;}
+  .svx-yt img,.svx-yt iframe{display:block;width:100%;height:100%;border:0;object-fit:cover;}
+  .svx-play{position:absolute;left:50%;top:50%;width:68px;height:68px;margin:-34px 0 0 -34px;border-radius:50%;background:var(--vermelho);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 24px rgba(0,0,0,.35);transition:transform .2s ease;}
+  .svx-play svg{width:30px;height:30px;margin-left:3px;}
+  .svx-yt:hover .svx-play,.svx-yt:focus-visible .svx-play{transform:scale(1.08);}
+  .svx-yt:focus-visible{outline:3px solid var(--vermelho);outline-offset:-3px;}
+  @media (min-width:700px){.svx-f.svx-f--tall{aspect-ratio:5/4;}}
   @media (max-width:699px){
     .svx-c.svx-c--foto{display:flex;flex-direction:column;padding:0 16px 16px;}
-    .svx-c--foto .svx-f{width:calc(100% + 32px);margin:0 -16px 14px;}
+    .svx-c--foto .svx-f,.svx-c--foto .svx-yt{width:calc(100% + 32px);margin:0 -16px 14px;}
   }
   @media (min-width:700px){.svx-grid{grid-template-columns:repeat(2,1fr);}}
   @media (min-width:1040px){.svx-grid{grid-template-columns:repeat(3,1fr);}}
@@ -810,10 +817,10 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     <div class="svx">
       <div class="svx-g"><h3 class="svx-gt">Vídeo</h3><div class="svx-grid">
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/video-8129c333f6.webp" alt="Celular da LND gravando dentro de uma loja de móveis" width="800" height="640" loading="lazy" decoding="async"><h4>Reels e vídeos para redes</h4><p>Planos mensais com roteiro, gravação e edição. Até 45 vídeos por mês.</p><p class="svx-p">a partir de <b data-apartir="producao:presenca">R$ 5.900</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20reels%20e%20v%C3%ADdeos%20para%20redes%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="#planos">Ver planos</a></div></article>
-        <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg></span><h4>Vídeo institucional</h4><p>Apresente a empresa com a seriedade que ela tem.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20institucional%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c svx-c--foto"><button type="button" class="svx-yt" data-yt="MsWAt8giKYU" aria-label="Tocar o vídeo institucional da Estrela Móveis com Maurício Mattar"><img src="/assets/servicos/institucional-7fb0909a7f.webp" alt="" width="960" height="540" loading="lazy" decoding="async"><span class="svx-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button><h4>Vídeo institucional</h4><p>Apresente a empresa com a seriedade que ela tem. Este a LND fez para a Estrela Móveis, com Maurício Mattar.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20institucional%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="https://youtu.be/MsWAt8giKYU" target="_blank" rel="noopener">Ver no YouTube</a></div></article>
         <article class="svx-c svx-c--foto"><img class="svx-f svx-f--wide" src="/assets/servicos/formatura-cae8190c8e.webp" alt="Formatura fotografada do alto pelo drone da LND, com a turma jogando o capelo" width="960" height="540" loading="lazy" decoding="async"><h4>Eventos e after movie</h4><p>Cobertura completa do evento, entregue editada.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20eventos%20e%20after%20movie%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
-        <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><h4>Conteúdo em tempo real</h4><p>Vídeos entregues ainda durante o evento, pra postar na hora.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20conte%C3%BAdo%20em%20tempo%20real%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
         <article class="svx-c svx-c--foto"><video class="svx-f svx-f--tall svx-v" muted loop playsinline preload="none" poster="/assets/servicos/drone-voo-2fce5d1a91.webp" width="480" height="600" aria-label="Imagem aérea feita pelo drone da LND na Praia Vermelha, no Rio de Janeiro"><source src="/assets/servicos/drone-voo-6685b8c759.mp4" type="video/mp4"></video><h4>Imagens com drone</h4><p>Tomadas aéreas da sua loja, obra, imóvel ou evento.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20imagens%20com%20drone%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><h4>Conteúdo em tempo real</h4><p>Vídeos entregues ainda durante o evento, pra postar na hora.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20conte%C3%BAdo%20em%20tempo%20real%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
         <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span><h4>Videocast para empresas</h4><p>3 câmeras, áudio profissional, edição e cortes para as redes.</p><p class="svx-p">a partir de <b data-apartir="contrato:videocast">R$ 3.500</b></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20videocast%20para%20empresas%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
         <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 18M8.5 16.5 20 6"/></svg></span><h4>Vídeo ou edição avulsa</h4><p>Um vídeo só, ou só a edição do material que você já tem.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20ou%20edi%C3%A7%C3%A3o%20avulsa%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
       </div></div>
@@ -1659,6 +1666,17 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       });
     }).catch(function(){});
   }
+  /* vídeo institucional: o YouTube só carrega quando a pessoa toca na capa */
+  document.querySelectorAll('.svx-yt').forEach(function(b){
+    b.addEventListener('click', function(){
+      var d = document.createElement('div'); d.className = 'svx-yt';
+      var f = document.createElement('iframe');
+      f.src = 'https://www.youtube-nocookie.com/embed/' + b.getAttribute('data-yt') + '?autoplay=1&rel=0&playsinline=1';
+      f.title = b.getAttribute('aria-label').replace('Tocar o ', '').replace(/^v/, 'V');
+      f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true;
+      d.appendChild(f); b.replaceWith(d); f.focus();
+    });
+  });
   /* vídeo do drone nos serviços: toca sem som só quando aparece na tela */
   var dv = document.querySelectorAll('.svx-v');
   if(dv.length && 'IntersectionObserver' in window && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)){
