@@ -509,6 +509,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 
 </style>
 <link rel="stylesheet" href="/assets/cine/cine-abbdfdbcbf.css">
+<link rel="stylesheet" href="/assets/motion/motion-c7f5f2a217.css">
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1459948134864840&ev=PageView&noscript=1" alt=""></noscript>
@@ -953,30 +954,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 
 <script>
 (function(){
-  /* contador do case: 0 → 481 quando entra na tela */
-  var el = document.querySelector('.count-up');
-  if(el){
-    var target = parseInt(el.getAttribute('data-target'), 10);
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if(!reduce && 'IntersectionObserver' in window){
-      /* o número real fica na tela até a animação começar (nunca mostra "0" parado) */
-      var io = new IntersectionObserver(function(entries){
-        entries.forEach(function(e){
-          if(!e.isIntersecting) return;
-          io.disconnect();
-          el.textContent = '0';
-          var start = null, dur = 1800;
-          (function step(ts){
-            if(start === null) start = ts;
-            var p = Math.min((ts - start) / dur, 1);
-            var v = Math.round((1 - Math.pow(1 - p, 3)) * target); el.textContent = v; if(window.__lndLit) window.__lndLit(v);
-            if(p < 1) requestAnimationFrame(step);
-          })(performance.now());
-        });
-      }, {threshold:0.2});
-      io.observe(el);
-    }
-  }
+  /* contador do case: agora é o contador rolando em /assets/motion (0 → 481 e 0 → 13) */
 
   /* inclinação 3D dos cards de equipamento (só com mouse) */
   var fine = window.matchMedia && window.matchMedia('(hover:hover) and (pointer:fine)').matches;
@@ -1382,5 +1360,6 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 })();
 </script>
 <script defer src="/assets/cine/cine-be567aefa8.js"></script>
+<script defer src="/assets/motion/motion-cb8cadb97e.js"></script>
 </body>
 </html>

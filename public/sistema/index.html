@@ -208,6 +208,28 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 .warnbox{margin:0 16px 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--warn);font-size:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0b0b0b;color:#fff;padding:12px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:20;max-width:92vw;font-size:14px;border-left:4px solid var(--red)}
 .toast.show{display:flex}
+/* notificações chegando: o aviso sobe com mola e cada texto novo entra por baixo */
+.toast{display:flex;visibility:hidden;opacity:0;transform:translate(-50%,calc(100% + 26px)) scale(.96);transition:transform .28s cubic-bezier(.4,0,.7,.2),opacity .22s ease,visibility 0s linear .28s;box-shadow:0 14px 40px -12px rgba(0,0,0,.45)}
+.toast.show{visibility:visible;opacity:1;transform:translate(-50%,0);transition:transform .52s cubic-bezier(.2,1.35,.35,1),opacity .18s ease,visibility 0s}
+.toast.tm-bump{animation:tmBump .38s cubic-bezier(.2,1.4,.4,1)}
+#tmsg.tm-in{animation:tmIn .34s cubic-bezier(.2,.9,.3,1)}
+@keyframes tmBump{40%{transform:translate(-50%,-4px) scale(1.025)}}
+@keyframes tmIn{from{opacity:0;transform:translateY(70%)}}
+.tmain{display:grid;gap:7px;min-width:0}
+.tbar{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden;width:min(260px,60vw)}
+.tbar i{display:block;height:100%;background:var(--red);transform:scaleX(var(--p,0));transform-origin:left center;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.tpct{font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right;font-weight:700}
+.tok{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--ok,#1a7f37);color:#fff;font-size:15px;font-weight:700;flex:none;animation:tokPulso .6s cubic-bezier(.2,1.5,.4,1)}
+@keyframes tokPulso{0%{transform:scale(.3);box-shadow:0 0 0 0 rgba(26,127,55,.6)}55%{transform:scale(1.15)}100%{transform:scale(1);box-shadow:0 0 0 12px rgba(26,127,55,0)}}
+/* gráfico subindo: barras crescem ao abrir a aba, o número acompanha e a maior ganha um brilho */
+.g-sobe .btrack i{transform-origin:left center;animation:gSobe .95s cubic-bezier(.2,.85,.25,1) both;animation-delay:calc(var(--i,0) * 55ms)}
+.g-sobe.vbars i{transform-origin:bottom center;animation:gSobeV .9s cubic-bezier(.2,.85,.25,1) both;animation-delay:calc(var(--i,0) * 70ms)}
+@keyframes gSobe{from{transform:scaleX(0)}}
+@keyframes gSobeV{from{transform:scaleY(0)}}
+.btrack i.g-brilho{position:relative;overflow:hidden}
+.btrack i.g-brilho::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.75) 50%,transparent 80%);transform:translateX(-110%);animation:gBrilho .7s ease-out forwards}
+@keyframes gBrilho{to{transform:translateX(110%)}}
+@media(prefers-reduced-motion:reduce){.toast,.toast.show{transition:none}.toast.tm-bump,#tmsg.tm-in,.tok,.g-sobe .btrack i,.g-sobe.vbars i,.btrack i.g-brilho::after{animation:none}.tbar i{transition:none}}
 .acard a.btn{color:var(--ink)}
 @media(max-width:600px){.tabs{flex-wrap:wrap;overflow-x:visible}.tab{flex:1 1 30%;min-height:42px;padding:0 6px;font-size:14px}.tab{gap:5px}.tab-i{width:16px;height:16px}.logo span{display:none}.top{gap:8px}.top select{max-width:46vw}.opts{grid-template-columns:minmax(0,1fr)}.day{font-size:15px;border-radius:9px}.wk,.grid{gap:4px;padding-inline:6px}.mhead h2{font-size:19px}}
 @media(prefers-reduced-motion:no-preference){.panel{animation:up .22s ease-out}@keyframes up{from{transform:translateY(30px);opacity:.6}}}
@@ -286,7 +308,7 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
   </section>
 </div>
 <div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
-<div class="toast" id="toast" role="status"><span id="tmsg"></span></div>
+<div class="toast" id="toast" role="status"><span class="tok" id="tok" aria-hidden="true" hidden>✓</span><span class="tmain"><span id="tmsg"></span><span class="tbar" id="tbar" hidden><i></i></span></span><b class="tpct" id="tpct" hidden></b></div>
 <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden>
 
 <script>
@@ -307,6 +329,10 @@ try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 
 let tt;
 /* botão vira progresso: bprog(b,0..1) enche o botão; bprog(b) limpa */
+/* envio direto para o armazenamento, contando quanto já subiu (se o navegador não deixar medir, envia do jeito antigo) */
+function upPut(url,type,body,onp){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('PUT',url);x.setRequestHeader('content-type',type);
+  x.upload.onprogress=e=>{if(e.lengthComputable&&onp)onp(e.loaded/e.total)};x.onload=()=>{if(onp)onp(1);ok({ok:x.status>=200&&x.status<300,status:x.status})};x.onerror=()=>no(new Error('rede'));x.send(body)})
+  .catch(()=>fetch(url,{method:'PUT',headers:{'content-type':type},body}))}
 function bprog(b,p){if(!b)return;if(p==null){b.classList.remove('btn-prog');b.style.removeProperty('--p');return}b.classList.add('btn-prog');b.style.setProperty('--p',String(Math.max(0,Math.min(1,p))))}
 /* miniatura que abre a mídia do post: um toque abre o vídeo (ou a imagem) num player por cima da tela */
 const okUrl=u=>typeof u==='string'&&/^https:\/\//i.test(u);
@@ -360,7 +386,20 @@ function tabInk(){const nav=$('tabs');if(!nav)return;const on=nav.querySelector(
   if(tabPos){k.style.transition='none';put(tabPos);k.offsetWidth;k.style.transition=''}
   put(nv);nav.classList.add('has-ink');tabPos=nv}
 addEventListener('resize',()=>{tabPos=null;const k=document.querySelector('#tabs .tab-ink');if(k){k.style.transition='none';tabInk();k.offsetWidth;k.style.transition=''}});
-function toast(m,ms=4500){$('tmsg').textContent=m;$('toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('show'),ms)}
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* aviso: o: {p:0..1} mostra a barra com a porcentagem contando; {ok:true} fecha com o check verde */
+$('toast').addEventListener('animationend',e=>{if(e.target.id==='toast')e.target.classList.remove('tm-bump')});
+let tPct=0,tAlvo=0,tRaf=0;
+function toast(m,ms=4500,o={}){const T=$('toast'),M=$('tmsg'),B=$('tbar'),P=$('tpct'),K=$('tok');
+  const vis=T.classList.contains('show'),novo=M.textContent!==m;
+  if(vis&&novo&&!RM){M.classList.remove('tm-in');T.classList.remove('tm-bump');void M.offsetWidth;M.classList.add('tm-in');if(o.p==null)T.classList.add('tm-bump')}
+  M.textContent=m;
+  if(o.p!=null){const p=Math.max(0,Math.min(1,o.p));if(B.hidden||!vis){tPct=0}B.hidden=false;P.hidden=false;tAlvo=p*100;B.style.setProperty('--p',String(p));
+    if(RM){tPct=tAlvo;P.textContent=Math.round(tPct)+'%'}else if(!tRaf){const st=()=>{tRaf=0;tPct+=(tAlvo-tPct)*.18;if(Math.abs(tAlvo-tPct)<.5)tPct=tAlvo;P.textContent=Math.round(tPct)+'%';if(tPct!==tAlvo)tRaf=requestAnimationFrame(st)};tRaf=requestAnimationFrame(st)}}
+  else{B.hidden=true;P.hidden=true;B.style.removeProperty('--p')}
+  K.hidden=!o.ok;if(o.ok){K.style.animation='none';void K.offsetWidth;K.style.animation=''}
+  T.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>T.classList.remove('show'),ms)}
+
 
 async function iaWait(j,b,label){if(j.status==='erro')throw new Error(j.error);if(!j.jobId||j.status==='ok')return j;const t0=Date.now();
   while(true){await new Promise(ok=>setTimeout(ok,2000));if(b)b.textContent=(label||'A IA está escrevendo…')+' '+Math.round((Date.now()-t0)/1000)+'s';const r=await api(`clients/${S.cur}/ia/${j.jobId}`);
@@ -538,19 +577,20 @@ async function upload(files){
         if(!r){toast('Envio cancelado: '+f.name);continue}
         caption=r.text;by=r.edited?'manual':'ia';
       }
-      toast(`Enviando ${i+1} de ${files.length}…`,60000);
+      const lab=(f.type.startsWith('video')?'Enviando o vídeo':'Enviando a imagem')+(files.length>1?` (${i+1} de ${files.length})`:'')+'…';
+      toast(lab,600000,{p:0});
       const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
-      const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':f.type},body:f});
+      const up=await upPut(pre.uploadUrl,f.type,f,q=>toast(lab,600000,{p:q}));
       if(!up.ok)throw new Error('Falha ao enviar '+f.name);
       const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(story&&f.type.startsWith('video')?{story:true,dur:img?.dur||null}:{}),...(fc?{cardId:fc.id}:{})}});
       S.posts.push(j.post);ok++;if(fc){S.fromCard=null;if(j.card&&S.board){const k=S.board.find(x=>x.id===j.card.id);if(k)Object.assign(k,j.card)}}
       if(j.quota)S.quota=j.quota;
       const stw=(j.post.warnings||[]).find(w=>/Story/.test(w));
-      toast((j.post.status==='aprovacao'?'Enviado para aprovação. Toque em "Enviar p/ aprovação" no post para mandar o link ao cliente.':now?`Publicando agora: ${f.name}`:`Agendada: ${tname(j.post.type)} ${br(j.post.date)} ${j.post.time}`)+(j.post.story?' · também nos Stories':'')+(stw?' · '+stw:''),stw?10000:7000);
+      toast((j.post.status==='aprovacao'?'Enviado para aprovação. Toque em "Enviar p/ aprovação" no post para mandar o link ao cliente.':now?`Publicando agora: ${f.name}`:`Agendada: ${tname(j.post.type)} ${br(j.post.date)} ${j.post.time}`)+(j.post.story?' · também nos Stories':'')+(stw?' · '+stw:''),stw?10000:7000,{ok:!stw});
     }catch(e){toast(e.message,8000);break}
   }
   S.busy=false;$('capin').value='';$('hint').value='';$('pubnow').checked=false;
-  if(ok>1)toast(ok+' mídias agendadas.');
+  if(ok>1)toast(ok+' mídias agendadas.',4500,{ok:true});
   render();
 }
 
@@ -617,14 +657,15 @@ async function openCarousel(){
       if(st.busy)return;const leg=$('crLeg').value.trim();if(!leg){$('crE').textContent='A legenda está vazia.';return}
       st.busy=true;const b=$('crGo');b.disabled=true;$('crE').textContent='';
       try{const bs=await blobs(),urls=[];
-        for(const [k,bl] of bs.entries()){b.textContent=`Enviando arte ${k+1} de ${bs.length}…`;bprog(b,(k+.5)/(bs.length+1));
+        const tam=bs.reduce((n,x)=>n+x.size,0)||1;let feito=0;const prog=q=>{const f=(feito+q)/tam;bprog(b,.05+.85*f);b.textContent=`Enviando as artes… ${Math.round(f*100)}%`};prog(0);
+        for(const [k,bl] of bs.entries()){
           const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:`carrossel-${k+1}.png`,contentType:'image/png'}});
-          const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':'image/png'},body:bl});if(!up.ok)throw new Error('Falha ao enviar a arte '+(k+1));urls.push(pre.publicUrl)}
+          const up=await upPut(pre.uploadUrl,'image/png',bl,q=>prog(q*bl.size));feito+=bl.size;if(!up.ok)throw new Error('Falha ao enviar a arte '+(k+1));urls.push(pre.publicUrl)}
         const cv0=$('crEd').querySelector('canvas'),th=document.createElement('canvas');th.width=160;th.height=200;th.getContext('2d').drawImage(cv0,0,0,160,200);
         b.textContent='Agendando…';bprog(b,.92);
         const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('crType').value,caption:leg,captionBy:'ia',mediaUrls:urls,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('crNow').checked}});
         S.posts.push(j.post);if(j.quota)S.quota=j.quota;$('sheet').classList.remove('open');render();
-        toast(j.post.status==='aprovacao'?'Carrossel enviado para aprovação do cliente.':$('crNow').checked?'Publicando o carrossel agora.':`Carrossel agendado: ${br(j.post.date)} ${j.post.time}`,7000);
+        toast(j.post.status==='aprovacao'?'Carrossel enviado para aprovação do cliente.':$('crNow').checked?'Publicando o carrossel agora.':`Carrossel agendado: ${br(j.post.date)} ${j.post.time}`,7000,{ok:true});
       }catch(e){$('crE').textContent=e.message}
       st.busy=false;b.disabled=false;bprog(b);b.textContent='Agendar carrossel'};
   };
@@ -684,15 +725,15 @@ async function openImage(opt={}){
       b.disabled=false;b.textContent='✨ Gerar outra legenda'};
     $('giGo').onclick=async()=>{if(st.busy)return;const leg=$('giLeg').value.trim();if(!leg){$('giE').textContent='Gere ou escreva a legenda antes de agendar.';return}
       st.busy=true;const b=$('giGo');b.disabled=true;$('giE').textContent='';
-      try{b.textContent='Enviando a imagem…';bprog(b,.4);const bl=await blob();
+      try{b.textContent='Enviando a imagem… 0%';bprog(b,.05);const bl=await blob();
         const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'imagem-ia.jpg',contentType:'image/jpeg'}});
-        const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':'image/jpeg'},body:bl});if(!up.ok)throw new Error('Falha ao enviar a imagem.');
+        const up=await upPut(pre.uploadUrl,'image/jpeg',bl,q=>{bprog(b,.05+.8*q);b.textContent=`Enviando a imagem… ${Math.round(q*100)}%`});if(!up.ok)throw new Error('Falha ao enviar a imagem.');
         const cv=$('giCv'),th=document.createElement('canvas');th.width=th.height=160;const k=Math.max(160/cv.width,160/cv.height);th.getContext('2d').drawImage(cv,(160-cv.width*k)/2,(160-cv.height*k)/2,cv.width*k,cv.height*k);
         b.textContent='Agendando…';bprog(b,.9);
         const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('giType').value,caption:leg,captionBy:'ia',mediaUrl:pre.publicUrl,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('giNow').checked,...(opt.card?{cardId:opt.card.id}:{})}});
         S.posts.push(j.post);if(j.quota)S.quota=j.quota;if(j.card&&S.board){const x=S.board.find(y=>y.id===j.card.id);if(x)Object.assign(x,j.card)}
         $('sheet').classList.remove('open');render();
-        toast(j.post.status==='aprovacao'?'Enviado para aprovação do cliente.':$('giNow').checked?'Publicando agora.':`Agendado: ${br(j.post.date)} ${j.post.time}`,7000);
+        toast(j.post.status==='aprovacao'?'Enviado para aprovação do cliente.':$('giNow').checked?'Publicando agora.':`Agendado: ${br(j.post.date)} ${j.post.time}`,7000,{ok:true});
       }catch(e){$('giE').textContent=e.message}
       st.busy=false;b.disabled=false;bprog(b);b.textContent='Agendar post'};
   };
@@ -760,9 +801,9 @@ async function openVideo(opt={}){
       if(f.size>200*1024*1024){$('gvE').textContent='O vídeo passa de 200 MB. Exporte uma versão mais leve.';return}
       body.file=f}
     st.busy=true;b.disabled=true;
-    try{if(body.file){const f=body.file;delete body.file;b.textContent='Enviando o vídeo…';bprog(b,.35);
+    try{if(body.file){const f=body.file;delete body.file;b.textContent='Enviando o vídeo… 0%';bprog(b,.03);
         const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
-        const up=await fetch(pre.uploadUrl,{method:'PUT',headers:{'content-type':f.type},body:f});if(!up.ok)throw new Error('Falha ao enviar o vídeo.');
+        const up=await upPut(pre.uploadUrl,f.type,f,q=>{bprog(b,.03+.52*q);b.textContent=`Enviando o vídeo… ${Math.round(q*100)}%`});if(!up.ok)throw new Error('Falha ao enviar o vídeo.');
         body.mediaUrl=pre.publicUrl;body.titulo=body.titulo||f.name}
       b.textContent='Pedindo a análise…';bprog(b,.6);
       const j=await api(`clients/${S.cur}/video/revisar`,{method:'POST',body});
@@ -1766,7 +1807,30 @@ function render(){
   if(!S.cur&&!['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
   $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
+  grafSobe();
 }
+/* gráfico subindo: na primeira vez que os números de uma aba aparecem, as barras crescem e os números contam até o valor */
+let grafVista='',grafFeitos=new Set();
+function contaAte(el,dur,delay){const txt=el.textContent,m=txt.match(/\d[\d.]*(,\d+)?/);if(!m)return;
+  const dec=(m[1]||'').length?m[1].length-1:0,alvo=parseFloat(m[0].replace(/\./g,'').replace(',','.'));if(!(alvo>0))return;
+  const fmt=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:dec,maximumFractionDigits:dec}),pre=txt.slice(0,m.index),pos=txt.slice(m.index+m[0].length);
+  const semPonto=alvo>=1000&&!/\./.test(m[0]);const f2=v=>semPonto?String(Math.round(v)):fmt(v);
+  el.textContent=pre+f2(0)+pos;const t0=performance.now()+delay;
+  const st=now=>{const p=Math.max(0,Math.min(1,(now-t0)/dur)),e=1-Math.pow(1-p,3);el.textContent=pre+(p<1?f2(e*alvo):m[0])+pos;if(p<1&&el.isConnected)requestAnimationFrame(st)};requestAnimationFrame(st)}
+function grafSobe(){
+  const chave=S.view+'|'+(S.cur||'')+'|'+(S.days||'')+'|'+(S.finMes||'');
+  if(chave!==grafVista){grafVista=chave;grafFeitos=new Set()}
+  if(RM)return;
+  const nth={};
+  $('view').querySelectorAll('.bars,.vbars,.tiles,.qbar').forEach(g=>{
+    const c=g.className.split(' ')[0],id=c+(nth[c]=(nth[c]||0)+1);if(grafFeitos.has(id))return;grafFeitos.add(id);
+    if(g.classList.contains('tiles')){g.querySelectorAll('.tile b').forEach((b,i)=>contaAte(b,1100,i*90));return}
+    g.classList.add('g-sobe');let maior=null,mw=-1;
+    if(g.classList.contains('vbars'))g.querySelectorAll(':scope>div').forEach((d,i)=>{d.querySelectorAll('i').forEach(x=>x.style.setProperty('--i',i))});
+    else g.querySelectorAll('.btrack i').forEach((x,i)=>{x.style.setProperty('--i',i);const w=parseFloat(x.style.width)||0;if(w>mw){mw=w;maior=x}});
+    g.querySelectorAll('.brow').forEach((r,i)=>{const n=r.querySelector(':scope>.num');if(n)contaAte(n,950,i*55)});
+    if(maior&&mw>0){const n=g.querySelectorAll('.btrack i').length;setTimeout(()=>maior.classList.add('g-brilho'),950+n*55)}
+  })}
 
 function openDay(k){
   S.openDay=k;const P=S.posts.filter(p=>p.date===k&&(S.filter==='all'||p.type===S.filter)).sort((a,b)=>a.time.localeCompare(b.time));const d=pk(k);let last='';
