@@ -1814,7 +1814,7 @@ const TAB_ICO={
 };
 const tabIco=v=>TAB_ICO[v]?`<svg class="tab-i" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${TAB_ICO[v]}</svg>`:'';
 /* menu "Mais" em 4 grupos, para achar as telas mais rápido */
-const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist','portal']],['Clientes e vendas',['clients','sales','contratos','avulsos','fin']],['Configurações',['team','acc','types','tut']]];
+const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','sales','contratos','avulsos','fin']],['Configurações',['team','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
