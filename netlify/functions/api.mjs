@@ -1730,6 +1730,75 @@ async function overlayMetaLive(cons, adAccsByCon, camps, from, to) {
   return daysByCon;
 }
 
+// Meta ao vivo: status, orçamento e data de fim. A lista da Zernio (/ads/campaigns) guarda uma cópia sincronizada:
+// mudança feita direto no Gerenciador demora a aparecer (campanha encerrada é sincronizada com menos frequência) e
+// o orçamento nunca é lido ao vivo. Então, para a Meta, lemos a campanha na hora (GET /ads/campaigns/{id}, direto da Meta).
+// Dinheiro da Graph API vem em centavos (texto).
+const META_CAMP_FIELDS = "name,status,effective_status,stop_time,daily_budget,lifetime_budget,budget_remaining,objective,adsets.limit(50){id,name,status,effective_status,end_time,daily_budget,lifetime_budget,budget_remaining,destination_type},ads.limit(50){effective_status}";
+const META_GONE = ["DELETED", "ARCHIVED"];
+const mCents = x => (Number(x) || 0) / 100;
+const mTime = t => { if (!t) return null; const n = Date.parse(String(t).replace(/([+-]\d\d)(\d\d)$/, "$1:$2")); return isFinite(n) ? n : null; };
+async function metaCampLive(accountId, campaignId) {
+  const j = await z(`/ads/campaigns/${encodeURIComponent(campaignId)}?accountId=${encodeURIComponent(accountId)}&fields=${encodeURIComponent(META_CAMP_FIELDS)}`, { ms: 8000 });
+  return j.campaign || null;
+}
+// Lê a campanha da Meta e devolve status (no mesmo vocabulário da Zernio), orçamento, data de fim e destino
+function metaLiveInfo(c, now = Date.now()) {
+  if (!c) return null;
+  const sets = (c.adsets?.data || []).filter(x => !META_GONE.includes(x.effective_status));
+  const ads = (c.ads?.data || []).filter(x => !META_GONE.includes(x.effective_status));
+  const stop = mTime(c.stop_time), ends = sets.map(x => mTime(x.end_time));
+  const endAt = stop || (ends.length && ends.every(Boolean) ? Math.max(...ends) : null);
+  const paused = x => x.status === "PAUSED" || /PAUSED/.test(x.effective_status || "");
+  let status = "active";
+  if (META_GONE.includes(c.effective_status)) status = "cancelled";
+  else if (c.status === "PAUSED" || c.effective_status === "PAUSED") status = "paused";
+  else if (endAt && endAt <= now) status = "completed";
+  else if (sets.length && sets.every(paused)) status = "paused";
+  else if (ads.length) {
+    const e = ads.map(x => x.effective_status);
+    if (e.includes("ACTIVE")) status = "active";
+    else if (e.some(x => ["IN_PROCESS", "PENDING_REVIEW", "PREAPPROVED", "PENDING_BILLING_INFO"].includes(x))) status = "pending_review";
+    else if (e.includes("WITH_ISSUES")) status = "error";
+    else if (e.every(x => x === "DISAPPROVED")) status = "rejected";
+    else if (ads.every(paused)) status = "paused";
+  } else if (c.effective_status === "IN_PROCESS") status = "pending_review";
+  else if (c.effective_status === "WITH_ISSUES") status = "error";
+  // orçamento: da campanha (CBO) ou a soma dos conjuntos (ABO)
+  let budget = null, level = "adset";
+  if (+c.lifetime_budget > 0) { budget = { amount: mCents(c.lifetime_budget), type: "lifetime", remaining: mCents(c.budget_remaining) }; level = "campaign"; }
+  else if (+c.daily_budget > 0) { budget = { amount: mCents(c.daily_budget), type: "daily" }; level = "campaign"; }
+  else {
+    const lt = sets.filter(x => +x.lifetime_budget > 0), dl = sets.filter(x => +x.daily_budget > 0);
+    if (lt.length) budget = { amount: lt.reduce((n, x) => n + mCents(x.lifetime_budget), 0), type: "lifetime", remaining: lt.reduce((n, x) => n + mCents(x.budget_remaining), 0) };
+    else if (dl.length) budget = { amount: dl.reduce((n, x) => n + mCents(x.daily_budget), 0), type: "daily" };
+  }
+  if (budget) { budget.amount = Math.round(budget.amount * 100) / 100; if (budget.remaining != null) budget.remaining = Math.round(budget.remaining * 100) / 100; }
+  const dest = [...new Set(sets.map(x => x.destination_type).filter(Boolean))];
+  return { status, budget, budgetLevel: level, endAt, destino: dest.length ? (dest.includes("WHATSAPP") ? "whatsapp" : dest[0].toLowerCase()) : null, sets, objective: c.objective || null };
+}
+// Põe o estado ao vivo da Meta nas campanhas da tela. Falhou a leitura: fica a cópia da Zernio, como antes.
+async function overlayMetaState(camps, now = Date.now()) {
+  const metas = camps.filter(cp => platKindSrv(cp.platform) === "meta" && cp.accountId && cp.id).slice(0, 25);
+  await Promise.all(metas.map(async cp => {
+    try {
+      const info = metaLiveInfo(await metaCampLive(cp.accountId, cp.id), now); if (!info) return;
+      cp.status = info.status; cp.statusLive = true;
+      if (info.budget) { cp.budget = info.budget; cp.budgetLevel = info.budgetLevel; }
+      if (info.endAt) cp.endAt = new Date(info.endAt).toISOString();
+      if (info.destino) cp.destino = info.destino;
+    } catch (err) { console.error("metaState", cp.id, err.message); }
+  }));
+}
+const platKindSrv = p => p === "google" ? "google" : p === "tiktok" ? "tiktok" : "meta";
+// "Voltar campanha": quanto pode sair por mês com a nova data e o novo valor (para conferir com a verba do cliente)
+function reativarPlano(type, amount, endDate, today) {
+  const dias = Math.round((Date.parse(endDate + "T12:00:00Z") - Date.parse(today + "T12:00:00Z")) / 864e5) + 1;
+  const total = type === "daily" ? Math.round(amount * dias * 100) / 100 : amount;
+  const mensal = type === "daily" ? amount * 30 : dias > 30 ? total * 30 / dias : total;
+  return { dias, total, mensal: Math.round(mensal * 100) / 100 };
+}
+
 // ---------- impulsionamento: montagem do pedido para a Zernio ----------
 // Objetivos do painel. "messages" = anúncio que abre conversa no WhatsApp da LND/cliente (Meta paga por conversa iniciada).
 // Na Zernio isso é goal "engagement" + callToAction WHATSAPP_MESSAGE, sem link. A Página do Facebook precisa estar ligada a um WhatsApp Business.
@@ -3816,7 +3885,9 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         for (const k of ["spend", "impressions", "reach", "clicks", "conversions"]) if ((somaCamps[k] || 0) > (total[k] || 0)) total[k] = somaCamps[k];
         const watch = await getJ("ads-watch/" + cl.id, { first: {} });
         // Google lido ao vivo: status real (pausada, não qualificada, limitada, conta suspensa) vem direto do Google
-        for (const cp of camps) { applyGoogleStatus(cp); delete cp.g; }
+        for (const cp of camps) { applyGoogleStatus(cp); if (cp.g?.primary === "ENDED") cp.gEnded = true; delete cp.g; }
+        // Meta: status, orçamento e data de fim direto da Meta (a cópia da Zernio atrasa quando a mudança é feita no Gerenciador)
+        await overlayMetaState(camps);
         for (const cp of camps) {
           if (cp.status !== "active" || cp.parada) continue;
           // "Parada" só com sinal real da Meta (conta sem pagamento ou indisponível). Gasto R$ 0 não prova falta de saldo:
@@ -3826,7 +3897,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           else if (!cp.m.spend && Date.now() - (watch.first?.[cp.id] || Date.now()) > 864e5) cp.aviso = "Ativa · ainda sem gasto registrado";
         }
         const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r }));
-        return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
+        return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), admin: isAdmin(me), hoje: spNow().date, tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
       }
       if (d === "campaigns" && e && (m === "PUT" || m === "POST")) {
         if (!canSpend(me)) fail(403, "Só a equipe LND pode alterar campanhas.");
@@ -3847,6 +3918,81 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           const j = await z(`/ads/campaigns/${encodeURIComponent(e)}`, { method: "DELETE", body: JSON.stringify({ platform: plat, accountId: body.accountId }) });
           await adsLog(cl, me, "excluir", { campaignId: e, name: body.name || "", platform: plat });
           return json({ ok: true, deleted: j.deleted !== false, result: j });
+        }
+        if (act === "reativar") {
+          // Voltar campanha: nova data de fim + orçamento + ativar. Só administrador. Gasta verba do cliente.
+          if (!isAdmin(me)) fail(403, "Só um administrador pode voltar uma campanha.");
+          const today = spNow().date, kind = platKindSrv(plat);
+          // Meta: data de fim obrigatória. Google: a Zernio não grava data de fim, então a conta é por 30 dias.
+          const endDate = kind === "google" ? addDays(today, 29) : String(body.endDate || "");
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate <= today) fail(400, "Escolha uma data de fim a partir de amanhã.");
+          if (endDate > addDays(today, 90)) fail(400, "A data de fim pode ser no máximo daqui a 90 dias.");
+          const amount = Math.round(Number(body.amount) * 100) / 100;
+          if (!(amount > 0)) fail(400, "Informe um valor maior que zero.");
+          const verba = verbaOf(cl);
+          if (!verba) fail(400, "Defina a verba mensal de anúncios no cadastro do cliente antes de voltar a campanha.");
+          if (kind === "meta") {
+            const live = await metaCampLive(body.accountId, e);
+            const info = metaLiveInfo(live);
+            if (!info) fail(502, "Não consegui ler a campanha na Meta agora. Tente de novo em instantes.");
+            if (info.status === "cancelled") fail(400, "Essa campanha foi apagada na Meta e não pode voltar.");
+            const type = info.budget?.type || (body.type === "daily" ? "daily" : "lifetime");
+            if (body.type && body.type !== type) fail(409, "O tipo de orçamento mudou na Meta. Feche e abra de novo o Voltar campanha.");
+            const plano = reativarPlano(type, amount, endDate, today);
+            if (plano.mensal > verba) fail(400, `Esse gasto passa da verba mensal do cliente (R$ ${verba.toLocaleString("pt-BR")}): dá cerca de R$ ${plano.mensal.toLocaleString("pt-BR")} por mês.`);
+            const endIso = endDate + "T23:59:00-03:00";
+            const sets = info.sets.filter(x => x.status === "ACTIVE");
+            const alvo = sets.length ? sets : info.sets;
+            if (!alvo.length) fail(400, "A campanha não tem conjunto de anúncios para voltar.");
+            const key = `rv-${e}-${endDate}-${amount}-${Date.now() >> 16}`, feitos = [];
+            try {
+              const cbo = info.budgetLevel === "campaign";
+              for (const [i, x] of alvo.entries()) {
+                const pb = { platform: plat, status: "active", platformSpecificData: { endDate: endIso } };
+                if (!cbo) {
+                  const share = Math.round(amount / alvo.length * 100) / 100 + (i === 0 ? Math.round((amount - Math.round(amount / alvo.length * 100) / 100 * alvo.length) * 100) / 100 : 0);
+                  const gasto = +x.lifetime_budget > 0 ? Math.max(0, mCents(x.lifetime_budget) - mCents(x.budget_remaining)) : 0;
+                  pb.budget = type === "lifetime" ? { amount: Math.round((gasto + share) * 100) / 100, type } : { amount: share, type };
+                }
+                await z(`/ads/ad-sets/${encodeURIComponent(x.id)}`, { method: "PUT", headers: { "Idempotency-Key": key + "-s" + x.id }, body: JSON.stringify(pb) });
+                feitos.push("conjunto " + (x.name || x.id));
+              }
+              if (cbo) {
+                const gasto = type === "lifetime" ? Math.max(0, mCents(live.lifetime_budget) - mCents(live.budget_remaining)) : 0;
+                await z(`/ads/campaigns/${encodeURIComponent(e)}`, { method: "PUT", headers: { "Idempotency-Key": key + "-c" }, body: JSON.stringify({ platform: plat, accountId: body.accountId, budget: { amount: Math.round((gasto + amount) * 100) / 100, type } }) });
+                feitos.push("orçamento da campanha");
+              }
+              if (live.status !== "ACTIVE") { await z(`/ads/campaigns/${encodeURIComponent(e)}/status`, { method: "PUT", headers: { "Idempotency-Key": key + "-st" }, body: JSON.stringify({ status: "active", platform: plat, accountId: body.accountId }) }); feitos.push("campanha ativada"); }
+            } catch (err) {
+              await adsLog(cl, me, "reativar-parcial", { campaignId: e, name: body.name || "", feitos, erro: err.message });
+              fail(err.status || 502, (feitos.length ? "Parte foi aplicada (" + feitos.join(", ") + "), mas a Meta recusou o resto: " : "A Meta recusou: ") + err.message);
+            }
+            await adsLog(cl, me, "reativar", { campaignId: e, name: body.name || "", platform: plat, amount, type, endDate, total: plano.total });
+            return json({ ok: true, endDate, type, amount, total: plano.total, dias: plano.dias });
+          }
+          if (kind === "google") {
+            // Google: a Zernio não muda a data de fim (não existe esse campo na API). Campanha encerrada pela data
+            // precisa da data trocada no Google Ads. Pausada: muda o orçamento diário e ativa.
+            if (body.type && body.type !== "daily") fail(400, "No Google o orçamento é por dia.");
+            const plano = reativarPlano("daily", amount, endDate, today);
+            if (plano.mensal > verba) fail(400, `Esse orçamento passa da verba mensal do cliente (R$ ${verba.toLocaleString("pt-BR")}). Diário × 30 = R$ ${plano.mensal.toLocaleString("pt-BR")}.`);
+            const con = cons.find(a => a.id === body.accountId);
+            let g = null;
+            try {
+              const accs = ((await z(`/ads/accounts?accountId=${encodeURIComponent(con.id)}&inScopeOnly=true`)).accounts || []).map(x => x.id);
+              for (const acc of accs.length ? accs : [""]) {
+                const rows = await gaql(con, acc, `SELECT campaign.id, campaign.status, campaign.primary_status FROM campaign WHERE campaign.id = ${gDigits(e)}`, accs.length === 1).catch(() => []);
+                if (rows[0]?.campaign) { g = rows[0].campaign; break; }
+              }
+            } catch { /* sem leitura: segue com o pedido */ }
+            if (g?.primaryStatus === "ENDED") fail(409, "O Google encerrou essa campanha pela data de fim, e o sistema não consegue trocar essa data (a Zernio não oferece isso). No Google Ads: abra a campanha, Configurações, Datas de início e término, ponha a nova data e salve. Depois volte aqui e toque em Ativar, se ela estiver pausada.");
+            const key = `rv-${e}-${endDate}-${amount}-${Date.now() >> 16}`;
+            await z(`/ads/campaigns/${encodeURIComponent(e)}`, { method: "PUT", headers: { "Idempotency-Key": key + "-b" }, body: JSON.stringify({ platform: plat, accountId: body.accountId, budget: { amount, type: "daily" } }) });
+            if (g?.status !== "ENABLED") await z(`/ads/campaigns/${encodeURIComponent(e)}/status`, { method: "PUT", headers: { "Idempotency-Key": key + "-st" }, body: JSON.stringify({ status: "active", platform: plat, accountId: body.accountId }) });
+            await adsLog(cl, me, "reativar", { campaignId: e, name: body.name || "", platform: plat, amount, type: "daily" });
+            return json({ ok: true, type: "daily", amount, mensal: plano.mensal, semDataFim: true });
+          }
+          fail(400, "Voltar campanha funciona só na Meta e no Google.");
         }
         if (act === "budget") {
           const amount = Math.round(Number(body.amount) * 100) / 100, type = body.type === "lifetime" ? "lifetime" : "daily";

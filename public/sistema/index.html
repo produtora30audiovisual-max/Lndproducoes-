@@ -805,6 +805,7 @@ const impBtn=(txt,href,st='')=>`<a class="btn" style="display:inline-grid;place-
 const impLink=(txt,href)=>`<a class="link" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noopener" href="${esc(href)}">${txt}</a>`;
 const fmtRel=t=>esc(String(t||'').replace(/^#{1,4}\s*/gm,'').replace(/\*\*/g,'*')).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/\*/g,'');
 const brl=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dataSP=t=>new Date(t).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit'});
 const ADS={meta:['Meta Ads','#1877f2','Facebook e Instagram'],google:['Google Ads','#1e8e3e','Pesquisa, YouTube e Display'],tiktok:['TikTok Ads','#222','Vídeos no TikTok']};
 const STA={active:['Ativa','var(--ok)'],paused:['Pausada','var(--mut)'],pending_review:['Em análise','var(--warn)'],rejected:['Reprovada','var(--bad)'],completed:['Concluída','var(--mut)'],cancelled:['Cancelada','var(--mut)'],error:['Com erro','var(--bad)']};
 const platKind=p=>p==='google'?'google':p==='tiktok'?'tiktok':'meta';
@@ -828,10 +829,10 @@ function vAds(){
      return `<div class="row" style="align-items:flex-start"><div class="thumb">${x.thumb?`<img src="${esc(x.thumb)}" alt="">`:''}</div><div style="flex:1"><b>Vídeo ${k.toUpperCase()}${t.winner===k?' · <span style="color:var(--ok)">vencedor</span>':''}</b><div class="mut">${esc(x.caption||'')}</div><div class="mut">${st}</div></div></div>`};
      return `<div class="cli"><div class="mut">${esc(new Date(t.at).toLocaleDateString('pt-BR'))} · ${brl(t.amount)} para cada vídeo · ${t.days} dias · ${t.audience==='auto'?'público automático':'público manual'} · ${esc(t.onde||'Brasil')}</div>${sd(t.a,'a')}${sd(t.b,'b')}<div class="mut">${t.winner?'Comparado por '+esc(t.criterio)+'.':'O vencedor aparece quando os dois vídeos tiverem gasto.'}</div></div>`}).join('')||'<div class="empty">Nenhum teste ainda.</div>'}</section>`}
   <section class="card"><div class="p16"><h2>Campanhas</h2></div>
-   ${D.campaigns.map(cp=>{const st=cp.parada?['Parada: '+cp.parada,'var(--bad)']:cp.aviso?[cp.aviso,'var(--warn)']:cp.qualificada&&cp.status==='active'?['Ativa · qualificada','var(--ok)']:STA[cp.status]||[cp.status||'—','var(--mut)'];const k=platKind(cp.platform);const bud=cp.budget?.amount?brl(cp.budget.amount)+(cp.budget.type==='lifetime'?' total':'/dia'):'—';return `<div class="cli"><div class="row"><b style="flex:1">${esc(cp.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
-     <div class="mut">${esc(ADS[k][0])}${cp.adAccountName?' · '+esc(cp.adAccountName):''} · orçamento ${esc(bud)}${cp.live?' · números ao vivo':''}</div>
+   ${D.campaigns.map(cp=>{const st=cp.parada?['Parada: '+cp.parada,'var(--bad)']:cp.aviso?[cp.aviso,'var(--warn)']:cp.qualificada&&cp.status==='active'?['Ativa · qualificada','var(--ok)']:STA[cp.status]||[cp.status||'—','var(--mut)'];const k=platKind(cp.platform);const bud=cp.budget?.amount?(cp.budget.type==='lifetime'&&cp.budget.remaining!=null?brl(cp.budget.remaining)+' restantes de '+brl(cp.budget.amount):brl(cp.budget.amount)+(cp.budget.type==='lifetime'?' total':'/dia')):'—';const fim=cp.endAt?(new Date(cp.endAt)<new Date()?' · terminou em ':' · até ')+dataSP(cp.endAt):'';return `<div class="cli"><div class="row"><b style="flex:1">${esc(cp.name)}</b><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div>
+     <div class="mut">${esc(ADS[k][0])}${cp.adAccountName?' · '+esc(cp.adAccountName):''} · orçamento ${esc(bud)}${esc(fim)}${cp.live?' · números ao vivo':''}</div>
      <div class="mut"><b class="num">${brl(cp.m.spend)}</b> investidos · <span class="num">${fmtN(cp.m.impressions)}</span> impressões · <span class="num">${fmtN(cp.m.clicks)}</span> cliques · <span class="num">${fmtN(cp.m.conversions)}</span> resultados</div>
-     ${D.podeGastar&&cp.accountId?`<div class="row">${cp.status==='active'?`<button class="btn" data-camp="pause" data-cid="${esc(cp.id)}">Pausar</button>`:['paused'].includes(cp.status)?`<button class="btn" data-camp="active" data-cid="${esc(cp.id)}">Ativar</button>`:''}<button class="btn" data-camp="budget" data-cid="${esc(cp.id)}">Alterar orçamento</button><button class="btn" data-camp="delete" data-cid="${esc(cp.id)}" style="color:var(--bad)">Excluir campanha</button></div>`:''}</div>`}).join('')||'<div class="empty">Nenhuma campanha no período. Conecte uma conta de anúncio ou impulsione um post publicado no Calendário.</div>'}</section>`;
+     ${D.podeGastar&&cp.accountId?`<div class="row">${cp.status==='active'?`<button class="btn" data-camp="pause" data-cid="${esc(cp.id)}">Pausar</button>`:['paused'].includes(cp.status)?`<button class="btn" data-camp="active" data-cid="${esc(cp.id)}">Ativar</button>`:''}${D.admin&&['completed','paused'].includes(cp.status)&&k!=='tiktok'?`<button class="btn" data-camp="reativar" data-cid="${esc(cp.id)}">Voltar campanha</button>`:''}<button class="btn" data-camp="budget" data-cid="${esc(cp.id)}">Alterar orçamento</button><button class="btn" data-camp="delete" data-cid="${esc(cp.id)}" style="color:var(--bad)">Excluir campanha</button></div>`:''}</div>`}).join('')||'<div class="empty">Nenhuma campanha no período. Conecte uma conta de anúncio ou impulsione um post publicado no Calendário.</div>'}</section>`;
 }
 /* trava de gancho: vídeo só vira anúncio com nota do Gemini para os 3 primeiros segundos */
 const CTA_ZAP_NOME=/whats\s?app|\bwhats\b|\bzap\b|\bwpp\b|\bzapzap\b/i,CTA_SO_DIRECT=/\b(direct|dm|inbox|messenger)\b/i,CTA_CONTATO=/\b(mensagem|mensagens|msg)\b|me chama|chama a gente|chama no|chama aqui|chame no|manda um oi|mande um oi|fala com a gente|fale com a gente|me escreve|escreva pra gente/i;
@@ -955,7 +956,40 @@ async function abDialog(){
   const hw=hookWire(()=>[[pick('postA'),'Vídeo A'],[pick('postB'),'Vídeo B']]);
   f.querySelector('[name=postA]').addEventListener('change',()=>hw?.load());f.querySelector('[name=postB]').addEventListener('change',()=>hw?.load());
 }
+/* Voltar campanha (só admin): nova data de fim + orçamento, mostra o gasto previsto antes de confirmar */
+function reativarDialog(cp){
+  const k=platKind(cp.platform),D=S.ads,hoje=D.hoje||new Date().toISOString().slice(0,10);
+  const add=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+  const num=v=>Number(String(v||'').replace(/[^\d,.]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.'))||0;
+  const verba=D.verba||0,ativa=cp.status==='paused'?'pausada':'concluída';
+  if(k==='google'&&cp.gEnded){
+    dialog(`<h2>Voltar campanha</h2><p>${esc(cp.name)}</p><div class="warnbox" style="margin:0">O Google encerrou essa campanha pela <b>data de fim</b>. O sistema não consegue trocar a data de fim no Google (a Zernio, que liga o sistema ao Google Ads, não oferece isso).<br><br>No Google Ads: abra a campanha, <b>Configurações</b>, <b>Datas de início e término</b>, escolha a nova data ou "Nenhuma" e salve. Os números voltam a aparecer aqui ao vivo.</div>`,async()=>{window.open('https://ads.google.com/','_blank','noopener')});
+    $('dlg').querySelector('.red').textContent='Abrir o Google Ads';return;
+  }
+  const type=k==='google'?'daily':(cp.budget?.type||'lifetime'),meta=k==='meta';
+  const dest=meta?(cp.destino==='whatsapp'?'<p class="mut">Leva ao WhatsApp: os anúncios continuam os mesmos.</p>':`<div class="warnbox" style="margin:0">Essa campanha não leva ao WhatsApp${cp.destino?' (destino: '+esc(cp.destino)+')':''}. Para levar ao WhatsApp, faça um impulso novo com "Mensagens no WhatsApp".</div>`):'<p class="mut">No Google o anúncio leva ao site; o clique no WhatsApp do site conta como resultado.</p>';
+  dialog(`<h2>Voltar campanha</h2><p>${esc(cp.name)}</p><p class="mut">${esc(ADS[k][0])} · campanha ${ativa}${cp.endAt?' · terminou em '+esc(dataSP(cp.endAt)):''}</p>${dest}
+   <div class="opts" style="padding:0">${meta?`<label class="f">Nova data de fim<input type="date" name="endDate" required min="${add(hoje,1)}" max="${add(hoje,90)}" value="${add(hoje,29)}"></label>`:''}
+   <label class="f">${type==='daily'?'Valor por dia (R$)':'Quanto pode gastar até a nova data (R$)'}<input name="amount" inputmode="decimal" required></label></div>
+   ${k==='google'?'<p class="mut">No Google o sistema não põe data de fim: a campanha roda até você pausar.</p>':''}
+   <div class="card warnbox" id="rvPrev" style="margin:0">Preencha o valor para ver o gasto previsto.</div>
+   <label class="chk" style="padding:0"><input type="checkbox" name="ok" required> Confirmo o gasto previsto na conta de anúncios do cliente.</label>`,
+  async fd=>{const amount=num(fd.get('amount'));if(!(amount>0))throw new Error('Informe o valor.');
+    const r=await api(`clients/${S.cur}/ads/campaigns/${encodeURIComponent(cp.id)}/reativar`,{method:'POST',body:{platform:cp.platform,accountId:cp.accountId,name:cp.name,endDate:fd.get('endDate')||'',amount,type,confirm:fd.get('ok')==='on'}});
+    toast(r.semDataFim?'Campanha voltou: '+brl(r.amount)+' por dia, até você pausar.':'Campanha voltou até '+r.endDate.split('-').reverse().slice(0,2).join('/')+', até '+brl(r.total)+'.',8000);await refresh()});
+  const f=$('dlg'),btn=f.querySelector('.red');btn.textContent='Voltar campanha';
+  const upd=()=>{const v=num(f.querySelector('[name=amount]').value),end=f.querySelector('[name=endDate]')?.value||add(hoje,29);
+    const dias=Math.round((Date.parse(end+'T12:00:00Z')-Date.parse(hoje+'T12:00:00Z'))/864e5)+1;
+    if(!(v>0)||!(dias>0)){$('rvPrev').innerHTML='Preencha o valor para ver o gasto previsto.';return}
+    const total=type==='daily'?v*dias:v,mensal=type==='daily'?v*30:dias>30?total*30/dias:total;
+    const txt=k==='google'?`<b>Gasto previsto: até ${brl(v)} por dia</b>, cerca de ${brl(v*30)} em 30 dias, até você pausar.`
+      :`<b>Gasto previsto: até ${brl(total)}</b> de hoje até ${end.split('-').reverse().slice(0,2).join('/')} (${dias} dias, cerca de ${brl(total/dias)} por dia).`;
+    $('rvPrev').innerHTML=txt+(verba?(mensal>verba?`<br><span style="color:var(--bad)">Passa da verba mensal do cliente (${brl(verba)}).</span>`:`<br>Dentro da verba mensal do cliente (${brl(verba)}).`):'<br><span style="color:var(--bad)">Defina a verba mensal no cadastro do cliente.</span>');
+    btn.textContent=`Voltar campanha · até ${brl(k==='google'?v:total)}${k==='google'?'/dia':''}`};
+  f.addEventListener('input',upd);upd();
+}
 function campDialog(act,cp){
+  if(act==='reativar')return reativarDialog(cp);
   if(act==='delete'){
     dialog(`<h2>Excluir campanha</h2><p>${esc(cp.name)}</p><p class="mut">${esc(ADS[platKind(cp.platform)]?.[0]||'')}${cp.adAccountName?' · '+esc(cp.adAccountName):''}</p>
      <div class="warnbox" style="margin:0;color:var(--bad)"><b>A exclusão não tem volta.</b> A campanha é apagada na conta de anúncios junto com os conjuntos e anúncios dela, e os números dela deixam de aparecer aqui. Se a ideia é só parar de gastar, use Pausar.</div>
