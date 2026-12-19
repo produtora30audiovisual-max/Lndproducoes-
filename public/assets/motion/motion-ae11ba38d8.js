@@ -80,18 +80,18 @@
     function draw(now){
       var w = M.w, hh = M.h; if(!w) return;
       var k = Math.min(1, (now - t0) / ZOOM), z = 1 + 1.6 * Math.pow(1 - k, 3);
+      /* as letras primeiro (máscara), depois o vídeo só por dentro delas */
       ctx.globalCompositeOperation = 'source-over';
       ctx.clearRect(0, 0, w, hh);
-      ctx.fillStyle = '#0D0B0C'; ctx.fillRect(0, 0, w, hh);
+      ctx.fillStyle = '#0D0B0C';
+      boxes.forEach(function(b){ ctx.fillText(b.t, b.x, M.base); });
       var sw = vid.videoWidth, sh = vid.videoHeight;
       if(sw && sh && vid.readyState >= 2){
+        ctx.globalCompositeOperation = 'source-atop';
         var s = Math.max(w / sw, hh / sh) * z, dw = sw * s, dh = sh * s;
         try{ ctx.drawImage(vid, (w - dw) / 2, (hh - dh) / 2.4, dw, dh); }catch(e){}
         ctx.fillStyle = 'rgba(13,11,12,.22)'; ctx.fillRect(0, 0, w, hh);
       }
-      ctx.globalCompositeOperation = 'destination-in';
-      ctx.fillStyle = '#000';
-      boxes.forEach(function(b){ ctx.fillText(b.t, b.x, M.base); });
       ctx.globalCompositeOperation = 'source-over';
       ctx.lineWidth = M.lw; ctx.strokeStyle = 'rgba(13,11,12,.55)';
       boxes.forEach(function(b){ ctx.strokeText(b.t, b.x, M.base); });
