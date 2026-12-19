@@ -49,7 +49,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const t=new URLSearchParams(location.hash.slice(1)).get('t')||'';
 const venc=ms=>new Date(ms).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const post=async(p,b)=>{const r=await fetch('/api/acesso/'+p,{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({t,...b})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu certo. Tente de novo.');return j};
-function invalido(msg){$('m').innerHTML=`<div class="card done"><h1>Link não vale mais</h1><p class="mut">${esc(msg||'Peça um novo link para a equipe da LND.')}</p></div>`}
+function invalido(msg){$('m').innerHTML=`<div class="card done"><h1>Link não vale mais</h1><p class="mut">${esc(msg||'Peça um novo link para a equipe da LND.')}</p><a class="btn" style="margin-top:16px" href="https://wa.me/5521970131471?text=${encodeURIComponent('Olá! Meu link de cadastro da LND não funcionou. Pode me mandar um novo?')}" target="_blank" rel="noopener">Pedir novo link no WhatsApp</a></div>`}
 function form(d){
   $('m').innerHTML=`<div class="card"><h1>Bem-vindo à equipe LND${d.nome?', '+esc(d.nome.split(' ')[0]):''}!</h1>
    <p class="mut">Seu contrato${d.funcao?' de '+esc(d.funcao):''} (nº ${esc(d.numero)}) foi assinado. Escolha o seu nome de usuário e o seu PIN para entrar no Sistema LND, onde ficam a agenda de diárias e a produção dos clientes.</p>
