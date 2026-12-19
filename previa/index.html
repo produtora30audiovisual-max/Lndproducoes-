@@ -174,6 +174,13 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .svx-b:hover{background:var(--vermelho);}
   .svx-b2{color:var(--preto);font-weight:700;font-size:.85rem;text-decoration:underline;text-underline-offset:3px;}
   .svx-foot{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0 10px;}
+  @media (max-width:699px){
+    .svx-c{display:grid;grid-template-columns:46px 1fr;column-gap:14px;padding:16px;}
+    .svx-c>*{grid-column:2;}
+    .svx-c .svx-i{grid-column:1;grid-row:1 / span 4;margin:0;}
+    .svx-c h4{font-size:1.3rem;}
+    .svx-a{padding-top:12px;}
+  }
   @media (min-width:700px){.svx-grid{grid-template-columns:repeat(2,1fr);}}
   @media (min-width:1040px){.svx-grid{grid-template-columns:repeat(3,1fr);}}
   .sobre-grid{display:grid;gap:32px;align-items:center;}
