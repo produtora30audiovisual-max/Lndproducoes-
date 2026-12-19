@@ -102,6 +102,17 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .thumb{width:72px;height:72px;border-radius:10px;background:linear-gradient(135deg,#2a2a2a,#0b0b0b);display:grid;place-items:center;color:#fff;font-weight:800;font-size:11px;overflow:hidden;position:relative}
 .thumb img{width:100%;height:100%;object-fit:cover}
 .thumb .play{position:absolute;inset:auto 6px 6px auto;background:rgba(0,0,0,.6);border-radius:6px;padding:0 5px;font-size:11px}
+button.thumb{border:0;padding:0;cursor:pointer;font:inherit;-webkit-tap-highlight-color:transparent;flex:none}
+button.thumb:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,button.thumb:active .play{transform:scale(1.18)}
+.mv-bg{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.9);display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+.mv-box{display:grid;gap:10px;justify-items:center;width:100%;max-width:min(960px,100%)}
+.mv-media{max-width:100%;max-height:calc(100vh - 130px);max-height:calc(100dvh - 130px);border-radius:12px;background:#000}
+.mv-imgs{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;max-width:100%}
+.mv-imgs img{flex:none;object-fit:contain;scroll-snap-align:center}
+.mv-x{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;width:44px;height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:20px;cursor:pointer;z-index:1}
+.mv-cap{color:#ddd;margin:0;font-size:14px;max-width:640px;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mv-err{color:#fff;text-align:center}.mv-err a{color:#fff;text-decoration:underline}
 .cap{font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .st{display:flex;align-items:center;gap:8px;font-weight:700;margin-top:6px}
 .meta{font-size:13px;color:var(--mut);margin-top:2px}
@@ -297,6 +308,34 @@ try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
 let tt;
 /* botão vira progresso: bprog(b,0..1) enche o botão; bprog(b) limpa */
 function bprog(b,p){if(!b)return;if(p==null){b.classList.remove('btn-prog');b.style.removeProperty('--p');return}b.classList.add('btn-prog');b.style.setProperty('--p',String(Math.max(0,Math.min(1,p))))}
+/* miniatura que abre a mídia do post: um toque abre o vídeo (ou a imagem) num player por cima da tela */
+const okUrl=u=>typeof u==='string'&&/^https:\/\//i.test(u);
+function thumbEl(inner,m,style=''){
+  const st=style?` style="${style}"`:'';
+  if(!m||!okUrl(m.url))return `<div class="thumb"${st}>${inner}</div>`;
+  const k=m.kind==='video'?'video':'image',lst=k==='image'&&Array.isArray(m.media)?m.media.filter(okUrl).slice(0,10):[];
+  return `<button type="button" class="thumb"${st} data-mview="${esc(m.url)}" data-mkind="${k}"${m.cap?` data-mcap="${esc(String(m.cap).split('\n')[0].slice(0,160))}"`:''}${lst.length>1?` data-mlist="${esc(JSON.stringify(lst))}"`:''} aria-label="${k==='video'?'Ver o vídeo':lst.length>1?'Ver as imagens':'Ver a imagem'}">${inner}</button>`;
+}
+function mediaView(url,kind,cap,list){
+  if(!okUrl(url))return;
+  const urls=(Array.isArray(list)&&list.length?list:[url]).filter(okUrl),vid=kind==='video';
+  const bg=document.createElement('div'),volta=document.activeElement,ov=document.body.style.overflow;bg.className='mv-bg';
+  bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');bg.setAttribute('aria-label',vid?'Vídeo do post':'Imagem do post');
+  bg.innerHTML=`<button type="button" class="mv-x" aria-label="Fechar">✕</button><div class="mv-box">${vid?'<video class="mv-media" controls playsinline preload="metadata"></video>':`<div class="mv-imgs">${urls.map(()=>'<img class="mv-media" alt="">').join('')}</div>`}<div class="mv-err" hidden>Não deu para carregar aqui. <a target="_blank" rel="noopener">Abrir em outra aba ↗</a></div>${cap?'<p class="mv-cap"></p>':''}</div>`;
+  const err=bg.querySelector('.mv-err');err.querySelector('a').href=url;if(cap)bg.querySelector('.mv-cap').textContent=cap;
+  const falhou=()=>{err.hidden=false};
+  let v=null;
+  if(vid){v=bg.querySelector('video');v.addEventListener('error',falhou);v.src=url}
+  else bg.querySelectorAll('img').forEach((im,i)=>{im.addEventListener('error',falhou);im.src=urls[i]});
+  const fecha=()=>{if(!bg.isConnected)return;if(v){try{v.pause()}catch(e){}v.removeAttribute('src');v.load()}document.removeEventListener('keydown',tecla,true);bg.remove();document.body.style.overflow=ov;volta&&volta.focus&&volta.focus()};
+  const tecla=e=>{if(e.key==='Escape'){e.stopPropagation();e.preventDefault();fecha()}};
+  bg.querySelector('.mv-x').onclick=fecha;
+  bg.addEventListener('click',e=>{const t=e.target;if(t===bg||t.classList.contains('mv-box')||t.classList.contains('mv-imgs'))fecha()});
+  document.addEventListener('keydown',tecla,true);document.body.style.overflow='hidden';document.body.appendChild(bg);
+  if(v){const p=v.play();p&&p.catch(()=>{})}
+  bg.querySelector('.mv-x').focus({preventScroll:true});
+  return fecha;
+}
 /* segurar pra confirmar: no lugar do OK/Cancelar, a pessoa segura o botão até encher (1,1s). Devolve true/false. */
 function segure(msg,rotulo='Segure para confirmar'){return new Promise(fim=>{
   const bg=document.createElement('div'),volta=document.activeElement;bg.className='hold-bg';
@@ -702,7 +741,7 @@ async function openVideo(opt={}){
   <div class="p16" style="display:grid;gap:12px">
    ${S.gemini?'':'<div class="warnbox" style="margin:0">A análise ainda não tem a chave do Gemini no Netlify (GEMINI_API_KEY).</div>'}
    <p class="mut" style="margin:0">O Gemini assiste ao vídeo inteiro e aponta se o gancho dos primeiros segundos está fraco, onde o vídeo arrasta e o que ajustar antes de publicar.</p>
-   ${post?`<div class="row"><div class="thumb">${post.thumb?`<img src="${esc(post.thumb)}" alt="">`:''}<span class="play">▶</span></div><span class="mut" style="flex:1">Vídeo do post de ${esc(br(post.date))} ${esc(post.time)}</span></div>`
+   ${post?`<div class="row">${thumbEl((post.thumb?`<img src="${esc(post.thumb)}" alt="">`:'')+'<span class="play">▶</span>',{url:post.mediaUrl,kind:'video',cap:post.caption})}<span class="mut" style="flex:1">Vídeo do post de ${esc(br(post.date))} ${esc(post.time)}</span></div>`
      :`<label class="f">Vídeo (MP4 ou MOV)<input type="file" id="gvFile" accept="video/mp4,video/quicktime"></label>`}
    <label class="f">Observação para o Gemini (opcional)<input id="gvCtx" maxlength="400" placeholder="Ex.: vídeo para atrair clientes novos, público de 30 a 50 anos"></label>
    <button class="btn red" id="gvGo">Analisar vídeo</button><div class="aerr" id="gvE"></div><div id="gvOut"></div>
@@ -739,7 +778,7 @@ function postHTML(p,inSheet){
   const pct=p.status==='publicada'?100:tot?Math.round(okN/tot*100):0;
   const th=p.thumb?`<img src="${esc(p.thumb)}" alt="">`:isCli()?(p.kind==='video'?'🎬':'🖼️'):esc(tname(p.type).slice(0,8).toUpperCase());
   const capTxt=isCli()&&fileCap(p.caption)?'Post publicado sem legenda':p.caption;
-  return `<article class="post"><div class="ptop"><div class="thumb">${th}${p.kind==='video'?'<span class="play">▶</span>':''}</div><div>
+  return `<article class="post"><div class="ptop">${thumbEl(th+(p.kind==='video'?'<span class="play">▶</span>':''),{url:p.mediaUrl,kind:p.kind,media:p.media,cap:capTxt})}<div>
    <div class="cap">${esc(capTxt)}</div>
    <div class="st"><span class="dot d-${esc(p.status)}"></span>${esc(stLabel(p))}</div>
    <div class="meta">${isCli()?`${esc(br(p.date))} às ${esc(p.time)}`:`⚡ Automático · <b>${esc(tname(p.type).toUpperCase())}</b> · ${esc(p.author)} · ${new Date(p.created).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${inSheet?'':' · '+esc(br(p.date))+' '+esc(p.time)}`}</div></div></div>
@@ -944,7 +983,7 @@ function vRes(){
   if(!R)return `<section class="card">${head}<div class="empty">Buscando os números nas redes…</div></section>`;
   if(R.error)return `<section class="card">${head}<div class="card warnbox">${esc(R.error)}</div></section>`;
   const r=R.results,t=r.total,max=Math.max(1,...r.nets.map(n=>n.m.views||n.m.impressions||n.m.reach));
-  const card=p=>`<article class="post"><div class="ptop"><div class="thumb">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:esc((p.networks[0]||'').slice(0,8).toUpperCase())}</div><div>
+  const card=p=>`<article class="post"><div class="ptop">${thumbEl((p.thumb?`<img src="${esc(p.thumb)}" alt="">`:esc((p.networks[0]||'').slice(0,8).toUpperCase()))+(p.video?'<span class="play">▶</span>':''),{url:p.video,kind:'video',cap:p.caption})}<div>
     <div class="cap">${esc(p.caption||'(sem legenda)')}</div>
     <div class="meta"><b class="num">${fmtN(p.m.views||p.m.impressions||p.m.reach)}</b> visualizações · <span class="num">${fmtN(p.m.likes)}</span> curtidas · <span class="num">${fmtN(p.m.comments)}</span> comentários · <span class="num">${fmtN(p.m.shares)}</span> compart. · ${Math.max(p.m.views||0,p.m.impressions||0,p.m.reach||0)>=50?`engajamento <b class="num">${pct(p.er)}</b>`:'engajamento: poucos dados ainda'}${p.story?' · story':''}</div>
     <div class="meta">${esc(p.date.split('-').reverse().join('/'))} · ${esc(p.networks.map(n=>NET[n]?.[0]||n).join(', '))}${p.url?` · <a href="${esc(p.url)}" target="_blank" rel="noopener">ver post ↗</a>`:''}</div></div></div></article>`;
@@ -990,7 +1029,7 @@ const STG=[['pauta','Pauta'],['roteiro','Roteiro'],['captacao','Captação'],['e
 const PST={agendada:'agendado',aprovacao:'aguardando aprovação do cliente',ajuste:'cliente pediu ajuste',publicada:'publicado',ressalva:'publicado com ressalva',falhou:'falhou ao publicar',cancelada:'cancelado'};
 /* post ligado à pauta: miniatura, situação, data e botão para abrir no calendário */
 function cardPostBox(v){if(!v.postId)return '';const p=v.post||S.posts?.find(x=>x.id===v.postId);if(!p)return '<div class="qbar"><b>Post ligado a esta pauta.</b> Abra o Calendário para ver.</div>';
-  return `<div class="qbar" style="display:flex;gap:10px;align-items:center"><div class="thumb" style="width:48px;height:48px;flex:none">${p.thumb?`<img src="${esc(p.thumb)}" alt="">`:''}</div><div style="flex:1"><b>Post ligado: ${esc(PST[p.status]||p.status)}</b><div class="mut">${esc(br(p.date))} às ${esc(p.time)} · leva o roteiro e a legenda desta pauta</div></div><button type="button" class="btn" data-gopost="${esc(p.date)}">Ver post</button></div>`}
+  return `<div class="qbar" style="display:flex;gap:10px;align-items:center">${thumbEl((p.thumb?`<img src="${esc(p.thumb)}" alt="">`:'')+(p.kind==='video'?'<span class="play">▶</span>':''),{url:p.mediaUrl,kind:p.kind,media:p.media,cap:p.caption},'width:48px;height:48px;flex:none')}<div style="flex:1"><b>Post ligado: ${esc(PST[p.status]||p.status)}</b><div class="mut">${esc(br(p.date))} às ${esc(p.time)} · leva o roteiro e a legenda desta pauta</div></div><button type="button" class="btn" data-gopost="${esc(p.date)}">Ver post</button></div>`}
 const waNum=t=>String(t||'').replace(/\D/g,'').replace(/^(?!55)/,'55');
 const apvLink=p=>location.origin+'/aprovar/?t='+encodeURIComponent(p.approval?.token||'');
 function vBoard(){
@@ -1134,8 +1173,8 @@ function vPortal(){
      <div style="white-space:pre-wrap">${esc(p.caption)}</div><div class="mut">Previsto para ${esc(br(p.date))} às ${esc(p.time)}${p.status==='ajuste'?' · ajuste pedido: '+esc(p.note):''}</div>${p.status==='aprovacao'?prazoAprov(p):''}
      ${p.status==='aprovacao'?`<div class="row"><button class="btn red" data-pdec="ok" data-id="${esc(p.id)}">Aprovar</button><button class="btn" data-pdec="adj" data-id="${esc(p.id)}">Pedir ajuste</button></div>`:'<div class="mut">A equipe está fazendo o ajuste.</div>'}</div></article>`).join('')}</div></section>`:''}
   ${P.events.length?`<section class="card"><div class="p16"><h2>Próximas captações</h2></div>${P.events.map(e=>{const d=pk(e.date);return `<div class="ev"><div class="dt">${d.getDate()}<small>${MES[d.getMonth()].slice(0,3)}</small></div><div><b>${esc(e.title)}</b><div class="mut">${esc(e.time)}${e.local?' · '+esc(e.local):''} · ${esc(e.status)}</div></div></div>`}).join('')}</section>`:''}
-  ${P.proximas.length?`<section class="card"><div class="p16"><h2>Próximas publicações</h2></div><div class="list">${P.proximas.map(x=>`<div class="row"><div class="thumb" style="width:48px;height:48px">${x.thumb?`<img src="${esc(x.thumb)}" alt="">`:''}</div><div style="flex:1"><div class="cap">${esc(x.caption)}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div></div></div>`).join('')}</div></section>`:''}
-  ${P.publicadas?.length?`<section class="card"><div class="p16"><h2>Publicados nos últimos 30 dias</h2><p class="mut">Toque na rede para abrir o post.</p></div><div class="list">${P.publicadas.map(x=>`<div class="row"><div class="thumb" style="width:48px;height:48px">${x.thumb?`<img src="${esc(x.thumb)}" alt="">`:''}</div><div style="flex:1"><div class="cap">${esc(x.caption)}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div>${x.links.length?`<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${x.links.map(l=>linkBtn(l.url,PLN[l.platform]||l.platform)).join('')}</div>`:''}</div></div>`).join('')}</div></section>`:''}
+  ${P.proximas.length?`<section class="card"><div class="p16"><h2>Próximas publicações</h2></div><div class="list">${P.proximas.map(x=>`<div class="row">${thumbEl((x.thumb?`<img src="${esc(x.thumb)}" alt="">`:'')+(x.kind==='video'?'<span class="play">▶</span>':''),{url:x.mediaUrl,kind:x.kind,media:x.media,cap:x.caption},'width:48px;height:48px')}<div style="flex:1"><div class="cap">${esc(x.caption)}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div></div></div>`).join('')}</div></section>`:''}
+  ${P.publicadas?.length?`<section class="card"><div class="p16"><h2>Publicados nos últimos 30 dias</h2><p class="mut">Toque na rede para abrir o post.</p></div><div class="list">${P.publicadas.map(x=>`<div class="row">${thumbEl((x.thumb?`<img src="${esc(x.thumb)}" alt="">`:'')+(x.kind==='video'?'<span class="play">▶</span>':''),{url:x.mediaUrl,kind:x.kind,media:x.media,cap:x.caption},'width:48px;height:48px')}<div style="flex:1"><div class="cap">${esc(x.caption)}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div>${x.links.length?`<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${x.links.map(l=>linkBtn(l.url,PLN[l.platform]||l.platform)).join('')}</div>`:''}</div></div>`).join('')}</div></section>`:''}
   ${P.relatorio?`<section class="card"><div class="p16"><div class="row"><h2 style="flex:1">Último relatório de resultados</h2>${impBtn('Imprimir',impHref('relatorio',S.cur)+(P.relatorio.mes?'?mes='+P.relatorio.mes:''))}</div>${P.relatorio.mes?`<p class="mut">Relatório de ${esc((MES[+P.relatorio.mes.slice(5,7)-1]||'').toLowerCase())} de ${esc(P.relatorio.mes.slice(0,4))}, com o plano para o mês.</p>`:''}</div><div class="fb">${fmtRel(P.relatorio.text)}</div></section>`:''}`;
 }
 // Prazo para aprovar sem perder o horário: o sistema só mantém o horário se a aprovação chegar até 10 min antes; depois, vai para o próximo horário livre.
@@ -1814,7 +1853,8 @@ function orcCfgDialog(){
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
   try{
-    if(ds.orcnew!==undefined)orcEditor(null);
+    if(ds.mview){let l=null;try{l=ds.mlist?JSON.parse(ds.mlist):null}catch(x){}mediaView(ds.mview,ds.mkind,ds.mcap,l);return}
+    else if(ds.orcnew!==undefined)orcEditor(null);
     else if(ds.orccfg!==undefined)orcCfgDialog();
     else if(ds.orcedit)orcEditor(S.orc.orcamentos.find(x=>x.id===ds.orcedit));
     else if(ds.orcdup){const o=S.orc.orcamentos.find(x=>x.id===ds.orcdup);if(o)orcEditor(o,true)}

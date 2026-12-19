@@ -3751,8 +3751,8 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       let rel = null;
       for (const k of [`relatorio/${cl.id}/${mo}`, `relatorio/${cl.id}/${prevMo}`, `feedback/${cl.id}/30`]) { const r = await getJ(k, null); if (r && r.text) { rel = r; break; } }
       const pubs = posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
-        .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
-      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb }));
+        .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}), links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
+      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}) }));
       return json({ quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
     }
 
