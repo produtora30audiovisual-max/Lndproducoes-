@@ -1340,11 +1340,14 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     function go(){
       if(!vis || state !== 'idle') return;
       build(); cv.style.display = 'block'; el.style.color = 'transparent';
-      state = 'dis'; t0 = performance.now(); raf = requestAnimationFrame(loop);
+      state = 'ref'; t0 = performance.now(); raf = requestAnimationFrame(loop);
     }
     function schedule(){ clearTimeout(timer); if(vis && state === 'idle') timer = setTimeout(go, hold); }
     function abort(){ cancelAnimationFrame(raf); clearTimeout(timer); state = 'feito'; el.style.color = ''; cv.style.display = 'none'; }
     var rt = 0; W.addEventListener('resize', function(){ clearTimeout(rt); rt = setTimeout(function(){ if(state !== 'idle') abort(); }, 150); });
+    /* 19/12: a palavra só se forma uma vez (poeira → texto, ~2 s) e fica fixa; antes sumia e voltava em loop */
+    hold = 250; el.style.color = 'transparent';
+    var safe = setTimeout(function(){ if(state === 'idle'){ state = 'feito'; el.style.color = ''; } }, 9000);
     afterIntro(function(){ seen(el, function(v){ vis = v; if(v) schedule(); else clearTimeout(timer); }, [0, .4]); });
   })();
 
