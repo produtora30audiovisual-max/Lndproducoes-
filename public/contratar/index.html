@@ -60,6 +60,7 @@ h1 em{font-style:normal;color:var(--vermelho)}
 .ace{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:start;font-weight:500;color:var(--mut);font-size:14px;margin:4px 0 14px}.ace input{height:20px;width:20px;margin:2px 0 0;accent-color:var(--vermelho)}
 .foot{border-top:1px solid var(--line);padding:24px;text-align:center;color:var(--mut);font-size:14px}
 .note{margin-top:28px;color:var(--mut);font-size:14px;max-width:52em}
+.linkbtn{background:none;border:0;padding:0;color:var(--branco);font:700 15px var(--corpo);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
 .sheet.open{display:flex}
 .card{width:min(460px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:#141112;border:1px solid var(--line);border-radius:22px;padding:26px 22px;position:relative}
@@ -124,8 +125,14 @@ async function load(){
   const card=p=>p.venda==='proposta'
     ?`<article class="pk"><span class="tag">Contrato próprio</span><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p>${p.price>0?`<div class="price"><small>a partir de</small> ${brl(p.price)} <small>${p.kind==='mensal'?'/mês':''}</small></div>`:''}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/5521970131471?text=${encodeURIComponent('Olá! Quero uma proposta do serviço '+p.name+' da LND Produções.')}">Pedir proposta</a></article>`
     :`<article class="pk ${REC.includes(p.id)?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`;
-  $('grid').innerHTML=CATS.map(([k,t,l])=>{const L=P.filter(p=>(p.cat||'outros')===k);return L.length?`<h2 class="cat">${t}</h2>${l?`<p class="catlead">${l}</p>`:''}<div class="grid">${L.map(card).join('')}</div>`:''}).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>';
-  const want=q.get('p');if(want&&P.find(p=>p.id===want))open(want);
+  const all=()=>{$('grid').innerHTML=CATS.map(([k,t,l])=>{const L=P.filter(p=>(p.cat||'outros')===k);return L.length?`<h2 class="cat">${t}</h2>${l?`<p class="catlead">${l}</p>`:''}<div class="grid">${L.map(card).join('')}</div>`:''}).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>'};
+  /* veio de um plano do site: mostra só o plano escolhido (os outros serviços ficam a um toque) */
+  const want=q.get('p'),sel=want&&P.find(p=>p.id===want&&p.venda!=='proposta');
+  if(sel){
+    $('grid').innerHTML=`<h2 class="cat">Plano escolhido</h2><div class="grid">${card(sel)}</div><p class="note"><button type="button" class="linkbtn" id="verTodos">Ver todos os serviços da LND</button></p>`;
+    $('verTodos').onclick=()=>{all();history.replaceState(null,'',location.pathname)};
+    open(want);
+  } else all();
 }
 function open(id){cur=P.find(p=>p.id===id);if(!cur||cur.venda==='proposta')return;$('fTitle').textContent=cur.name;$('fVal').textContent=brl(cur.price)+(cur.kind==='mensal'?' por mês':'');$('modes').hidden=cur.kind!=='mensal';$('err').textContent='';$('sheet').classList.add('open');$('form').elements['name'].focus()}
 function close(){$('sheet').classList.remove('open')}
