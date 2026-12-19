@@ -116,12 +116,12 @@
     if(D.fonts && D.fonts.ready) D.fonts.ready.then(function(){ if(on){ measure(); draw(performance.now()); } });
   })();
 
-  /* ===== 02. contador rolando: 481 vídeos e 13 lojas do case ===== */
-  (function(){
-    var row = D.querySelector('.case-stats'); if(!row) return;
+  /* ===== 02. contador rolando: 481 vídeos e 13 lojas do case; também o contador "desde 2027" (W.__lndOdo) ===== */
+  function odo(row, acende){
+    if(!row || row.__odo) return; row.__odo = 1;
     var els = [].slice.call(row.querySelectorAll('.stat-num')).filter(function(el){ return /^\d+$/.test(el.textContent.trim()); });
     if(!els.length) return;
-    function lit(v){ if(W.__lndLit) W.__lndLit(v); }
+    function lit(v){ if(acende && W.__lndLit) W.__lndLit(v); }
     if(calm || !IO){ lit(481); return; }
     var items = els.map(function(el){
       var target = parseInt(el.getAttribute('data-target') || el.textContent, 10), s = String(target), cols = [];
@@ -164,5 +164,7 @@
         });
       })(t0);
     }, {threshold: 0.35});
-  })();
+  }
+  odo(D.querySelector('.case-stats'), true);
+  W.__lndOdo = function(row){ odo(row, false); };
 })();

@@ -25,6 +25,7 @@ import * as IMP from "../lib/imprimir.mjs";
 import * as KT from "../lib/contrato.mjs";
 import * as AV from "../lib/avisos.mjs";
 import * as AJ from "../lib/ajuda.mjs";
+import * as CT from "../lib/contador.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -282,6 +283,27 @@ async function caixaDados() {
     return [c.id, cards.map(cd => cd.postId && dt.get(cd.postId) ? { ...cd, post: { date: dt.get(cd.postId) } } : cd)]; })));
   const [contracts, orders, avulsos, despesas, pagEquipe, users, agenda] = await Promise.all(["contracts", "orders", "avulsos", "despesas", "equipe-pag", "users", "agenda"].map(k => getJ(k, [])));
   return { hoje: spNow().date, contracts, orders, clients, avulsos, despesas, pagEquipe, users, agenda, boards };
+}
+// ---------- contador do site (clientes atendidos e projetos entregues desde 2027) ----------
+// Lê clientes (ativos e excluídos), contratos, pedidos, avulsos, quadros e posts. As contas ficam em ../lib/contador.mjs.
+async function contadorDados() {
+  const [ativos, excluidos] = await Promise.all([getJ("clients", []), getJ(EXCLUIDOS, [])]);
+  const clients = [...ativos, ...excluidos.filter(x => !ativos.some(c => c.id === x.id)).map(x => ({ id: x.id, name: x.name, info: {}, status: "excluido" }))];
+  const pares = await Promise.all(clients.map(async c => [c.id, ...(await Promise.all([getJ("board/" + c.id, []), getJ("posts/" + c.id, [])]))]));
+  const [contracts, orders, avulsos] = await Promise.all(["contracts", "orders", "avulsos"].map(k => getJ(k, [])));
+  return { clients, contracts, orders, avulsos, boards: Object.fromEntries(pares.map(x => [x[0], x[1]])), posts: Object.fromEntries(pares.map(x => [x[0], x[2]])) };
+}
+const contadorMin = () => ({ minClientes: Math.max(1, parseInt(env("CONTADOR_MIN_CLIENTES"), 10) || CT.MIN_CLIENTES), minProjetos: Math.max(1, parseInt(env("CONTADOR_MIN_PROJETOS"), 10) || CT.MIN_PROJETOS) });
+async function contadorCalc() { return CT.contar(await contadorDados(), { hoje: spNow().date, ...contadorMin() }); }
+// Público: só os dois totais, guardados por 10 min (o site e a CDN não fazem o sistema reler tudo a cada visita)
+async function contadorPublico() {
+  const hoje = spNow().date;
+  if (hoje < CT.DESDE) return { mostrar: false, desde: CT.DESDE };
+  const c = await getJ("contador-cache", null);
+  if (c && c.dia === hoje && Date.now() - c.at < 10 * 60e3) return c.r;
+  const r = CT.publico(await contadorCalc());
+  await setJ("contador-cache", { at: Date.now(), dia: hoje, r }).catch(() => {});
+  return r;
 }
 const mesOk = (q, def) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || "") ? q : def;
 async function finance(mes) {
@@ -2933,6 +2955,9 @@ async function route(req, parts) {
     }
   }
 
+  // Contador do site: público, só os totais (sem nome nem dado de cliente). Aparece no site a partir de 2027 e do mínimo.
+  if (a === "contador" && !b && m === "GET") return json(await contadorPublico(), 200, { "cache-control": "public, max-age=300", "netlify-cdn-cache-control": "public, s-maxage=600, stale-while-revalidate=3600" });
+
   // Versões de imprimir (abre numa aba nova, com sessão): erros viram página, não JSON
   if (a === "imprimir" && m === "GET") return imprimir(req, parts.slice(1));
 
@@ -3027,6 +3052,8 @@ async function route(req, parts) {
     }
   }
 
+  // Contador do site, para o administrador: totais de agora, de onde vem cada número e se já aparece no site
+  if (a === "admin" && b === "contador" && m === "GET") { needAdmin(me); return json(await contadorCalc()); }
   if (a === "admin" && b === "financeiro" && m === "GET") { needAdmin(me); return json(await finance(new URL(req.url).searchParams.get("mes"))); }
 
   // Fichas da equipe no mês: diárias, vídeos entregues, pautas atrasadas e o que falta pagar a cada um

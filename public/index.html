@@ -176,6 +176,10 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .stat-num{font-family:var(--display);font-size:clamp(3.2rem,7vw,5.6rem);line-height:.95;}
   .stat-num--sm{font-size:clamp(2.4rem,4.4vw,3.4rem);align-self:end;}
   .stat-label{font-size:.9rem;color:rgba(247,245,242,.66);margin-top:8px;max-width:15em;line-height:1.4;}
+  .numeros{padding-top:0;}
+  .numeros-kick{margin:0 0 10px;font-size:.85rem;letter-spacing:.14em;text-transform:uppercase;}
+  .numeros-tit{font-size:clamp(2rem,4.6vw,3.4rem);}
+  .numeros-stats{margin-top:clamp(20px,3vw,32px);}
   .case-media{display:grid;gap:16px;align-items:center;}
   .case-photo{position:relative;border-radius:var(--r);overflow:hidden;border:1px solid var(--linha-escura);}
   .case-photo img{width:100%;aspect-ratio:4/3;object-fit:cover;filter:grayscale(.3) contrast(1.08) brightness(.86);}
@@ -875,6 +879,18 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   </div>
 </section>
 
+<!-- Contador "desde 2027": o próprio sistema conta (/api/contador). Escondido até 2027 e até os números chegarem ao mínimo. -->
+<section id="numeros" class="sec sec--dark numeros" hidden aria-labelledby="numeros-tit">
+  <div class="wrap">
+    <p class="numeros-kick muted">Desde 2027</p>
+    <h2 id="numeros-tit" class="h-display numeros-tit">A LND em números</h2>
+    <div class="case-stats numeros-stats">
+      <div><div class="stat-num" data-k="clientes">0</div><div class="stat-label">Clientes atendidos</div></div>
+      <div><div class="stat-num" data-k="projetos">0</div><div class="stat-label">Projetos entregues</div></div>
+    </div>
+  </div>
+</section>
+
 <section class="sec--red manifesto" data-cine-video="/assets/home/video-94bc93e024.mp4" data-cine-foto="/assets/cine/poster-caf6ee6ab4.jpg">
   <div class="wave" id="wave" aria-hidden="true"></div>
   <div class="wrap">
@@ -1411,7 +1427,21 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   });
 })();
 </script>
+<script>
+/* contador "desde 2027": só aparece quando o sistema manda mostrar (2027 e números acima do mínimo) */
+(function(){
+  var sec = document.getElementById('numeros'); if(!sec || !window.fetch) return;
+  fetch('/api/contador', {credentials: 'omit'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+    if(!d || !d.mostrar) return;
+    var ok = true;
+    [].forEach.call(sec.querySelectorAll('[data-k]'), function(el){ var v = parseInt(d[el.getAttribute('data-k')], 10); if(!(v >= 0)) ok = false; else { el.textContent = String(v); el.setAttribute('data-target', String(v)); } });
+    if(!ok) return;
+    function liga(){ sec.hidden = false; if(window.__lndOdo) window.__lndOdo(sec.querySelector('.numeros-stats')); }
+    if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', liga); else liga();
+  }).catch(function(){});
+})();
+</script>
 <script defer src="/assets/cine/cine-be567aefa8.js"></script>
-<script defer src="/assets/motion/motion-cb8cadb97e.js"></script>
+<script defer src="/assets/motion/motion-b8b66a695d.js"></script>
 </body>
 </html>
