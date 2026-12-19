@@ -81,6 +81,62 @@ async function analisar(files, prompt, fps, model) {
   return { out, tokens: { entrada: u.promptTokenCount || 0, saida: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) } };
 }
 
+// ---------- Gemini sobrecarregado: tenta de novo e, se continuar, usa outro modelo Gemini ----------
+// Só o Gemini assiste vídeo (Claude e ChatGPT não), então o reserva é outro modelo Gemini da mesma chave.
+// O vídeo já está na Files API e serve para qualquer modelo; o prompt e a régua da nota do gancho são os mesmos.
+// GEMINI_FALLBACK_MODELS (opcional): lista separada por vírgula; sem ela, o sistema pergunta ao Google quais modelos a chave tem.
+const sobrecarga = e => [429, 500, 502, 503, 504].includes(e.http) || /UNAVAILABLE|RESOURCE_EXHAUSTED|INTERNAL|DEADLINE_EXCEEDED/.test(e.code || "")
+  || /high demand|overloaded|try again later|temporarily|rate limit|timeout|timed out|fetch failed|ECONNRESET|socket/i.test(e.message || "");
+// cota esgotada / sem faturamento não melhora tentando de novo no mesmo modelo
+const semCota = e => /quota|billing/i.test(e.message || "") && !/high demand|overloaded/i.test(e.message || "");
+
+async function reservas(principal) {
+  const fixo = env("GEMINI_FALLBACK_MODELS").split(",").map(x => x.trim()).filter(Boolean);
+  if (fixo.length) return fixo.filter(m => m !== principal).slice(0, 4);
+  let nomes = [];
+  try {
+    const r = await fetch(G + "/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": env("GEMINI_API_KEY") }, signal: AbortSignal.timeout(10000) });
+    if (r.ok) nomes = ((await r.json()).models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => String(m.name || "").replace(/^models\//, ""));
+  } catch {}
+  nomes = nomes.filter(n => /^gemini-/.test(n) && n !== principal && !/image|tts|audio|live|embed|robotics|computer|learnlm|aqa|exp-\d|gemma/i.test(n));
+  const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1]) || 0;
+  const peso = n => (/flash/.test(n) && !/lite/.test(n) ? 0 : /pro/.test(n) ? 1 : /lite/.test(n) ? 2 : 3) + (/preview/.test(n) ? 0.5 : 0);
+  nomes.sort((a, b) => peso(a) - peso(b) || ver(b) - ver(a) || a.length - b.length);
+  const lista = nomes.slice(0, 3);
+  // se o Google não listar nada, tenta os apelidos estáveis
+  for (const n of ["gemini-flash-latest", "gemini-pro-latest"]) if (lista.length < 3 && n !== principal && !lista.includes(n)) lista.push(n);
+  return lista;
+}
+
+async function analisarComReserva(job, key, files, fps, principal, t0) {
+  const tentar = async model => { try { return { ok: await analisar(files, job.prompt, fps, model), model }; } catch (e) { return { e }; } };
+  let ultimo, tentativas = [];
+  // 1) mesmo modelo: até 3 tentativas com espera curta
+  for (const espera of [0, 8000, 20000]) {
+    if (espera) { if (Date.now() - t0 > 9 * 60e3) break; job.fase = "O Gemini está sobrecarregado, tentando de novo"; await store().setJSON(key, job); await sleep(espera); }
+    const r = await tentar(principal);
+    if (r.ok) return { ...r.ok, model: principal, tentativas };
+    ultimo = r.e; tentativas.push(principal + ": " + String(r.e.message || r.e).slice(0, 80));
+    if (!sobrecarga(r.e) || semCota(r.e)) break;
+  }
+  if (!sobrecarga(ultimo)) throw ultimo;
+  // 2) outro modelo Gemini (mesmo prompt, mesma nota)
+  for (const model of await reservas(principal)) {
+    if (Date.now() - t0 > 9 * 60e3) break; // respeita o tempo da função de fundo
+    job.fase = "O Gemini principal está sobrecarregado, usando o modelo reserva"; await store().setJSON(key, job);
+    for (const espera of [0, 6000]) {
+      if (espera) await sleep(espera);
+      const r = await tentar(model);
+      if (r.ok) return { ...r.ok, model, tentativas };
+      ultimo = r.e; tentativas.push(model + ": " + String(r.e.message || r.e).slice(0, 80));
+      if (!sobrecarga(r.e) || r.e.http === 404) break;
+    }
+  }
+  throw Object.assign(ultimo, { sobrecarga: true, tentativas });
+}
+
 export default async (req) => {
   let jobId = ""; try { jobId = String((await req.json()).jobId || ""); } catch { return; }
   if (!/^[a-z0-9-]{8,64}$/.test(jobId)) return;
@@ -90,7 +146,7 @@ export default async (req) => {
   const key = "vidjob/" + jobId, job = await store().get(key, { type: "json" });
   if (!job || job.status !== "pendente") return;
   job.status = "rodando"; await store().setJSON(key, job);
-  const model = env("GEMINI_MODEL") || "gemini-3.8-flash";
+  let model = env("GEMINI_MODEL") || "gemini-3.8-flash";
   const files = [];
   try {
     for (const [i, v] of job.videos.entries()) {
@@ -99,10 +155,12 @@ export default async (req) => {
       files.push(await subir(buf, mime, "lnd-" + jobId.slice(0, 8) + "-" + (i + 1)));
     }
     job.fase = "O Gemini está assistindo"; await store().setJSON(key, job);
-    const { out, tokens } = await analisar(files, job.prompt, job.kind === "revisao" || job.kind === "gancho" ? 2 : 1, model);
-    Object.assign(job, { status: "ok", result: out, tokens, model, segundos: files.reduce((n, f) => n + Math.min(MAX_SEG, dur(f)), 0) });
+    const t0 = job.at || Date.now();
+    const feito = await analisarComReserva(job, key, files, job.kind === "revisao" || job.kind === "gancho" ? 2 : 1, model, t0);
+    model = feito.model;
+    Object.assign(job, { status: "ok", result: feito.out, tokens: feito.tokens, model, ...(feito.tentativas.length ? { reserva: feito.tentativas } : {}), segundos: files.reduce((n, f) => n + Math.min(MAX_SEG, dur(f)), 0) });
   } catch (e) {
-    Object.assign(job, { status: "erro", error: String(e.message || e).slice(0, 300), code: e.code || "", http: e.http || 0, etapa: e.etapa || "" });
+    Object.assign(job, { status: "erro", error: String(e.message || e).slice(0, 300), code: e.code || "", http: e.http || 0, etapa: e.etapa || "", ...(e.sobrecarga ? { sobrecarga: true, tentativas: e.tentativas } : {}) });
     if (e.file) files.push({ name: e.file });
   }
   for (const f of files) if (f.name) await apagar(f.name);

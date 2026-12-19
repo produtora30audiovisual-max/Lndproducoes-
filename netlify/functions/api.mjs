@@ -1347,10 +1347,12 @@ function vidErro(job) {
   const e = String(job.error || ""), all = e + " " + job.code;
   if (job.etapa === "download") return e + " Confira se o arquivo do vídeo ainda existe.";
   if (job.http === 401 || job.http === 403 || /API_KEY_INVALID|api key not valid|PERMISSION_DENIED/i.test(all)) return "A chave do Gemini (GEMINI_API_KEY) não foi aceita pelo Google. Confira a chave em aistudio.google.com e no Netlify.";
+  if (/quota|billing/i.test(e) && !/high demand|overloaded/i.test(e)) return "A conta do Gemini atingiu o limite de uso ou está sem faturamento ativo. Veja em aistudio.google.com.";
+  if (job.sobrecarga || job.http === 503 || /high demand|overloaded|UNAVAILABLE|try again later/i.test(all)) return "O Gemini está sobrecarregado agora. O sistema tentou de novo e também tentou o modelo reserva, mas nenhum respondeu. Espere uns minutos e toque de novo.";
   if (job.http === 429 || /RESOURCE_EXHAUSTED|quota|billing/i.test(all)) return "A conta do Gemini atingiu o limite de uso ou está sem faturamento ativo. Veja em aistudio.google.com.";
   if (job.http === 404 || /not found|NOT_FOUND/i.test(all)) return "O modelo " + (job.model || GEMINI_MODEL()) + " não está liberado para esta chave. Ajuste GEMINI_MODEL no Netlify.";
   if (/SAFETY|PROHIBITED|BLOCK/i.test(all)) return "O Gemini recusou analisar esse vídeo por segurança.";
-  return "O Gemini não conseguiu analisar agora (" + e.slice(0, 140) + "). Tente de novo.";
+  return "O Gemini não conseguiu analisar agora. Tente de novo em alguns minutos.";
 }
 async function vidQueue(req, cl, me, data) {
   if (me.role === "cliente") fail(403, "Só a equipe LND pode usar a análise de vídeo.");
