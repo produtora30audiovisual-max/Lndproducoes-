@@ -412,7 +412,7 @@ async function api(p,o={}){
   notif:{items:[{id:'n1',title:'Ajuste pedido',text:'Estrela Móveis pediu ajuste na legenda do vídeo de sábado',at:now-2*H,cid:'c1',view:'cal'},{id:'n2',title:'Comentário novo',text:'Rios Assessoria comentou no Reel de autoridade',at:now-5*H,cid:'c2',view:'inbox'},{id:'n3',title:'Fila de posts',text:'Estrela Móveis tem 2 dias sem post agendado',at:now-30*H,cid:'c1',view:'cal'}],unread:3,seen:now-40*H},
   hoje:{now:{date:hoje},clientes:[{id:'c1',name:'Estrela Móveis',itens:[],fila:{proxima:{date:hoje}}},{id:'c2',name:'Rios Assessoria',itens:[],fila:{}}],diarias:[],semMarcar:[]},
   board:{cards:[{id:'k1',stage:'pauta',title:'Black Friday nas lojas',owner:'Gabi'},pub('2026-12-03','10:00','Vídeo de 03/12 às 10:00'),pub('2026-12-03','15:00','Treinamento de vendas, dia 1'),pub('2026-12-05','12:00','Sofá retrátil em promoção'),pub('2026-12-01','09:00','Loja de Madureira'),pub('2026-12-08','18:00','Natal na Estrela'),pub('2026-12-10','11:00','Mesa posta'),pub('2026-12-12','17:00','Bastidor da gravação')],stages:[]},
-  agenda:{events:[]}};
+  agenda:{events:[]},'admin/overview':{clients:[],users:[],now:{date:hoje},settings:{},proximas:[]},'admin/relatorios':{relatorios:[]}};
  const k=p.split('?')[0];const body=D[k]??(k.startsWith('clients/')&&k.endsWith('/board')?D.board:{});
  return {status:200,ok:true,json:async()=>body}})();
   const j=await r.json().catch(()=>({}));
