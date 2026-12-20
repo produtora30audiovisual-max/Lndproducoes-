@@ -151,6 +151,9 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 .tile{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--soft)}
 .tile b{display:block;font-size:clamp(26px,5vw,36px);line-height:1.1}
 .tile span{font-size:13px;color:var(--mut)}
+/* Financeiro: os 5 números do topo em 2 linhas (3 + 2) para caber sem cortar em notebook; no celular, 2 por linha */
+.tiles.fin5{grid-template-columns:repeat(6,minmax(0,1fr))}.tiles.fin5 .tile{grid-column:span 2;min-width:0}.tiles.fin5 .tile:nth-child(n+4){grid-column:span 3}
+.tiles.fin5 .tile b{font-size:clamp(24px,2.6vw,34px);white-space:nowrap;letter-spacing:-.01em}
 .cli{padding:14px 16px;border-top:1px solid var(--line);display:grid;gap:8px}
 .mini{display:flex;flex-wrap:wrap;gap:6px}
 .mini span{display:inline-flex;align-items:center;gap:6px;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:3px 8px;white-space:nowrap}
@@ -159,7 +162,7 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 .tbl{width:100%;border-collapse:collapse;font-size:14px}
 .tbl th,.tbl td{text-align:left;padding:10px 16px;border-top:1px solid var(--line);vertical-align:top}
 .tbl th{font-size:12px;color:var(--mut);font-weight:700}
-@media(max-width:600px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl thead{display:none}.tbl tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.tbl td{border:0;padding:3px 16px}.tbl td::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);font-weight:700}}
+@media(max-width:600px){.tiles.fin5 .tile,.tiles.fin5 .tile:nth-child(n+4){grid-column:span 3}.tiles.fin5 .tile:nth-child(3){grid-column:span 6}.tiles.fin5 .tile b{font-size:clamp(19px,5.6vw,26px)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl thead{display:none}.tbl tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.tbl td{border:0;padding:3px 16px}.tbl td::before{content:attr(data-l);display:block;font-size:11px;color:var(--mut);font-weight:700}}
 @media(min-width:601px) and (max-width:860px){.tabs{flex-wrap:wrap;overflow-x:visible}}
 @media(max-width:374px){.tabs>.tab:not(.tab-mais){flex-direction:column;gap:2px;min-height:52px;padding:4px 4px;font-size:13px;line-height:1.15}}
 .bars{display:grid;gap:8px;padding:0 16px 16px}
@@ -1353,7 +1356,7 @@ async function tfaDialog(){
   async fd=>{await api('2fa/ativar',{method:'POST',body:{code:fd.get('code')}});S.me.has2fa=true;toast('Pronto! A partir de agora o sistema pede o código ao entrar.',7000)});
   $('dlg').querySelector('.red').textContent='Ativar';
 }
-const brl2=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const brl2=n=>(Number(n)<0?'-R$ ':'R$ ')+Math.abs(Number(n||0)).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); // negativo: -R$ 49,00
 const MESN=k=>MES[+k.slice(5,7)-1].slice(0,3)+'/'+k.slice(2,4);
 const linkBtn=(href,txt)=>`<a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(href)}">${txt}</a>`;
 const CATS={equipe:'Equipe e freelas',ferramentas:'Ferramentas e assinaturas',anuncios:'Anúncios',transporte:'Transporte',alimentacao:'Alimentação',equipamento:'Equipamento',impostos:'Impostos e taxas',escritorio:'Aluguel e escritório',outros:'Outros'};
@@ -1380,7 +1383,7 @@ function vFin(){
   const mesNome=MES[+F.mes.slice(5)-1],ml=mesNome.toLowerCase(),neg=F.sobrou<0;
   const mil=v=>v?(Math.round(v/100)/10).toLocaleString('pt-BR')+' mil':'—';
   return `<section class="card"><div class="p16 row" style="flex-wrap:wrap"><div style="flex:1;min-width:200px"><h1 class="t">Financeiro</h1><p class="mut">O que entrou, o que saiu e o que sobrou${F.atual?' neste mês':''}.</p></div>${mesNav(F.mes,'finmes')}</div>
-   <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"><div class="tile"><b class="num" style="color:var(--ok)">${brl2(F.entrou)}</b><span>entrou</span></div><div class="tile"><b class="num" style="color:var(--bad)">${brl2(F.saiu)}</b><span>saiu</span></div><div class="tile"><b class="num" style="${neg?'color:var(--bad)':''}">${brl2(F.sobrou)}</b><span>${neg?'faltou (saiu mais do que entrou)':'sobrou (lucro)'}</span></div><div class="tile"><b class="num">${brl2(F.aReceber)}</b><span>ainda a receber${F.atrasado?` · <b style="color:var(--bad)">${brl2(F.atrasado)} em atraso</b>`:''}</span></div><div class="tile"><b class="num">${brl2(F.aPagar)}</b><span>ainda a pagar</span></div></div>
+   <div class="tiles fin5"><div class="tile"><b class="num" style="color:var(--ok)">${brl2(F.entrou)}</b><span>entrou</span></div><div class="tile"><b class="num" style="color:var(--bad)">${brl2(F.saiu)}</b><span>saiu</span></div><div class="tile"><b class="num" style="${neg?'color:var(--bad)':''}">${brl2(F.sobrou)}</b><span>${neg?'faltou (saiu mais do que entrou)':'sobrou (lucro)'}</span></div><div class="tile"><b class="num">${brl2(F.aReceber)}</b><span>ainda a receber${F.atrasado?` · <b style="color:var(--bad)">${brl2(F.atrasado)} em atraso</b>`:''}</span></div><div class="tile"><b class="num">${brl2(F.aPagar)}</b><span>ainda a pagar</span></div></div>
    <p class="mut p16" style="padding-top:0">Se tudo o que falta entrar e sair acontecer, o mês fecha em <b class="num" style="${F.previsto<0?'color:var(--bad)':''}">${brl2(F.previsto)}</b>.</p>
    <div class="p16" style="padding-bottom:4px"><h2>Entrou e saiu nos últimos 6 meses</h2><p class="mut"><b style="color:var(--ok)">■</b> entrou · <b style="color:var(--bad)">■</b> saiu</p></div>
    <div class="vbars">${F.historico.map(h=>`<div class="${h.mes===F.mes?'cur':''}"><span class="num">${mil(h.entrou-h.saiu)}</span><span style="display:flex;gap:3px;align-items:end;height:100%"><i style="flex:1;background:var(--ok);height:${Math.round(h.entrou/mx*100)}%"></i><i style="flex:1;background:var(--bad);height:${Math.round(h.saiu/mx*100)}%"></i></span>${MESN(h.mes)}</div>`).join('')}</div>
