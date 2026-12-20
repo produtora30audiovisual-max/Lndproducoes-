@@ -66,6 +66,25 @@ export function fichaDe(u, mes, { agenda = [], boards = {}, pagEquipe = [], clie
     entregues: entregues.map(cd), andamento: andamento.map(cd), atrasadas: atrasadas.map(cd), pagamentos };
 }
 
+/* ---------- contrato de pagamento único em parcelas (sinal na contratação e saldo na entrega) ---------- */
+// sinalPct entre 1 e 99: duas parcelas. Sem sinal: uma parcela só (pagamento único). Cada pagamento grava a parte que pagou;
+// pagamento antigo sem parte preenche as parcelas na ordem. As chaves de "pagamentos" começam pelo mês (AAAA-MM ou AAAA-MM~2).
+export const PARTES = { sinal: "Sinal na contratação", saldo: "Saldo na entrega", total: "Pagamento único" };
+export function parcelasDe(c) {
+  if (c.tipo !== "unico") return null;
+  const pct = Math.min(100, Math.max(0, Number(c.sinalPct) || 0)), sinal = pct > 0 && pct < 100 ? r2(c.valor * pct / 100) : 0;
+  const base = sinal ? [{ parte: "sinal", valor: sinal }, { parte: "saldo", valor: r2(c.valor - sinal) }] : [{ parte: "total", valor: r2(c.valor) }];
+  const pags = Object.entries(c.pagamentos || {}).map(([chave, p]) => ({ ...p, chave })).sort((a, b) => a.chave.localeCompare(b.chave));
+  let solto = r2(pags.filter(p => !base.some(b => b.parte === p.parte)).reduce((n, p) => n + (Number(p.valor) || 0), 0));
+  return base.map(b => {
+    const meus = pags.filter(p => p.parte === b.parte), proprio = r2(meus.reduce((n, p) => n + (Number(p.valor) || 0), 0));
+    const usa = Math.min(solto, Math.max(0, b.valor - proprio)); solto = r2(solto - usa);
+    const pago = r2(proprio + usa);
+    return { ...b, nome: PARTES[b.parte], pago, falta: r2(Math.max(0, b.valor - pago)), pags: meus };
+  });
+}
+export const pagsDoMes = (c, k) => Object.entries(c.pagamentos || {}).filter(([chave]) => chave.slice(0, 7) === k).map(([chave, p]) => ({ ...p, chave }));
+
 /* ---------- avulsos aprovados ---------- */
 export function avulsoFin(o) {
   const calc = ORC.calcular(o, o.valores), n = o.opcoes.length, i = Math.min(n - 1, Math.max(0, o.fin?.opcao ?? 0)), op = o.opcoes[i];
@@ -96,7 +115,7 @@ export function caixa(mes, D) {
       const ch = o.charges?.length ? o.charges : [{ amount: o.amount, date: o.paidDate || "" }];
       for (const c of ch) if (String(c.date || "").startsWith(k)) ent.push({ origem: "venda", data: c.date, valor: Number(c.amount) || 0, cid: "", cliente: o.buyer?.company || o.buyer?.name || "Venda online", desc: o.pkgName || "Venda online" });
     }
-    for (const c of contracts) { const pg = c.pagamentos?.[k]; if (pg) ent.push({ origem: "contrato", data: pg.data, valor: Number(pg.valor) || 0, cid: c.cid || "", cliente: nameOf(c), desc: c.servico }); }
+    for (const c of contracts) for (const pg of pagsDoMes(c, k)) ent.push({ origem: "contrato", data: pg.data, valor: Number(pg.valor) || 0, cid: c.cid || "", cliente: nameOf(c), desc: c.servico + (pg.parte && PARTES[pg.parte] && c.tipo === "unico" ? " · " + PARTES[pg.parte].toLowerCase() : "") });
     for (const a of aprov) for (const r of a.recebidos) if (r.data.startsWith(k)) ent.push({ origem: "avulso", data: r.data, valor: r.valor, cid: a.cid, cliente: a.contratante || a.projeto, desc: a.projeto + (r.parte ? " · " + r.parte : "") });
     for (const d of despesas) { const pg = d.pagamentos?.[k]; if (pg && venceEm(d, k)) sai.push({ origem: "despesa", id: d.id, cat: d.cat, data: pg.data, valor: Number(pg.valor) || 0, cid: d.cid || "", cliente: d.cliente || cliNome[d.cid] || "", desc: d.desc }); }
     for (const p of pagEquipe) if (p.mes === k) sai.push({ origem: "equipe", id: p.id, cat: "equipe_pag", data: p.data, valor: p.valor, cid: "", cliente: "", desc: "Pagamento a " + p.nome });
@@ -110,10 +129,10 @@ export function caixa(mes, D) {
   const pend = [];
   const activeMonthly = contracts.filter(c => c.status === "ativo" && c.tipo === "mensal" && c.inicio.slice(0, 7) <= mes && (!c.fim || c.fim.slice(0, 7) >= mes));
   for (const c of activeMonthly) if (!c.pagamentos?.[mes]) { const venc = `${mes}-${String(c.dia).padStart(2, "0")}`; pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc, atrasado: venc < hoje }); }
-  // pagamento único: o que falta do total (sinal pago e saldo em aberto continua a receber)
+  // pagamento único: cada parcela que falta (sinal na contratação, saldo na entrega) aparece à parte
   for (const c of contracts) { if (c.status !== "ativo" || c.tipo !== "unico" || c.inicio.slice(0, 7) > mes) continue;
-    const falta = r2(c.valor - Object.values(c.pagamentos || {}).reduce((n, p) => n + (Number(p.valor) || 0), 0));
-    if (falta > 0) pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: falta, venc: c.inicio, atrasado: c.inicio < hoje }); }
+    for (const p of parcelasDe(c)) { if (p.falta <= 0) continue; const venc = p.parte === "saldo" ? (c.fim || "") : c.inicio;
+      pend.push({ id: c.id, pid: c.id + ":" + p.parte, parte: p.parte, cliente: nameOf(c), telefone: telOf(c), servico: c.servico + (p.parte !== "total" ? " · " + p.nome.toLowerCase() : ""), valor: p.falta, venc, atrasado: !!venc && venc < hoje }); } }
   const avReceber = aprov.filter(a => a.falta > 0);
 
   // a pagar: despesas do mês sem pagamento + o que falta pagar à equipe
@@ -152,9 +171,9 @@ export function caixa(mes, D) {
     // campos que a tela já usava
     mrr: activeMonthly.reduce((n, c) => n + c.valor, 0) + subs.reduce((n, o) => n + Number(o.amount || 0), 0),
     recebidoMes: M.e, atrasado: r2(pend.filter(x => x.atrasado).reduce((n, x) => n + x.valor, 0)),
-    pendentes: pend.sort((a, b) => a.venc.localeCompare(b.venc)),
+    pendentes: pend.sort((a, b) => (a.venc || "9").localeCompare(b.venc || "9")),
     vencendo: contracts.filter(c => c.status === "ativo" && c.fim && c.fim >= hoje && c.fim <= in30).map(c => ({ id: c.id, cliente: nameOf(c), servico: c.servico, fim: c.fim })),
     assinaturas: subs.length, contratosAtivos: contracts.filter(c => c.status === "ativo").length, semAssinatura: contracts.filter(c => c.status === "ativo" && c.assinado !== "sim").length,
-    contracts: contracts.map(c => ({ ...c, nome: nameOf(c), pagoMes: !!c.pagamentos?.[mes] })).sort((a, b) => (a.status === b.status ? a.nome.localeCompare(b.nome) : a.status === "ativo" ? -1 : 1)),
+    contracts: contracts.map(c => ({ ...c, nome: nameOf(c), pagoMes: !!c.pagamentos?.[mes], parcelas: parcelasDe(c) })).sort((a, b) => (a.status === b.status ? a.nome.localeCompare(b.nome) : a.status === "ativo" ? -1 : 1)),
   };
 }

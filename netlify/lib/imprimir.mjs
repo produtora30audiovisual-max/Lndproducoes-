@@ -75,11 +75,11 @@ export function fichaContrato(ct, cli) {
   const i = cli?.info || {};
   const pags = Object.entries(ct.pagamentos || {}).sort(([a], [b]) => a.localeCompare(b));
   const tabela = pags.length ? `<table class="l"><tr><th>Referente a</th><th>Pago em</th><th>Forma</th><th class="dir">Valor</th></tr>${pags.map(([mes, p]) =>
-    `<tr><td>${esc(ct.tipo === "unico" ? "Pagamento único" : mesExtenso(mes))}</td><td>${esc(brDate(p.data))}</td><td>${esc(p.forma || "")}</td><td class="dir"><b>${esc(brl(p.valor))}</b></td></tr>`).join("")}</table>`
+    `<tr><td>${esc(ct.tipo === "unico" ? ({ sinal: "Sinal na contratação", saldo: "Saldo na entrega" }[p.parte] || "Pagamento único") : mesExtenso(mes))}</td><td>${esc(brDate(p.data))}</td><td>${esc(p.forma || "")}</td><td class="dir"><b>${esc(brl(p.valor))}</b></td></tr>`).join("")}</table>`
     : `<p style="color:#666">Nenhum pagamento registrado até agora.</p>`;
   return `<div class="doc">${topo("Ficha do contrato", ct.servico)}
 <div class="sec"><h2>Contratante</h2>${linhas([["Nome", i.razao || ct.cliente || cli?.name], ["CPF/CNPJ", i.cnpj], ["Responsável", i.responsavel], ["Telefone", ct.telefone || i.telefone], ["E-mail", ct.email || i.email]])}</div>
-<div class="sec"><h2>Contrato</h2>${linhas([["Serviço", ct.servico], ["Valor", brl(ct.valor) + (ct.tipo === "unico" ? " (pagamento único)" : " por mês")],
+<div class="sec"><h2>Contrato</h2>${linhas([["Serviço", ct.servico], ["Valor", brl(ct.valor) + (ct.tipo === "unico" ? (ct.sinalPct > 0 && ct.sinalPct < 100 ? ` (sinal de ${ct.sinalPct}% na contratação e saldo na entrega)` : " (pagamento único)") : " por mês")],
     ["Vencimento", ct.tipo === "unico" ? "" : `Todo dia ${ct.dia}`], ["Início", brDate(ct.inicio)], ["Fim", brDate(ct.fim)],
     ["Situação", ct.status === "encerrado" ? "Encerrado" : "Ativo"], ["Assinatura", ct.assinado === "sim" ? "Contrato assinado" : "Ainda não assinado"],
     ["Link do contrato assinado", ct.link || ""]])}</div>

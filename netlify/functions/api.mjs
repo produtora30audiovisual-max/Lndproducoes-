@@ -270,7 +270,7 @@ function cleanContract(b, old = {}) {
   return { id: old.id || "ct" + uid(8), created: old.created || Date.now(), cid: pick("cid", 30), cliente: pick("cliente", 100), telefone: pick("telefone", 30), email: isEmail(b.email ?? old.email) ? String(b.email ?? old.email).trim().slice(0, 160) : "", servico: pick("servico", 100) || "Serviço",
     valor: b.valor !== undefined ? money(b.valor) : (old.valor || 0), tipo: (b.tipo ?? old.tipo) === "unico" ? "unico" : "mensal",
     inicio: /^\d{4}-\d\d-\d\d$/.test(b.inicio ?? old.inicio ?? "") ? (b.inicio ?? old.inicio) : spNow().date, fim: /^\d{4}-\d\d-\d\d$/.test(b.fim ?? old.fim ?? "") ? (b.fim ?? old.fim) : "",
-    dia: Math.min(28, Math.max(1, parseInt(b.dia ?? old.dia ?? 10, 10) || 10)), status: ["ativo", "encerrado"].includes(b.status ?? old.status) ? (b.status ?? old.status) : "ativo",
+    dia: Math.min(28, Math.max(1, parseInt(b.dia ?? old.dia ?? 10, 10) || 10)), sinalPct: Math.min(100, Math.max(0, parseInt(b.sinalPct ?? old.sinalPct ?? 0, 10) || 0)), status: ["ativo", "encerrado"].includes(b.status ?? old.status) ? (b.status ?? old.status) : "ativo",
     assinado: (b.assinado ?? old.assinado) === "sim" ? "sim" : "nao", link: pick("link", 400), obs: pick("obs", 900), pagamentos: old.pagamentos || {},
     ...(old.cadastro ? { cadastro: old.cadastro } : {}), ...(old.contratoDoc ? { contratoDoc: old.contratoDoc } : {}), // editar não perde o convite de cadastro nem o contrato gerado pelo sistema
     ...(old.origem ? { origem: old.origem } : {}), ...(old.antes ? { antes: old.antes } : {}) }; // de onde veio (cadastro do cliente ou contrato do sistema)
@@ -306,6 +306,7 @@ async function contadorPublico() {
   await setJ("contador-cache", { at: Date.now(), dia: hoje, r }).catch(() => {});
   return r;
 }
+const chaveOk = q => /^\d{4}-(0[1-9]|1[0-2])(~\d{1,2})?$/.test(q || "") ? q : ""; // chave de pagamento de contrato: mês, ou mês~2 (2ª parcela no mesmo mês)
 const mesOk = (q, def) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || "") ? q : def;
 async function finance(mes) {
   await finBackfill();
@@ -338,7 +339,7 @@ async function reciboDe(tipo, ref) {
     if (!pg) return null;
     const c = cli(ct.cid), nome = c?.info?.razao || ct.cliente || c?.name || "Cliente";
     return { pg, para: emailContrato(ct, clients), quem: ct.cliente || c?.name || "Cliente", payId: pg.id || ct.id + "-" + ref.mes,
-      msg: RC.reciboCliente({ tipo: "contrato", nome, contato: c?.info?.responsavel || "", doc: c?.info?.cnpj || "", servico: ct.servico, mes: ref.mes, valor: pg.valor, data: pg.data, forma: pg.forma || "Pix" }, { id: pg.id || numeroAntigo(ct.id, ref.mes), logo: logoUrl() }) };
+      msg: RC.reciboCliente({ tipo: "contrato", nome, contato: c?.info?.responsavel || "", doc: c?.info?.cnpj || "", servico: ct.servico + (ct.tipo === "unico" && CX.PARTES[pg.parte] && pg.parte !== "total" ? " · " + CX.PARTES[pg.parte].toLowerCase() : ""), mes: ref.mes.slice(0, 7), valor: pg.valor, data: pg.data, forma: pg.forma || "Pix" }, { id: pg.id || numeroAntigo(ct.id, ref.mes), logo: logoUrl() }) };
   }
   if (tipo === "avulso") {
     const o = (await getJ("avulsos", [])).find(x => x.id === ref.id), r = o?.fin?.recebidos?.find(x => x.id === ref.rid);
@@ -569,7 +570,7 @@ function ktLimpa(b, old = {}) {
   return { ...old, tipo, modelo, ref, nomeRef: String(b.nomeRef ?? old.nomeRef ?? "").slice(0, 160), parte, campos: KT.cleanCampos(tipo, modelo, b.campos || {}, old.campos || {}), atualizado: Date.now() };
 }
 // Emite: congela o texto (com os dados da LND de hoje) e grava o código de verificação. Depois disso o texto não muda mais.
-async function ktEmitir(id, me) { return ktFinanceiro(await ktEmitirDoc(id, me)); } // emitido: entra no Financeiro
+async function ktEmitir(id, me) { return ktEmitirDoc(id, me); } // emitir não lança nada no Financeiro: só a assinatura lança (regra do Léo, 20/12)
 async function ktEmitirDoc(id, me) {
   const conf = await ktConf();
   return mutItem(KDOCS, id, d => {
@@ -596,7 +597,8 @@ async function ktEmitirDoc(id, me) {
 }
 // Quando o contrato do cliente é assinado, o contrato do Financeiro passa a "contrato assinado"
 async function ktLigaFinanceiro(d, link) {
-  if (d.tipo !== "cliente" || !d.ref?.ct) return;
+  if (d.tipo !== "cliente") return;
+  if (!d.ref?.ct) { await ktFinanceiro(d).catch(err => console.error("ktFinanceiro", err)); return; } // assinou: entra no Financeiro agora
   await mutItem("contracts", d.ref.ct, ct => { ct.assinado = "sim"; ct.contratoDoc = d.id; if (link) ct.link = String(link).slice(0, 400); }).catch(err => console.error("ktLigaFinanceiro", err));
   await ktFinanceiro(d).catch(err => console.error("ktFinanceiro", err)); // contrato novo que substitui outro: o Financeiro passa a seguir o assinado
 }
@@ -610,7 +612,7 @@ async function ktLigaFinanceiro(d, link) {
 const temPag = c => Object.keys(c?.pagamentos || {}).length > 0;
 const ehData = v => /^\d{4}-\d\d-\d\d$/.test(v || "");
 async function ktFinanceiro(d) {
-  if (!d || d.tipo !== "cliente" || d.status === "cancelado" || !d.texto) return d;
+  if (!d || d.tipo !== "cliente" || d.status !== "assinado" || !d.texto) return d; // só contrato assinado entra no Financeiro
   if (d.ref?.av) { // veio de um orçamento avulso: o dinheiro conta pelo orçamento, que passa a "aprovado" (só aprovado aparece no Financeiro)
     let achou = false;
     await mutItem("avulsos", d.ref.av, o => { achou = true; if (o.status !== "aprovado") { o.status = "aprovado"; o.updated = Date.now(); } }).catch(() => {});
@@ -620,10 +622,12 @@ async function ktFinanceiro(d) {
   const f = d.campos || {}, valor = money(f.valor);
   const base = { cid: d.ref?.cid || "", cliente: d.parte?.nome || "", email: isEmail(d.parte?.email) ? d.parte.email : undefined, telefone: d.parte?.telefone || undefined,
     servico: f.servicoNome || KT.SERVICOS[d.modelo] || "Serviço", valor, tipo: f.cobranca === "mensal" ? "mensal" : "unico",
-    inicio: ehData(f.inicio) ? f.inicio : spNow().date, fim: ehData(f.fim) ? f.fim : "", dia: f.dia || 10 };
+    inicio: ehData(f.inicio) ? f.inicio : spNow().date, fim: ehData(f.fim) ? f.fim : "", dia: f.dia || 10, sinalPct: f.cobranca === "sinal" ? f.sinalPct : 0 };
   let ctId = d.ref?.ct || "";
   if (ctId) { // já ligado: só acompanha o documento quando o contrato do Financeiro nasceu (ou foi ligado) por ele
-    await mutItem("contracts", ctId, ct => { if (ct.origem !== "contrato" || ct.contratoDoc !== d.id) return; Object.assign(ct, cleanContract({ ...base, status: ct.status, assinado: ct.assinado, link: ct.link }, ct)); }).catch(() => {});
+    await mutItem("contracts", ctId, ct => {
+      if (ct.origem !== "contrato" || ct.contratoDoc !== d.id) { if (ct.tipo === "unico" && ct.sinalPct == null && f.cobranca === "sinal") ct.sinalPct = f.sinalPct; return; } // contrato do Financeiro: só ganha as parcelas
+      Object.assign(ct, cleanContract({ ...base, status: ct.status, assinado: "sim", link: ct.link }, ct)); }).catch(() => {});
     return d;
   }
   if (!valor) return d; // contrato sem valor (ex.: permuta): nada para lançar
@@ -632,8 +636,8 @@ async function ktFinanceiro(d) {
     // 1º o plano que veio do cadastro do cliente; 2º um contrato do Financeiro igual (mesmo cliente e serviço) que ainda não tem documento
     const x = arr.find(c => c.status === "ativo" && !c.contratoDoc && base.cid && c.cid === base.cid && c.origem === "cadastro")
       || arr.find(c => c.status === "ativo" && !c.contratoDoc && (base.cid ? c.cid === base.cid : (!c.cid && semAc(c.cliente) === nome)) && semAc(c.servico) === sv);
-    if (x) { const antes = x.origem || "financeiro"; Object.assign(x, cleanContract({ ...base, status: "ativo", assinado: x.assinado, link: x.link }, x)); x.origem = "contrato"; x.antes = antes; x.contratoDoc = d.id; ctId = x.id; return; }
-    const ct = cleanContract({ ...base, status: "ativo", assinado: d.status === "assinado" ? "sim" : "nao" }); ct.origem = "contrato"; ct.contratoDoc = d.id; arr.push(ct); ctId = ct.id;
+    if (x) { const antes = x.origem || "financeiro"; Object.assign(x, cleanContract({ ...base, status: "ativo", assinado: "sim", link: x.link }, x)); x.origem = "contrato"; x.antes = antes; x.contratoDoc = d.id; ctId = x.id; return; }
+    const ct = cleanContract({ ...base, status: "ativo", assinado: "sim" }); ct.origem = "contrato"; ct.contratoDoc = d.id; arr.push(ct); ctId = ct.id;
   });
   return mutItem(KDOCS, d.id, x => { const r = { ...(x.ref || {}), ct: ctId }; delete r.av; x.ref = r; }).catch(() => d);
 }
@@ -648,6 +652,19 @@ async function ktFinanceiroCancela(d) {
     if (c.antes) { c.origem = c.antes === "financeiro" ? undefined : c.antes; if (!c.origem) delete c.origem; delete c.antes; delete c.contratoDoc; c.assinado = "nao"; return; }
     if (!temPag(c)) arr.splice(i, 1); else { c.status = "encerrado"; if (!c.fim || c.fim > hoje) c.fim = hoje; }
   });
+}
+// Contrato emitido e ainda não assinado que entrou no Financeiro pela regra antiga (lançava ao emitir): sai, se não tem pagamento
+async function ktDesliga(d) {
+  if (!d?.ref?.ct || d.tipo !== "cliente") return;
+  let mexeu = false;
+  await mutJ("contracts", [], arr => { mexeu = false;
+    const i = arr.findIndex(c => c.id === d.ref.ct); if (i < 0) return; const c = arr[i];
+    if (c.origem !== "contrato" || c.contratoDoc !== d.id || temPag(c)) return;
+    mexeu = true;
+    if (c.antes) { if (c.antes === "financeiro") delete c.origem; else c.origem = c.antes; delete c.antes; delete c.contratoDoc; c.assinado = "nao"; return; }
+    arr.splice(i, 1);
+  });
+  if (mexeu) await mutItem(KDOCS, d.id, x => { if (x.ref) delete x.ref.ct; }).catch(() => {});
 }
 // Plano do cadastro do cliente no Financeiro. Não cria nada se o cliente já tem contrato ativo no Financeiro ou compra pelo site (o dinheiro já conta lá).
 async function finCliente(cl) {
@@ -674,10 +691,13 @@ async function finCliente(cl) {
 async function finBackfill() {
   try { // toda vez: contrato de cliente emitido que ainda não está no Financeiro entra agora
     const [docs, contracts, avulsos] = await Promise.all([getJ(KDOCS, []), getJ("contracts", []), getJ("avulsos", [])]);
-    const ctIds = new Set(contracts.map(c => c.id)), av = new Map(avulsos.map(o => [o.id, o]));
+    const cts = new Map(contracts.map(c => [c.id, c])), av = new Map(avulsos.map(o => [o.id, o]));
     for (const d of docs) {
       if (d.tipo !== "cliente" || !d.texto || d.status === "cancelado") continue;
-      const ok = d.ref?.av ? av.get(d.ref.av)?.status === "aprovado" : (d.ref?.ct && ctIds.has(d.ref.ct));
+      if (d.status !== "assinado") { const c = cts.get(d.ref?.ct); if (c && c.origem === "contrato" && c.contratoDoc === d.id && !temPag(c)) await ktDesliga(d); continue; }
+      const c = cts.get(d.ref?.ct), sinal = d.campos?.cobranca === "sinal" ? d.campos.sinalPct : 0;
+      const ok = d.ref?.av ? av.get(d.ref.av)?.status === "aprovado"
+        : !!c && !(c.tipo === "unico" && sinal && c.sinalPct == null) && !(c.origem === "contrato" && c.contratoDoc === d.id && (c.assinado !== "sim" || (c.sinalPct || 0) !== sinal));
       if (!ok) await ktFinanceiro(d);
     }
   } catch (err) { console.error("finSync", err); }
@@ -753,7 +773,7 @@ async function imprimir(req, [tipo, x, y, z2]) {
     const url = new URL(req.url);
     if (tipo === "recibo") {
       needAdmin(me);
-      const ref = x === "contrato" ? { id: y, mes: mesOk(z2, "") } : x === "avulso" ? { id: y, rid: z2 } : x === "equipe" ? { id: y } : null;
+      const ref = x === "contrato" ? { id: y, mes: chaveOk(z2) } : x === "avulso" ? { id: y, rid: z2 } : x === "equipe" ? { id: y } : null;
       if (!ref || !ref.id || (x === "contrato" && !ref.mes) || (x === "avulso" && !ref.rid)) fail(400, "Recibo inválido.");
       const R = await reciboDe(x, ref);
       if (!R) fail(404, "Esse pagamento não existe mais (foi desfeito).");
@@ -3182,7 +3202,7 @@ async function route(req, parts) {
   // Reenviar recibo de um pagamento já registrado (depois de corrigir o e-mail, por exemplo). Só administrador.
   if (a === "recibo" && b === "reenviar" && m === "POST") {
     needAdmin(me);
-    const tipo = String(body.tipo || ""), ref = { id: String(body.id || ""), mes: mesOk(body.mes, ""), rid: String(body.rid || "") };
+    const tipo = String(body.tipo || ""), ref = { id: String(body.id || ""), mes: tipo === "contrato" ? chaveOk(body.mes) : mesOk(body.mes, ""), rid: String(body.rid || "") };
     if (!["contrato", "avulso", "equipe"].includes(tipo) || !ref.id || (tipo === "contrato" && !ref.mes) || (tipo === "avulso" && !ref.rid)) fail(400, "Pagamento inválido.");
     if (isEmail(body.email)) { // e-mail novo digitado na hora: grava no lugar certo antes de reenviar
       const em = String(body.email).trim().slice(0, 160);
@@ -3268,9 +3288,17 @@ async function route(req, parts) {
     if (b && m === "PUT") { let out; await mutJ("contracts", [], arr => { const i = arr.findIndex(x => x.id === b); if (i < 0) throw new HttpError(404, "Contrato não encontrado."); arr[i] = cleanContract(body, arr[i]); out = arr[i]; }); return json({ contract: out }); }
     if (b && m === "DELETE") { await mutJ("contracts", [], arr => { const i = arr.findIndex(x => x.id === b); if (i >= 0) arr.splice(i, 1); }); return json({ ok: true }); }
     if (b && c === "pago" && m === "POST") {
-      const mes = /^\d{4}-\d\d$/.test(body.mes || "") ? body.mes : MONTH(); let novo = false, desfeito = null;
-      const out = await mutItem("contracts", b, ct => { ct.pagamentos = ct.pagamentos || {}; const old = ct.pagamentos[mes];
-        if (body.desfazer) { if (old) { desfeito = old; delete ct.pagamentos[mes]; } return; }
+      const mes = /^\d{4}-\d\d$/.test(body.mes || "") ? body.mes : MONTH(); let novo = false, desfeito = null, chave = mes;
+      const out = await mutItem("contracts", b, ct => { ct.pagamentos = ct.pagamentos || {};
+        if (body.desfazer) { const k = chaveOk(body.chave) || mes, old = ct.pagamentos[k]; if (old) { desfeito = old; delete ct.pagamentos[k]; } return; }
+        if (ct.tipo === "unico") { // pagamento único: cada parcela (sinal, saldo) é um pagamento à parte, mesmo no mesmo mês; nunca substitui o outro
+          const P = CX.parcelasDe(ct), parte = P.some(p => p.parte === body.parte) ? body.parte : (P.find(p => p.falta > 0) || P[P.length - 1]).parte;
+          let n = 1; chave = mes; while (ct.pagamentos[chave]) chave = mes + "~" + (++n);
+          const valor = body.valor !== undefined && body.valor !== "" ? money(body.valor) : (P.find(p => p.parte === parte)?.falta || ct.valor);
+          if (!valor) throw new HttpError(400, "Informe o valor recebido.");
+          if (isEmail(body.email) && !ct.email) ct.email = String(body.email).trim().slice(0, 160);
+          ct.pagamentos[chave] = { id: "pc" + uid(8), data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : spNow().date, valor, forma: String(body.forma || "Pix").slice(0, 40), por: me.name, parte }; novo = true; return; }
+        chave = mes; const old = ct.pagamentos[mes];
         if (isEmail(body.email) && !ct.email) ct.email = String(body.email).trim().slice(0, 160);
         const valor = body.valor !== undefined && body.valor !== "" ? money(body.valor) : ct.valor;
         if (old) { // já estava pago: só corrige valor e forma, mantém o código e o recibo (sem mandar outro sozinho)
@@ -3279,7 +3307,7 @@ async function route(req, parts) {
         ct.pagamentos[mes] = { id: "pc" + uid(8), data: /^\d{4}-\d\d-\d\d$/.test(body.data || "") ? body.data : spNow().date, valor, forma: String(body.forma || "Pix").slice(0, 40), por: me.name }; novo = true;
       }, "Contrato não encontrado.");
       let recibo = null;
-      if (novo && body.recibo !== false) { recibo = await emitirRecibo("contrato", { id: b, mes }); out.pagamentos[mes].recibo = recibo; }
+      if (novo && body.recibo !== false) { recibo = await emitirRecibo("contrato", { id: b, mes: chave }); out.pagamentos[chave].recibo = recibo; }
       let cadastro = null; // 1º pagamento do contrato: manda o link para o cliente se cadastrar no sistema (se ainda não tem acesso)
       if (novo && body.cadastro !== false && Object.keys(out.pagamentos || {}).length === 1) { cadastro = await conviteAuto("contrato", b); if (cadastro) out.cadastro = cadastro; }
       if (desfeito?.recibo?.status === "enviado") await notify({ kind: "financeiro", view: "fin", title: `Pagamento desfeito depois do recibo: ${out.cliente || "contrato"} · ${brl(desfeito.valor)}`, text: `O recibo de ${RC.mesExtenso(mes)} já tinha ido para ${desfeito.recibo.para}. Se foi engano, avise o cliente.` });
