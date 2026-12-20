@@ -609,6 +609,12 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 .plan--rec .plan-price small{color:rgba(247,245,242,.7);}
 .sting-box{position:relative;aspect-ratio:16/9;border-radius:var(--r);background:radial-gradient(70% 80% at 50% 50%,#2a1113 0,#0D0B0C 72%);border:1px solid var(--linha-escura);display:grid;place-items:center;overflow:hidden;}
 .sting-box p{margin:0;font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:clamp(2rem,4.6vw,3.8rem);line-height:1;color:var(--branco);letter-spacing:.01em;text-align:center;}
+.sting-box p{grid-area:1/1;}
+.sting-a,.sting-b{animation:9s ease-in-out infinite both;}
+.sting-a{animation-name:stingA;}
+.sting-b{animation-name:stingB;}
+@keyframes stingA{0%{opacity:0;transform:scale(.94);filter:blur(8px);}9%{opacity:1;transform:scale(1);filter:blur(0);}32%{opacity:1;transform:scale(1.03);filter:blur(0);}37%,100%{opacity:0;transform:scale(1.08);filter:blur(6px);}}
+@keyframes stingB{0%,37%{opacity:0;transform:scale(.94);filter:blur(8px);}45%{opacity:1;transform:scale(1);filter:blur(0);}92%{opacity:1;transform:scale(1.04);filter:blur(0);}100%{opacity:0;transform:scale(1.06);filter:blur(6px);}}
 .sting-rec{position:absolute;top:14px;left:16px;display:flex;align-items:center;gap:6px;font:800 .7rem/1 var(--corpo);letter-spacing:.12em;color:#fff;}
 .sting-rec b{width:8px;height:8px;border-radius:50%;background:var(--vermelho);animation:stingRec 1.2s steps(1,end) infinite;}
 @keyframes stingRec{50%{opacity:0;}}
@@ -625,7 +631,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .whatsapp-fab{width:52px;height:52px;}
   .whatsapp-fab svg{width:27px;height:27px;}
 }
-@media (prefers-reduced-motion: reduce){.sting-rec b{animation:none;}.rl img{transition:none;}}
+@media (prefers-reduced-motion: reduce){.sting-rec b{animation:none;}.sting-a{display:none;}.sting-b{animation:none;opacity:1;}.rl img{transition:none;}}
 </style>
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
@@ -940,7 +946,8 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <div class="sting-box" role="img" aria-label="Ou desapareça.">
         <span class="sting-rec" aria-hidden="true"><b></b>REC</span>
         <span class="sting-c c1" aria-hidden="true"></span><span class="sting-c c2" aria-hidden="true"></span><span class="sting-c c3" aria-hidden="true"></span><span class="sting-c c4" aria-hidden="true"></span>
-        <p aria-hidden="true">Ou <span class="red">desapareça.</span></p>
+        <p class="sting-a" aria-hidden="true">Apareça.</p>
+        <p class="sting-b" aria-hidden="true">Ou <span class="red">desapareça.</span></p>
         <span class="sting-tc" aria-hidden="true">LND Produções</span>
       </div>
     </figure>
