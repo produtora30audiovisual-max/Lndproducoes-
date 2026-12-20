@@ -98,6 +98,31 @@
   status = 301
 
 [[redirects]]
+  from = "/orcamento"
+  to = "/#contato"
+  status = 301
+
+[[redirects]]
+  from = "/orcamento/*"
+  to = "/#contato"
+  status = 301
+
+[[redirects]]
+  from = "/orcamentos"
+  to = "/#contato"
+  status = 301
+
+[[redirects]]
+  from = "/orcamentos/*"
+  to = "/#contato"
+  status = 301
+
+[[redirects]]
+  from = "/or%C3%A7amento"
+  to = "/#contato"
+  status = 301
+
+[[redirects]]
   from = "/contatos"
   to = "/#contato"
   status = 301
