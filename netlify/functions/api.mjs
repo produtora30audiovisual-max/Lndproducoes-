@@ -610,7 +610,13 @@ async function ktLigaFinanceiro(d, link) {
 const temPag = c => Object.keys(c?.pagamentos || {}).length > 0;
 const ehData = v => /^\d{4}-\d\d-\d\d$/.test(v || "");
 async function ktFinanceiro(d) {
-  if (!d || d.tipo !== "cliente" || d.ref?.av || d.status === "cancelado" || !d.texto) return d;
+  if (!d || d.tipo !== "cliente" || d.status === "cancelado" || !d.texto) return d;
+  if (d.ref?.av) { // veio de um orçamento avulso: o dinheiro conta pelo orçamento, que passa a "aprovado" (só aprovado aparece no Financeiro)
+    let achou = false;
+    await mutItem("avulsos", d.ref.av, o => { achou = true; if (o.status !== "aprovado") { o.status = "aprovado"; o.updated = Date.now(); } }).catch(() => {});
+    if (achou) return d; // orçamento apagado: segue e lança como contrato
+  }
+  if (d.ref?.ct && !(await getJ("contracts", [])).some(c => c.id === d.ref.ct)) d = { ...d, ref: { ...d.ref, ct: "" } }; // contrato do Financeiro apagado: lança de novo
   const f = d.campos || {}, valor = money(f.valor);
   const base = { cid: d.ref?.cid || "", cliente: d.parte?.nome || "", email: isEmail(d.parte?.email) ? d.parte.email : undefined, telefone: d.parte?.telefone || undefined,
     servico: f.servicoNome || KT.SERVICOS[d.modelo] || "Serviço", valor, tipo: f.cobranca === "mensal" ? "mensal" : "unico",
@@ -629,7 +635,7 @@ async function ktFinanceiro(d) {
     if (x) { const antes = x.origem || "financeiro"; Object.assign(x, cleanContract({ ...base, status: "ativo", assinado: x.assinado, link: x.link }, x)); x.origem = "contrato"; x.antes = antes; x.contratoDoc = d.id; ctId = x.id; return; }
     const ct = cleanContract({ ...base, status: "ativo", assinado: d.status === "assinado" ? "sim" : "nao" }); ct.origem = "contrato"; ct.contratoDoc = d.id; arr.push(ct); ctId = ct.id;
   });
-  return mutItem(KDOCS, d.id, x => { x.ref = { ...(x.ref || {}), ct: ctId }; }).catch(() => d);
+  return mutItem(KDOCS, d.id, x => { const r = { ...(x.ref || {}), ct: ctId }; delete r.av; x.ref = r; }).catch(() => d);
 }
 // Contrato do sistema cancelado: o lançamento que ele criou sai do Financeiro (fica encerrado se já tem pagamento); o que ele só ligou volta a ser como era
 async function ktFinanceiroCancela(d) {
@@ -666,12 +672,18 @@ async function finCliente(cl) {
 }
 // Uma vez só: traz para o Financeiro o que ficou de fora antes desta regra (contratos de cliente já emitidos e planos do cadastro)
 async function finBackfill() {
+  try { // toda vez: contrato de cliente emitido que ainda não está no Financeiro entra agora
+    const [docs, contracts, avulsos] = await Promise.all([getJ(KDOCS, []), getJ("contracts", []), getJ("avulsos", [])]);
+    const ctIds = new Set(contracts.map(c => c.id)), av = new Map(avulsos.map(o => [o.id, o]));
+    for (const d of docs) {
+      if (d.tipo !== "cliente" || !d.texto || d.status === "cancelado") continue;
+      const ok = d.ref?.av ? av.get(d.ref.av)?.status === "aprovado" : (d.ref?.ct && ctIds.has(d.ref.ct));
+      if (!ok) await ktFinanceiro(d);
+    }
+  } catch (err) { console.error("finSync", err); }
   const k = "fin-tudo-entra-v1"; if (await getJ(k, null)) return;
-  try {
-    for (const d of await getJ(KDOCS, [])) if (d.tipo === "cliente" && d.texto && !d.ref?.ct && !d.ref?.av && d.status !== "cancelado") await ktFinanceiro(d);
-    for (const cl of await getJ("clients", [])) await finCliente(cl);
-    await setJ(k, { at: Date.now() });
-  } catch (err) { console.error("finBackfill", err); }
+  try { for (const cl of await getJ("clients", [])) await finCliente(cl); await setJ(k, { at: Date.now() }); } // uma vez só: planos do cadastro
+  catch (err) { console.error("finBackfill", err); }
 }
 // Link do e-mail: o código fica depois do # (a página manda no corpo), o servidor guarda só o hash
 async function ktPorToken(t) {
