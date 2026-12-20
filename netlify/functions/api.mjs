@@ -272,7 +272,8 @@ function cleanContract(b, old = {}) {
     inicio: /^\d{4}-\d\d-\d\d$/.test(b.inicio ?? old.inicio ?? "") ? (b.inicio ?? old.inicio) : spNow().date, fim: /^\d{4}-\d\d-\d\d$/.test(b.fim ?? old.fim ?? "") ? (b.fim ?? old.fim) : "",
     dia: Math.min(28, Math.max(1, parseInt(b.dia ?? old.dia ?? 10, 10) || 10)), status: ["ativo", "encerrado"].includes(b.status ?? old.status) ? (b.status ?? old.status) : "ativo",
     assinado: (b.assinado ?? old.assinado) === "sim" ? "sim" : "nao", link: pick("link", 400), obs: pick("obs", 900), pagamentos: old.pagamentos || {},
-    ...(old.cadastro ? { cadastro: old.cadastro } : {}), ...(old.contratoDoc ? { contratoDoc: old.contratoDoc } : {}) }; // editar não perde o convite de cadastro nem o contrato gerado pelo sistema
+    ...(old.cadastro ? { cadastro: old.cadastro } : {}), ...(old.contratoDoc ? { contratoDoc: old.contratoDoc } : {}), // editar não perde o convite de cadastro nem o contrato gerado pelo sistema
+    ...(old.origem ? { origem: old.origem } : {}), ...(old.antes ? { antes: old.antes } : {}) }; // de onde veio (cadastro do cliente ou contrato do sistema)
 }
 // Entradas, saídas, o que sobra e o que falta pagar à equipe, num mês (YYYY-MM). As contas ficam em ../lib/caixa.mjs.
 async function caixaDados() {
@@ -307,6 +308,7 @@ async function contadorPublico() {
 }
 const mesOk = (q, def) => /^\d{4}-(0[1-9]|1[0-2])$/.test(q || "") ? q : def;
 async function finance(mes) {
+  await finBackfill();
   const D = await caixaDados(), F = CX.caixa(mesOk(mes, MONTH()), D);
   // para onde vai o recibo de cada um (a tela avisa quando falta e-mail)
   for (const c of F.contracts) { c.emailRecibo = emailContrato(c, D.clients); c.cadastro = pubCad(c.cadastro); c.acesso = acessoDe(c.cid, D.users); c.temPag = Object.keys(c.pagamentos || {}).length > 0; c.sistema = contratoSistema(c, D.clients); }
@@ -567,7 +569,8 @@ function ktLimpa(b, old = {}) {
   return { ...old, tipo, modelo, ref, nomeRef: String(b.nomeRef ?? old.nomeRef ?? "").slice(0, 160), parte, campos: KT.cleanCampos(tipo, modelo, b.campos || {}, old.campos || {}), atualizado: Date.now() };
 }
 // Emite: congela o texto (com os dados da LND de hoje) e grava o código de verificação. Depois disso o texto não muda mais.
-async function ktEmitir(id, me) {
+async function ktEmitir(id, me) { return ktFinanceiro(await ktEmitirDoc(id, me)); } // emitido: entra no Financeiro
+async function ktEmitirDoc(id, me) {
   const conf = await ktConf();
   return mutItem(KDOCS, id, d => {
     if (d.status === "cancelado") throw new HttpError(400, "Este contrato foi cancelado. Gere um novo.");
@@ -595,6 +598,80 @@ async function ktEmitir(id, me) {
 async function ktLigaFinanceiro(d, link) {
   if (d.tipo !== "cliente" || !d.ref?.ct) return;
   await mutItem("contracts", d.ref.ct, ct => { ct.assinado = "sim"; ct.contratoDoc = d.id; if (link) ct.link = String(link).slice(0, 400); }).catch(err => console.error("ktLigaFinanceiro", err));
+  await ktFinanceiro(d).catch(err => console.error("ktFinanceiro", err)); // contrato novo que substitui outro: o Financeiro passa a seguir o assinado
+}
+// ---------- tudo o que entra aparece no Financeiro (regra do Léo, 20/12: "não pode ter distinção") ----------
+// Já entravam: venda online paga, contrato do Financeiro e vídeo/edição avulsa aprovada. Agora entram também:
+// - contrato de cliente feito na aba Contratos a partir do cadastro do cliente ou em branco: ao ser emitido, cria (ou liga) um contrato no Financeiro
+//   com o valor, a cobrança e o vencimento do documento (origem "contrato"); cancelado sem pagamento, sai do Financeiro;
+// - plano do cadastro do cliente (plano + valor) de cliente ativo que não tem contrato no Financeiro nem compra pelo site: vira um contrato
+//   no Financeiro (origem "cadastro") e acompanha o cadastro quando ele muda.
+// Contrato que nasceu de um contrato do Financeiro ou de um orçamento avulso não cria nada: o dinheiro dele já conta.
+const temPag = c => Object.keys(c?.pagamentos || {}).length > 0;
+const ehData = v => /^\d{4}-\d\d-\d\d$/.test(v || "");
+async function ktFinanceiro(d) {
+  if (!d || d.tipo !== "cliente" || d.ref?.av || d.status === "cancelado" || !d.texto) return d;
+  const f = d.campos || {}, valor = money(f.valor);
+  const base = { cid: d.ref?.cid || "", cliente: d.parte?.nome || "", email: isEmail(d.parte?.email) ? d.parte.email : undefined, telefone: d.parte?.telefone || undefined,
+    servico: f.servicoNome || KT.SERVICOS[d.modelo] || "Serviço", valor, tipo: f.cobranca === "mensal" ? "mensal" : "unico",
+    inicio: ehData(f.inicio) ? f.inicio : spNow().date, fim: ehData(f.fim) ? f.fim : "", dia: f.dia || 10 };
+  let ctId = d.ref?.ct || "";
+  if (ctId) { // já ligado: só acompanha o documento quando o contrato do Financeiro nasceu (ou foi ligado) por ele
+    await mutItem("contracts", ctId, ct => { if (ct.origem !== "contrato" || ct.contratoDoc !== d.id) return; Object.assign(ct, cleanContract({ ...base, status: ct.status, assinado: ct.assinado, link: ct.link }, ct)); }).catch(() => {});
+    return d;
+  }
+  if (!valor) return d; // contrato sem valor (ex.: permuta): nada para lançar
+  await mutJ("contracts", [], arr => {
+    const nome = semAc(base.cliente), sv = semAc(base.servico);
+    // 1º o plano que veio do cadastro do cliente; 2º um contrato do Financeiro igual (mesmo cliente e serviço) que ainda não tem documento
+    const x = arr.find(c => c.status === "ativo" && !c.contratoDoc && base.cid && c.cid === base.cid && c.origem === "cadastro")
+      || arr.find(c => c.status === "ativo" && !c.contratoDoc && (base.cid ? c.cid === base.cid : (!c.cid && semAc(c.cliente) === nome)) && semAc(c.servico) === sv);
+    if (x) { const antes = x.origem || "financeiro"; Object.assign(x, cleanContract({ ...base, status: "ativo", assinado: x.assinado, link: x.link }, x)); x.origem = "contrato"; x.antes = antes; x.contratoDoc = d.id; ctId = x.id; return; }
+    const ct = cleanContract({ ...base, status: "ativo", assinado: d.status === "assinado" ? "sim" : "nao" }); ct.origem = "contrato"; ct.contratoDoc = d.id; arr.push(ct); ctId = ct.id;
+  });
+  return mutItem(KDOCS, d.id, x => { x.ref = { ...(x.ref || {}), ct: ctId }; }).catch(() => d);
+}
+// Contrato do sistema cancelado: o lançamento que ele criou sai do Financeiro (fica encerrado se já tem pagamento); o que ele só ligou volta a ser como era
+async function ktFinanceiroCancela(d) {
+  if (!d || d.tipo !== "cliente" || !d.ref?.ct || d.ref?.av) return;
+  if ((await getJ(KDOCS, [])).some(x => x.id !== d.id && x.ref?.ct === d.ref.ct && x.status !== "cancelado")) return; // outro contrato (ex.: o que substitui) ainda usa
+  const hoje = spNow().date;
+  await mutJ("contracts", [], arr => {
+    const i = arr.findIndex(c => c.id === d.ref.ct); if (i < 0) return; const c = arr[i];
+    if (c.origem !== "contrato" || c.contratoDoc !== d.id) return;
+    if (c.antes) { c.origem = c.antes === "financeiro" ? undefined : c.antes; if (!c.origem) delete c.origem; delete c.antes; delete c.contratoDoc; c.assinado = "nao"; return; }
+    if (!temPag(c)) arr.splice(i, 1); else { c.status = "encerrado"; if (!c.fim || c.fim > hoje) c.fim = hoje; }
+  });
+}
+// Plano do cadastro do cliente no Financeiro. Não cria nada se o cliente já tem contrato ativo no Financeiro ou compra pelo site (o dinheiro já conta lá).
+async function finCliente(cl) {
+  if (!cl?.id) return;
+  const i = cl.info || {}, valor = money(i.valor), hoje = spNow().date;
+  const ativo = cl.status === "ativo" && valor > 0 && !!String(i.plano || "").trim() && !CT.ehInterno(cl.name); // a própria LND e clientes de teste ficam de fora
+  if (ativo) {
+    const orders = await getJ("orders", []);
+    if (orders.some(o => (o.status === "pago" || o.subStatus === "authorized") && (o.cid === cl.id || (!o.cid && cliPorEmail(o.buyer?.email, [cl]) === cl.id)))) return;
+  }
+  const tipo = isMonthly(i) || String(i.vencimento || "").trim() ? "mensal" : "unico";
+  const inicio = ehData(i.inicio) ? i.inicio : ehData(i.testeAte) && i.testeAte > hoje ? i.testeAte : hoje;
+  await mutJ("contracts", [], arr => {
+    const auto = arr.find(c => c.cid === cl.id && c.origem === "cadastro");
+    if (!ativo) { // saiu do plano (sem valor, pausado, em teste, encerrado): o lançamento automático para de cobrar
+      if (!auto) return; if (!temPag(auto)) arr.splice(arr.indexOf(auto), 1); else auto.status = "encerrado"; return; }
+    const b = { cid: cl.id, cliente: cl.name, email: isEmail(i.email) ? i.email : "", telefone: i.telefone || "", servico: i.plano, valor, tipo, inicio, dia: i.vencimento || 10, status: "ativo" };
+    if (auto) { Object.assign(auto, cleanContract({ ...b, assinado: auto.assinado, link: auto.link, obs: auto.obs }, auto)); return; }
+    if (arr.some(c => c.cid === cl.id && c.status === "ativo")) return; // já tem contrato no Financeiro
+    const ct = cleanContract({ ...b, obs: "Lançado a partir do cadastro do cliente." }); ct.origem = "cadastro"; arr.push(ct);
+  });
+}
+// Uma vez só: traz para o Financeiro o que ficou de fora antes desta regra (contratos de cliente já emitidos e planos do cadastro)
+async function finBackfill() {
+  const k = "fin-tudo-entra-v1"; if (await getJ(k, null)) return;
+  try {
+    for (const d of await getJ(KDOCS, [])) if (d.tipo === "cliente" && d.texto && !d.ref?.ct && !d.ref?.av && d.status !== "cancelado") await ktFinanceiro(d);
+    for (const cl of await getJ("clients", [])) await finCliente(cl);
+    await setJ(k, { at: Date.now() });
+  } catch (err) { console.error("finBackfill", err); }
 }
 // Link do e-mail: o código fica depois do # (a página manda no corpo), o servidor guarda só o hash
 async function ktPorToken(t) {
@@ -3282,6 +3359,7 @@ async function route(req, parts) {
     }
     if (b && c === "cancelar" && m === "POST") {
       const d = await mutItem(KDOCS, b, x => { x.status = "cancelado"; x.cancelado = { at: Date.now(), por: me.name }; if (x.link?.h) store().delete(ktLinkKey(x.link.h)).catch(() => {}); if (x.acesso?.h) store().delete(acessoKey(x.acesso.h)).catch(() => {}); }, "Contrato não encontrado.");
+      await ktFinanceiroCancela(d).catch(err => console.error("ktFinanceiroCancela", err));
       return json({ doc: pubKt(d) });
     }
     fail(404, "Rota de contratos não encontrada.");
@@ -3602,7 +3680,9 @@ async function route(req, parts) {
         needAdmin(me);
         const name = String(body.name || "").trim().slice(0, 60);
         if (!name) fail(400, "Informe o nome do cliente.");
-        return json({ client: await criarCliente(name, body.info) });
+        const novo = await criarCliente(name, body.info);
+        await finCliente(novo).catch(err => console.error("finCliente", err)); // plano + valor do cadastro entra no Financeiro
+        return json({ client: novo });
       }
     }
     const cl = await getClient(me, b);
@@ -3626,6 +3706,7 @@ async function route(req, parts) {
           if (body.info && isAdmin(me)) x.info = cleanInfo(body.info, CLIENT_FIELDS);
           if (body.status && isAdmin(me) && STATUS_CLI.includes(body.status)) x.status = body.status;
         }, "Cliente não encontrado.");
+        if (isAdmin(me) && (body.info || body.status || body.name)) await finCliente(out).catch(err => console.error("finCliente", err));
         return json({ client: out });
       }
     }

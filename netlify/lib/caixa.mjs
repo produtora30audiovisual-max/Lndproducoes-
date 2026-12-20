@@ -110,7 +110,10 @@ export function caixa(mes, D) {
   const pend = [];
   const activeMonthly = contracts.filter(c => c.status === "ativo" && c.tipo === "mensal" && c.inicio.slice(0, 7) <= mes && (!c.fim || c.fim.slice(0, 7) >= mes));
   for (const c of activeMonthly) if (!c.pagamentos?.[mes]) { const venc = `${mes}-${String(c.dia).padStart(2, "0")}`; pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc, atrasado: venc < hoje }); }
-  for (const c of contracts) if (c.status === "ativo" && c.tipo === "unico" && c.inicio.slice(0, 7) <= mes && !Object.keys(c.pagamentos || {}).length) pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc: c.inicio, atrasado: c.inicio < hoje });
+  // pagamento único: o que falta do total (sinal pago e saldo em aberto continua a receber)
+  for (const c of contracts) { if (c.status !== "ativo" || c.tipo !== "unico" || c.inicio.slice(0, 7) > mes) continue;
+    const falta = r2(c.valor - Object.values(c.pagamentos || {}).reduce((n, p) => n + (Number(p.valor) || 0), 0));
+    if (falta > 0) pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: falta, venc: c.inicio, atrasado: c.inicio < hoje }); }
   const avReceber = aprov.filter(a => a.falta > 0);
 
   // a pagar: despesas do mês sem pagamento + o que falta pagar à equipe
