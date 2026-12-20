@@ -93,7 +93,13 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .mnav::-webkit-scrollbar{display:none;}
   .mnav a{flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1.5px solid var(--preto);font-weight:700;font-size:.85rem;text-decoration:none;color:var(--preto);}
   .mnav a.mnav-on{background:var(--vermelho);border-color:var(--vermelho);color:#fff;}
+  .mnav.mnav-mais{-webkit-mask-image:linear-gradient(to right,#000 78%,transparent);mask-image:linear-gradient(to right,#000 78%,transparent);}
+  .mnav-seta{position:absolute;right:6px;top:3px;width:30px;height:30px;border-radius:50%;border:0;background:var(--preto);color:#fff;display:none;align-items:center;justify-content:center;font:700 18px/1 Inter,sans-serif;cursor:pointer;}
+  .mnav-box{position:relative;}
+  .mnav-box.mnav-mais .mnav-seta{display:flex;}
+  @media (max-width:480px){.mnav{gap:6px;}.mnav a{padding:7px 12px;font-size:.8rem;}}
   @media (min-width:860px){.mnav{display:none;}}
+  @media (min-width:860px){.mnav-box{display:none;}}
   @media (max-width:859px){html{scroll-padding-top:124px;}}
   .sys-band{margin-top:clamp(28px,4vw,48px);display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;padding:clamp(20px,3vw,32px);border-radius:18px;background:#0b0b0b;color:#fff;}
   .sys-band div{flex:1 1 320px;}
@@ -709,7 +715,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     </ul>
     <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Falar agora</a>
   </div>
-  <nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#trabalhos">Trabalhos</a><a href="#planos">Preços</a><a href="#sobre">Quem somos</a><a href="#contato">Contato</a></nav>
+  <div class="mnav-box"><nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#trabalhos">Trabalhos</a><a href="#planos">Preços</a><a href="#sobre">Quem somos</a><a href="#contato">Contato</a></nav><button type="button" class="mnav-seta" aria-label="Ver mais itens do menu">›</button></div>
 <div class="progress" aria-hidden="true"><i></i></div>
 </header>
 
@@ -1666,6 +1672,14 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       });
     }).catch(function(){});
   }
+  /* menu do celular: mostra a seta e o esmaecido quando há mais itens à direita */
+  (function(){
+    var bx = document.querySelector('.mnav-box'); if(!bx) return;
+    var n = bx.querySelector('.mnav'), sb = bx.querySelector('.mnav-seta');
+    function ver(){ var m = n.scrollLeft + n.clientWidth < n.scrollWidth - 4; bx.classList.toggle('mnav-mais', m); n.classList.toggle('mnav-mais', m); }
+    n.addEventListener('scroll', ver, {passive:true}); window.addEventListener('resize', ver); ver();
+    sb.addEventListener('click', function(){ n.scrollBy({left: n.clientWidth * .7, behavior:'smooth'}); });
+  })();
   /* vídeo institucional: o YouTube só carrega quando a pessoa toca na capa */
   document.querySelectorAll('.svx-yt').forEach(function(b){
     b.addEventListener('click', function(){
