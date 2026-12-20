@@ -570,7 +570,7 @@ function ktLimpa(b, old = {}) {
   return { ...old, tipo, modelo, ref, nomeRef: String(b.nomeRef ?? old.nomeRef ?? "").slice(0, 160), parte, campos: KT.cleanCampos(tipo, modelo, b.campos || {}, old.campos || {}), atualizado: Date.now() };
 }
 // Emite: congela o texto (com os dados da LND de hoje) e grava o código de verificação. Depois disso o texto não muda mais.
-async function ktEmitir(id, me) { return ktEmitirDoc(id, me); } // emitir não lança nada no Financeiro: só a assinatura lança (regra do Léo, 20/12)
+async function ktEmitir(id, me) { return ktFinanceiro(await ktEmitirDoc(id, me)); } // emitido: entra no Financeiro (regra do Léo, 20/12: "se o contrato foi emitido, ele tem que entrar")
 async function ktEmitirDoc(id, me) {
   const conf = await ktConf();
   return mutItem(KDOCS, id, d => {
@@ -612,7 +612,7 @@ async function ktLigaFinanceiro(d, link) {
 const temPag = c => Object.keys(c?.pagamentos || {}).length > 0;
 const ehData = v => /^\d{4}-\d\d-\d\d$/.test(v || "");
 async function ktFinanceiro(d) {
-  if (!d || d.tipo !== "cliente" || d.status !== "assinado" || !d.texto) return d; // só contrato assinado entra no Financeiro
+  if (!d || d.tipo !== "cliente" || d.status === "cancelado" || !d.texto) return d; // emitido (ou assinado) entra no Financeiro
   if (d.ref?.av) { // veio de um orçamento avulso: o dinheiro conta pelo orçamento, que passa a "aprovado" (só aprovado aparece no Financeiro)
     let achou = false;
     await mutItem("avulsos", d.ref.av, o => { achou = true; if (o.status !== "aprovado") { o.status = "aprovado"; o.updated = Date.now(); } }).catch(() => {});
@@ -627,7 +627,7 @@ async function ktFinanceiro(d) {
   if (ctId) { // já ligado: só acompanha o documento quando o contrato do Financeiro nasceu (ou foi ligado) por ele
     await mutItem("contracts", ctId, ct => {
       if (ct.origem !== "contrato" || ct.contratoDoc !== d.id) { if (ct.tipo === "unico" && ct.sinalPct == null && f.cobranca === "sinal") ct.sinalPct = f.sinalPct; return; } // contrato do Financeiro: só ganha as parcelas
-      Object.assign(ct, cleanContract({ ...base, status: ct.status, assinado: "sim", link: ct.link }, ct)); }).catch(() => {});
+      Object.assign(ct, cleanContract({ ...base, status: ct.status, assinado: d.status === "assinado" ? "sim" : ct.assinado, link: ct.link }, ct)); }).catch(() => {});
     return d;
   }
   if (!valor) return d; // contrato sem valor (ex.: permuta): nada para lançar
@@ -636,8 +636,8 @@ async function ktFinanceiro(d) {
     // 1º o plano que veio do cadastro do cliente; 2º um contrato do Financeiro igual (mesmo cliente e serviço) que ainda não tem documento
     const x = arr.find(c => c.status === "ativo" && !c.contratoDoc && base.cid && c.cid === base.cid && c.origem === "cadastro")
       || arr.find(c => c.status === "ativo" && !c.contratoDoc && (base.cid ? c.cid === base.cid : (!c.cid && semAc(c.cliente) === nome)) && semAc(c.servico) === sv);
-    if (x) { const antes = x.origem || "financeiro"; Object.assign(x, cleanContract({ ...base, status: "ativo", assinado: "sim", link: x.link }, x)); x.origem = "contrato"; x.antes = antes; x.contratoDoc = d.id; ctId = x.id; return; }
-    const ct = cleanContract({ ...base, status: "ativo", assinado: "sim" }); ct.origem = "contrato"; ct.contratoDoc = d.id; arr.push(ct); ctId = ct.id;
+    if (x) { const antes = x.origem || "financeiro"; Object.assign(x, cleanContract({ ...base, status: "ativo", assinado: d.status === "assinado" ? "sim" : x.assinado, link: x.link }, x)); x.origem = "contrato"; x.antes = antes; x.contratoDoc = d.id; ctId = x.id; return; }
+    const ct = cleanContract({ ...base, status: "ativo", assinado: d.status === "assinado" ? "sim" : "nao" }); ct.origem = "contrato"; ct.contratoDoc = d.id; arr.push(ct); ctId = ct.id;
   });
   return mutItem(KDOCS, d.id, x => { const r = { ...(x.ref || {}), ct: ctId }; delete r.av; x.ref = r; }).catch(() => d);
 }
@@ -652,19 +652,6 @@ async function ktFinanceiroCancela(d) {
     if (c.antes) { c.origem = c.antes === "financeiro" ? undefined : c.antes; if (!c.origem) delete c.origem; delete c.antes; delete c.contratoDoc; c.assinado = "nao"; return; }
     if (!temPag(c)) arr.splice(i, 1); else { c.status = "encerrado"; if (!c.fim || c.fim > hoje) c.fim = hoje; }
   });
-}
-// Contrato emitido e ainda não assinado que entrou no Financeiro pela regra antiga (lançava ao emitir): sai, se não tem pagamento
-async function ktDesliga(d) {
-  if (!d?.ref?.ct || d.tipo !== "cliente") return;
-  let mexeu = false;
-  await mutJ("contracts", [], arr => { mexeu = false;
-    const i = arr.findIndex(c => c.id === d.ref.ct); if (i < 0) return; const c = arr[i];
-    if (c.origem !== "contrato" || c.contratoDoc !== d.id || temPag(c)) return;
-    mexeu = true;
-    if (c.antes) { if (c.antes === "financeiro") delete c.origem; else c.origem = c.antes; delete c.antes; delete c.contratoDoc; c.assinado = "nao"; return; }
-    arr.splice(i, 1);
-  });
-  if (mexeu) await mutItem(KDOCS, d.id, x => { if (x.ref) delete x.ref.ct; }).catch(() => {});
 }
 // Plano do cadastro do cliente no Financeiro. Não cria nada se o cliente já tem contrato ativo no Financeiro ou compra pelo site (o dinheiro já conta lá).
 async function finCliente(cl) {
@@ -694,10 +681,9 @@ async function finBackfill() {
     const cts = new Map(contracts.map(c => [c.id, c])), av = new Map(avulsos.map(o => [o.id, o]));
     for (const d of docs) {
       if (d.tipo !== "cliente" || !d.texto || d.status === "cancelado") continue;
-      if (d.status !== "assinado") { const c = cts.get(d.ref?.ct); if (c && c.origem === "contrato" && c.contratoDoc === d.id && !temPag(c)) await ktDesliga(d); continue; }
       const c = cts.get(d.ref?.ct), sinal = d.campos?.cobranca === "sinal" ? d.campos.sinalPct : 0;
       const ok = d.ref?.av ? av.get(d.ref.av)?.status === "aprovado"
-        : !!c && !(c.tipo === "unico" && sinal && c.sinalPct == null) && !(c.origem === "contrato" && c.contratoDoc === d.id && (c.assinado !== "sim" || (c.sinalPct || 0) !== sinal));
+        : !!c && !(c.tipo === "unico" && sinal && c.sinalPct == null) && !(c.origem === "contrato" && c.contratoDoc === d.id && ((d.status === "assinado" && c.assinado !== "sim") || (c.sinalPct || 0) !== sinal));
       if (!ok) await ktFinanceiro(d);
     }
   } catch (err) { console.error("finSync", err); }
