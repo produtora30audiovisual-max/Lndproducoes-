@@ -2610,7 +2610,7 @@ function opBrutosLiga(cd){const add=$('opBrAdd');if(!add)return;
 // Painel: interruptores dos avisos automáticos e satisfação dos clientes
 const OP_AUTO=[['avisosEquipe','Resumo do dia para a equipe','Todo dia às 7h30, cada pessoa recebe por e-mail as gravações, prazos e ajustes dela. Só chega quando tem algo.'],
   ['relatorioEmail','Relatório do mês para o cliente','Dia 1º, o relatório de resultados vai por e-mail no layout da LND (já saía antes; agora com a cara da LND).'],
-  ['cobranca','Lembrete de pagamento para o cliente','No dia do vencimento e 3 dias depois, se o pagamento não foi registrado no Financeiro. Leva a chave Pix de Vídeos avulsos → Valores.'],
+  ['cobranca','Lembrete de pagamento para o cliente','No dia do vencimento e 3 dias depois, se o pagamento não foi registrado no Financeiro. Contrato mensal só entra se já tiver algum pagamento registrado. Leva a chave Pix de Vídeos avulsos → Valores.'],
   ['lembreteDiaria','Lembrete de gravação para o cliente','Na véspera da diária, com o "Recado para o cliente" escrito na diária.'],
   ['pesquisa','Pesquisa de satisfação','Nota de 0 a 10 dois dias depois de uma entrega e uma vez por mês para quem tem plano. Quem dá 9 ou 10 vê o botão para avaliar a LND no Google.']];
 function opPainel(){const A=S.ov?.settings?.auto;if(!A)return '';const P=S.pesq;
