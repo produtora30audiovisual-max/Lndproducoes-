@@ -21,7 +21,7 @@ a{color:inherit}
 button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:3px solid var(--vermelho);outline-offset:3px}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:12px max(18px,env(safe-area-inset-left));background:rgba(13,11,12,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--linha)}
-header .lnd{height:30px;width:auto;display:block}
+header .lnd{height:40px;width:40px;display:block}
 header .x{color:var(--mut);font-weight:500}
 header .cli{height:34px;max-width:120px;object-fit:contain;display:block}
 header .sp{flex:1}
@@ -62,13 +62,13 @@ footer{border-top:1px solid var(--linha);margin-top:70px;padding:34px 18px 50px;
 footer .cta{font-family:Anton,Impact,sans-serif;text-transform:uppercase;color:var(--branco);font-size:28px;line-height:1.05;margin:0 0 14px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);opacity:0;background:var(--branco);color:var(--preto);font-weight:700;padding:12px 18px;border-radius:999px;transition:.25s;pointer-events:none;z-index:9}
 .toast.on{opacity:1;transform:translateX(-50%)}
-@media (max-width:600px){header .lnd{height:24px}.hero{padding-top:28px}.reels{grid-template-columns:1fr}}
+@media (max-width:600px){header .lnd{height:36px;width:36px}.hero{padding-top:28px}.reels{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header>
-  <a href="https://producoeslnd.com.br/" aria-label="LND Produções"><img class="lnd" src="https://producoeslnd.com.br/assets/home/imagem-ac24e23f33.png" alt="LND Produções" width="59" height="30"></a>
+  <a href="https://producoeslnd.com.br/" aria-label="LND Produções"><img class="lnd" src="https://producoeslnd.com.br/assets/home/imagem-47ec16c45a.png" alt="LND Produções" width="40" height="40"></a>
   <span class="x" id="xcli" hidden>×</span><img class="cli" id="logoCli" alt="" hidden>
   <span class="sp"></span>
   <button class="sh" id="share" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg>Compartilhar</button>
@@ -123,7 +123,7 @@ function montar(e){
    ${R.length?`<h2>Reels prontos para postar</h2><p class="sub">Toque para assistir. Baixe o vídeo e copie a legenda: é só postar.</p>
    <div class="reels">${R.map((r,i)=>`<article class="reel">
       <div class="tela" data-i="${i}" style="${capa(r)?`background-image:url('${esc(capa(r))}')`:''}">
-        ${r.tipo==='arquivo'?`<video src="${esc(r.url)}#t=0.1" preload="metadata" playsinline muted style="pointer-events:none"></video>`:''}
+        ${r.tipo==='arquivo'?`<video src="${esc(r.url)}#t=1.5" preload="metadata" playsinline muted style="pointer-events:none"></video>`:''}
         <button class="play" type="button" data-play="${i}" aria-label="Assistir ${esc(r.titulo||'Reel '+(i+1))}"><span><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
         <span class="num">${String(i+1).padStart(2,'0')}</span>
       </div>
