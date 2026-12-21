@@ -276,7 +276,7 @@ window.fetch=(u,o={})=>{u=String(u);if(!u.startsWith('/api/'))return of(u,o);con
    const fmt=t==='CPF'?d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4'):d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/,'$1.$2.$3/$4-$5');
    for(const x of F.entradas)if(x.fonte===b.fonte)Object.assign(x.tomador,{doc:d,docFmt:fmt,docTipo:t,docOk:true,origemDoc:'digitado no Financeiro'});return R({ok:true,doc:fmt,tipo:t})}}
  return R({error:'Tela fora da prévia'},503);};
-const iv=setInterval(async()=>{if(typeof S!=='undefined'&&S.me&&!$('app').hidden){clearInterval(iv);S.view='fin';S.finMes='2026-12';await refresh()}},300);
+const iv=setInterval(()=>{const a=document.getElementById('app'),t=[...document.querySelectorAll('[role=tab]')].find(x=>x.textContent.trim()==='Financeiro');if(a&&!a.hidden&&t){clearInterval(iv);t.click()}},300);
 })();
 </script>
 </head>
