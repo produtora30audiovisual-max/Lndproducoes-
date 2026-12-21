@@ -19,6 +19,7 @@ import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import * as ORC from "../lib/orcamento.mjs";
 import * as CX from "../lib/caixa.mjs";
+import * as NF from "../lib/nota.mjs";
 import * as RC from "../lib/recibo.mjs";
 import * as CD from "../lib/cadastro.mjs";
 import * as IMP from "../lib/imprimir.mjs";
@@ -316,8 +317,12 @@ async function finance(mes) {
   for (const a of F.avulsos) { const o = D.avulsos.find(x => x.id === a.id); a.emailRecibo = o ? emailAvulso(o, D.clients) : ""; }
   for (const x of F.aPagarEq) { const u = D.users.find(y => y.id === x.id); x.email = isEmail(u?.info?.email) ? u.info.email.trim() : ""; }
   F.emailOn = emailOn();
+  // nota fiscal pronta para copiar em cada entrada (tomador, descrição, valor, data) e se já foi emitida no app NFS-e Mobile
+  const [notas, manuais, kdocs] = await Promise.all([getJ(NOTAS, []), getJ(NOTAS_TOM, []), getJ(KDOCS, [])]);
+  for (const x of F.entradas) { const n = notas.find(y => y.id === x.ref); x.nota = n ? { numero: n.numero || "", at: n.at, por: n.por || "" } : null; x.tomador = NF.tomadorDe(x, D, kdocs, manuais); x.descNota = NF.descricaoDe(x); }
   return F;
 }
+const NOTAS = "notas-fiscais", NOTAS_TOM = "notas-tomador";
 
 // ---------- recibos de pagamento por e-mail ----------
 // Sai sozinho quando um pagamento é registrado: recebimento de contrato, recebimento de vídeo avulso (sinal, saldo, parcela)
@@ -3206,6 +3211,32 @@ async function route(req, parts) {
   // Contador do site, para o administrador: totais de agora, de onde vem cada número e se já aparece no site
   if (a === "admin" && b === "contador" && m === "GET") { needAdmin(me); return json(await contadorCalc()); }
   if (a === "admin" && b === "financeiro" && m === "GET") { needAdmin(me); return json(await finance(new URL(req.url).searchParams.get("mes"))); }
+  // Nota fiscal pronta para copiar: marca a entrada como "nota emitida" (com o número, se quiser), desfaz, ou guarda o CPF/CNPJ do tomador.
+  // Não emite nota, não guarda certificado nem login do emissor. Não mexe em nenhum valor do Financeiro.
+  if (a === "nota-fiscal" && m === "POST") {
+    needAdmin(me);
+    const ref = String(body.ref || "").slice(0, 120), fonte = String(body.fonte || "").slice(0, 80);
+    if (body.acao === "doc") {
+      if (!/^(contrato|avulso|venda):[\w-]+$/.test(fonte)) fail(400, "Entrada não encontrada.");
+      const d = NF.docInfo(body.doc);
+      if (!d.tipo) fail(400, "Digite um CPF (11 números) ou um CNPJ (14 números).");
+      if (!d.ok) fail(400, `Esse ${d.tipo} não confere. Veja se algum número ficou trocado.`);
+      const nome = String(body.nome || "").trim().slice(0, 150);
+      await mutJ(NOTAS_TOM, [], arr => { const x = arr.find(y => y.id === fonte); if (x) { x.doc = d.doc; if (nome) x.nome = nome; x.at = Date.now(); } else arr.push({ id: fonte, doc: d.doc, ...(nome ? { nome } : {}), at: Date.now(), por: me.name }); });
+      // CNPJ de cliente cadastrado sem CNPJ: entra também no cadastro dele (vale para contratos, recibos e próximas notas)
+      const cid = String(body.cid || "").slice(0, 40);
+      if (cid && d.tipo === "CNPJ") await mutItem("clients", cid, cl => { cl.info = cl.info || {}; if (!NF.docInfo(cl.info.cnpj).tipo) cl.info.cnpj = d.fmt; }).catch(() => {});
+      return json({ ok: true, doc: d.fmt, tipo: d.tipo });
+    }
+    if (!/^(contrato|avulso|venda):[\w-]+:[\w~-]+$/.test(ref)) fail(400, "Entrada não encontrada.");
+    if (body.acao === "desfazer") { await delItem(NOTAS, ref); return json({ ok: true }); }
+    if (body.acao === "emitida") {
+      const numero = String(body.numero || "").replace(/[^\w./-]/g, "").slice(0, 40);
+      await mutJ(NOTAS, [], arr => { const x = arr.find(y => y.id === ref); if (x) { x.numero = numero; x.at = Date.now(); x.por = me.name; } else arr.push({ id: ref, numero, at: Date.now(), por: me.name }); });
+      return json({ ok: true });
+    }
+    fail(400, "Ação inválida.");
+  }
 
   // Fichas da equipe no mês: diárias, vídeos entregues, pautas atrasadas e o que falta pagar a cada um
   if (a === "admin" && b === "equipe" && m === "GET") {

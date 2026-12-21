@@ -734,5 +734,12 @@ export const BASE = [
   ],
   "t": "11. Perguntas frequentes — 11.2 Da equipe (novidade de 18/12)",
   "x": "P: Por que não consigo pôr uma pessoa na diária?\nR: Quem tem perfil Equipe só pode ser escalado depois de assinar o contrato. O nome aparece com \"sem contrato\" na lista. O administrador gera ou confere o contrato em \"Contratos\".\nP: A diária de ontem não entrou no meu mês.\nR: Marque a diária como feita: na aba \"Hoje\", em \"Diárias que já passaram\", toque em \"Foi feita\". Também dá para fazer na \"Agenda\".\nP: Como mando para o cliente aprovar?\nR: O cliente já recebe o e-mail sozinho, de hora em hora, das 8h às 20h. Para reforçar, use \"Enviar p/ aprovação\" no post ou \"Mandar o link no WhatsApp\" na aba \"Hoje\": vai um link só com todos os pendentes.\nP: O freelancer que só faz diária precisa de acesso ao sistema?\nR: Não. O administrador faz o contrato pelo botão \"+ Contrato sem acesso ao sistema\". Depois de assinado, o nome aparece para escalar na Agenda."
+ },
+ {
+  "niveis": [
+   "admin"
+  ],
+  "t": "6.3 Nota fiscal pronta para copiar (novidade de 21/12)",
+  "x": "- No Financeiro, a seção \"Notas fiscais do mês\" lista cada entrada com \"nota emitida\" ou \"falta nota\".\n- O botão \"Nota fiscal\" mostra os dados prontos: CPF ou CNPJ e nome do cliente, e-mail, endereço, data, descrição do serviço e valor. Cada um tem \"Copiar\", e há \"Copiar tudo\".\n- Cole no app NFS-e Mobile, em \"Emitir NFS-e\". O tipo de serviço se escolhe nos \"Serviços Favoritos\" do app.\n- O sistema não emite a nota sozinho: isso pede o certificado digital A1 da LND.\n- Se faltar o CPF ou CNPJ, digite na própria tela (o sistema confere os números) ou complete o cadastro do cliente. CNPJ digitado entra também no cadastro, se ele estiver vazio.\n- Depois de emitir, toque em \"Marcar nota como emitida\" (o número da nota é opcional). Isso não muda nenhum valor do Financeiro e pode ser desmarcado."
  }
 ];

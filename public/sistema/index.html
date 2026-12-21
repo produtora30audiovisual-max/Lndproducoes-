@@ -1399,6 +1399,8 @@ function vFin(){
    ${F.avulsos.filter(a=>a.falta>0).map(a=>`<div class="cli"><div class="row"><b style="flex:1">${esc(a.contratante||a.projeto)}</b><span class="role">vídeo avulso</span></div><div class="mut">${esc(a.projeto)} · ${esc(a.opcoes[a.opcao]?.titulo||'')} · total <b class="num">${brl2(a.total)}</b>${a.recebido?` · já entrou ${brl2(a.recebido)}`:` · sinal de ${brl2(a.sinal)}`} · falta <b class="num">${brl2(a.falta)}</b></div><div class="row"><button class="btn" data-avrec="${esc(a.id)}">Registrar recebimento</button><button class="link" data-avedit="${esc(a.id)}">Detalhes</button></div></div>`).join('')}
    ${F.pendentes.length||F.avReceber?'':'<div class="empty">Tudo recebido neste mês. 👏</div>'}</section>
 
+  ${notasSecao(F,ml)}
+
   <section class="card"><div class="p16"><h2>Para onde foi o dinheiro em ${ml}</h2><p class="mut">Total que saiu: <b class="num">${brl2(F.saiu)}</b>. Transporte e alimentação dos avulsos aprovados entram aqui sozinhos.</p></div>
    ${F.cats.map(c=>`<div class="typ row"><span style="flex:1">${esc(c.nome)}</span><b class="num">${brl2(c.valor)}</b></div>`).join('')||'<div class="empty">Nenhuma saída registrada neste mês. Toque em + Despesa para lançar uma conta.</div>'}
    ${F.saidas.length?`<details class="typ"><summary>Ver cada saída (${F.saidas.length})</summary>${F.saidas.map(x=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line)"><span style="flex:1">${esc(x.desc)}${x.cliente?' · <span class="mut">'+esc(x.cliente)+'</span>':''}<br><span class="mut">${esc(brD(x.data))}</span></span><b class="num">${brl2(x.valor)}</b>${x.origem==='despesa'?`<button class="link" data-despdesfaz="${esc(x.id)}">Desfazer</button>`:x.origem==='equipe'?`<button class="link" data-pgdel="${esc(x.id)}">Desfazer</button>`:x.origem==='logistica'?`<button class="link" data-avedit="${esc(x.id)}">Ajustar</button>`:''}</div>`).join('')}</details>`:''}
@@ -1418,6 +1420,46 @@ function vFin(){
   <section class="card"><div class="p16 row"><div style="flex:1"><h2>Cópias de segurança</h2><p class="mut">O sistema guarda uma cópia de todos os dados toda segunda-feira (as 12 mais recentes)${S.drive?.ligado?' e manda a mesma cópia para a pasta do Google Drive':'. Baixe e guarde no seu computador de vez em quando'}.</p>${driveLine()}</div><button class="btn" data-bkp>Fazer cópia agora</button></div>${(S.backups||[]).slice(0,6).map(n=>`<div class="typ row"><span style="flex:1">${esc(n.split('_').slice(0,2).join(' · ').replace('h',':'))} · ${esc(n.split('_')[2]==='manual'?'manual':'automática')}</span><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="/api/admin/backups/${encodeURIComponent(n)}" download>Baixar</a></div>`).join('')||'<div class="empty">Nenhuma cópia ainda.</div>'}</section>`;
 }
 const finReload=async()=>{S.fin=await api('admin/financeiro?mes='+(S.fin?.mes||''))};
+/* ---------- nota fiscal pronta para copiar (NFS-e Mobile) ---------- */
+// Cada entrada do mês com os campos da nota para colar no app do Emissor Nacional. O sistema não emite: só monta e guarda "nota emitida".
+const notaTag=x=>x.nota?`<span class="role" style="color:var(--ok);border-color:currentColor">nota emitida${x.nota.numero?' nº '+esc(x.nota.numero):''}</span>`:`<span class="role" style="color:var(--warn);border-color:currentColor">falta nota</span>`;
+function notasSecao(F,ml){
+  if(!F.entradas.length)return '';
+  const falta=F.entradas.filter(x=>!x.nota).length;
+  return `<section class="card"><div class="p16"><h2>Notas fiscais de ${ml}</h2><p class="mut">${falta?`${falta} de ${F.entradas.length} ${F.entradas.length===1?'entrada':'entradas'} ainda sem nota.`:'Todas as entradas do mês já têm nota.'} Toque em Nota fiscal para ver os dados prontos e copiar no app NFS-e Mobile.</p></div>
+   ${F.entradas.map((x,i)=>`<div class="cli"><div class="row"><b style="flex:1">${esc(x.cliente)}</b>${notaTag(x)}</div><div class="mut">${esc(x.desc)} · <b class="num">${brl2(x.valor)}</b> · ${esc(brD(x.data))}${x.tomador?.docFmt?'':' · <b style="color:var(--warn)">sem CPF/CNPJ</b>'}</div><div class="row"><button class="btn" data-nota="${i}">Nota fiscal</button></div></div>`).join('')}</section>`;
+}
+const notaValor=v=>Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+function notaCampos(x){
+  const t=x.tomador||{};
+  return [['doc',t.docTipo||'CPF/CNPJ',t.docFmt],['nome','Nome / razão social',t.nome],['email','E-mail',t.email],['endereco','Endereço',[t.endereco,t.cidade].filter(Boolean).join(' · ')],
+    ['data','Data da competência',brD(x.data)],['desc','Descrição do serviço',x.descNota||x.desc],['valor','Valor do serviço (R$)',notaValor(x.valor)]].filter(c=>c[2]);
+}
+async function notaCopiar(t,ok){try{await navigator.clipboard.writeText(t);toast(ok)}catch(e){prompt('Copie o texto:',t)}}
+function notaDialog(i){
+  const x=S.fin.entradas[i];if(!x)return;
+  const t=x.tomador||{},C=notaCampos(x);
+  const semDoc=!t.docFmt;
+  dialog(`<h2>Nota fiscal · ${esc(x.cliente)}</h2><p class="mut">Dados prontos para colar no app NFS-e Mobile, em Emitir NFS-e. O tipo de serviço você escolhe nos Serviços Favoritos do app.</p>
+   ${semDoc?`<div class="qbar" style="margin:0;border-color:var(--warn)"><b style="color:var(--warn)">Falta o CPF ou CNPJ do cliente</b><div class="mut">Sem ele a nota não sai. Digite aqui${t.cid?' ou complete no cadastro do cliente':''}.</div>
+     <label class="f" style="margin-top:8px">CPF ou CNPJ<input id="ntDoc" maxlength="20" inputmode="numeric" placeholder="Só os números"></label>
+     <div class="row" style="flex-wrap:wrap"><button type="button" class="btn" id="ntDocOk">Salvar CPF/CNPJ</button>${t.cid?'<button type="button" class="link" id="ntCad">Abrir cadastro do cliente</button>':''}</div></div>`:
+     !t.docOk?`<p style="color:var(--warn)">O ${esc(t.docTipo)} ${esc(t.docFmt)} (${esc(t.origemDoc)}) não confere. Confira antes de emitir.</p>`:''}
+   <div style="display:grid;gap:8px">${C.map(([k,l,v])=>`<div class="row" style="gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 10px"><span style="flex:1;min-width:0"><span class="mut" style="font-size:12px">${esc(l)}</span><br><b style="word-break:break-word">${esc(v)}</b></span><button type="button" class="btn" data-ntcp="${k}">Copiar</button></div>`).join('')}</div>
+   <button type="button" class="btn" id="ntTudo">Copiar tudo</button>
+   ${t.docFmt&&t.origemDoc?`<p class="mut" style="font-size:13px">${esc(t.docTipo)} vindo de: ${esc(t.origemDoc)}.</p>`:''}
+   <div class="qbar" style="margin:0"><b>Depois de emitir no app</b><div class="mut">Marque aqui para saber quais entradas já têm nota. Os valores do Financeiro não mudam.</div>
+    <label class="f" style="margin-top:8px">Número da nota (opcional)<input name="numero" maxlength="40" value="${esc(x.nota?.numero||'')}"></label>
+    ${x.nota?`<div class="mut" style="font-size:13px">Marcada como emitida em ${esc(new Date(x.nota.at).toLocaleDateString('pt-BR'))}${x.nota.por?' por '+esc(x.nota.por):''} <button type="button" class="link" id="ntDesf">Desmarcar</button></div>`:''}</div>`,
+  async fd=>{await api('nota-fiscal',{method:'POST',body:{acao:'emitida',ref:x.ref,numero:String(fd.get('numero')||'').trim()}});toast('Nota marcada como emitida');await finReload()});
+  $('dlg').querySelector('.red').textContent=x.nota?'Salvar número':'Marcar nota como emitida';
+  $('dlg').querySelectorAll('[data-ntcp]').forEach(b=>b.onclick=()=>{const c=C.find(y=>y[0]===b.dataset.ntcp);if(c)notaCopiar(c[0]==='doc'?String(c[2]).replace(/\D/g,''):c[2],c[1]+' copiado')});
+  $('ntTudo').onclick=()=>notaCopiar(C.map(([,l,v])=>l+': '+v).join('\n'),'Dados da nota copiados');
+  if($('ntDocOk'))$('ntDocOk').onclick=async()=>{const b=$('ntDocOk');b.disabled=true;$('dErr').textContent='';try{const j=await api('nota-fiscal',{method:'POST',body:{acao:'doc',fonte:x.fonte,cid:t.cid||'',doc:$('ntDoc').value}});toast(j.tipo+' salvo');await finReload();notaDialog(i)}catch(err){$('dErr').textContent=err.message}b.disabled=false};
+  if($('ntCad'))$('ntCad').onclick=()=>{const c=S.clients.find(y=>y.id===t.cid);if(!c){toast('Cliente não encontrado na lista.');return}closeSheet();S.view='clients';render();clientDialog(c)};
+  if($('ntDesf'))$('ntDesf').onclick=async()=>{await api('nota-fiscal',{method:'POST',body:{acao:'desfazer',ref:x.ref}});await finReload();closeSheet();render();toast('Nota desmarcada')};
+}
+
 function despDialog(d){
   const v=d||{tipo:'unica',cat:'outros',inicio:key(new Date()),dia:10};
   dialog(`<h2>${d?'Editar despesa':'Nova despesa'}</h2><div class="opts" style="padding:0">
@@ -2319,6 +2361,7 @@ document.addEventListener('click',async e=>{
   else if(ds.pgdel){const pg=(S.eq?.fichas||[]).flatMap(f=>f.pagamentos).find(p=>p.id===ds.pgdel);if(!await segure(pg?.recibo?.status==='enviado'?`O comprovante deste pagamento já foi para ${pg.recibo.para}. Desfazer mesmo assim?`:'Desfazer este pagamento à equipe?','Segure para desfazer'))return;b.disabled=true;const j=await api('equipe-pag/'+ds.pgdel,{method:'DELETE'});if(S.view==='fin')await finReload();else await eqReload();render();toast(j.reciboEnviado?desfazMsg(j.reciboEnviado).replace('recibo','comprovante'):'Pagamento desfeito',7000)}
   else if(ds.rcbre){b.disabled=true;try{await reciboReenviar(JSON.parse(ds.rcbre))}finally{b.disabled=false}}
   else if(ds.cadlink){b.disabled=true;try{await cadEnviar(JSON.parse(ds.cadlink))}finally{b.disabled=false}}
+  else if(ds.nota!==undefined&&S.view==='fin')notaDialog(+ds.nota);
   else if(ds.avrec){const a=S.fin.avulsos.find(x=>x.id===ds.avrec);if(a)avRecDialog(a)}
   else if(ds.avedit){const a=S.fin.avulsos.find(x=>x.id===ds.avedit);if(a)avDialog(a)}
   else if(ds.ctedit)ctDialog(S.fin.contracts.find(x=>x.id===ds.ctedit));
