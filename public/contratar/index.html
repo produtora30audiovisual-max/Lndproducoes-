@@ -21,8 +21,10 @@
 <meta name="twitter:image" content="https://producoeslnd.com.br/assets/og/lnd-compartilhar-18172020b3.jpg">
 <link rel="canonical" href="https://producoeslnd.com.br/contratar/">
 <link rel="icon" href="/favicon-96x96.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anton&display=swap" rel="stylesheet">
+<!-- Fontes no próprio site (21/12): Inter variável (todos os pesos num arquivo só) e Anton, sem esperar o Google -->
+<link rel="preload" href="/assets/fontes/inter-latin-wght-normal-1795f65060.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fontes/anton-latin-400-normal-b9beea0804.woff2" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/assets/fontes/inter-latin-wght-normal-1795f65060.woff2) format('woff2')}@font-face{font-family:'Anton';font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fontes/anton-latin-400-normal-b9beea0804.woff2) format('woff2')}</style>
 <style>
 :root{--preto:#0D0B0C;--vermelho:#FC0101;--branco:#f7f5f2;--mut:rgba(247,245,242,.64);--line:rgba(255,255,255,.14);--display:'Anton',Impact,'Arial Narrow',sans-serif;--corpo:'Inter',system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
@@ -75,7 +77,22 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
 .done .badge{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;margin:0 auto 18px;font-size:36px;background:var(--vermelho)}
 .box{border:1px solid var(--line);border-radius:16px;padding:16px;margin:20px 0;text-align:left;font-size:15px}
 .box b{color:#fff}
+.rasc{display:none}html.ver-rasc .rasc{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;background:#ffd400;color:#111;font:700 10px/1.3 var(--corpo);letter-spacing:.08em;text-transform:uppercase;vertical-align:middle}
+html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
+.sk{height:210px;border-radius:18px;background:linear-gradient(90deg,rgba(255,255,255,.05),rgba(255,255,255,.11),rgba(255,255,255,.05));background-size:200% 100%;animation:sk 1.2s linear infinite}
+@keyframes sk{to{background-position:-200% 0}}
+.depois{border:1px solid var(--line);border-radius:18px;padding:20px 22px;margin:26px 0 0;max-width:52em}
+.depois h2{font:400 24px/1 var(--display);text-transform:uppercase;margin:0 0 12px}
+.depois ol{margin:0;padding-left:20px;display:grid;gap:8px;color:var(--mut);font-size:15px;line-height:1.5}
+.depois b{color:#fff}
+.confia{display:flex;flex-wrap:wrap;gap:6px 16px;margin:14px 0 0;padding:0;list-style:none;font-size:13px;font-weight:600;color:var(--mut)}
+.confia li::before{content:"✓ ";color:var(--vermelho);font-weight:800}
+.inclui{margin:0 0 14px;color:var(--mut);font-size:14px;line-height:1.5}
+.duvida{display:block;margin:10px 0 0;text-align:center;color:var(--branco);font-weight:700;font-size:14px}
 </style>
+<script>try{if(!/(^|\.)producoeslnd\.com\.br$/.test(location.hostname))document.documentElement.classList.add('ver-rasc')}catch(e){}
+/* pacotes pedidos o quanto antes (21/12) */
+window.__pk=fetch('/api/packages').then(function(r){return r.json()}).catch(function(){return null});</script>
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1459948134864840&ev=PageView&noscript=1" alt=""></noscript>
@@ -86,7 +103,8 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
   <section id="shop">
     <h1>Contrate a <em>LND</em></h1>
     <p class="lead">Escolha o pacote, pague com Pix ou cartão pelo Mercado Pago e receba o recibo com o período contratado no seu e-mail. Depois do pagamento, nossa equipe chama você para agendar.</p>
-    <div id="grid"><p class="lead">Carregando pacotes…</p></div>
+    <div id="grid" aria-busy="true"><div class="grid" aria-label="Carregando pacotes"><div class="sk"></div><div class="sk"></div></div></div>
+    <section class="depois" data-rasc aria-labelledby="depTit"><h2 id="depTit">Depois de pagar</h2><ol><li><b>Na hora:</b> o recibo com o período contratado chega no seu e-mail.</li><li><b>Em até 1 dia útil<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span>:</b> a equipe chama você no WhatsApp para marcar o planejamento e a captação.</li><li><b>Até 7 dias úteis depois da gravação<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span>:</b> os primeiros vídeos editados, com 1 rodada de ajuste incluída.</li><li><b>Você aprova:</b> nada vai ao ar sem o seu "Aprovar".</li><li><b>Sem fidelidade:</b> a assinatura cancela quando você quiser, e em até 7 dias do pagamento você pode desistir com devolução integral se o serviço ainda não começou (<a href="/termos/">Termos</a>).</li><li><b>Nota fiscal<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span>:</b> emitimos nota fiscal de serviço para todo pagamento.</li></ol></section>
     <p class="note">Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte. Dúvidas antes de contratar? Fale com a gente no <a href="https://wa.me/5521970131471" target="_blank" rel="noopener">WhatsApp (21) 97013-1471</a>.</p>
   </section>
   <section id="done" class="done" hidden></section>
@@ -97,6 +115,7 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
     <button type="button" class="x" id="close" aria-label="Fechar">×</button>
     <h3 id="fTitle"></h3>
     <p class="val" id="fVal"></p>
+    <p class="inclui" id="fDesc"></p>
     <fieldset class="modes" id="modes" hidden><legend>Como prefere pagar?</legend>
       <label class="mode"><input type="radio" name="mode" value="assinatura" checked><span>Assinatura mensal no cartão<small>Renova sozinha todo mês. Você recebe um recibo a cada renovação e pode cancelar quando quiser.</small></span></label>
       <label class="mode"><input type="radio" name="mode" value="unico"><span>Pagar só este mês<small>Pix, cartão ou boleto. No mês seguinte você paga de novo.</small></span></label>
@@ -109,6 +128,8 @@ input{height:52px;border-radius:12px;border:1px solid var(--line);background:rgb
     <button class="btn" id="go">Ir para o pagamento</button>
     <p class="err" id="err" role="alert"></p>
     <p class="small">Você será levado ao Mercado Pago para concluir o pagamento. O recibo chega no e-mail informado.</p>
+    <ul class="confia"><li>Pagamento seguro pelo Mercado Pago</li><li>Cancele quando quiser</li><li>CNPJ 53.922.367/0001-29</li></ul>
+    <a class="duvida" id="fDuvida" href="https://wa.me/5521970131471" target="_blank" rel="noopener">Ficou com dúvida? Fale no WhatsApp antes de pagar</a>
   </form>
 </div>
 <script>
@@ -120,7 +141,8 @@ let P=[],cur=null;
 const CATS=[['producao','Produção audiovisual'],['foto','Fotografia de produto'],['automacao','Publicação automática nas redes'],['trafego','Gestão de tráfego pago'],['whatsapp','Atendimento no WhatsApp com IA','Os planos de atendimento começam com a implantação, paga uma única vez.'],['contrato','Serviços com contrato próprio','Estes serviços têm contrato de prestação de serviço separado, com escopo sob medida. Peça a proposta e a gente monta com você.'],['outros','Outros serviços']];
 const q=new URLSearchParams(location.search);
 async function load(){
-  try{const r=await fetch('/api/packages');const j=await r.json();P=j.packages||[]}catch(e){P=[]}
+  try{const j=await (window.__pk||fetch('/api/packages').then(r=>r.json()));P=(j&&j.packages)||[]}catch(e){P=[]}
+  $('grid').removeAttribute('aria-busy');
   const REC=['impacto','auto-gerenciada','foto-catalogo','whatsapp-ia','trafego-essencial'];
   const card=p=>p.venda==='proposta'
     ?`<article class="pk"><span class="tag">Contrato próprio</span><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p>${p.price>0?`<div class="price"><small>a partir de</small> ${brl(p.price)} <small>${p.kind==='mensal'?'/mês':''}</small></div>`:''}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/5521970131471?text=${encodeURIComponent('Olá! Quero uma proposta do serviço '+p.name+' da LND Produções.')}">Pedir proposta</a></article>`
@@ -129,12 +151,12 @@ async function load(){
   /* veio de um plano do site: mostra só o plano escolhido (os outros serviços ficam a um toque) */
   const want=q.get('p'),sel=want&&P.find(p=>p.id===want&&p.venda!=='proposta');
   if(sel){
+    /* 21/12: mostra o plano, o que inclui e o que acontece depois; o pagamento abre só no toque em Contratar */
     $('grid').innerHTML=`<h2 class="cat">Plano escolhido</h2><div class="grid">${card(sel)}</div><p class="note"><button type="button" class="linkbtn" id="verTodos">Ver todos os serviços da LND</button></p>`;
     $('verTodos').onclick=()=>{all();history.replaceState(null,'',location.pathname)};
-    open(want);
   } else all();
 }
-function open(id){cur=P.find(p=>p.id===id);if(!cur||cur.venda==='proposta')return;$('fTitle').textContent=cur.name;$('fVal').textContent=brl(cur.price)+(cur.kind==='mensal'?' por mês':'');$('modes').hidden=cur.kind!=='mensal';$('err').textContent='';$('sheet').classList.add('open');$('form').elements['name'].focus()}
+function open(id){cur=P.find(p=>p.id===id);if(!cur||cur.venda==='proposta')return;$('fTitle').textContent=cur.name;$('fVal').textContent=brl(cur.price)+(cur.kind==='mensal'?' por mês':'');$('modes').hidden=cur.kind!=='mensal';$('fDesc').textContent=cur.desc||'';$('fDuvida').href='https://wa.me/5521970131471?text='+encodeURIComponent('Olá! Tenho uma dúvida antes de contratar o '+cur.name+' da LND.');$('err').textContent='';$('sheet').classList.add('open');if(matchMedia('(pointer:fine)').matches)$('form').elements['name'].focus()}
 function close(){$('sheet').classList.remove('open')}
 $('grid').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(b)open(b.dataset.p)});
 $('close').onclick=close;$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close()});

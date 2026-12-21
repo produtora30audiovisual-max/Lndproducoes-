@@ -7,8 +7,10 @@
 <meta name="theme-color" content="#0D0B0C">
 <title>Sua entrega · LND Produções</title>
 <link rel="icon" href="/favicon-96x96.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anton&display=swap" rel="stylesheet">
+<!-- Fontes no próprio site (21/12): Inter variável (todos os pesos num arquivo só) e Anton, sem esperar o Google -->
+<link rel="preload" href="/assets/fontes/inter-latin-wght-normal-1795f65060.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fontes/anton-latin-400-normal-b9beea0804.woff2" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/assets/fontes/inter-latin-wght-normal-1795f65060.woff2) format('woff2')}@font-face{font-family:'Anton';font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fontes/anton-latin-400-normal-b9beea0804.woff2) format('woff2')}</style>
 <style>
 /* Página de entrega dos vídeos da LND: o cliente (ou o convidado do evento, pelo QR code) assiste, baixa e copia as legendas.
    Paleta do site: preto #0D0B0C, grafite #1B1819, vermelho #FC0101, branco #f7f5f2; Anton nos títulos, Inter no texto. */
@@ -76,7 +78,7 @@ footer .cta{font-family:Anton,Impact,sans-serif;text-transform:uppercase;color:v
 <main id="app"><div class="vazio">Carregando…</div></main>
 <footer>
   <p class="cta">Gostou? A LND faz o próximo.</p>
-  <a class="btn red" href="https://producoeslnd.com.br/#contato">Fale com a LND Produções</a>
+  <a class="btn red" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Vi%20uma%20entrega%20da%20LND%20e%20quero%20fazer%20o%20meu%20v%C3%ADdeo." target="_blank" rel="noopener">Falar com a LND no WhatsApp</a>
   <p style="margin-top:18px;font-size:13px">LND Produções · Rio de Janeiro</p>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
