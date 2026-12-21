@@ -2556,9 +2556,6 @@ $('ajQ').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preve
 $('ajM').addEventListener('click',e=>{const b=e.target.closest('[data-ajsug]');if(b)ajEnvia(b.dataset.ajsug)});
 $('aj').addEventListener('keydown',e=>{if(e.key==='Escape')ajFecha()});
 
-boot();
-}
-
 /* ---------- leva de melhorias da operação (dez/2026) ---------- */
 // tempo do vídeo: [0:12] na nota de ajuste vira botão que abre o vídeo naquele segundo
 const opTempo=s=>{s=Math.max(0,Math.floor(+s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${ss}`:`${m}:${ss}`};
@@ -2637,6 +2634,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     else if(ds.opideiapauta){b.disabled=true;const j=await api(`clients/${S.cur}/ideias/${ds.opideiapauta}/pauta`,{method:'POST'});const x=S.ideias.find(y=>y.id===ds.opideiapauta);if(x)x.cardId=j.card.id;(S.board||(S.board=[])).push(j.card);render();toast('Virou pauta na esteira')}
     else if(ds.opideiadel){if(!confirm('Apagar esta ideia?'))return;await api(`clients/${S.cur}/ideias/${ds.opideiadel}`,{method:'DELETE'});S.ideias=S.ideias.filter(y=>y.id!==ds.opideiadel);render()}
   }catch(err){b.disabled=false;toast(err.message,7000)}});
+
+boot();
+}
+
 </script>
 </body>
 </html>
