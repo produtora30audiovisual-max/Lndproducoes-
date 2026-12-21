@@ -130,7 +130,8 @@ function montar(e){
       ${r.titulo?`<h3>${esc(r.titulo)}</h3>`:''}
       ${r.legenda?`<div class="leg" id="leg${i}">${esc(r.legenda)}</div>`:''}
       <div class="acoes">${dl(r)}${r.legenda?`<button class="btn red" type="button" data-copy="${i}">${ico('copiar')}Copiar legenda</button>`:''}</div>
-    </article>`).join('')}</div>`:''}`;
+    </article>`).join('')}</div>`:''}
+   ${e.avaliar&&/^\/avaliar\/\?e=[a-z0-9-]+$/.test(e.avaliar)?`<section class="hero" style="text-align:center"><h2>Como foi trabalhar com a LND?</h2><p class="sub">Leva 10 segundos e ajuda muito a gente.</p><div class="acoes" style="justify-content:center"><a class="btn red" href="${esc(e.avaliar)}">Dar minha nota</a></div></section>`:''}`;
   document.addEventListener('click',async ev=>{
     const b=ev.target.closest('button');if(!b)return;
     if(b.dataset.play){const i=+b.dataset.play,t=document.querySelector(`.tela[data-i="${i}"]`);t.querySelectorAll('.play,video').forEach(x=>x.remove());t.insertAdjacentHTML('afterbegin',tocar(R[i],true));const vv=t.querySelector('video');if(vv){vv.muted=false;vv.play().catch(()=>{vv.muted=true;vv.play().catch(()=>{})})}}

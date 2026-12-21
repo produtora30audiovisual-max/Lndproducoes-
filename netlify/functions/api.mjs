@@ -27,6 +27,7 @@ import * as KT from "../lib/contrato.mjs";
 import * as AV from "../lib/avisos.mjs";
 import * as AJ from "../lib/ajuda.mjs";
 import * as CT from "../lib/contador.mjs";
+import * as OP from "../lib/operacao.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -164,7 +165,7 @@ async function notify(n) {
   if (!n.noEmail) try { await emailTeam(item); } catch (err) { console.error("emailTeam", err); }
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura", "contrato"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa"].includes(n.kind));
 async function emailTeam(item) {
   if (!emailOn()) return;
   const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && isEmail(u.info?.email));
@@ -2219,9 +2220,9 @@ async function decidirPeloLink(cl, key, posts, p, body) {
   const before = snap(p);
   const who = String(body.name || "Cliente").trim().slice(0, 60) || "Cliente";
   if (body.decision === "ajuste") {
-    const note = String(body.note || "").trim().slice(0, 600);
+    const note = String(body.note || "").trim().slice(0, 1500);
     if (!note) fail(400, "Conte o que precisa ajustar.");
-    p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note, decidedAt: Date.now(), by: who + " (link)" };
+    p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note, marks: OP.marcasDe(note), decidedAt: Date.now(), by: who + " (link)" };
   } else if (body.decision === "aprovar") {
     await approveAndSchedule(cl, posts, p, who + " (link)");
   } else fail(400, "Decisão inválida.");
@@ -2354,6 +2355,10 @@ function cleanEvent(e0, prev = {}) {
     equipamento: String(e0.equipamento ?? prev.equipamento ?? "").slice(0, 300), notas: String(e0.notas ?? prev.notas ?? "").slice(0, 1000),
     status: ["confirmada", "a confirmar", "realizada", "cancelada"].includes(e0.status) ? e0.status : (prev.status || "a confirmar"),
     orc: String(e0.orc ?? prev.orc ?? "").replace(/[^\w-]/g, "").slice(0, 24), // orçamento de vídeo avulso que virou esta diária
+    levar: String(e0.levar ?? prev.levar ?? "").slice(0, 1000), // o que levar, uma coisa por linha (checklist da diária)
+    recado: String(e0.recado ?? prev.recado ?? "").slice(0, 600), // recado para o cliente (aparece no Meu plano e no lembrete)
+    cards: (Array.isArray(e0.cards) ? e0.cards : prev.cards || []).map(x => String(x).replace(/[^\w-]/g, "").slice(0, 24)).filter(Boolean).slice(0, 10), // pautas gravadas nesta diária
+    feito: prev.feito || {}, // takes gravados e itens conferidos: só muda pela rota /feito
     updated: Date.now() };
 }
 // ---------- diárias no Google Agenda de quem grava: assinatura por link secreto (sem login do Google, sem chave) ----------
@@ -2412,8 +2417,8 @@ async function emailReport(cl, rep) {
   const nomeMes = MESES[+rep.mes.slice(5, 7) - 1] + " de " + rep.mes.slice(0, 4);
   if (!isEmail(cl.info?.email)) { rep.enviado = false; rep.envio = { status: "sem-email", at: Date.now(), why: "Cliente sem e-mail no cadastro." }; return rep; }
   rep.tentativasEmail = (rep.tentativasEmail || 0) + 1;
-  const r = await sendEmail({ to: cl.info.email, idem: "rel-" + cl.id + "-" + rep.mes + "-" + rep.tentativasEmail, subject: `Seu relatório de resultados · ${nomeMes} · LND Produções`,
-    text: `${rep.text}\n\nO relatório também fica no sistema: ${(env("URL") || "") + "/sistema/"}\n\nLND Produções` });
+  const msg = AV.relatorio({ contato: cl.info?.responsavel, empresa: cl.name, mes: nomeMes, texto: endClean(rep.text), link: (env("URL") || "https://producoeslnd.com.br") + "/sistema/", logo: logoUrl() }); // layout da LND (preto e vermelho, com a logo)
+  const r = await sendEmail({ to: cl.info.email, idem: "rel-" + cl.id + "-" + rep.mes + "-" + rep.tentativasEmail, subject: msg.subject, text: msg.text, html: msg.html });
   rep.enviado = r.ok;
   rep.envio = r.ok ? { status: "enviado", at: Date.now(), para: cl.info.email } : { status: "falhou", at: Date.now(), why: r.why };
   if (!r.ok) await emailFail("relatorio", "Relatório por e-mail não saiu", `${cl.name}: ${r.why}`);
@@ -2440,7 +2445,7 @@ async function monthlyReportStep() {
       const text = await feedbackText(cl, r, plano, ads);
       rep0 = { mes: mo, at: Date.now(), text, enviado: false, plano: true, ads };
     } catch (err) { await setJ(k, { mes: mo, at: Date.now(), erro: err.message, tentativas: (prev?.tentativas || (prev ? 1 : 0)) + 1 }); continue; }
-    if (emailOn()) await emailReport(cl, rep0);
+    if (emailOn() && (await autoConf()).relatorioEmail) await emailReport(cl, rep0); // interruptor no Painel (ligado, como sempre foi)
     await setJ(k, rep0);
     return { feito: cl.name, restante: true };
   }
@@ -2480,8 +2485,10 @@ async function hojeDe(me) {
   // diárias que já passaram (últimos 45 dias) e ninguém marcou: o cachê só conta a diária marcada como realizada
   const semMarcar = agendaAll.filter(ev => ev.date < now.date && ev.date >= addDays(now.date, -45) && ev.status !== "realizada");
   const nomes = Object.fromEntries(clients.map(c => [c.id, c.name]));
+  const prazos = [];
   const out = await Promise.all(clients.map(async cl => {
     const posts = await getJ("posts/" + cl.id, []);
+    for (const x of OP.prazosDe(await getJ("board/" + cl.id, []), now.date)) prazos.push({ ...x, cid: cl.id, cliente: cl.name });
     const f = filaOf(posts, now);
     const stt = await getJ("autoreply/" + cl.id, { log: [] });
     const paraVoce = (stt.log || []).filter(l => l.acao === "para você" && Date.now() - (l.at || 0) < 72 * 3600e3);
@@ -2498,6 +2505,7 @@ async function hojeDe(me) {
   }));
   return {
     now,
+    prazos: prazos.sort((x, y) => x.due.localeCompare(y.due)).slice(0, 40), // prazos de edição: atrasados, de hoje e de amanhã
     clientes: out.sort((x, y) => (x.itens.length ? Math.min(...x.itens.map(i => i.nivel)) : 9) - (y.itens.length ? Math.min(...y.itens.map(i => i.nivel)) : 9) || x.name.localeCompare(y.name)),
     diarias: agenda.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 8)
       .map(ev => ({ id: ev.id, date: ev.date, time: ev.time, title: ev.title, cliente: ev.cid ? (nomes[ev.cid] || "") : "interna", local: ev.local || "", status: ev.status })),
@@ -2687,6 +2695,143 @@ function entLimpa(body, old = {}) {
 }
 const entPub = e => ({ slug: e.slug, titulo: e.titulo, cliente: e.cliente, data: e.data, mensagem: e.mensagem, principal: e.principal, principalTitulo: e.principalTitulo, reels: e.reels, pasta: e.pasta, logo: e.logo });
 const entPode = (me, e) => isAdmin(me) || (e.cid ? canClient(me, e.cid) : e.porId === me.id);
+
+// ---------- leva de melhorias da operação (dez/2026) ----------
+// Interruptores dos avisos automáticos (Painel → Avisos automáticos). Tudo que vai para o cliente começa desligado,
+// menos o relatório do mês, que já saía sozinho antes. Os avisos da equipe começam ligados.
+const AUTO_DEF = { relatorioEmail: true, pesquisa: false, cobranca: false, lembreteDiaria: false, avisosEquipe: true, googleReview: "" };
+async function autoConf() { const s = await getJ("settings", {}); return { ...AUTO_DEF, ...(s.auto || {}) }; }
+async function settingsPub() { const s = await getJ("settings", { capacidade: 90 }); return { capacidade: s.capacidade ?? 90, auto: { ...AUTO_DEF, ...(s.auto || {}) } }; }
+const LND_WHATS = "5521970131471";
+const zapLnd = t => `https://wa.me/${LND_WHATS}?text=${encodeURIComponent(t)}`;
+const sysLink = () => (env("URL") || "https://producoeslnd.com.br") + "/sistema/";
+const emailDe = u => isEmail(u?.info?.email) ? u.info.email.trim() : "";
+// e-mail direto para uma pessoa da equipe (sem passar pelo sino de todo mundo)
+async function emailPessoa(u, subject, text, idem, html) {
+  const to = emailDe(u); if (!to || !emailOn()) return { ok: false };
+  const r = await sendEmail({ to, subject, text, html, idem });
+  if (!r.ok) await emailFail("pessoa", "Aviso por e-mail para a equipe não saiu", `${u.name}: ${r.why}`);
+  return r;
+}
+const pessoaDoNome = (users, nome) => users.find(u => u.active !== false && u.role !== "cliente" && nome && OP.nameIn(nome, u.name));
+const clientesVivos = async () => (await getJ("clients", [])).filter(cl => ["ativo", "teste"].includes(cl.status || "ativo"));
+
+// Prazo de edição: avisa no sino quando um card passa do prazo (1 aviso por card e prazo). O e-mail sai no resumo do dia de quem é o responsável.
+async function prazosWatch(hoje) {
+  let avisos = 0;
+  for (const cl of await clientesVivos()) {
+    const atras = OP.prazosDe(await getJ("board/" + cl.id, []), hoje).filter(x => x.sit === "atrasado");
+    for (const x of atras) {
+      let novo = false;
+      await mutJ("prazo-aviso", {}, mp => { novo = mp[x.id] !== x.due; if (novo) mp[x.id] = x.due; const ks = Object.keys(mp); if (ks.length > 800) for (const k of ks.slice(0, ks.length - 800)) delete mp[k]; });
+      if (!novo) continue;
+      await notify({ kind: "prazo", cid: cl.id, view: "board", noEmail: true, title: `${cl.name}: prazo passou`, text: `"${x.title}" era para ${OP.brDia(x.due)}${x.owner ? " (" + x.owner + ")" : ""} e ainda está em ${({ pauta: "Pauta", roteiro: "Roteiro", captacao: "Captação", edicao: "Edição" })[x.stage]}.` });
+      avisos++;
+    }
+  }
+  return { avisos };
+}
+// Resumo do dia de cada pessoa da equipe, por e-mail, de manhã. Só manda para quem tem algo no dia.
+async function avisosDoDia(hoje) {
+  if (!emailOn()) return { enviados: 0, motivo: "e-mail desligado" };
+  const [users, agenda0, cls] = await Promise.all([getJ("users", []), getJ("agenda", []), clientesVivos()]);
+  const nomes = Object.fromEntries(cls.map(c => [c.id, c.name]));
+  const agenda = agenda0.map(ev => ({ ...ev, cliente: ev.cid ? nomes[ev.cid] || "" : "" }));
+  const dados = await Promise.all(cls.map(async c => ({ id: c.id, name: c.name, cards: await getJ("board/" + c.id, []), posts: (await getJ("posts/" + c.id, [])).filter(p => ["ajuste", "aprovacao"].includes(p.status)) })));
+  let enviados = 0;
+  for (const u of users.filter(x => x.active !== false && x.role !== "cliente" && emailDe(x) && !/^claude/i.test(x.name || ""))) {
+    const meus = dados.filter(c => canClient(u, c.id) || u.role === "equipe" && c.cards.some(cd => cd.owner && OP.nameIn(cd.owner, u.name)));
+    const d = OP.diaDe(u, { hoje, agenda, clientes: meus.map(c => canClient(u, c.id) ? c : { ...c, posts: [] }) });
+    if (!d.n) continue;
+    let novo = false; await mutJ("dia-enviado", {}, mp => { novo = mp[u.id] !== hoje; if (novo) mp[u.id] = hoje; });
+    if (!novo) continue;
+    const msg = AV.diaEquipe({ nome: u.name, n: d.n, blocos: d.blocos, link: sysLink(), logo: logoUrl() });
+    const r = await emailPessoa(u, msg.subject, msg.text, "dia-" + u.id + "-" + hoje, msg.html);
+    if (r.ok) enviados++;
+  }
+  return { enviados };
+}
+// Cobrança: lembra o cliente no dia do vencimento e 3 dias depois (no máximo 2 vezes por parcela). Só com o interruptor ligado.
+async function cobrancaStep(hoje) {
+  if (!emailOn()) return { enviados: 0, motivo: "e-mail desligado" };
+  const D = await caixaDados(), mes = hoje.slice(0, 7), ant = CX.addMonths(mes, -1);
+  const pend = [...CX.caixa(mes, D).pendentes, ...CX.caixa(ant, D).pendentes];
+  const log = await getJ("cobranca-log", {}), lista = OP.cobrancasDoDia(pend, hoje, log);
+  const pix = (await getJ("avulsos-config", {})).pix || "";
+  let enviados = 0; const semEmail = [], feitos = [];
+  for (const x of lista) {
+    const ct = D.contracts.find(c => c.id === x.id); if (!ct) continue;
+    if (ct.tipo === "mensal" && !Object.keys(ct.pagamentos || {}).length) continue; // mensal sem nenhum pagamento registrado: o Financeiro não acompanha esse contrato, não cobra
+    const to = emailContrato(ct, D.clients);
+    if (!to) { semEmail.push(x.cliente); continue; }
+    const cli = D.clients.find(c => c.id === ct.cid);
+    const msg = AV.cobranca({ contato: cli?.info?.responsavel || ct.cliente, empresa: x.cliente, servico: x.servico, valor: x.valor, venc: x.venc, atrasado: x.atrasado, pix, link: zapLnd(`Olá! Sou da ${x.cliente} e estou mandando o comprovante de ${x.servico}.`), logo: logoUrl() });
+    const r = await sendEmail({ to, subject: msg.subject, text: msg.text, html: msg.html, idem: "cob-" + x.chave + "-" + hoje });
+    if (!r.ok) { await emailFail("cobranca", "Lembrete de pagamento não saiu", `${x.cliente}: ${r.why}`); continue; }
+    await mutJ("cobranca-log", {}, mp => { mp[x.chave] = [...(mp[x.chave] || []), hoje].slice(-5); });
+    enviados++; feitos.push(`${x.cliente} · ${brl(x.valor)} (${x.atrasado ? "venceu " + OP.brDia(x.venc) : "vence hoje"})`);
+  }
+  if (feitos.length || semEmail.length) await notify({ kind: "financeiro", view: "fin", noEmail: true, title: `Lembretes de pagamento: ${enviados} ${enviados === 1 ? "enviado" : "enviados"}`, text: [feitos.join("; "), semEmail.length ? "Sem e-mail no contrato: " + semEmail.join(", ") : ""].filter(Boolean).join(". ") });
+  return { enviados, semEmail };
+}
+// Lembrete de gravação para o cliente, no dia anterior, com o recado da diária. Só com o interruptor ligado.
+async function lembreteDiariaStep(hoje) {
+  if (!emailOn()) return { enviados: 0, motivo: "e-mail desligado" };
+  const amanha = OP.addDias(hoje, 1), cls = await getJ("clients", []);
+  const evs = (await getJ("agenda", [])).filter(ev => ev.date === amanha && ev.cid && ["confirmada", "a confirmar"].includes(ev.status));
+  let enviados = 0;
+  for (const ev of evs) {
+    const cl = cls.find(c => c.id === ev.cid); if (!cl || !isEmail(cl.info?.email) || ["encerrado", "pausado"].includes(cl.status)) continue;
+    let novo = false; await mutJ("lembrete-diaria", {}, mp => { const k = ev.id + "|" + ev.date + "|" + ev.time; novo = !mp[k]; if (novo) mp[k] = Date.now(); const ks = Object.keys(mp); if (ks.length > 500) for (const k2 of ks.slice(0, ks.length - 500)) delete mp[k2]; });
+    if (!novo) continue;
+    const msg = AV.lembreteDiaria({ contato: cl.info?.responsavel, empresa: cl.name, data: ev.date, hora: ev.time, local: ev.local, recado: ev.recado, link: zapLnd(`Olá! Sou da ${cl.name}, sobre a gravação de ${OP.brDia(ev.date)}.`), logo: logoUrl() });
+    const r = await sendEmail({ to: cl.info.email, subject: msg.subject, text: msg.text, html: msg.html, idem: "lemb-" + ev.id + "-" + ev.date });
+    if (r.ok) enviados++; else await emailFail("lembrete", "Lembrete de gravação não saiu", `${cl.name}: ${r.why}`);
+  }
+  return { enviados };
+}
+// Pesquisa de satisfação: 2 dias depois de uma entrega com cliente ligado e, para quem tem plano, uma vez por mês (a partir do dia 25).
+async function pesquisaLink(dados) {
+  const tok = crypto.randomBytes(16).toString("base64url");
+  await setJ("pesquisa-link/" + tok, { ...dados, at: Date.now() });
+  return { tok, url: (env("URL") || "https://producoeslnd.com.br") + "/avaliar/?t=" + encodeURIComponent(tok) };
+}
+async function pesquisaStep(hoje) {
+  if (!emailOn()) return { enviados: 0, motivo: "e-mail desligado" };
+  const cls = await getJ("clients", []); let enviados = 0;
+  const manda = async (cl, motivo, dados, idem) => {
+    if (!cl || !isEmail(cl.info?.email)) return false;
+    const { url } = await pesquisaLink({ cid: cl.id, cliente: cl.name, motivo, ...dados });
+    const msg = AV.pesquisa({ contato: cl.info?.responsavel, empresa: cl.name, motivo, link: url, logo: logoUrl() });
+    const r = await sendEmail({ to: cl.info.email, subject: msg.subject, text: msg.text, html: msg.html, idem });
+    if (!r.ok) await emailFail("pesquisa", "Pesquisa de satisfação não saiu", `${cl.name}: ${r.why}`);
+    return r.ok;
+  };
+  const dois = Date.now() - 2 * 864e5, dez = Date.now() - 10 * 864e5;
+  for (const e of (await getJ(ENT, [])).filter(x => x.cid && x.ativo !== false && !x.pesquisaEm && x.criado <= dois && x.criado >= dez)) {
+    const cl = cls.find(c => c.id === e.cid && !["encerrado", "pausado"].includes(c.status));
+    if (await manda(cl, `a entrega "${e.titulo}"`, { ent: e.id }, "pesq-ent-" + e.id)) { enviados++; await mutItem(ENT, e.id, x => { x.pesquisaEm = hoje; }).catch(() => {}); }
+  }
+  if (+hoje.slice(8, 10) >= 25) {
+    const mes = hoje.slice(0, 7);
+    for (const cl of cls.filter(c => (c.status || "ativo") === "ativo" && c.info?.plano)) {
+      let novo = false; await mutJ("pesquisa-mes", {}, mp => { novo = mp[cl.id] !== mes; if (novo) mp[cl.id] = mes; });
+      if (novo && await manda(cl, "o seu mês com a LND", { mes }, "pesq-mes-" + cl.id + "-" + mes)) enviados++;
+    }
+  }
+  return { enviados };
+}
+async function rotinaDiaria() {
+  const conf = await autoConf(), hoje = spNow().date, out = { hoje };
+  const passo = async (nome, fn) => { try { out[nome] = await fn(hoje); } catch (err) { console.error("rotina", nome, err); out[nome] = { erro: err.message }; } };
+  await passo("prazos", prazosWatch);
+  if (conf.avisosEquipe) await passo("avisos", avisosDoDia);
+  if (conf.cobranca) await passo("cobranca", cobrancaStep);
+  if (conf.lembreteDiaria) await passo("lembretes", lembreteDiariaStep);
+  if (conf.pesquisa) await passo("pesquisa", pesquisaStep);
+  await setJ("rotina-ultima", { at: Date.now(), ...out }).catch(() => {});
+  return out;
+}
 
 async function route(req, parts) {
   const m = req.method;
@@ -2971,6 +3116,10 @@ async function route(req, parts) {
     return json(await makeBackup("auto"));
   }
 
+  if (a === "internal" && b === "rotina" && m === "POST") {
+    if (!(await cronOk(req, "cron-rotina"))) fail(403, "Proibido.");
+    return json(await rotinaDiaria());
+  }
   if (a === "internal" && b === "relatorio" && m === "POST") {
     const want = crypto.createHmac("sha256", await secret()).update("cron-relatorio").digest("hex");
     const got = req.headers.get("x-cron-key") || "";
@@ -3114,7 +3263,32 @@ async function route(req, parts) {
     const e = /^[a-z0-9-]{3,60}$/.test(slug) ? (await getJ(ENT, [])).find(x => x.slug === slug && x.ativo !== false) : null;
     if (!e) fail(404, "Essa entrega não está disponível. Fale com a LND Produções.");
     if (new URL(req.url).searchParams.get("equipe") !== "1") await mutItem(ENT, e.id, x => { x.views = (x.views || 0) + 1; x.vistoEm = Date.now(); }).catch(() => {});
-    return json({ entrega: entPub(e) });
+    return json({ entrega: { ...entPub(e), avaliar: (await autoConf()).pesquisa ? "/avaliar/?e=" + encodeURIComponent(e.slug) : null } });
+  }
+
+  // Pesquisa de satisfação (sem login): /avaliar/?t=<código do e-mail> ou /avaliar/?e=<link da entrega>. Só funciona com o interruptor ligado.
+  if (a === "avaliar" && b && !c && ["GET", "POST"].includes(m)) {
+    const conf = await autoConf();
+    if (!conf.pesquisa) fail(404, "Esta pesquisa não está aberta agora.");
+    let ref = null;
+    if (b.startsWith("e.")) {
+      const slug = b.slice(2).toLowerCase(), e = /^[a-z0-9-]{3,60}$/.test(slug) ? (await getJ(ENT, [])).find(x => x.slug === slug && x.ativo !== false) : null;
+      if (e) ref = { cid: e.cid || "", cliente: e.cliente || "", motivo: `a entrega "${e.titulo}"`, ent: e.id, aberto: true };
+    } else if (/^[A-Za-z0-9_-]{16,40}$/.test(b)) ref = await getJ("pesquisa-link/" + b, null);
+    if (!ref) fail(404, "Link de pesquisa inválido. Fale com a LND Produções.");
+    if (m === "GET") return json({ cliente: ref.cliente || "", motivo: ref.motivo || "o trabalho com a LND", feita: !!ref.feita });
+    if (ref.feita) fail(409, "Você já respondeu esta pesquisa. Obrigado!");
+    const nota = parseInt(body.nota, 10);
+    if (!(nota >= 0 && nota <= 10)) fail(400, "Escolha uma nota de 0 a 10.");
+    const item = { id: "pq" + uid(8), at: Date.now(), cid: ref.cid || "", cliente: String(ref.cliente || "").slice(0, 80), motivo: String(ref.motivo || "").slice(0, 120), ent: ref.ent || "", nota,
+      comentario: String(body.comentario || "").trim().slice(0, 1000), nome: String(body.nome || "").trim().slice(0, 60), origem: b.startsWith("e.") ? "entrega" : "email" };
+    await mutJ("pesquisas", [], arr => {
+      if (arr.filter(x => x.at > Date.now() - 3600e3).length >= 30) throw new HttpError(429, "Muitas respostas agora. Tente de novo mais tarde.");
+      arr.push(item); if (arr.length > 1000) arr.splice(0, arr.length - 1000);
+    });
+    if (!b.startsWith("e.")) await setJ("pesquisa-link/" + b, { ...ref, feita: Date.now() });
+    await notify({ kind: "pesquisa", cid: item.cid || null, view: "panel", noEmail: nota > 6, title: `Pesquisa: nota ${nota}${item.cliente ? " · " + item.cliente : ""}`, text: (item.comentario ? `"${item.comentario}"` : "Sem comentário.") + (item.nome ? " (" + item.nome + ")" : "") });
+    return json({ ok: true, google: nota >= 9 && conf.googleReview ? conf.googleReview : null });
   }
 
   // daqui em diante, só com sessão
@@ -3591,6 +3765,21 @@ async function route(req, parts) {
     const avisa = async (ev, novo) => { const cn = ev.cid ? ((await getJ("clients", [])).find(x => x.id === ev.cid)?.name || "") : "interna"; await notify({ kind: "agenda", cid: ev.cid || null, view: "agenda", title: (novo ? "Nova diária: " : "Diária alterada: ") + ev.title + (cn ? " · " + cn : ""), text: `${ev.date.split("-").reverse().join("/")} às ${ev.time}${ev.local ? " · " + ev.local : ""}${ev.equipe ? " · equipe: " + ev.equipe : ""} · ${ev.status}. Quem assinou "Minha agenda no Google" recebe sozinho; os outros podem tocar em "Google Agenda" na diária.` }); };
     if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); if (ev.status !== "cancelada") await ktChecaEscala(ev.equipe); await addItem("agenda", ev); await avisa(ev, true); return json({ event: ev }); }
     const i = all.findIndex(ev => ev.id === b); if (i < 0) fail(404, "Evento não encontrado.");
+    // Modo diária: roteiro das pautas que serão gravadas, takes para marcar e o que levar, no celular de quem grava
+    if (c === "roteiro" && m === "GET") {
+      const ev = all[i], cl = ev.cid ? (await getJ("clients", [])).find(x => x.id === ev.cid) : null;
+      const board = cl ? await getJ("board/" + cl.id, []) : [];
+      let cards = board.filter(cd => (ev.cards || []).includes(cd.id)), auto = false;
+      if (!cards.length && cl) { cards = board.filter(cd => cd.stage === "captacao"); auto = true; } // sem pauta escolhida: as que estão em Captação
+      return json({ event: ev, cliente: cl?.name || "", auto, itens: OP.itensLevar(ev), feito: ev.feito || {},
+        cards: cards.map(cd => ({ id: cd.id, title: cd.title, stage: cd.stage, notes: cd.notes || "", takes: OP.takesDe(cd.script) })) });
+    }
+    if (c === "feito" && m === "POST") {
+      const kf = String(body.k || "");
+      if (!/^(take:[\w-]{1,24}:\d{1,2}|item:\d{1,2})$/.test(kf)) fail(400, "Item inválido.");
+      const ev = await mutItem("agenda", b, x => { x.feito = x.feito || {}; if (body.v) x.feito[kf] = { por: me.name, at: Date.now() }; else delete x.feito[kf]; }, "Evento não encontrado.");
+      return json({ feito: ev.feito });
+    }
     if (m === "PUT") {
       { const pre = cleanEvent(body, all[i]); if (pre.status !== "cancelada") await ktChecaEscala(pre.equipe, all[i].equipe); } // quem entrou agora na equipe precisa ter assinado
       let old, ev;
@@ -3663,8 +3852,22 @@ async function route(req, parts) {
 
   if (a === "admin" && b === "settings") {
     needAdmin(me);
-    if (m === "GET") return json({ settings: await getJ("settings", { capacidade: 90 }) });
-    if (m === "PUT") { const st = { capacidade: Math.max(0, Math.min(2000, parseInt(body.capacidade, 10) || 0)) }; await setJ("settings", st); return json({ settings: st }); }
+    if (m === "GET") return json({ settings: await settingsPub() });
+    if (m === "PUT") {
+      // grava só o que veio: a capacidade e/ou os interruptores dos avisos automáticos
+      await mutJ("settings", { capacidade: 90 }, st => {
+        if (body.capacidade !== undefined) st.capacidade = Math.max(0, Math.min(2000, parseInt(body.capacidade, 10) || 0));
+        if (body.auto && typeof body.auto === "object") {
+          const au = { ...AUTO_DEF, ...(st.auto || {}) };
+          for (const k of Object.keys(AUTO_DEF)) if (k in body.auto) {
+            if (k === "googleReview") { const u = String(body.auto[k] || "").trim().slice(0, 400); if (u && !/^https:\/\/[^\s<>"]+$/i.test(u)) throw new HttpError(400, "Link de avaliação do Google: cole o link que começa com https://"); au[k] = u; }
+            else au[k] = body.auto[k] === true;
+          }
+          st.auto = au;
+        }
+      });
+      return json({ settings: await settingsPub() });
+    }
   }
 
   // Clientes que já existem: liga a aprovação só para os que o Léo escolher na tela Clientes (grava só o campo, cliente por cliente)
@@ -3675,6 +3878,12 @@ async function route(req, parts) {
     const out = [];
     for (const id of ids) { try { const x = await mutItem("clients", id, k => { k.info = { ...(k.info || {}), aprovacao: "sim" }; }, "Cliente não encontrado."); out.push(x); } catch { /* cliente apagado no meio: segue */ } }
     return json({ clients: out });
+  }
+
+  if (a === "admin" && b === "pesquisas" && m === "GET") {
+    needAdmin(me);
+    const L = await getJ("pesquisas", []), d90 = Date.now() - 90 * 864e5;
+    return json({ resumo: OP.resumoPesquisas(L, d90), pesquisas: L.slice(-60).reverse(), rotina: await getJ("rotina-ultima", null) });
   }
 
   if (a === "admin" && b === "relatorios" && m === "GET") {
@@ -3768,7 +3977,7 @@ async function route(req, parts) {
         quota: quotaOf(cl, posts), aprovacoes: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).length,
       };
     }));
-    return json({ now, clients: out, users: users.map(pubUser), settings: await getJ("settings", { capacidade: 90 }), proximas: (await getJ("agenda", [])).filter(ev => ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6) });
+    return json({ now, clients: out, users: users.map(pubUser), settings: await settingsPub(), proximas: (await getJ("agenda", [])).filter(ev => ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6) });
   }
 
   if (a === "users") {
@@ -4072,6 +4281,31 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       return json(await iaResult(cl, job, d));
     }
 
+    // Banco de ideias do cliente: a equipe (e o próprio cliente) anota ideias de pauta durante o mês; na hora do roteiro, vira pauta com um toque.
+    if (c === "ideias") {
+      const k = "ideias/" + cl.id, cli = me.role === "cliente";
+      if (!d && m === "GET") { const L = (await getJ(k, [])).filter(x => !cli || x.origem === "cliente"); return json({ ideias: L.slice().reverse() }); }
+      if (!d && m === "POST") {
+        const txt = String(body.txt || "").trim().slice(0, 500);
+        if (txt.length < 3) fail(400, "Escreva a ideia.");
+        const it = { id: "id" + uid(8), txt, por: me.name, uid: me.id, origem: cli ? "cliente" : "equipe", at: Date.now() };
+        await mutJ(k, [], arr => { arr.push(it); if (arr.length > 300) arr.splice(0, arr.length - 300); });
+        if (cli) await notify({ kind: "ideia", cid: cl.id, view: "board", noEmail: true, title: `${cl.name}: ideia nova do cliente`, text: `${me.name}: "${txt.slice(0, 200)}"` });
+        return json({ ideia: it });
+      }
+      const L = await getJ(k, []), it = L.find(x => x.id === d);
+      if (!it) fail(404, "Ideia não encontrada.");
+      if (!e && m === "DELETE") { if (cli && it.uid !== me.id) fail(403, "Só dá para apagar as suas ideias."); await delItem(k, d); return json({ ok: true }); }
+      if (e === "pauta" && m === "POST") {
+        if (cli) fail(403, "Só a equipe LND transforma ideia em pauta.");
+        if (it.cardId) fail(409, "Essa ideia já virou pauta.");
+        const cd = cleanCard({ title: it.txt.split("\n")[0].slice(0, 120), notes: it.txt + "\n\nIdeia de " + it.por + (it.origem === "cliente" ? " (cliente)" : ""), stage: "pauta" });
+        await addItem("board/" + cl.id, cd);
+        await mutItem(k, d, x => { x.cardId = cd.id; x.usadaEm = Date.now(); });
+        return json({ card: cd });
+      }
+    }
+
     if (c === "board") {
       const k = "board/" + cl.id, cards = await getJ(k, []);
       if (!d && m === "GET") { // cada card mostra o post ligado a ele (data, hora, situação)
@@ -4091,6 +4325,32 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!d && m === "POST") { const cd = cleanCard(body); await ktChecaEscala(cd.owner); await addItem(k, cd); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
       if (e === "script" && m === "POST") return json(await aiQueue(req, cl, "roteiro", scriptPrompt(cl, cards[i]), 1800, { cardId: cards[i].id }));
+      // Brutos da gravação: quem captou cola o link do Drive (pasta ou arquivo) no card, e a edição começa dali. Sem armazenamento pago.
+      if (e === "brutos" && m === "POST") {
+        const url = String(body.url || "").trim().slice(0, 600), nome = String(body.nome || "").trim().slice(0, 80);
+        if (!/^https:\/\/[^\s<>"]+$/i.test(url)) fail(400, "Cole o link que começa com https:// (Drive, WeTransfer, Dropbox...).");
+        let cd, primeiro = false, moveu = false;
+        await mutJ(k, [], arr => { const x = arr.find(y => y.id === d); if (!x) throw new HttpError(404, "Card não encontrado.");
+          x.brutos = x.brutos || []; if (x.brutos.length >= 30) throw new HttpError(400, "Este card já tem 30 links de brutos. Junte numa pasta do Drive.");
+          primeiro = !x.brutos.length; x.brutos.push({ id: "br" + uid(6), url, nome, por: me.name, at: Date.now() });
+          if (["pauta", "roteiro", "captacao"].includes(x.stage)) { x.stage = "edicao"; moveu = true; }
+          x.updated = Date.now(); cd = x; });
+        if (primeiro) {
+          await notify({ kind: "brutos", cid: cl.id, view: "board", noEmail: true, title: `${cl.name}: brutos chegaram`, text: `${me.name} subiu os brutos de "${cd.title}"${moveu ? ". O card foi para Edição" : ""}.` });
+          const dono = pessoaDoNome(await getJ("users", []), cd.owner);
+          if (dono && dono.id !== me.id) await emailPessoa(dono, `[LND] Brutos de "${cd.title}" chegaram`, `${me.name} colocou os brutos de "${cd.title}" (${cl.name}) no card.
+
+Link: ${url}
+
+Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
+        }
+        return json({ card: cd });
+      }
+      if (e === "brutos" && parts[5] && m === "DELETE") {
+        const bid = parts[5];
+        let cd; await mutJ(k, [], arr => { const x = arr.find(y => y.id === d); if (!x) throw new HttpError(404, "Card não encontrado."); x.brutos = (x.brutos || []).filter(y => y.id !== bid); x.updated = Date.now(); cd = x; });
+        return json({ card: cd });
+      }
       if (e === "caption" && m === "POST") { if (!String(cards[i].script || "").trim()) fail(400, "Escreva ou gere o roteiro antes da legenda."); return json(await aiQueue(req, cl, "legenda-card", cardCaptionPrompt(cl, cards[i]), 1200, { cardId: cards[i].id })); }
       if (!e && m === "PUT") { await ktChecaEscala(cleanCard(body, cards[i]).owner, cards[i].owner); let cd; await mutJ(k, [], arr => { const j = arr.findIndex(x => x.id === d); if (j < 0) throw new HttpError(404, "Card não encontrado."); arr[j] = cd = cleanCard(body, arr[j]); }); return json({ card: cd }); }
       if (!e && m === "DELETE") { await delItem(k, d); return json({ ok: true }); }
@@ -4099,7 +4359,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
     if (c === "portal" && m === "GET") {
       const posts = await getJ("posts/" + cl.id, []), now = spNow();
       const events = (await getJ("agenda", [])).filter(ev => ev.cid === cl.id && ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5);
-      const pend = posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).map(p => ({ id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "" }));
+      const pend = posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).map(p => ({ id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", marks: p.approval?.marks || [] }));
       const mo = now.date.slice(0, 7);
       // relatório: o do mês; se o deste mês não tem texto (mês sem posts ou erro da IA), mostra o último que tiver
       const prevMo = (() => { const [y, mm] = mo.split("-").map(Number); return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, "0")}`; })();
@@ -4108,7 +4368,8 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       const pubs = posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
         .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}), links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
       const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}) }));
-      return json({ quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
+      const porVir = OP.porVir(posts, await getJ("board/" + cl.id, []), (await getJ("agenda", [])).filter(ev => ev.cid === cl.id), now.date, 30);
+      return json({ porVir, quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
     }
 
     if (c === "ads") {
@@ -4453,14 +4714,19 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         if (looksLikeFile(cap)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda.");
         const out = await mutItem(key, p.id, x => {
           if (!["aprovacao", "ajuste"].includes(x.status)) throw new HttpError(400, "Só dá para editar a legenda antes da aprovação.");
-          x.caption = cap; x.captionBy = "manual"; if (x.status === "ajuste") x.status = "aprovacao";
+          x.caption = cap; x.captionBy = "manual";
+          if (x.status === "ajuste") { // voltou para o cliente: guarda o pedido no histórico e zera o aviso, para o cliente receber o e-mail da versão nova
+            const ap = x.approval || {};
+            x.status = "aprovacao";
+            x.approval = { token: ap.token, createdAt: ap.createdAt, historico: [...(ap.historico || []), { note: ap.note || "", marks: ap.marks || [], by: ap.by || "", at: ap.decidedAt || Date.now() }].slice(-10), reenviadoAt: Date.now() };
+          }
         }, "Publicação não encontrada.");
         return json({ post: out });
       }
       if (e === "decide" && m === "POST") {
         if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Esta publicação não está aguardando aprovação.");
         const before = snap(p);
-        if (body.decision === "ajuste") { p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note: String(body.note || "").slice(0, 600), decidedAt: Date.now(), by: me.name }; }
+        if (body.decision === "ajuste") { const note = String(body.note || "").trim().slice(0, 1500); p.status = "ajuste"; p.approval = { ...(p.approval || {}), decision: "ajuste", note, marks: OP.marcasDe(note), decidedAt: Date.now(), by: me.name }; }
         else await approveAndSchedule(cl, posts, p, me.name);
         await patchItem(key, before, p);
         await syncCard(cl, p);

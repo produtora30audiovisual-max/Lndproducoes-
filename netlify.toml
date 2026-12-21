@@ -53,6 +53,15 @@
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-cache"
 
+# Pesquisa de satisfação pelo link do e-mail ou da entrega: não aparece no Google e não repassa o endereço (o código fica no link)
+[[headers]]
+  for = "/avaliar/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
 [[headers]]
   for = "/sistema/tutoriais/*"
   [headers.values]

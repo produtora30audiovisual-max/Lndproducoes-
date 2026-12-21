@@ -46,6 +46,9 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=new URLSearchParams(location.search).get('t')||'';
 const br=k=>k?k.split('-').reverse().join('/'):'';
+// marca o segundo do vídeo na nota de ajuste: "[0:12] " (a equipe toca no tempo e o vídeo abre ali)
+const tempo=s=>{s=Math.max(0,Math.floor(+s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${ss}`:`${m}:${ss}`};
+function marca(ta,vid){if(!ta||!vid)return;const tag='['+tempo(vid.currentTime)+'] ';ta.value=(ta.value.trim()?ta.value.replace(/\s*$/,'\n'):'')+tag;ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}
 let nm='';try{nm=localStorage.getItem('lnd-apv-nome')||''}catch(e){}
 function show(it){
   const m=$('m');
@@ -57,10 +60,13 @@ function show(it){
    ${it.status==='ajuste'?`<div class="card"><b>Ajuste já pedido</b><p class="mut">${esc(it.note)}</p><p class="mut">A equipe está ajustando. Você recebe o link de novo quando estiver pronto.</p></div>`:`
    <form class="card" id="f"><label>Seu nome<input name="name" required maxlength="60" value="${esc(nm)}" autocomplete="name"></label>
     <div class="row"><button class="ok" type="submit" name="d" value="aprovar">Aprovar</button><button type="button" id="adj">Pedir ajuste</button></div>
-    <label id="noteL" hidden>O que precisa mudar?<textarea name="note" maxlength="600"></textarea></label>
+    ${it.kind==='video'?'<button type="button" id="mk" hidden>⏱ Marcar este momento do vídeo</button>':''}
+    <label id="noteL" hidden>O que precisa mudar? ${it.kind==='video'?'Pause o vídeo no ponto e toque em "Marcar este momento". Pode marcar vários.':''}<textarea name="note" maxlength="1500"></textarea></label>
     <button type="button" id="sendAdj" hidden>Enviar pedido de ajuste</button><div class="err" id="err" role="alert"></div></form>`}`;
   const f=$('f');if(!f)return;
-  $('adj').onclick=()=>{$('noteL').hidden=false;$('sendAdj').hidden=false;f.elements['note'].focus()};
+  const vid=m.querySelector('video');
+  $('adj').onclick=()=>{$('noteL').hidden=false;$('sendAdj').hidden=false;if($('mk'))$('mk').hidden=false;if(vid&&vid.currentTime>0.5&&!f.elements['note'].value)marca(f.elements['note'],vid);f.elements['note'].focus()};
+  if($('mk'))$('mk').onclick=()=>marca(f.elements['note'],vid);
   const send=async(decision)=>{const name=f.elements['name'].value.trim();if(!name){$('err').textContent='Informe seu nome.';return}
     const note=f.elements['note'].value.trim();if(decision==='ajuste'&&!note){$('err').textContent='Conte o que precisa ajustar.';return}
     try{localStorage.setItem('lnd-apv-nome',name)}catch(e){}
@@ -87,7 +93,7 @@ function lista(cli){
       ${it.kind==='video'?`<video src="${esc(it.mediaUrl)}" controls playsinline preload="metadata" poster="${esc(it.thumb||'')}"></video>`:`<img class="m" src="${esc(it.mediaUrl)}" alt="">`}
       <div class="cap">${esc(it.caption)}</div>
       <div class="row"><button class="ok" data-ap="${i}">Aprovar</button><button data-aj="${i}">Pedir ajuste</button></div>
-      <label hidden id="nl${i}">O que precisa mudar?<textarea id="nt${i}" maxlength="600"></textarea></label><button hidden id="sa${i}" data-sa="${i}">Enviar pedido de ajuste</button><div class="err" id="er${i}" role="alert"></div></div>`).join('')}`;
+      ${it.kind==='video'?`<button hidden id="mk${i}" data-mk="${i}">⏱ Marcar este momento do vídeo</button>`:''}<label hidden id="nl${i}">O que precisa mudar?${it.kind==='video'?' Pause o vídeo no ponto e toque em "Marcar este momento".':''}<textarea id="nt${i}" maxlength="1500"></textarea></label><button hidden id="sa${i}" data-sa="${i}">Enviar pedido de ajuste</button><div class="err" id="er${i}" role="alert"></div></div>`).join('')}`;
 }
 async function decide(i,decision,note){const it=L[i],name=($('nome')?.value||'').trim();if(!name)throw new Error('Escreva seu nome lá em cima.');
   try{localStorage.setItem('lnd-apv-nome',name);nm=name}catch(e){}
@@ -98,7 +104,8 @@ if(c){let cli='';
   document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
     if(b.id==='todos'){if(!($('nome').value||'').trim()){er(-1,'Escreva seu nome.');return}b.disabled=true;let falhou='';for(let i=0;i<L.length;i++)if(L[i].status==='aprovacao'&&!L[i].feito){try{await decide(i,'aprovar')}catch(x){falhou=x.message}}lista(cli);if(falhou)er(-1,'Um não foi aprovado: '+falhou);return}
     if(ds.ap!==undefined){b.disabled=true;try{await decide(+ds.ap,'aprovar');lista(cli)}catch(x){er(+ds.ap,x.message);b.disabled=false}return}
-    if(ds.aj!==undefined){$('nl'+ds.aj).hidden=false;$('sa'+ds.aj).hidden=false;$('nt'+ds.aj).focus();return}
+    if(ds.aj!==undefined){const i=ds.aj,v=document.querySelector(`[data-i="${i}"] video`);$('nl'+i).hidden=false;$('sa'+i).hidden=false;if($('mk'+i))$('mk'+i).hidden=false;if(v&&v.currentTime>0.5&&!$('nt'+i).value)marca($('nt'+i),v);$('nt'+i).focus();return}
+    if(ds.mk!==undefined){marca($('nt'+ds.mk),document.querySelector(`[data-i="${ds.mk}"] video`));return}
     if(ds.sa!==undefined){const i=+ds.sa,note=$('nt'+i).value.trim();if(!note){er(i,'Conte o que precisa ajustar.');return}b.disabled=true;try{await decide(i,'ajuste',note);lista(cli)}catch(x){er(i,x.message);b.disabled=false}}});
   fetch('/api/aprovar-cli/'+encodeURIComponent(c)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);cli=j.client;L=j.items;lista(cli)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});
 }else fetch('/api/aprovar/'+encodeURIComponent(t)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);show(j.item)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});

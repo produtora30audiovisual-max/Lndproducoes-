@@ -4,6 +4,9 @@
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const PRIMEIRO = s => String(s || "").trim().split(/\s+/)[0] || "";
 const VERMELHO = "#d10f1f";
+// *negrito* no estilo WhatsApp e quebra de linha viram HTML; o resto é escapado
+const fmt = s => esc(s).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+const semAst = s => String(s ?? "").replace(/\*([^*\n]+)\*/g, "$1");
 const RODAPE = "LND Produções · Rio de Janeiro · producoeslnd.com.br";
 
 function layout({ ola, paragrafos, botao, link, rodapeAviso, logo }) {
@@ -18,13 +21,13 @@ function layout({ ola, paragrafos, botao, link, rodapeAviso, logo }) {
  <tr><td style="height:4px;background:${VERMELHO};font-size:0;line-height:0">&nbsp;</td></tr>
  <tr><td style="padding:28px 28px 8px">
   <p style="margin:0 0 10px;font-size:16px;color:#111">${esc(ola)}</p>
-  ${paragrafos.map(p => `<p style="margin:0 0 10px;font-size:15px;line-height:1.55;color:#333">${esc(p)}</p>`).join("")}</td></tr>
+  ${paragrafos.map(p => `<p style="margin:0 0 10px;font-size:15px;line-height:1.55;color:#333">${fmt(p)}</p>`).join("")}</td></tr>
  <tr><td style="padding:14px 28px 22px" align="left">
   <a href="${esc(link)}" style="display:inline-block;background:${VERMELHO};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:15px 26px;border-radius:10px">${esc(botao)}</a></td></tr>
  <tr><td style="padding:0 28px 18px;font-size:13px;line-height:1.5;color:#666">${rodapeAviso ? esc(rodapeAviso) + "<br>" : ""}Se o botão não abrir, copie e cole no navegador:<br><span style="word-break:break-all;color:#111">${esc(link)}</span></td></tr>
  <tr><td style="background:#0a0a0a;padding:16px 28px;color:#bbbbbb;font-size:12px;line-height:1.5">${RODAPE}<br>Sua marca precisa aparecer. A gente produz.</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = [ola, "", ...paragrafos.flatMap(p => [p, ""]), botao + ":", link, "", ...(rodapeAviso ? [rodapeAviso, ""] : []), RODAPE].join("\n");
+  const text = [ola, "", ...paragrafos.flatMap(p => [semAst(p), ""]), botao + ":", link, "", ...(rodapeAviso ? [rodapeAviso, ""] : []), RODAPE].join("\n");
   return { html, text };
 }
 
@@ -44,4 +47,48 @@ export function novoPin(d) {
   const ola = d.nome ? `Olá, ${PRIMEIRO(d.nome)}!` : "Olá!";
   const paragrafos = [`Recebemos um pedido para criar um PIN novo para o usuário "${d.usuario}" no Sistema LND.`, `Toque no botão e escolha o novo PIN. O link vale até ${d.validade} e funciona uma vez só.`];
   return { subject: "Criar um PIN novo · Sistema LND", ...layout({ ola, paragrafos, botao: "Criar PIN novo", link: d.link, rodapeAviso: "Se não foi você que pediu, ignore este e-mail: o seu PIN atual continua valendo.", logo: d.logo }) };
+}
+
+/* ---------- e-mails da leva de melhorias da operação (dez/2026) ---------- */
+const brl = v => "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dataBr = d => d ? String(d).split("-").reverse().join("/") : "";
+
+// Relatório do mês no layout da LND. { contato, empresa, mes ("dezembro de 2026"), texto, link, logo }
+export function relatorio(d) {
+  const ola = d.contato ? `Olá, ${PRIMEIRO(d.contato)}!` : "Olá!";
+  const blocos = String(d.texto || "").replace(/\r/g, "").split(/\n{2,}/).map(x => x.trim()).filter(Boolean).slice(0, 30)
+    .map(x => x.replace(/^#+\s*/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "*$1*"));
+  const paragrafos = [`Aqui está o resumo de ${d.mes} da ${d.empresa || "sua empresa"} com a LND Produções.`, ...blocos];
+  return { subject: `Seu relatório de resultados · ${d.mes} · LND Produções`, ...layout({ ola, paragrafos, botao: "Ver no sistema", link: d.link, rodapeAviso: "O relatório também fica guardado no sistema, na tela Meu plano.", logo: d.logo }) };
+}
+
+// Pesquisa de satisfação. { contato, empresa, motivo ("a entrega do vídeo X" | "o seu mês com a LND"), link, logo }
+export function pesquisa(d) {
+  const ola = d.contato ? `Olá, ${PRIMEIRO(d.contato)}!` : "Olá!";
+  const paragrafos = [`Queremos saber como foi ${d.motivo}.`, "São 10 segundos: uma nota de 0 a 10 e, se quiser, um comentário. A sua resposta vai direto para a equipe da LND."];
+  return { subject: `Como foi com a LND? · ${d.empresa || "LND Produções"}`, ...layout({ ola, paragrafos, botao: "Dar minha nota", link: d.link, rodapeAviso: "", logo: d.logo }) };
+}
+
+// Lembrete de pagamento. { contato, empresa, servico, valor, venc (AAAA-MM-DD), atrasado (bool), pix, link (WhatsApp da LND), logo }
+export function cobranca(d) {
+  const ola = d.contato ? `Olá, ${PRIMEIRO(d.contato)}!` : "Olá!";
+  const paragrafos = [
+    d.atrasado ? `Passando para lembrar que o pagamento de *${d.servico}* venceu em ${dataBr(d.venc)} e ainda não aparece aqui para a gente.` : `Passando para lembrar que o pagamento de *${d.servico}* vence hoje, ${dataBr(d.venc)}.`,
+    `Valor: *${brl(d.valor)}*`,
+    d.pix ? (/^pix\b/i.test(d.pix) ? d.pix : "Pix: " + d.pix) : "",
+    "Se já pagou, desconsidere este e-mail e, se puder, mande o comprovante pelo WhatsApp. Qualquer dúvida, é só responder."];
+  return { subject: d.atrasado ? `Pagamento em aberto · ${d.servico} · LND Produções` : `Pagamento vence hoje · ${d.servico} · LND Produções`, ...layout({ ola, paragrafos: paragrafos.filter(Boolean), botao: "Mandar o comprovante no WhatsApp", link: d.link, rodapeAviso: "", logo: d.logo }) };
+}
+
+// Lembrete de captação para o cliente, no dia anterior. { contato, empresa, data, hora, local, recado, link, logo }
+export function lembreteDiaria(d) {
+  const ola = d.contato ? `Olá, ${PRIMEIRO(d.contato)}!` : "Olá!";
+  const paragrafos = [`Amanhã, ${dataBr(d.data)}, às ${d.hora}, a equipe da LND grava com a ${d.empresa || "sua empresa"}${d.local ? ", em " + d.local : ""}.`,
+    d.recado ? "Para a gravação render:\n" + d.recado : "", "Se precisar mudar alguma coisa, é só chamar a gente no WhatsApp."];
+  return { subject: `Gravação amanhã às ${d.hora} · LND Produções`, ...layout({ ola, paragrafos: paragrafos.filter(Boolean), botao: "Falar com a LND", link: d.link, rodapeAviso: "", logo: d.logo }) };
+}
+
+// Resumo do dia de uma pessoa da equipe. { nome, blocos: ["texto", ...], link, logo, n }
+export function diaEquipe(d) {
+  return { subject: `Seu dia na LND · ${d.n} ${d.n === 1 ? "item" : "itens"}`, ...layout({ ola: d.nome ? `Bom dia, ${PRIMEIRO(d.nome)}!` : "Bom dia!", paragrafos: d.blocos, botao: "Abrir o sistema", link: d.link, rodapeAviso: "Você recebe este resumo porque está na equipe do Sistema LND. Só chega quando tem algo para você.", logo: d.logo }) };
 }
