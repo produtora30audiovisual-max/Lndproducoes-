@@ -185,13 +185,13 @@ new IntersectionObserver(function(e){vis=e[0].isIntersecting;if(vis){addEventLis
 <section><div class="w">
   <h2>Planos de <em>publicação</em></h2>
   <p class="lead">Comece pelo teste grátis. Depois, escolha o plano e pague com Pix ou assinatura no cartão.</p>
-  <div class="plans" id="plans"><p class="lead">Carregando planos…</p></div>
+  <div class="plans" id="plans" aria-busy="true"><p class="lead">Carregando os planos de publicação…</p></div>
   <p class="lead" style="font-size:15px;margin-top:20px">Quer que a LND também grave e edite os vídeos? Conheça os <a href="/contratar/">planos de produção</a>.</p>
 </div></section>
 
 <section class="alt" id="teste"><div class="w">
   <h2>Teste <em>7 dias</em> grátis</h2>
-  <p class="lead">Sem cartão. A equipe da LND libera seu acesso pelo WhatsApp e te ajuda a conectar as redes.</p>
+  <p class="lead">Sem cartão. A equipe da LND libera seu acesso pelo WhatsApp e te ajuda a conectar as redes. Depois dos 7 dias nada é cobrado sozinho: você escolhe se quer continuar e com qual plano.</p>
   <form class="form" id="f" novalidate>
     <label>Seu nome<input name="nome" required maxlength="80" autocomplete="name"></label>
     <label>Empresa<input name="empresa" maxlength="100" autocomplete="organization"></label>

@@ -626,7 +626,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 .whatsapp-fab{transition:opacity .3s ease,transform .3s ease;}
 .statement .h-display{line-height:1.1;}
 @media (max-width:759px){.rl-go{display:none;}.rl-cap{right:66px;}}
-.whatsapp-fab.fab-off{opacity:0;pointer-events:none;transform:translateY(12px);}
+.whatsapp-fab.fab-off,.whatsapp-fab.fab-hero{opacity:0;pointer-events:none;transform:translateY(12px);}
 @media (max-width:759px){
   .mapa3d{display:none;}
   .whatsapp-fab{width:52px;height:52px;}
@@ -634,6 +634,70 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 }
 @media (prefers-reduced-motion: reduce){.sting-rec b{animation:none;}.sting-a{display:none;}.sting-b{animation:none;opacity:1;}.rl img{transition:none;}}
 </style>
+
+<style>
+/* ===== leva do site (21/12): avaliações, tipos de empresa, diagnóstico, comparador, perguntas, prazos ===== */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.rasc{display:none}
+html.ver-rasc .rasc{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;background:#ffd400;color:#111;font:700 10px/1.3 var(--corpo);letter-spacing:.08em;text-transform:uppercase;vertical-align:middle}
+html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
+.aval{display:grid;gap:18px;align-items:center;grid-template-columns:auto 1fr;border:1.5px solid rgba(247,245,242,.18);border-radius:var(--r);padding:22px 24px;margin-top:clamp(28px,4vw,44px);color:var(--branco);text-decoration:none}
+.aval:hover{border-color:var(--vermelho)}
+.aval-nota{font:400 clamp(2.6rem,6vw,3.6rem)/1 var(--display)}
+.aval-estrelas{color:#FBBC04;letter-spacing:2px;font-size:1.15rem}
+.aval-txt b{display:block;font-size:1.05rem}
+.aval-txt small{color:rgba(247,245,242,.66);font-size:.9rem}
+.aval--claro{color:var(--preto);border-color:var(--linha)}
+.aval--claro .aval-txt small{color:var(--texto-2)}
+.tipos-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.tipo{display:flex;flex-direction:column;gap:8px;border:1.5px solid var(--linha);border-radius:var(--r);padding:20px;background:#fff}
+.tipo h3{margin:0;font:400 1.5rem/1.05 var(--display);text-transform:uppercase}
+.tipo p{margin:0;color:var(--texto-2);font-size:.95rem;line-height:1.5}
+.tipo .prova{font-size:.82rem;font-weight:700;color:var(--vermelho);text-transform:uppercase;letter-spacing:.06em}
+.tipo a{margin-top:auto;font-weight:800;color:var(--preto)}
+.diag{border:1.5px solid var(--linha);border-radius:var(--r);padding:clamp(20px,3vw,32px);background:#fff;max-width:760px}
+.diag fieldset{border:0;margin:0 0 18px;padding:0}
+.diag legend{font-weight:800;margin-bottom:10px}
+.diag .ops{display:flex;flex-wrap:wrap;gap:8px}
+.diag .ops label{cursor:pointer}
+.diag .ops input{position:absolute;opacity:0;pointer-events:none}
+.diag .ops span{display:inline-block;padding:9px 14px;border-radius:999px;border:1.5px solid var(--preto);font-weight:700;font-size:.9rem}
+.diag .ops input:checked+span{background:var(--preto);color:var(--branco)}
+.diag .ops input:focus-visible+span{outline:3px solid var(--vermelho);outline-offset:2px}
+.diag-res{border-top:1.5px solid var(--linha);padding-top:18px;margin-top:6px}
+.diag-res[hidden]{display:none}
+.diag-res h3{margin:0 0 6px;font:400 1.8rem/1 var(--display);text-transform:uppercase}
+.diag-res p{margin:0 0 14px;color:var(--texto-2)}
+.plan-quem{margin:-6px 0 16px;font-size:.85rem;line-height:1.45;color:var(--texto-2)}
+.plan-quem b{color:inherit}
+.plan--rec .plan-quem{color:rgba(247,245,242,.72)}
+.plan-alt{display:block;margin-top:12px;text-align:center;font-weight:700;font-size:.9rem;color:inherit}
+.comp-wrap{overflow-x:auto;margin-top:clamp(28px,4vw,44px);border:1.5px solid var(--linha);border-radius:var(--r);background:#fff}
+.comp{width:100%;min-width:560px;border-collapse:collapse;font-size:.92rem}
+.comp caption{text-align:left;padding:16px 18px 0;font-weight:800}
+.comp th,.comp td{padding:12px 14px;border-bottom:1px solid var(--linha);text-align:left;vertical-align:top}
+.comp thead th{font:400 1.05rem/1.1 var(--display);text-transform:uppercase}
+.comp tbody th{font-weight:700;color:var(--texto-2)}
+.comp tr:last-child th,.comp tr:last-child td{border-bottom:0}
+.comp .rec{background:rgba(252,1,1,.05)}
+.confia{display:flex;flex-wrap:wrap;gap:8px 18px;margin:18px 0 0;padding:0;list-style:none;font-size:.88rem;font-weight:600;color:var(--texto-2)}
+.confia li::before{content:"✓ ";color:var(--vermelho);font-weight:800}
+.prazos{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:clamp(24px,3vw,36px) 0 0;padding:0;list-style:none;counter-reset:pz}
+.prazos li{border-left:3px solid var(--vermelho);padding:4px 0 4px 14px;font-size:.95rem;line-height:1.5}
+.prazos b{display:block}
+.faq{max-width:820px}
+.faq details{border-bottom:1px solid rgba(247,245,242,.18);padding:16px 0}
+.faq summary{cursor:pointer;font-weight:800;font-size:1.05rem;list-style:none;display:flex;justify-content:space-between;gap:16px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font-size:1.4rem;line-height:1;color:var(--vermelho)}
+.faq details[open] summary::after{content:"–"}
+.faq details p{margin:10px 0 0;color:rgba(247,245,242,.78);line-height:1.6}
+.form-aceite{display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:.9rem;line-height:1.4}
+.form-aceite input{margin-top:3px}
+</style>
+<script>try{if(!/(^|\.)producoeslnd\.com\.br$/.test(location.hostname))document.documentElement.classList.add('ver-rasc')}catch(e){}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "ProfessionalService", "@id": "https://producoeslnd.com.br/#lnd", "name": "LND Produções", "description": "Produtora audiovisual no Rio de Janeiro: Reels e vídeos para empresas, vídeo institucional, cobertura de eventos, drone, fotografia, social media e tráfego pago.", "url": "https://producoeslnd.com.br/", "logo": "https://producoeslnd.com.br/favicon-192x192.png", "image": "https://producoeslnd.com.br/assets/og/lnd-compartilhar-18172020b3.jpg", "telephone": "+55-21-97013-1471", "taxID": "53.922.367/0001-29", "priceRange": "R$ 197 a R$ 11.900", "address": {"@type": "PostalAddress", "addressLocality": "Rio de Janeiro", "addressRegion": "RJ", "addressCountry": "BR"}, "areaServed": {"@type": "City", "name": "Rio de Janeiro"}, "openingHoursSpecification": [{"@type": "OpeningHoursSpecification", "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "opens": "09:00", "closes": "19:00"}], "sameAs": ["https://instagram.com/lndproducoes.rj", "https://www.tiktok.com/@lndproducoes.rj", "https://www.youtube.com/@lndproducoes", "https://www.facebook.com/share/17fsJGtGD6/"], "hasOfferCatalog": {"@type": "OfferCatalog", "name": "Planos de conteúdo", "itemListElement": [{"@type": "Offer", "name": "LND Presença (até 15 vídeos por mês)", "price": "5900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Impacto (até 30 vídeos por mês)", "price": "8900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Domínio (até 45 vídeos por mês)", "price": "11900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Dia de Conteúdo (1 diária)", "price": "3500", "priceCurrency": "BRL"}]}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Tem fidelidade ou contrato mínimo?", "acceptedAnswer": {"@type": "Answer", "text": "Não. Nos planos mensais você pode cancelar quando quiser e o mês já pago vale até o fim. No LND Domínio a gente recomenda 3 ou 6 meses, porque a operação rende mais com tempo."}}, {"@type": "Question", "name": "Como eu cancelo?", "acceptedAnswer": {"@type": "Answer", "text": "Pela sua conta do Mercado Pago ou falando com a gente no WhatsApp. O cancelamento só interrompe as próximas cobranças. Em compra pela internet você também pode desistir em até 7 dias do pagamento, com devolução integral se o serviço ainda não tiver começado."}}, {"@type": "Question", "name": "Quem posta nas redes?", "acceptedAnswer": {"@type": "Answer", "text": "Nos planos Impacto e Domínio a publicação automática está inclusa: o sistema da LND posta nas suas redes no melhor horário, depois do seu \"Aprovar\". No Presença, você recebe os vídeos prontos e posta, ou contrata a publicação automática à parte."}}, {"@type": "Question", "name": "Os vídeos são meus?", "acceptedAnswer": {"@type": "Answer", "text": "Sim. Os vídeos finalizados e pagos podem ser usados nos seus canais por tempo indeterminado. Os arquivos brutos ficam com a LND, salvo combinado."}}]}</script>
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1459948134864840&ev=PageView&noscript=1" alt=""></noscript>
@@ -665,13 +729,15 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   /* abertura (19/12): só na primeira visita do aparelho e com no máximo ~4 s; o vídeo da 2ª abertura saiu */
   var de = document.documentElement, skip = false;
   try{ skip = /[?&]semintro/.test(location.search) || (localStorage.getItem('lndIntroVista') === '1' && !/[?&]intro/.test(location.search)); }catch(e){}
+  /* 21/12: link direto para uma parte do site (#planos, #contato, anúncio) abre sem a abertura */
+  if(location.hash && location.hash.length > 1 && !/[?&]intro/.test(location.search)) skip = true;
   if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) skip = true;
   window.__lndIntro = {done: skip};
   if(skip) return;
   /* a foto da abertura só baixa para quem vai ver a abertura (1ª visita) */
   var oi = document.getElementById('ovImg'); if(oi && oi.getAttribute('data-src')) oi.src = oi.getAttribute('data-src');
   de.classList.add('intro-on');
-  var ended = false, root, DUR = 3700;
+  var ended = false, root, DUR = 3300;
   function finish(){
     if(ended) return; ended = true;
     try{ localStorage.setItem('lndIntroVista', '1'); }catch(e){}
@@ -686,7 +752,9 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     root = document.getElementById('intro');
     var img = document.getElementById('ovImg'), began = false;
     document.getElementById('introSkip').addEventListener('click', function(e){ e.stopPropagation(); finish(); });
-    document.addEventListener('keydown', function(e){ if(!ended && (e.key === 'Escape' || e.key === 'Enter')) finish(); });
+    document.addEventListener('keydown', function(e){ if(!ended && (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'PageDown')) finish(); });
+    /* 21/12: não prende ninguém: qualquer toque, clique ou rolagem já fecha a abertura */
+    ['pointerdown', 'touchstart', 'wheel'].forEach(function(ev){ root.addEventListener(ev, function(){ if(!ended) finish(); }, {passive: true}); });
     function go(){
       if(began || ended) return; began = true;
       root.classList.add('go');
@@ -696,7 +764,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     var fonts = (document.fonts && document.fonts.ready) ? Promise.race([document.fonts.ready, new Promise(function(r){ setTimeout(r, 500); })]) : Promise.resolve();
     Promise.all([ready, fonts]).then(function(){ requestAnimationFrame(go); });
     setTimeout(go, 700);
-    setTimeout(finish, 4800); /* teto: nunca passa de ~5 s */
+    setTimeout(finish, 4000); /* teto: nunca passa de 4 s */
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
@@ -720,7 +788,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     </ul>
     <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Falar agora</a>
   </div>
-  <div class="mnav-box"><nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#trabalhos">Trabalhos</a><a href="#planos">Preços</a><a href="#sobre">Quem somos</a><a href="#contato">Contato</a></nav><button type="button" class="mnav-seta" aria-label="Ver mais itens do menu">›</button></div>
+  <div class="mnav-box"><nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#planos">Preços</a><a href="#trabalhos">Trabalhos</a><a href="#contato">Contato</a><a href="#sobre">Quem somos</a></nav><button type="button" class="mnav-seta" aria-label="Ver mais itens do menu">›</button></div>
 <div class="progress" aria-hidden="true"><i></i></div>
 </header>
 
@@ -980,6 +1048,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <li><h3>Edição</h3><p>Cortes, legendas e acabamento no padrão da sua marca.</p></li>
       <li><h3>Entrega</h3><p>Vídeos prontos para publicar, no prazo combinado.</p></li>
     </ol>
+    <ul class="prazos" data-rasc aria-label="Prazos"><li><b>Na hora</b>Recibo do pagamento no seu e-mail.</li><li><b>Em até 1 dia útil<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span></b>A equipe chama no WhatsApp para marcar o planejamento e a captação.</li><li><b>Até 7 dias úteis após a gravação<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span></b>Primeiros vídeos editados, com 1 rodada de ajuste incluída.</li><li><b>Você aprova</b>Nada vai ao ar sem o seu "Aprovar". Entregas, aprovações e resultados ficam na sua área no sistema da LND.</li></ul>
     <p style="margin:clamp(24px,3vw,36px) 0 0"><a class="btn btn--dark" href="/entrega/exemplo">Veja como entregamos</a></p>
   </div>
 </section>
@@ -1060,8 +1129,20 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       <script>(function(){var f=document.getElementById('mapa3d');if(!f||!('IntersectionObserver' in window))return;if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;f.classList.add('pre');var io=new IntersectionObserver(function(e){if(e[0].isIntersecting){f.classList.add('on');io.disconnect();}},{threshold:.35});io.observe(f);})();</script>
     </figure>
     <p class="case-quote">Você não está contratando um vídeo. Está terceirizando uma <span class="red">operação de conteúdo.</span></p>
+  <a class="aval" href="https://www.google.com/maps/place/?q=place_id:ChIJXZXBhavObGwROgryhR9yglw" target="_blank" rel="noopener" aria-label="Nota 5,0 no Google, 30 avaliações. Ver as avaliações da LND no Google"><span class="aval-nota">5,0</span><span class="aval-txt"><span class="aval-estrelas" aria-hidden="true">★★★★★</span><b>Nota 5,0 no Google</b><small>30 avaliações de clientes · ver todas no Google</small></span></a>
   </div>
 </section>
+
+<section id="segmentos" class="sec" aria-labelledby="seg-tit">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="h-display h2" id="seg-tit">Feito para o seu negócio.<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span></h2>
+      <p class="lead muted">Cada tipo de empresa vende de um jeito. A gente já grava para estes, e adapta o roteiro ao seu.</p>
+    </div>
+    <div class="tipos-grid" data-rasc><article class="tipo"><h3>Lojas e varejo</h3><p>Vídeo de produto, oferta e loja cheia, toda semana, para vender mais no balcão e no direct.</p><span class="prova">Estrela Móveis · 481 vídeos</span><a href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20uma%20loja%20e%20quero%20saber%20como%20a%20LND%20pode%20ajudar%20com%20v%C3%ADdeos." target="_blank" rel="noopener">Falar sobre o meu caso →</a></article><article class="tipo"><h3>Imobiliárias e corretores</h3><p>Tour do imóvel, imagem com drone e corretor na frente da câmera, pronto para anúncio.</p><span class="prova">Patrão dos Imóveis</span><a href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Trabalho%20com%20im%C3%B3veis%20e%20quero%20saber%20como%20a%20LND%20pode%20ajudar%20com%20v%C3%ADdeos." target="_blank" rel="noopener">Falar sobre o meu caso →</a></article><article class="tipo"><h3>Advocacia e consultórios</h3><p>Reels de autoridade que explicam o seu serviço com linguagem simples e atraem o cliente certo.</p><span class="prova">Dr. Thacísio Rios</span><a href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20um%20escrit%C3%B3rio%20e%20quero%20saber%20como%20a%20LND%20pode%20ajudar%20com%20v%C3%ADdeos%20de%20autoridade." target="_blank" rel="noopener">Falar sobre o meu caso →</a></article><article class="tipo"><h3>Clínicas e saúde</h3><p>Conteúdo que mostra a estrutura, a equipe e o atendimento, sempre dentro das regras do seu conselho.</p><a href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20uma%20cl%C3%ADnica%20e%20quero%20saber%20como%20a%20LND%20pode%20ajudar%20com%20v%C3%ADdeos." target="_blank" rel="noopener">Falar sobre o meu caso →</a></article><article class="tipo"><h3>Eventos e formaturas</h3><p>Cobertura com drone, after movie e vídeos entregues ainda durante o evento.</p><span class="prova">Lissis Cenografia · Sesc</span><a href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Quero%20saber%20sobre%20cobertura%20de%20evento%20com%20a%20LND." target="_blank" rel="noopener">Falar sobre o meu caso →</a></article></div>
+  </div>
+</section>
+
 
 <!-- Contador "desde 2027": o próprio sistema conta (/api/contador). Escondido até 2027 e até os números chegarem ao mínimo. -->
 <section id="numeros" class="sec sec--dark numeros" hidden aria-labelledby="numeros-tit">
@@ -1099,6 +1180,21 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   </div>
 </section>
 
+<section id="diagnostico" class="sec" aria-labelledby="diag-tit">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="h-display h2" id="diag-tit">Qual plano é o seu?</h2>
+      <p class="lead muted">Três perguntas rápidas. No fim, a gente indica o plano e já monta a mensagem para o WhatsApp.</p>
+    </div>
+    <form class="diag" id="diag" novalidate>
+      <fieldset><legend>1. Qual é o seu negócio?</legend><div class="ops"><label><input type="radio" name="tipo" value="loja"><span>Loja ou varejo</span></label><label><input type="radio" name="tipo" value="imoveis"><span>Imobiliária</span></label><label><input type="radio" name="tipo" value="escritorio"><span>Escritório ou consultório</span></label><label><input type="radio" name="tipo" value="clinica"><span>Clínica</span></label><label><input type="radio" name="tipo" value="eventos"><span>Eventos</span></label><label><input type="radio" name="tipo" value="outro"><span>Outro</span></label></div></fieldset>
+      <fieldset><legend>2. Quantos vídeos quer postar?</legend><div class="ops"><label><input type="radio" name="ritmo" value="teste"><span>Quero testar primeiro</span></label><label><input type="radio" name="ritmo" value="semana"><span>3 ou 4 por semana</span></label><label><input type="radio" name="ritmo" value="dia"><span>1 por dia</span></label><label><input type="radio" name="ritmo" value="mais"><span>Mais de 1 por dia</span></label></div></fieldset>
+      <fieldset><legend>3. Quem posta hoje nas suas redes?</legend><div class="ops"><label><input type="radio" name="posta" value="eu"><span>Eu mesmo, quando dá</span></label><label><input type="radio" name="posta" value="equipe"><span>Tenho alguém para isso</span></label><label><input type="radio" name="posta" value="ninguem"><span>Ninguém</span></label></div></fieldset>
+      <div class="diag-res" id="diagRes" hidden aria-live="polite"><h3 id="diagPlano"></h3><p id="diagPorque"></p><a class="btn btn--red" id="diagWa" href="#" target="_blank" rel="noopener">Mandar no WhatsApp</a> <a class="plan-alt" id="diagVer" href="#planos" style="display:inline-block;margin-left:12px">Ver o plano</a></div>
+    </form>
+  </div>
+</section>
+
 <section id="planos" class="sec">
   <div class="wrap">
     <div class="sec-head">
@@ -1111,6 +1207,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         <div class="cap">Plano 15 · até 15 vídeos/mês</div>
         <div class="plan-price"><b data-preco="presenca">R$ 5.900</b><small>/mês</small></div>
         <p class="plan-desc">Ideal para quem está estruturando a presença digital.</p>
+        <p class="plan-quem" data-rasc><b>Para:</b> empresa que quer começar a aparecer toda semana. <b>Não é para:</b> quem precisa de vídeo todo dia.</p>
         <ul>
           <li>Planejamento mensal de conteúdo</li>
           <li>Até 1 diária de captação</li>
@@ -1118,7 +1215,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
           <li>Legendas e finalização</li>
         </ul>
         <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20tenho%20interesse%20no%20plano%20LND%20Presen%C3%A7a%21" target="_blank" rel="noopener">Consultar disponibilidade</a>
-              <a class="btn btn--pay" href="/contratar/?p=presenca">Contratar online</a>
+              <a class="plan-alt" href="/contratar/?p=presenca">ou contrate online agora →</a>
       </article>
       <article class="plan plan--rec">
         <span class="plan-tag">Recomendado</span>
@@ -1126,6 +1223,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         <div class="cap">Plano 30 · até 30 vídeos/mês</div>
         <div class="plan-price"><b data-preco="impacto">R$ 8.900</b><small>/mês</small></div>
         <p class="plan-desc">O plano principal pra operar conteúdo com consistência.</p>
+        <p class="plan-quem" data-rasc><b>Para:</b> empresa que quer postar todo dia útil, com estratégia e roteiro. <b>Não é para:</b> quem precisa só de um vídeo pontual.</p>
         <ul>
           <li>Estratégia de conteúdo + roteiros</li>
           <li>Até 2 diárias de captação</li>
@@ -1134,13 +1232,14 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
           <li><b>Publicação automática nas redes inclusa</b></li>
         </ul>
         <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20tenho%20interesse%20no%20plano%20LND%20Impacto%21" target="_blank" rel="noopener">Consultar disponibilidade</a>
-              <a class="btn btn--pay" href="/contratar/?p=impacto">Contratar online</a>
+              <a class="plan-alt" href="/contratar/?p=impacto">ou contrate online agora →</a>
       </article>
       <article class="plan">
         <h3>LND Domínio</h3>
         <div class="cap">Plano 45 · até 45 vídeos/mês</div>
         <div class="plan-price"><b data-preco="dominio">R$ 11.900</b><small>/mês</small></div>
         <p class="plan-desc">Pra quem precisa de uma operação mais intensa.</p>
+        <p class="plan-quem" data-rasc><b>Para:</b> rede com várias lojas ou unidades, em várias redes ao mesmo tempo. <b>Não é para:</b> quem está testando conteúdo pela primeira vez.</p>
         <ul>
           <li>Planejamento estratégico + calendário</li>
           <li>Até 3 diárias de captação</li>
@@ -1149,13 +1248,14 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
           <li>Contrato recomendado 3 ou 6 meses</li>
         </ul>
         <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20tenho%20interesse%20no%20plano%20LND%20Dom%C3%ADnio%21" target="_blank" rel="noopener">Consultar disponibilidade</a>
-              <a class="btn btn--pay" href="/contratar/?p=dominio">Contratar online</a>
+              <a class="plan-alt" href="/contratar/?p=dominio">ou contrate online agora →</a>
       </article>
       <article class="plan">
         <h3>LND Dia de Conteúdo</h3>
         <div class="cap">Uma diária intensiva</div>
         <div class="plan-price"><b data-preco="dia">R$ 3.500</b><small>pagamento único</small></div>
         <p class="plan-desc">Porta de entrada pra quem ainda não quer mensalidade.</p>
+        <p class="plan-quem" data-rasc><b>Para:</b> quem quer conhecer a LND sem mensalidade. <b>Não é para:</b> quem precisa de presença o mês inteiro.</p>
         <ul>
           <li>1 diária de captação</li>
           <li>Direção, produção e edição</li>
@@ -1163,12 +1263,24 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
           <li>Pode migrar depois pra um plano mensal</li>
         </ul>
         <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20tenho%20interesse%20no%20LND%20Dia%20de%20Conte%C3%BAdo%21" target="_blank" rel="noopener">Consultar disponibilidade</a>
-              <a class="btn btn--pay" href="/contratar/?p=dia">Contratar online</a>
+              <a class="plan-alt" href="/contratar/?p=dia">ou contrate online agora →</a>
       </article>
     </div>
+    <div class="comp-wrap"><table class="comp"><caption>Compare os planos lado a lado</caption><thead><tr><th scope="col"><span class="sr-only">Item</span></th><th scope="col">Presença</th><th scope="col" class="rec">Impacto</th><th scope="col">Domínio</th><th scope="col">Dia de Conteúdo</th></tr></thead><tbody><tr><th scope="row">Preço</th><td><span data-preco="presenca">R$ 5.900</span>/mês</td><td class="rec"><span data-preco="impacto">R$ 8.900</span>/mês</td><td><span data-preco="dominio">R$ 11.900</span>/mês</td><td><span data-preco="dia">R$ 3.500</span> único</td></tr><tr><th scope="row">Vídeos</th><td>até 15/mês</td><td class="rec">até 30/mês</td><td>até 45/mês</td><td>10 a 15</td></tr><tr><th scope="row">Diárias de captação</th><td>1</td><td class="rec">2</td><td>3</td><td>1</td></tr><tr><th scope="row">Planejamento</th><td>Mensal</td><td class="rec">Estratégia e roteiros</td><td>Estratégico e calendário</td><td>Direção e produção</td></tr><tr><th scope="row">Publicação automática</th><td>À parte</td><td class="rec">Inclusa</td><td>Inclusa</td><td>À parte</td></tr><tr><th scope="row">Contrato</th><td>Mês a mês</td><td class="rec">Mês a mês</td><td>3 ou 6 meses recomendado</td><td>Pagamento único</td></tr></tbody></table></div>
+    <ul class="confia"><li>CNPJ 53.922.367/0001-29</li><li>Pagamento seguro pelo Mercado Pago</li><li>Cancele quando quiser</li><li>Nada vai ao ar sem a sua aprovação</li><li>Nota 5,0 no Google</li></ul>
     <p class="plans-note">Preços sem surpresa: é o mesmo valor do pagamento online. Contrate com Pix ou cartão e receba o recibo por e-mail. Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte.</p>
     <p class="plans-note" style="margin-top:12px">Precisa de um vídeo só, ou só da edição? Fazemos <b>vídeo avulso</b> e <b>edição avulsa</b> sob orçamento. <a href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20um%20or%C3%A7amento%20de%20v%C3%ADdeo%20avulso%20com%20a%20LND!" target="_blank" rel="noopener">Pedir orçamento no WhatsApp</a>.</p>
     <div class="sys-band"><div><h3>Publicação automática nas redes</h3><p>Suba fotos e vídeos uma vez e o sistema da LND distribui em todas as redes do seu negócio, no horário certo.</p></div><a class="btn btn--red" href="/publicacao-automatica/" data-ima>Conhecer e testar grátis</a></div>
+  </div>
+</section>
+
+<section id="perguntas" class="sec sec--dark" aria-labelledby="faq-tit">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="h-display h2" id="faq-tit">Perguntas antes de fechar.</h2>
+      <p class="lead muted">Fidelidade, prazos, pagamento e direitos. Ficou alguma dúvida? <a href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20uma%20d%C3%BAvida%20antes%20de%20contratar%20a%20LND." target="_blank" rel="noopener" style="color:inherit">Pergunte no WhatsApp</a>.</p>
+    </div>
+    <div class="faq"><details><summary>Tem fidelidade ou contrato mínimo?</summary><p>Não. Nos planos mensais você pode cancelar quando quiser e o mês já pago vale até o fim. No LND Domínio a gente recomenda 3 ou 6 meses, porque a operação rende mais com tempo.</p></details><details><summary>Como eu cancelo?</summary><p>Pela sua conta do Mercado Pago ou falando com a gente no WhatsApp. O cancelamento só interrompe as próximas cobranças. Em compra pela internet você também pode desistir em até 7 dias do pagamento, com devolução integral se o serviço ainda não tiver começado.</p></details><details data-rasc><summary>Em quanto tempo recebo os primeiros vídeos?<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span></summary><p>Depois do pagamento a equipe chama você no WhatsApp em até 1 dia útil para marcar o planejamento e a primeira captação. Os primeiros vídeos editados chegam em até 7 dias úteis depois da gravação.</p></details><details data-rasc><summary>Posso pedir ajustes nos vídeos?<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span></summary><p>Pode. Cada vídeo tem 1 rodada de ajuste incluída, e nada vai ao ar sem a sua aprovação.</p></details><details data-rasc><summary>Vocês atendem fora do Rio? Cobram deslocamento?<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span></summary><p>Atendemos o Rio de Janeiro e a região metropolitana sem custo extra de deslocamento. Viagens para outras cidades são orçadas à parte.</p></details><details><summary>Quem posta nas redes?</summary><p>Nos planos Impacto e Domínio a publicação automática está inclusa: o sistema da LND posta nas suas redes no melhor horário, depois do seu "Aprovar". No Presença, você recebe os vídeos prontos e posta, ou contrata a publicação automática à parte.</p></details><details><summary>Os vídeos são meus?</summary><p>Sim. Os vídeos finalizados e pagos podem ser usados nos seus canais por tempo indeterminado. Os arquivos brutos ficam com a LND, salvo combinado.</p></details><details data-rasc><summary>Como posso pagar? Tem nota fiscal?<span class="rasc" title="Rascunho: o Léo confirma antes de publicar">confirmar</span></summary><p>Pix, cartão ou boleto pelo Mercado Pago, ou assinatura mensal no cartão. A verba dos anúncios é paga por você direto nas plataformas. Emitimos nota fiscal de serviço para todo pagamento.</p></details></div>
   </div>
 </section>
 
@@ -1187,12 +1299,12 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
         <div class="form-row">
           <div class="field"><label for="f_nome">Nome</label><input type="text" id="f_nome" name="nome" placeholder="Nome e sobrenome" autocomplete="name" required></div>
           <div class="field"><label for="f_email">E-mail</label><input type="email" id="f_email" name="email" placeholder="Seu melhor e-mail" autocomplete="email" required></div>
-          <div class="field"><label for="f_numero">Número</label><input type="tel" id="f_numero" name="numero" placeholder="(21) 90000-0000" autocomplete="tel" required></div>
+          <div class="field"><label for="f_numero">WhatsApp com DDD</label><input type="tel" id="f_numero" name="numero" placeholder="(21) 90000-0000" autocomplete="tel" inputmode="tel" required></div>
           <div class="field"><label for="f_empresa">Empresa</label><input type="text" id="f_empresa" name="empresa" placeholder="Nome da empresa" autocomplete="organization"></div>
           <div class="field full"><label for="f_msg">Mensagem</label><textarea id="f_msg" name="mensagem" placeholder="Fale sobre o seu projeto" required></textarea></div>
         </div>
         <input type="text" name="site" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
-        <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:.9rem;line-height:1.4"><input type="checkbox" name="aceite" required style="margin-top:3px"><span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>, e concordo que a LND use meus dados para me responder.</span></label>
+        <label class="form-aceite"><input type="checkbox" name="aceite" required><span>Aceito os <a href="/termos/" target="_blank" rel="noopener">Termos</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Privacidade</a>, e que a LND me responda por aqui.</span></label>
         <button type="submit" class="btn btn--red form-submit btn-prog">Pedir proposta</button>
       </form>
     </div>
@@ -1263,7 +1375,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     var texto = 'Novo contato pela landing page:\n\n' +
       'Nome: ' + v('f_nome') + '\n' +
       'E-mail: ' + v('f_email') + '\n' +
-      'Número: ' + v('f_numero') + '\n' +
+      'WhatsApp: ' + v('f_numero') + '\n' +
       'Empresa: ' + (v('f_empresa') || 'Não informado') + '\n' +
       'Mensagem: ' + v('f_msg');
     window.lndConversaoContato && window.lndConversaoContato('formulario');
@@ -1396,7 +1508,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     var ctx = cv.getContext('2d'), dpr = Math.min(W.devicePixelRatio || 1, 2);
     var n = 0, ox, oy, dx, dy, st, lf, ph, st2, lf2, color = '#FC0101', sz = 2, cw = 1, ch = 1;
     var state = 'idle', t0 = 0, vis = false, timer = 0, raf = 0;
-    var DIS = 2.5, REF = 2.1;
+    var DIS = 2.5, REF = 1.2;
     function clamp(v){ return v < 0 ? 0 : v > 1 ? 1 : v; }
     function build(){
       var cs = getComputedStyle(el), r = el.getBoundingClientRect(), fs = parseFloat(cs.fontSize);
@@ -1458,8 +1570,10 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     function abort(){ cancelAnimationFrame(raf); clearTimeout(timer); state = 'feito'; el.style.color = ''; cv.style.display = 'none'; }
     var rt = 0; W.addEventListener('resize', function(){ clearTimeout(rt); rt = setTimeout(function(){ if(state !== 'idle') abort(); }, 150); });
     /* 19/12: a palavra só se forma uma vez (poeira → texto, ~2 s) e fica fixa; antes sumia e voltava em loop */
-    hold = 250; el.style.color = 'transparent';
-    var safe = setTimeout(function(){ if(state === 'idle'){ state = 'feito'; el.style.color = ''; } }, 9000);
+    /* 21/12: com a abertura na tela, a palavra já aparece inteira (nada de ler só "Apareça. Ou"); sem abertura, forma em ~1 s */
+    if(!(W.__lndIntro && W.__lndIntro.done)) return;
+    hold = 0; el.style.color = 'transparent';
+    var safe = setTimeout(function(){ if(state === 'idle'){ state = 'feito'; el.style.color = ''; } }, 2500);
     afterIntro(function(){ seen(el, function(v){ vis = v; if(v) schedule(); else clearTimeout(timer); }, [0, .4]); });
   })();
 
@@ -1693,6 +1807,18 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
       d.appendChild(f); b.replaceWith(d); f.focus();
     });
   });
+  /* link direto (21/12): /#planos, /#contato etc. param na seção certa mesmo com fotos e efeitos ainda carregando */
+  (function(){
+    var alvo = location.hash && location.hash.length > 1 ? location.hash.slice(1) : '';
+    if(!alvo) return;
+    var el = document.getElementById(decodeURIComponent(alvo)); if(!el) return;
+    var mexeu = false, fim = Date.now() + 4000;
+    ['wheel', 'touchstart', 'keydown'].forEach(function(ev){ window.addEventListener(ev, function(){ mexeu = true; }, {passive: true, once: true}); });
+    function vai(){ if(!mexeu) el.scrollIntoView({block: 'start'}); }
+    var ro = ('ResizeObserver' in window) ? new ResizeObserver(function(){ if(Date.now() < fim) vai(); else ro.disconnect(); }) : null;
+    if(ro) ro.observe(document.body);
+    vai(); window.addEventListener('load', function(){ vai(); setTimeout(vai, 400); setTimeout(function(){ vai(); if(ro) ro.disconnect(); }, 1500); });
+  })();
   /* vídeo do topo (21/12): versão leve de 990 KB com capa; só começa a baixar depois que a página carregou, e só toca quando está na tela */
   (function(){
     var hv = document.getElementById('heroVideo');
@@ -1722,6 +1848,57 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     }, {rootMargin: '0px 0px -40px 0px'});
     zonas.forEach(function(z){ io.observe(z); });
   }
+})();
+</script>
+
+<script>
+(function(){
+  /* diagnóstico (21/12): 3 respostas → plano indicado + mensagem pronta para o WhatsApp */
+  var f = document.getElementById('diag'); if(!f) return;
+  var NOME = {loja: 'uma loja', imoveis: 'uma imobiliária', escritorio: 'um escritório', clinica: 'uma clínica', eventos: 'eventos', outro: 'um negócio'};
+  var RIT = {teste: 'quero testar primeiro', semana: '3 ou 4 vídeos por semana', dia: '1 vídeo por dia', mais: 'mais de 1 vídeo por dia'};
+  var POS = {eu: 'eu mesmo posto quando dá', equipe: 'tenho alguém que posta', ninguem: 'ninguém posta hoje'};
+  var PL = {
+    dia: ['LND Dia de Conteúdo', 'Uma diária intensiva para você conhecer a LND sem mensalidade, com 10 a 15 conteúdos.', 'dia'],
+    presenca: ['LND Presença', 'Até 15 vídeos por mês: dá 3 ou 4 por semana, com 1 diária de captação.', 'presenca'],
+    impacto: ['LND Impacto', 'Até 30 vídeos por mês, com estratégia, roteiros e a publicação automática inclusa.', 'impacto'],
+    dominio: ['LND Domínio', 'Até 45 vídeos por mês e 3 diárias, para postar mais de uma vez por dia em várias redes.', 'dominio']
+  };
+  function val(n){ var c = f.querySelector('input[name="' + n + '"]:checked'); return c ? c.value : ''; }
+  f.addEventListener('change', function(){
+    var t = val('tipo'), r = val('ritmo'), p = val('posta'); if(!t || !r || !p) return;
+    var k = r === 'teste' ? 'dia' : r === 'semana' ? 'presenca' : r === 'dia' ? 'impacto' : 'dominio';
+    /* sem ninguém para postar, a publicação automática inclusa pesa: do Presença sobe para o Impacto */
+    if(p === 'ninguem' && k === 'presenca') k = 'impacto';
+    var pl = PL[k], porque = pl[1] + (p === 'ninguem' && r === 'semana' ? ' Como hoje ninguém posta, o Impacto já inclui a publicação automática.' : '');
+    document.getElementById('diagPlano').textContent = 'Indicação: ' + pl[0];
+    document.getElementById('diagPorque').textContent = porque;
+    var msg = 'Olá! Fiz o diagnóstico no site da LND.\nTenho ' + NOME[t] + ', ' + RIT[r] + ' e ' + POS[p] + '.\nO site indicou o plano ' + pl[0] + '. Quero saber a disponibilidade.';
+    document.getElementById('diagWa').href = 'https://wa.me/5521970131471?text=' + encodeURIComponent(msg);
+    document.getElementById('diagVer').href = '/contratar/?p=' + pl[2];
+    document.getElementById('diagVer').textContent = 'ou contrate o ' + pl[0] + ' online →';
+    var res = document.getElementById('diagRes'); res.hidden = false;
+    if(window.gtag) gtag('event', 'diagnostico', {plano: pl[2], tipo: t});
+  });
+})();
+(function(){
+  /* botão verde do WhatsApp (21/12): também fica escondido no topo, onde já tem o botão vermelho e o vídeo */
+  var fab = document.querySelector('.whatsapp-fab'), hero = document.querySelector('.hero');
+  if(!fab || !hero || !('IntersectionObserver' in window)) return;
+  var dentro = true; fab.classList.add('fab-hero');
+  new IntersectionObserver(function(es){ es.forEach(function(e){ dentro = e.isIntersecting; fab.classList.toggle('fab-hero', dentro); }); }, {rootMargin: '0px 0px -55% 0px'}).observe(hero);
+})();
+(function(){
+  /* medição por botão (21/12): cada clique em WhatsApp, Contratar ou Pedir proposta vai para o Google e a Meta com a seção de onde veio */
+  document.addEventListener('click', function(e){
+    var a = e.target.closest && e.target.closest('a,button'); if(!a) return;
+    var href = a.getAttribute('href') || '', tipo = '';
+    if(/wa\.me\//.test(href)) tipo = 'whatsapp'; else if(/\/contratar\//.test(href)) tipo = 'contratar'; else if(a.classList.contains('form-submit')) tipo = 'formulario'; else return;
+    var sec = a.closest('section[id], header, footer'), onde = sec ? (sec.id || sec.tagName.toLowerCase()) : 'pagina';
+    if(a.classList.contains('whatsapp-fab')) onde = 'botao-verde';
+    try{ if(window.gtag) gtag('event', 'clique_' + tipo, {secao: onde, texto: (a.textContent || '').trim().slice(0, 60)}); }catch(_){}
+    try{ if(window.fbq && tipo === 'whatsapp') fbq('track', 'Contact', {content_name: onde}); }catch(_){}
+  }, true);
 })();
 </script>
 <script defer src="/assets/cine/cine-057ac1c44e.js"></script>
