@@ -1845,7 +1845,7 @@ function entDialog(e,cid){
   dialog(`<h2>${e.id?'Editar entrega':'Nova entrega'}</h2>
     <label class="f">Cliente<select name="cid"><option value="">Outro (evento ou cliente fora do sistema)</option>${S.clients.filter(c=>c.status!=='encerrado'||c.id===cur).map(c=>`<option value="${esc(c.id)}" ${c.id===cur?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
     <label class="f" id="entCliNome" ${cur?'hidden':''}>Nome que aparece na página<input name="cliente" maxlength="60" value="${esc(cur?'':e.cliente||'')}" placeholder="Ex.: Casamento Ana e João"></label>
-    <label class="f">Nome da entrega<input name="titulo" required maxlength="90" value="${esc(e.titulo||'')}" placeholder="Ex.: Vídeo institucional, Black das Estrelas"></label>
+    <label class="f">Nome da entrega<input name="titulo" required maxlength="90" value="${esc(e.titulo||'')}" placeholder="Ex.: Vídeo institucional, After movie do evento"></label>
     <label class="f">Data<input name="data" type="date" value="${esc(e.data||new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}))}"></label>
     <label class="f">Recado para o cliente (opcional)<textarea name="mensagem" maxlength="700" placeholder="Ex.: Tá na mão! Qualquer ajuste, chama a gente.">${esc(e.mensagem||'')}</textarea></label>
     <div class="f" style="display:grid;gap:6px;font-size:13px;color:var(--mut)">Logo do cliente (aparece ao lado da logo da LND)
