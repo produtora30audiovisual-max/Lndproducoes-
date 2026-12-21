@@ -1870,7 +1870,7 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
     var k = r === 'teste' ? 'dia' : r === 'semana' ? 'presenca' : r === 'dia' ? 'impacto' : 'dominio';
     /* sem ninguém para postar, a publicação automática inclusa pesa: do Presença sobe para o Impacto */
     if(p === 'ninguem' && k === 'presenca') k = 'impacto';
-    var pl = PL[k], porque = pl[1] + (p === 'ninguem' && r === 'semana' ? ' Como hoje ninguém posta, o Impacto já inclui a publicação automática.' : '');
+    var pl = PL[k], porque = (p === 'ninguem' && r === 'semana') ? 'Até 30 vídeos por mês, com estratégia e roteiros. Como hoje ninguém posta nas suas redes, o Impacto resolve isso: a publicação automática já vem inclusa.' : pl[1];
     document.getElementById('diagPlano').textContent = 'Indicação: ' + pl[0];
     document.getElementById('diagPorque').textContent = porque;
     var msg = 'Olá! Fiz o diagnóstico no site da LND.\nTenho ' + NOME[t] + ', ' + RIT[r] + ' e ' + POS[p] + '.\nO site indicou o plano ' + pl[0] + '. Quero saber a disponibilidade.';
