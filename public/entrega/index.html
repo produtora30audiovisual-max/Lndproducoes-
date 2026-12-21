@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0D0B0C">
+<title>Sua entrega · LND Produções</title>
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Anton&display=swap" rel="stylesheet">
+<style>
+/* Página de entrega dos vídeos da LND: o cliente (ou o convidado do evento, pelo QR code) assiste, baixa e copia as legendas.
+   Paleta do site: preto #0D0B0C, grafite #1B1819, vermelho #FC0101, branco #f7f5f2; Anton nos títulos, Inter no texto. */
+:root{--preto:#0D0B0C;--grafite:#1B1819;--linha:#2c2729;--branco:#f7f5f2;--mut:#a39d99;--vermelho:#FC0101;--ok:#36c275}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--preto);color:var(--branco);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+a{color:inherit}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--vermelho);outline-offset:3px}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:12px max(18px,env(safe-area-inset-left));background:rgba(13,11,12,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--linha)}
+header .lnd{height:30px;width:auto;display:block}
+header .x{color:var(--mut);font-weight:500}
+header .cli{height:34px;max-width:120px;object-fit:contain;display:block}
+header .sp{flex:1}
+.sh{border:1px solid var(--linha);background:transparent;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;display:flex;gap:6px;align-items:center}
+main{max-width:1080px;margin:0 auto;padding:0 18px 60px}
+.hero{padding:40px 0 22px;position:relative}
+.hero::before{content:"";position:absolute;left:-30vw;right:-30vw;top:-80px;height:420px;background:radial-gradient(60% 60% at 50% 0%,rgba(252,1,1,.22),transparent 70%);pointer-events:none;z-index:-1}
+.eyebrow{color:var(--vermelho);font-weight:800;letter-spacing:.14em;text-transform:uppercase;font-size:13px}
+h1{font-family:Anton,Impact,sans-serif;font-weight:400;font-size:clamp(40px,9vw,84px);line-height:.98;margin:8px 0 10px;letter-spacing:.005em;text-transform:uppercase}
+.meta{color:var(--mut);font-size:15px}
+.msg{max-width:680px;margin:16px 0 0;font-size:17px;white-space:pre-wrap;overflow-wrap:anywhere}
+.player{position:relative;border-radius:18px;overflow:hidden;background:#000;border:1px solid var(--linha);box-shadow:0 30px 80px -30px rgba(252,1,1,.35)}
+.player.h{aspect-ratio:16/9}
+.player.v{aspect-ratio:9/16;max-width:420px;margin:0 auto}
+.player iframe,.player video{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}
+.acoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--linha);background:var(--grafite);color:var(--branco);font-weight:700;font-size:15px;text-decoration:none}
+.btn.red{background:var(--vermelho);border-color:var(--vermelho);color:#fff}
+.btn svg{width:18px;height:18px;flex:none}
+.btn.ok{background:var(--ok);border-color:var(--ok);color:#0b0b0b}
+h2{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;font-size:clamp(28px,5.5vw,44px);line-height:1;margin:54px 0 6px}
+.sub{color:var(--mut);margin:0 0 20px}
+.reels{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px}
+.reel{background:var(--grafite);border:1px solid var(--linha);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:12px}
+.tela{position:relative;aspect-ratio:9/16;border-radius:12px;overflow:hidden;background:#000 center/cover no-repeat;width:100%;max-width:340px;margin:0 auto}
+.tela iframe,.tela video{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+.play{position:absolute;inset:0;width:100%;border:0;background:linear-gradient(180deg,transparent 55%,rgba(0,0,0,.65));display:grid;place-items:center}
+.play span{width:68px;height:68px;border-radius:50%;background:var(--vermelho);display:grid;place-items:center;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.play svg{width:28px;height:28px;margin-left:4px}
+.num{position:absolute;left:10px;top:10px;background:rgba(13,11,12,.8);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;letter-spacing:.08em}
+.reel h3{margin:2px 2px 0;font-size:17px;line-height:1.3}
+.leg{background:var(--preto);border:1px solid var(--linha);border-radius:12px;padding:12px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+.reel .acoes{margin-top:0}
+.reel .acoes .btn{flex:1}
+.vazio,.erro{text-align:center;padding:90px 20px;color:var(--mut)}
+.erro b{display:block;color:var(--branco);font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;font-size:34px;margin-bottom:6px}
+footer{border-top:1px solid var(--linha);margin-top:70px;padding:34px 18px 50px;text-align:center;color:var(--mut)}
+footer .cta{font-family:Anton,Impact,sans-serif;text-transform:uppercase;color:var(--branco);font-size:28px;line-height:1.05;margin:0 0 14px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);opacity:0;background:var(--branco);color:var(--preto);font-weight:700;padding:12px 18px;border-radius:999px;transition:.25s;pointer-events:none;z-index:9}
+.toast.on{opacity:1;transform:translateX(-50%)}
+@media (max-width:600px){header .lnd{height:24px}.hero{padding-top:28px}.reels{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <a href="https://producoeslnd.com.br/" aria-label="LND Produções"><img class="lnd" src="https://producoeslnd.com.br/assets/home/imagem-ac24e23f33.png" alt="LND Produções" width="59" height="30"></a>
+  <span class="x" id="xcli" hidden>×</span><img class="cli" id="logoCli" alt="" hidden>
+  <span class="sp"></span>
+  <button class="sh" id="share" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg>Compartilhar</button>
+</header>
+<main id="app"><div class="vazio">Carregando…</div></main>
+<footer>
+  <p class="cta">Gostou? A LND faz o próximo.</p>
+  <a class="btn red" href="https://producoeslnd.com.br/#contato">Fale com a LND Produções</a>
+  <p style="margin-top:18px;font-size:13px">LND Produções · Rio de Janeiro</p>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICO={baixar:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',copiar:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',pasta:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',ok:'<path d="M20 6 9 17l-5-5"/>'};
+const ico=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
+let tT;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2600)}
+
+// de onde vem cada vídeo: Google Drive, YouTube ou arquivo .mp4
+const embed=v=>v.tipo==='drive'?`https://drive.google.com/file/d/${encodeURIComponent(v.id)}/preview`:v.tipo==='youtube'?`https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?rel=0&playsinline=1&autoplay=1`:'';
+const baixar=v=>v.tipo==='drive'?`https://drive.google.com/uc?export=download&id=${encodeURIComponent(v.id)}`:v.tipo==='arquivo'?v.url:'';
+const capa=v=>v.tipo==='drive'?`https://drive.google.com/thumbnail?id=${encodeURIComponent(v.id)}&sz=w720`:v.tipo==='youtube'?`https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/hqdefault.jpg`:'';
+function tocar(v,auto){
+  if(v.tipo==='arquivo')return `<video src="${esc(v.url)}#t=0.1" controls playsinline preload="metadata" ${auto?'autoplay muted':''}></video>`;
+  return `<iframe src="${esc(embed(v))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" title="Vídeo"></iframe>`;
+}
+const dataBR=d=>{if(!d)return '';const [y,m,dd]=d.split('-');return `${dd}/${m}/${y}`};
+
+const EXEMPLO={slug:'exemplo',titulo:'Vídeo institucional',cliente:'Sua empresa',data:'2026-12-20',
+  mensagem:'Tá na mão! Aqui está o vídeo principal e os cortes prontos para postar. Baixe cada Reel e copie a legenda com um toque.',
+  principal:{tipo:'arquivo',url:'https://producoeslnd.com.br/lnd-intro-16x9.mp4'},principalTitulo:'Vídeo principal',
+  reels:[{tipo:'arquivo',url:'https://producoeslnd.com.br/lnd-intro-9x16.mp4',titulo:'Reel 1 · Abertura',legenda:'Bastidor de verdade, resultado de cinema. 🎬\n\nCada detalhe pensado para a sua marca aparecer do jeito certo.\n\n#LNDProduções #VídeoParaEmpresas #RioDeJaneiro'},
+         {tipo:'arquivo',url:'https://producoeslnd.com.br/lnd-intro-9x16.mp4',titulo:'Reel 2 · Chamada',legenda:'Sua empresa merece aparecer. 📲\n\nChama no WhatsApp e vem gravar com a gente.\n\n#Reels #MarketingDigital #LND'}],
+  pasta:'',logo:''};
+
+function montar(e){
+  document.title=`${e.titulo}${e.cliente?' · '+e.cliente:''} · LND Produções`;
+  if(e.logo){$('logoCli').src=e.logo;$('logoCli').alt=e.cliente||'Cliente';$('logoCli').hidden=false;$('xcli').hidden=false}
+  const p=e.principal,R=e.reels||[];
+  const dl=v=>baixar(v)?`<a class="btn${v===p?' red':''}" href="${esc(baixar(v))}" ${v.tipo==='arquivo'?'download':''} target="_blank" rel="noopener">${ico('baixar')}Baixar${v===p?' vídeo':''}</a>`:'';
+  $('app').innerHTML=`
+   <section class="hero">
+     ${e.cliente?`<div class="eyebrow">${esc(e.cliente)}</div>`:''}
+     <h1>${esc(e.titulo)}</h1>
+     <div class="meta">Entrega LND Produções${e.data?' · '+dataBR(e.data):''}${R.length?` · ${R.length} ${R.length===1?'Reel':'Reels'}`:''}</div>
+     ${e.mensagem?`<p class="msg">${esc(e.mensagem)}</p>`:''}
+   </section>
+   ${p?`<section aria-label="Vídeo principal">
+     <div class="player h" id="principal">${tocar(p,true)}</div>
+     <div class="acoes">${dl(p)}${e.pasta?`<a class="btn" href="${esc(e.pasta)}" target="_blank" rel="noopener">${ico('pasta')}Baixar tudo</a>`:''}</div>
+   </section>`:e.pasta?`<div class="acoes"><a class="btn red" href="${esc(e.pasta)}" target="_blank" rel="noopener">${ico('pasta')}Baixar tudo</a></div>`:''}
+   ${R.length?`<h2>Reels prontos para postar</h2><p class="sub">Toque para assistir. Baixe o vídeo e copie a legenda: é só postar.</p>
+   <div class="reels">${R.map((r,i)=>`<article class="reel">
+      <div class="tela" data-i="${i}" style="${capa(r)?`background-image:url('${esc(capa(r))}')`:''}">
+        ${r.tipo==='arquivo'?`<video src="${esc(r.url)}#t=0.1" preload="metadata" playsinline muted style="pointer-events:none"></video>`:''}
+        <button class="play" type="button" data-play="${i}" aria-label="Assistir ${esc(r.titulo||'Reel '+(i+1))}"><span><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
+        <span class="num">${String(i+1).padStart(2,'0')}</span>
+      </div>
+      ${r.titulo?`<h3>${esc(r.titulo)}</h3>`:''}
+      ${r.legenda?`<div class="leg" id="leg${i}">${esc(r.legenda)}</div>`:''}
+      <div class="acoes">${dl(r)}${r.legenda?`<button class="btn red" type="button" data-copy="${i}">${ico('copiar')}Copiar legenda</button>`:''}</div>
+    </article>`).join('')}</div>`:''}`;
+  document.addEventListener('click',async ev=>{
+    const b=ev.target.closest('button');if(!b)return;
+    if(b.dataset.play){const i=+b.dataset.play,t=document.querySelector(`.tela[data-i="${i}"]`);t.querySelectorAll('.play,video').forEach(x=>x.remove());t.insertAdjacentHTML('afterbegin',tocar(R[i],true));const vv=t.querySelector('video');if(vv){vv.muted=false;vv.play().catch(()=>{vv.muted=true;vv.play().catch(()=>{})})}}
+    if(b.dataset.copy){const txt=R[+b.dataset.copy].legenda;let ok=false;
+      try{await navigator.clipboard.writeText(txt);ok=true}catch(err){const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();try{ok=document.execCommand('copy')}catch(x){}ta.remove()}
+      if(ok){const h=b.innerHTML;b.classList.add('ok');b.innerHTML=ico('ok')+'Legenda copiada';setTimeout(()=>{b.classList.remove('ok');b.innerHTML=h},2200)}else toast('Não deu para copiar. Segure o texto da legenda e copie.')}
+  });
+}
+
+$('share').onclick=async()=>{const url=location.href.split('#')[0];
+  if(navigator.share){try{await navigator.share({title:document.title,url})}catch(e){}return}
+  try{await navigator.clipboard.writeText(url);toast('Link copiado')}catch(e){toast(url)}};
+
+(async()=>{
+  const slug=(location.pathname.match(/\/entrega\/([a-z0-9-]{3,60})\/?$/i)||[])[1]||'';
+  if(slug.toLowerCase()==='exemplo'||location.hash==='#exemplo'){montar(EXEMPLO);return}
+  if(!slug){$('app').innerHTML='<div class="erro"><b>Link incompleto</b>Confira o link que a LND mandou para você.</div>';return}
+  try{
+    const r=await fetch('/api/entrega/'+encodeURIComponent(slug.toLowerCase())+(new URLSearchParams(location.search).get('equipe')==='1'?'?equipe=1':''),{cache:'no-store'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'Não deu para abrir agora. Tente de novo.');
+    montar(j.entrega);
+  }catch(e){$('app').innerHTML=`<div class="erro"><b>Ops</b>${esc(e.message)}</div>`}
+})();
+</script>
+</body>
+</html>

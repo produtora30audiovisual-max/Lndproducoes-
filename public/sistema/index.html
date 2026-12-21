@@ -496,6 +496,7 @@ async function refresh(){
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
   if(S.view==='avulsos'&&S.me?.role==='admin'){S.orc=null;render();api('agenda').then(j=>{S.agenda=j.events;if(S.view==='avulsos')render()}).catch(()=>{});await orcCarregar();return}
   if(S.view==='contratos'&&S.me?.role==='admin'){S.kt=null;render();try{await ktCarregar()}catch(e){toast(e.message)}render();return}
+  if(S.view==='entregas'&&S.me?.role!=='cliente'){S.ent=null;render();try{await entCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='clients')return;
   if(!S.cur)return;
   try{
@@ -1785,7 +1786,7 @@ function vClients(){
      ${i.plano||i.valor||i.vencimento?`<div class="mut"><b>${esc(i.plano||'Plano não informado')}</b>${isAvulsoPl(i.plano)?(i.valor?' · R$ '+esc(i.valor)+' por serviço':'')+' · serviço avulso, sem mensalidade':(i.valor?' · R$ '+esc(i.valor)+'/mês':'')+(i.vencimento?' · vence dia '+esc(i.vencimento):'')}${i.inicio?' · desde '+esc(i.inicio.split('-').reverse().join('/')):''}</div>`:''}
      ${i.cidade||i.segmento||i.instagram?`<div class="mut">${esc([i.segmento,i.cidade,i.instagram].filter(Boolean).join(' · '))}</div>`:''}
      ${i.obs?`<div class="mut">Obs.: ${esc(i.obs)}</div>`:''}
-     <div class="row"><button class="btn" data-editclient="${esc(c.id)}">Editar cadastro</button><button class="btn" data-open="${esc(c.id)}" data-to="cal">Calendário</button><button class="btn" data-open="${esc(c.id)}" data-to="acc">Contas</button><button class="link" data-delclient="${esc(c.id)}">Excluir</button></div></div>`}).join('')||'<div class="empty">Nenhum cliente encontrado.</div>'}</section>`;
+     <div class="row"><button class="btn" data-editclient="${esc(c.id)}">Editar cadastro</button><button class="btn" data-open="${esc(c.id)}" data-to="cal">Calendário</button><button class="btn" data-open="${esc(c.id)}" data-to="acc">Contas</button><button class="btn" data-entnew="${esc(c.id)}">Nova entrega</button><button class="link" data-delclient="${esc(c.id)}">Excluir</button></div></div>`}).join('')||'<div class="empty">Nenhum cliente encontrado.</div>'}</section>`;
 }
 /* ícones das abas do menu: traço simples, cor herdada do texto */
 const TAB_ICO={
@@ -1805,30 +1806,106 @@ const TAB_ICO={
   types:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   sales:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17M16 7h6v6"/>',
   team:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
+  entregas:'<path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/>',
   contratos:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
   clients:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
   tut:'<path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0zM22 10v6M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>'
 };
 const tabIco=v=>TAB_ICO[v]?`<svg class="tab-i" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${TAB_ICO[v]}</svg>`:'';
 /* menu "Mais" em 4 grupos, para achar as telas mais rápido */
-const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','sales','contratos','avulsos','fin']],['Configurações',['team','acc','types','tut']]];
+/* ---------- entregas: página da LND com o vídeo, os Reels para baixar e as legendas para copiar (no lugar da pasta do Drive) ---------- */
+const entUrl=e=>location.origin+'/entrega/'+e.slug;
+const entLink=v=>!v?'':v.tipo==='drive'?`https://drive.google.com/file/d/${v.id}/view`:v.tipo==='youtube'?`https://youtu.be/${v.id}`:v.url||'';
+const entCarregar=async()=>{S.ent=(await api('entregas')).entregas};
+function vEntregas(){
+  const L=S.ent;
+  const card=e=>{const n=(e.reels||[]).length,cl=S.clients.find(c=>c.id===e.cid);
+    return `<div class="cli"><div class="row"><b style="flex:1;font-size:17px">${esc(e.titulo)}</b>${e.ativo===false?'<span class="role">pausada</span>':''}</div>
+     <div class="mut">${esc(e.cliente||cl?.name||'Sem cliente')}${e.data?' · '+esc(e.data.split('-').reverse().join('/')):''} · ${e.principal?'vídeo principal':'sem vídeo principal'}${n?` + ${n} ${n===1?'Reel':'Reels'}`:''}</div>
+     <div class="mut">${e.views?`Aberta ${e.views} ${e.views===1?'vez':'vezes'}, a última em ${new Date(e.vistoEm).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`:'Ainda não foi aberta'} · criada por ${esc(e.por||'—')}</div>
+     <div class="row"><button class="btn red" data-entshare="${esc(e.id)}">Link e QR code</button><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(entUrl(e))}?equipe=1">Ver página</a><button class="btn" data-entedit="${esc(e.id)}">Editar</button>${S.me?.role==='admin'?`<button class="link" data-entdel="${esc(e.id)}">Excluir</button>`:''}</div></div>`};
+  return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">Entregas</h1><button class="btn red" data-entnew>+ Nova entrega</button></div>
+    <p class="mut">Em vez da pasta do Drive, o cliente recebe um link da LND com o vídeo tocando, os Reels com botão de baixar e a legenda de cada um pronta para copiar. Em evento, o mesmo link vira QR code para os convidados assistirem.</p>
+    <p class="mut">Os vídeos continuam no Google Drive: cole o link de cada arquivo, compartilhado como <b>Qualquer pessoa com o link</b>. Também aceita YouTube e arquivo .mp4. <a href="/entrega/exemplo" target="_blank" rel="noopener">Ver um exemplo</a></p></div>
+    ${!L?'<div class="empty">Carregando…</div>':L.map(card).join('')||'<div class="empty">Nenhuma entrega ainda. Toque em + Nova entrega.</div>'}</section>`;
+}
+function entReelRow(r={},i=0){
+  return `<div class="cli ent-reel" style="margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;display:grid;gap:8px">
+    <div class="row"><b style="flex:1">Reel <span class="ent-n">${i+1}</span></b><button type="button" class="link" data-entrm>Tirar</button></div>
+    <label class="f">Link do vídeo (Drive, YouTube ou .mp4)<input name="rlink" type="url" maxlength="600" value="${esc(entLink(r))}" placeholder="https://drive.google.com/file/d/…"></label>
+    <label class="f">Título (opcional)<input name="rtitulo" maxlength="80" value="${esc(r.titulo||'')}" placeholder="Ex.: Corte 1 · Depoimento"></label>
+    <label class="f">Legenda pronta para postar<textarea name="rlegenda" maxlength="2200" style="height:110px" placeholder="Texto, emojis e hashtags que o cliente copia com um toque">${esc(r.legenda||'')}</textarea></label></div>`;
+}
+const entNumera=()=>document.querySelectorAll('#entReels .ent-n').forEach((n,i)=>n.textContent=i+1);
+// logo do cliente: diminui no próprio celular (até 360 px) antes de salvar
+const entLogoArq=f=>new Promise((ok,no)=>{const img=new Image(),u=URL.createObjectURL(f);img.onload=()=>{const k=Math.min(1,360/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);let d=c.toDataURL('image/png');if(d.length>200000)d=c.toDataURL('image/webp',.85);d.length>250000?no(new Error('Logo grande demais. Use uma imagem menor.')):ok(d)};img.onerror=()=>no(new Error('Não deu para ler essa imagem.'));img.src=u});
+function entDialog(e,cid){
+  e=e||{reels:[]};const cur=e.id?e.cid:(cid||S.cur||'');let logo=e.logo||'';
+  const R=e.reels?.length?e.reels:[{}];
+  dialog(`<h2>${e.id?'Editar entrega':'Nova entrega'}</h2>
+    <label class="f">Cliente<select name="cid"><option value="">Outro (evento ou cliente fora do sistema)</option>${S.clients.filter(c=>c.status!=='encerrado'||c.id===cur).map(c=>`<option value="${esc(c.id)}" ${c.id===cur?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="f" id="entCliNome" ${cur?'hidden':''}>Nome que aparece na página<input name="cliente" maxlength="60" value="${esc(cur?'':e.cliente||'')}" placeholder="Ex.: Casamento Ana e João"></label>
+    <label class="f">Nome da entrega<input name="titulo" required maxlength="90" value="${esc(e.titulo||'')}" placeholder="Ex.: Vídeo institucional, Black das Estrelas"></label>
+    <label class="f">Data<input name="data" type="date" value="${esc(e.data||new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}))}"></label>
+    <label class="f">Recado para o cliente (opcional)<textarea name="mensagem" maxlength="700" placeholder="Ex.: Tá na mão! Qualquer ajuste, chama a gente.">${esc(e.mensagem||'')}</textarea></label>
+    <div class="f" style="display:grid;gap:6px;font-size:13px;color:var(--mut)">Logo do cliente (aparece ao lado da logo da LND)
+      <div class="row"><img id="entLogoV" alt="" style="height:44px;max-width:120px;object-fit:contain;background:#0D0B0C;border-radius:8px;padding:4px" ${logo?`src="${esc(logo)}"`:'hidden'}><label class="btn" style="display:grid;place-items:center">Escolher imagem<input type="file" id="entLogo" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="link" id="entLogoX" ${logo?'':'hidden'}>Tirar logo</button></div></div>
+    <label class="f">Vídeo principal: link do Drive, YouTube ou .mp4<input name="principal" type="url" maxlength="600" value="${esc(entLink(e.principal))}" placeholder="https://drive.google.com/file/d/…"></label>
+    <label class="f">Pasta com tudo (opcional, vira o botão Baixar tudo)<input name="pasta" type="url" maxlength="600" value="${esc(e.pasta||'')}" placeholder="https://drive.google.com/drive/folders/…"></label>
+    <h2 style="margin-top:6px">Reels</h2>
+    <div id="entReels" style="display:grid;gap:10px">${R.map(entReelRow).join('')}</div>
+    <button type="button" class="btn" id="entAdd">+ Adicionar Reel</button>
+    ${e.id?`<label class="chk" style="padding:0"><input type="checkbox" name="ativo" ${e.ativo===false?'':'checked'}> Página no ar (desmarque para pausar o link)</label>`:''}
+    <p class="mut">No Drive, cada vídeo precisa estar em Compartilhar → <b>Qualquer pessoa com o link</b>. Se estiver restrito, o cliente vê o pedido de acesso do Google.</p>`,
+  async fd=>{
+    const reels=[...document.querySelectorAll('#entReels .ent-reel')].map(d=>({link:d.querySelector('[name=rlink]').value.trim(),titulo:d.querySelector('[name=rtitulo]').value,legenda:d.querySelector('[name=rlegenda]').value})).filter(r=>r.link);
+    const body={cid:fd.get('cid')||'',cliente:fd.get('cid')?'':fd.get('cliente'),titulo:fd.get('titulo'),data:fd.get('data'),mensagem:fd.get('mensagem'),principal:fd.get('principal'),pasta:fd.get('pasta'),logo,reels,...(e.id?{ativo:fd.get('ativo')==='on',principalTitulo:e.principalTitulo||''}:{})};
+    const j=await api('entregas'+(e.id?'/'+e.id:''),{method:e.id?'PUT':'POST',body});
+    await entCarregar();if(S.view!=='entregas'){S.view='entregas'}
+    setTimeout(()=>{render();if(!e.id)entShare(j.entrega);else toast('Entrega salva. O link continua o mesmo.')},0);
+  });
+  const f=$('dlg');
+  f.elements['cid'].onchange=ev=>{$('entCliNome').hidden=!!ev.target.value};
+  $('entAdd').onclick=()=>{$('entReels').insertAdjacentHTML('beforeend',entReelRow({},$('entReels').children.length));$('entReels').lastElementChild.querySelector('input').focus()};
+  $('entReels').onclick=ev=>{const b=ev.target.closest('[data-entrm]');if(!b)return;ev.stopPropagation();b.closest('.ent-reel').remove();entNumera()};
+  $('entLogo').onchange=async ev=>{const fl=ev.target.files[0];if(!fl)return;try{logo=await entLogoArq(fl);$('entLogoV').src=logo;$('entLogoV').hidden=false;$('entLogoX').hidden=false}catch(err){$('dErr').textContent=err.message}};
+  $('entLogoX').onclick=()=>{logo='';$('entLogoV').hidden=true;$('entLogoX').hidden=true};
+}
+// QR code: a biblioteca (qrcode.js, licença MIT) só carrega quando alguém abre esta tela
+const entQrLib=()=>window.qrcode?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='/sistema/qrcode.js';s.onload=ok;s.onerror=()=>no(new Error('Não deu para carregar o gerador de QR code.'));document.head.append(s)});
+function entQrDesenha(cv,url){const q=qrcode(0,'M');q.addData(url);q.make();const n=q.getModuleCount(),m=4,px=Math.floor(1024/(n+m*2)),W=px*(n+m*2);cv.width=cv.height=W;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,W);g.fillStyle='#0D0B0C';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))g.fillRect((c+m)*px,(r+m)*px,px,px)}
+async function entShare(e){
+  const url=entUrl(e),msg=`Oi! Seu vídeo está pronto 🎬\n\n${e.titulo}: ${url}\n\nLá você assiste, baixa os Reels e copia as legendas.`;
+  S.openDay=null;
+  $('panel').innerHTML=`<div class="p16" style="display:grid;gap:12px"><div class="row"><h2 style="flex:1">${esc(e.titulo)}</h2><button class="sq" data-close aria-label="Fechar">✕</button></div>
+    <label class="f">Link da entrega<input id="entUrl" readonly value="${esc(url)}"></label>
+    <div class="row"><button type="button" class="btn red" id="entCopy">Copiar link</button><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">Mandar no WhatsApp</a><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(url)}?equipe=1">Ver página</a></div>
+    <p class="mut">O WhatsApp abre com a mensagem pronta. Você escolhe o contato e envia.</p>
+    <h2 style="margin-top:6px">QR code</h2><p class="mut">Para evento: imprima ou ponha no telão. O convidado aponta a câmera e assiste ao vídeo no celular.</p>
+    <canvas id="entQr" style="width:220px;height:220px;border-radius:12px;border:1px solid var(--line);background:#fff;image-rendering:pixelated"></canvas>
+    <div class="row"><button type="button" class="btn" id="entQrDl">Baixar QR code (PNG)</button></div><div class="aerr" id="dErr"></div></div>`;
+  $('sheet').classList.add('open');
+  $('entCopy').onclick=async()=>{try{await navigator.clipboard.writeText(url);toast('Link copiado')}catch(err){$('entUrl').select()}};
+  try{await entQrLib();entQrDesenha($('entQr'),url);$('entQrDl').onclick=()=>{const a=document.createElement('a');a.download='qr-entrega-'+e.slug+'.png';a.href=$('entQr').toDataURL('image/png');a.click()}}catch(err){$('dErr').textContent=err.message}
+}
+const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','sales','contratos','avulsos','fin']],['Configurações',['team','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
-  if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]));T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
+  if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]),['entregas','Entregas']);T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'])}
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','entregas','tut'].includes(t[0]));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=S.me?.role==='cliente'?['portal','cal','res','inbox']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
   const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
-  if(!S.cur&&!['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','entregas','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
   grafSobe();
 }
@@ -2200,6 +2277,10 @@ document.addEventListener('click',async e=>{
   try{
   if(ds.mais!==undefined){if(!$('tabs').querySelector('.tabs-mais .tab[aria-selected=true]')){S.maisOpen=!S.maisOpen;render()}}
   else if(ds.v){S.view=ds.v;S.q='';if(!b.closest('.tabs-mais'))S.maisOpen=false;closeSheet();await refresh()}
+  else if('entnew' in ds){entDialog(null,ds.entnew||S.cur)}
+  else if(ds.entedit){const x=(S.ent||[]).find(y=>y.id===ds.entedit);if(x)entDialog(x)}
+  else if(ds.entshare){const x=(S.ent||[]).find(y=>y.id===ds.entshare);if(x)entShare(x)}
+  else if(ds.entdel){const x=(S.ent||[]).find(y=>y.id===ds.entdel);if(!x||!await segure(`Excluir a entrega "${x.titulo}"? O link para de funcionar. Os vídeos no Drive não são apagados.`,'Segure para excluir'))return;b.disabled=true;await api('entregas/'+x.id,{method:'DELETE'});await entCarregar();render();toast('Entrega excluída')}
   else if(ds.orcdiaria){const o=S.orc?.orcamentos?.find(x=>x.id===ds.orcdiaria);if(o){const cl=S.clients.find(c=>c.id===o.cid)||S.clients.find(c=>c.name.trim().toLowerCase()===String(o.contratante||'').trim().toLowerCase());
     evDialog(null,{cid:cl?.id||'',title:('Diária · '+(o.projeto||'vídeo avulso')).slice(0,100),date:o.dataGravacao||key(new Date()),time:o.horario||'09:00',status:'confirmada',local:o.endereco||o.local||'',orc:o.id,
       notas:[`Orçamento aprovado: ${o.projeto||''}${o.contratante&&!cl?' · '+o.contratante:''}`,o.diarias>1?`${o.diarias} diárias: marque as outras datas também.`:'',o.dataGravacao?'':'Data da gravação ainda a confirmar no orçamento.'].filter(Boolean).join('\n')})}}
@@ -2330,7 +2411,7 @@ document.addEventListener('input',e=>thHint(e.target));document.addEventListener
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','sales','team','clients','agenda','avulsos','tut'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','sales','team','clients','agenda','avulsos','entregas','tut'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 document.addEventListener('change',e=>{if(e.target?.id==='pubstory')try{localStorage.setItem('lndStory:'+S.cur,e.target.checked?'1':'0')}catch(x){}});
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));

@@ -2636,6 +2636,53 @@ Devolva APENAS um JSON array, sem texto fora dele: [{"id":"...","acao":"responde
   return { ci, pi: pi + 1 };
 }
 
+// ---------- página de entrega dos vídeos (producoeslnd.com.br/entrega/<link>) ----------
+// O cliente recebe um link da LND em vez de uma pasta do Drive: vídeo principal, Reels para baixar e legendas para copiar.
+// Os vídeos continuam no Google Drive (ou YouTube) da LND: o sistema guarda só os links, então ver e baixar não gasta créditos do Netlify.
+// O arquivo do Drive precisa estar compartilhado como "Qualquer pessoa com o link".
+const ENT = "entregas";
+const ENT_MAX = 400, ENT_REELS = 30;
+function entVideo(raw, campo) {
+  const u = String(raw || "").trim().slice(0, 600);
+  if (!u) return null;
+  if (!/^https:\/\//i.test(u)) fail(400, `${campo}: use um link que começa com https://`);
+  let url; try { url = new URL(u); } catch { fail(400, `${campo}: link inválido.`); }
+  const h = url.hostname.toLowerCase().replace(/^(www|m)\./, "");
+  if (h === "drive.google.com" || h === "docs.google.com") {
+    const id = (url.pathname.match(/\/file\/d\/([\w-]{10,})/) || [])[1] || url.searchParams.get("id") || "";
+    if (!/^[\w-]{10,}$/.test(id) || /\/folders\//.test(url.pathname)) fail(400, `${campo}: esse link do Drive é de uma pasta. Abra o vídeo no Drive, toque em Compartilhar → Copiar link e cole aqui.`);
+    return { tipo: "drive", id };
+  }
+  if (h === "youtu.be" || h === "youtube.com" || h === "youtube-nocookie.com") {
+    const id = h === "youtu.be" ? url.pathname.slice(1).split("/")[0] : url.searchParams.get("v") || (url.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1] || "";
+    if (!/^[\w-]{6,20}$/.test(id)) fail(400, `${campo}: não achei o vídeo nesse link do YouTube.`);
+    return { tipo: "youtube", id };
+  }
+  if (/\.(mp4|m4v|mov|webm)$/i.test(url.pathname)) return { tipo: "arquivo", url: url.toString() };
+  fail(400, `${campo}: aceito link de vídeo do Google Drive, do YouTube ou de um arquivo .mp4.`);
+}
+const entTxt = (v, n) => String(v ?? "").replace(/\r/g, "").trim().slice(0, n);
+const entSlugBase = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+function entLimpa(body, old = {}) {
+  const titulo = entTxt(body.titulo, 90);
+  if (!titulo) fail(400, "Dê um nome para a entrega (ex.: Vídeo institucional, Black das Estrelas).");
+  const principal = entVideo(body.principal, "Vídeo principal");
+  const reels = (Array.isArray(body.reels) ? body.reels : []).slice(0, ENT_REELS).map((r, i) => {
+    const v = entVideo(r?.link, `Reel ${i + 1}`);
+    return v ? { ...v, titulo: entTxt(r.titulo, 80), legenda: entTxt(r.legenda, 2200) } : null;
+  }).filter(Boolean);
+  if (!principal && !reels.length) fail(400, "Coloque o link do vídeo principal ou de pelo menos um Reel.");
+  let pasta = entTxt(body.pasta, 600);
+  if (pasta && !/^https:\/\/[^\s]+$/i.test(pasta)) fail(400, "Pasta com tudo: use um link que começa com https://");
+  let logo = body.logo === undefined ? old.logo || "" : String(body.logo || "");
+  if (logo && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo)) fail(400, "Logo do cliente: use PNG, JPG ou WebP.");
+  if (logo.length > 260000) fail(400, "Logo do cliente grande demais. Use uma imagem menor.");
+  const data = /^\d{4}-\d\d-\d\d$/.test(String(body.data || "")) ? body.data : "";
+  return { titulo, cliente: entTxt(body.cliente, 60), data, mensagem: entTxt(body.mensagem, 700), principal, principalTitulo: entTxt(body.principalTitulo, 80), reels, pasta, logo, ativo: body.ativo !== false };
+}
+const entPub = e => ({ slug: e.slug, titulo: e.titulo, cliente: e.cliente, data: e.data, mensagem: e.mensagem, principal: e.principal, principalTitulo: e.principalTitulo, reels: e.reels, pasta: e.pasta, logo: e.logo });
+const entPode = (me, e) => isAdmin(me) || (e.cid ? canClient(me, e.cid) : e.porId === me.id);
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -3056,6 +3103,15 @@ async function route(req, parts) {
   // Versões de imprimir (abre numa aba nova, com sessão): erros viram página, não JSON
   if (a === "imprimir" && m === "GET") return imprimir(req, parts.slice(1));
 
+  // Página de entrega dos vídeos: pública, pelo link (o final do link tem letras sorteadas, ninguém adivinha)
+  if (a === "entrega" && b && !c && m === "GET") {
+    const slug = String(b).toLowerCase();
+    const e = /^[a-z0-9-]{3,60}$/.test(slug) ? (await getJ(ENT, [])).find(x => x.slug === slug && x.ativo !== false) : null;
+    if (!e) fail(404, "Essa entrega não está disponível. Fale com a LND Produções.");
+    if (new URL(req.url).searchParams.get("equipe") !== "1") await mutItem(ENT, e.id, x => { x.views = (x.views || 0) + 1; x.vistoEm = Date.now(); }).catch(() => {});
+    return json({ entrega: entPub(e) });
+  }
+
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
@@ -3303,6 +3359,29 @@ async function route(req, parts) {
 
 
   // Contratos gerados pelo sistema (só administradores): aba Contratos
+  if (a === "entregas") {
+    if (me.role === "cliente") fail(403, "Só a equipe LND monta as entregas.");
+    if (!b && m === "GET") return json({ entregas: (await getJ(ENT, [])).filter(e => entPode(me, e)).sort((x, y) => y.criado - x.criado) });
+    const cidOk = cid => { if (!cid) return null; if (!canClient(me, cid)) fail(403, "Você não tem acesso a esse cliente."); return cid; };
+    if (!b && m === "POST") {
+      const cl = cidOk(String(body.cid || "")) ? (await getJ("clients", [])).find(x => x.id === body.cid) : null;
+      const dados = entLimpa({ ...body, cliente: body.cliente || cl?.name || "" });
+      const base = entSlugBase((dados.cliente ? dados.cliente + " " : "") + dados.titulo) || "entrega";
+      const e = { id: uid(10), slug: base + "-" + crypto.randomBytes(4).toString("hex").slice(0, 5), cid: cl?.id || null, ...dados, criado: Date.now(), por: me.name, porId: me.id, views: 0 };
+      await addItem(ENT, e, ENT_MAX);
+      return json({ entrega: e });
+    }
+    const atual = (await getJ(ENT, [])).find(x => x.id === b);
+    if (!atual || !entPode(me, atual)) fail(404, "Entrega não encontrada.");
+    if (!c && m === "PUT") {
+      const cid = body.cid === undefined ? atual.cid : cidOk(String(body.cid || ""));
+      const cl = cid ? (await getJ("clients", [])).find(x => x.id === cid) : null;
+      const dados = entLimpa({ ...body, cliente: body.cliente || cl?.name || "" }, atual);
+      return json({ entrega: await mutItem(ENT, b, x => { Object.assign(x, dados, { cid: cl?.id || null, editado: Date.now() }); }, "Entrega não encontrada.") });
+    }
+    if (!c && m === "DELETE") { needAdmin(me); await delItem(ENT, b); return json({ ok: true }); }
+  }
+
   if (a === "contratos") {
     needAdmin(me);
     if (!b && m === "GET") {

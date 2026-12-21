@@ -43,6 +43,16 @@
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-store"
 
+# Página de entrega dos vídeos (link mandado ao cliente ou QR code do evento): não aparece no Google
+# e manda só o domínio (nunca o link inteiro) para o Drive e o YouTube que tocam os vídeos
+[[headers]]
+  for = "/entrega/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin"
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-cache"
+
 [[headers]]
   for = "/sistema/tutoriais/*"
   [headers.values]
@@ -141,3 +151,9 @@
   from = "/apple-touch-icon-precomposed.png"
   to = "/apple-touch-icon.png"
   status = 301
+
+# Cada entrega tem o próprio link (/entrega/<nome-da-entrega>): todos abrem a mesma página, que busca os vídeos no sistema
+[[redirects]]
+  from = "/entrega/*"
+  to = "/entrega/index.html"
+  status = 200
