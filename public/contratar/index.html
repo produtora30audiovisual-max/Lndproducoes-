@@ -47,6 +47,7 @@ h1 em{font-style:normal;color:var(--vermelho)}
 .pk .desc .dm{color:var(--branco);font-weight:700}
 .pk .price{font-weight:800;font-size:28px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pk .price small{font-size:14px;font-weight:600;color:var(--mut)}
+.pk .price.faixa{white-space:normal}
 .btn{display:grid;place-items:center;min-height:54px;border:0;border-radius:999px;background:var(--vermelho);color:#fff;font:800 14px var(--corpo);letter-spacing:.06em;text-transform:uppercase;cursor:pointer;text-decoration:none;padding:0 20px}
 .btn.ghost{background:transparent;border:2px solid var(--line)}
 .btn:disabled{opacity:.6;cursor:wait}
@@ -147,7 +148,7 @@ async function load(){
   const REC=['impacto','auto-gerenciada','foto-catalogo','whatsapp-ia','trafego-essencial'];
   const card=p=>p.venda==='proposta'
     ?`<article class="pk"><span class="tag">Contrato próprio</span><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p>${p.price>0?`<div class="price"><small>a partir de</small> ${brl(p.price)} <small>${p.kind==='mensal'?'/mês':''}</small></div>`:''}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/5521970131471?text=${encodeURIComponent('Olá! Quero uma proposta do serviço '+p.name+' da LND Produções.')}">Pedir proposta</a></article>`
-    :`<article class="pk ${REC.includes(p.id)?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}${p.cat==='producao'&&p.kind==='mensal'?'<br><b class="dm">+ Atendimento automático no Direct do Instagram</b>':''}</p><div class="price">${p.faixa?esc(p.faixa):brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`;
+    :`<article class="pk ${REC.includes(p.id)?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}${p.cat==='producao'&&p.kind==='mensal'?'<br><b class="dm">+ Atendimento automático no Direct do Instagram</b>':''}</p><div class="price${p.faixa?' faixa':''}">${p.faixa?esc(p.faixa):brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`;
   const all=()=>{$('grid').innerHTML=CATS.map(([k,t,l])=>{const L=P.filter(p=>(p.cat||'outros')===k);return L.length?`<h2 class="cat">${t}</h2>${l?`<p class="catlead">${l}</p>`:''}<div class="grid">${L.map(card).join('')}</div>`:''}).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>'};
   /* veio de um plano do site: mostra só o plano escolhido (os outros serviços ficam a um toque) */
   const want=q.get('p'),sel=want&&P.find(p=>p.id===want&&p.venda!=='proposta');
