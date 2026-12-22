@@ -14,6 +14,7 @@
 //   ORS_API_KEY (opcional) chave grátis do OpenRouteService (HeiGIT, chamadas em api.heigit.org): calcula km e tempo da rota de carro nos orçamentos de vídeos avulsos
 //   GOOGLE_MAPS_API_KEY (opcional) chave do Google Maps com a "Routes API": usada só se não houver ORS_API_KEY. Sem nenhuma das duas, a equipe digita km e minutos
 //   AJUDA_MODEL (opcional, padrão claude-haiku-5-5) modelo do chat de Ajuda · AJUDA_LIMITE_PESSOA (opcional, padrão 30; administrador tem o dobro) perguntas por pessoa por dia · AJUDA_LIMITE_DIA (opcional, padrão 300) perguntas por dia somando todo mundo
+//   DMBOT_MODEL (opcional, padrão claude-haiku-5-5) modelo do atendente automático do Direct do Instagram
 //   EMAIL_REPLY_TO (opcional) e-mail que recebe as respostas dos clientes · EMAIL_TEST_TO (opcional) manda TODOS os e-mails só para este endereço, para testar
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
@@ -29,6 +30,7 @@ import * as AJ from "../lib/ajuda.mjs";
 import * as CT from "../lib/contador.mjs";
 import * as OP from "../lib/operacao.mjs";
 import * as SITE from "../lib/site.mjs";
+import * as DM from "../lib/dmbot.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -1091,8 +1093,8 @@ async function excluirCliente(me, cl, { zernio = false, encerrar = true } = {}) 
   const feitas = (await getJ("board/" + id, [])).map(cd => ({ ...cd, entregue: CX.entregueDe(cd.postId && dt.get(cd.postId) ? { ...cd, post: { date: dt.get(cd.postId) } } : cd) })).filter(cd => cd.entregue);
   const st = store();
   if (feitas.length) await setJ("board/" + id, feitas); else await st.delete("board/" + id).catch(() => {});
-  for (const k of [key, "autoreply/" + id, "vidpad/" + id, "vidhist/" + id]) await st.delete(k).catch(() => {});
-  for (const pre of [`feedback/${id}/`, `relatorio/${id}/`]) { try { for (const b of (await st.list({ prefix: pre })).blobs) await st.delete(b.key).catch(() => {}); } catch { /* segue */ } }
+  for (const k of [key, "autoreply/" + id, "vidpad/" + id, "vidhist/" + id, "dmbot/" + id]) await st.delete(k).catch(() => {});
+  for (const pre of [`feedback/${id}/`, `relatorio/${id}/`, `dmbot/${id}/`]) { try { for (const b of (await st.list({ prefix: pre })).blobs) await st.delete(b.key).catch(() => {}); } catch { /* segue */ } }
   return { ok: true, name: cl.name, cancelados, desligados, encerrados, zernio: zApagado };
 }
 async function savePost(cid, p) {
@@ -2575,6 +2577,133 @@ async function adsWatchStep() {
     await setJ(k, st);
   }
   return { avisos: out };
+}
+
+/* ---------- atendente automático do Direct do Instagram (um por cliente, ligado na Caixa de entrada) ----------
+   Fluxo: cliente manda Direct → Zernio avisa o webhook (/.netlify/functions/dmbot-background) → o sistema espera 8 s
+   (junta mensagens seguidas), lê a conversa, a IA responde com o treino do cliente e a resposta sai pela Zernio.
+   Sem aprovação de ninguém. O robô fica quieto quando a equipe responde na conversa (12 h), quando outro app controla a
+   conversa (Meta AI, outra ferramenta) e depois das 24 h que a Meta permite para resposta automática. */
+const dmKey = cid => "dmbot/" + cid;
+const dmSecret = async () => crypto.createHmac("sha256", await secret()).update("zernio-dmbot-webhook").digest("hex");
+const dmDocs = async (cid, cfg) => Promise.all((cfg.docs || []).map(async d => ({ nome: d.nome, texto: (await getJ(`dmbot/${cid}/doc/${d.id}`, { texto: "" })).texto || "" })));
+async function dmLog(cid, item) { await addItem(`dmbot/${cid}/log`, { id: uid(8), at: Date.now(), ...item }, 300).catch(err => console.error("dmLog", err)); }
+async function dmIa(system, user, ms) {
+  const key = env("ANTHROPIC_API_KEY");
+  if (!key) throw new HttpError(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
+  const models = [env("DMBOT_MODEL") || "claude-haiku-5-5", ...AI_MODELS()].filter((v, k, a) => a.indexOf(v) === k);
+  let last = null;
+  for (const model of models) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctl.signal,
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model, max_tokens: 600, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }] }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const msg = j.error?.message || "erro " + r.status; last = new HttpError(502, /credit|balance|billing/i.test(msg) ? "A conta da IA (Anthropic) está sem créditos." : "A IA respondeu com erro: " + msg); if (/credit|balance|billing/i.test(msg) || r.status === 401) break; continue; }
+      const text = (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
+      if (text) return text;
+      last = new HttpError(502, "A IA não devolveu texto.");
+    } catch (err) { last = err.name === "AbortError" ? new HttpError(504, "A IA demorou demais para responder.") : err; }
+    finally { clearTimeout(t); }
+  }
+  throw last || new HttpError(502, "Falha na IA.");
+}
+async function dmPrompt(cl, cfg) {
+  const docs = await dmDocs(cl.id, cfg);
+  return [DM.regrasFixas(cl, cfg, oabRules0(cl)), DM.blocoTreino(cfg, docs), DM.FORMATO].join("\n\n");
+}
+async function dmWebhookGarante(me) {
+  const w = await getJ("dmbot-webhook", null);
+  if (w?.id) return w;
+  const base = env("URL");
+  if (!base) fail(503, "Endereço do site (URL) não encontrado no Netlify.");
+  const j = await z("/webhooks/settings", { method: "POST", body: JSON.stringify({ name: "Sistema LND - atendente do Direct", url: base + "/.netlify/functions/dmbot-background", secret: await dmSecret(), events: ["message.received"] }) });
+  const id = j.webhook?._id || j.webhook?.id || j.data?._id || j._id;
+  if (!id) fail(502, "A Zernio não confirmou o aviso de mensagens novas. Tente de novo.");
+  const out = { id, at: Date.now(), by: me.name };
+  await setJ("dmbot-webhook", out);
+  return out;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Chamado pela função dmbot-background com o corpo cru do webhook da Zernio
+export async function dmBotWebhook(raw, sig) {
+  if (!DM.assinaturaOk(raw, sig, await dmSecret())) return "assinatura inválida";
+  let ev; try { ev = JSON.parse(raw); } catch { return "json inválido"; }
+  if (ev.event !== "message.received") return "outro evento";
+  const msg = ev.message || {};
+  if (msg.direction !== "incoming" || !DM.REDES.includes(msg.platform)) return "ignorado";
+  const conv = msg.conversationId || ev.conversation?.id || ev.conversation?._id, acc = ev.account?.accountId, prof = ev.account?.profileId;
+  if (!conv || !acc || !prof) return "faltam dados";
+  const evId = String(ev.id || msg.id || "");
+  if (evId && !(await mutJ("dmbot-ev", {}, mp => { if (mp[evId]) return false; const lim = Date.now() - 3 * 864e5; for (const k of Object.keys(mp)) if (mp[k] < lim) delete mp[k]; mp[evId] = Date.now(); return true; }))) return "repetido";
+  const cl = (await getJ("clients", [])).find(c => c.zernioProfileId === prof && ["ativo", "teste"].includes(c.status || "ativo"));
+  if (!cl) return "sem cliente";
+  const cfg = await getJ(dmKey(cl.id), null);
+  if (!cfg?.on) return "desligado";
+  const nome = String(msg.sender?.name || msg.sender?.username || "").slice(0, 60);
+  const base = { conv, acc, nome, texto: String(msg.text || (msg.attachments?.length ? "[anexo]" : "")).slice(0, 300) };
+  const ck = `dmbot/${cl.id}/conv/${conv}`, hoje = spNow().date;
+  const avisaUmaVez = async (tipo, motivo) => {
+    const ok = await mutJ(ck, { bot: [] }, s => { s.avisos = s.avisos || {}; if (s.avisos[tipo] === hoje) return false; s.avisos[tipo] = hoje; return true; });
+    if (ok) await dmLog(cl.id, { ...base, acao: "quieto", motivo });
+  };
+  if (ev.metadata?.standby) { await avisaUmaVez("standby", "outro app controla esta conversa (ex.: Meta AI ou outra ferramenta). Desligue a resposta automática dele."); return "standby"; }
+  const sentAt = Date.parse(msg.sentAt) || Date.now();
+  if (Date.now() - sentAt > DM.JANELA_MS) { await avisaUmaVez("janela", "passou das 24 h que a Meta permite para resposta automática"); return "fora da janela"; }
+
+  await sleep(8000); // junta mensagens seguidas numa resposta só
+  let L = [];
+  try {
+    const j = await z(`/inbox/conversations/${encodeURIComponent(conv)}/messages?accountId=${encodeURIComponent(acc)}&limit=20&sortOrder=desc`, { ms: 15000 });
+    L = (j.messages || []).map(x => ({ id: String(x.id || ""), text: x.message || (x.attachments?.length ? "[anexo]" : ""), out: x.direction === "outgoing", at: x.createdAt })).reverse();
+  } catch (err) { await dmLog(cl.id, { ...base, acao: "erro", motivo: "não consegui ler a conversa: " + String(err.message || err).slice(0, 140) }); return "erro leitura"; }
+  if (!L.length) return "conversa vazia";
+  const ult = L[L.length - 1];
+  if (ult.out) return "já respondida";
+  if (Date.now() - (Date.parse(ult.at) || sentAt) > DM.JANELA_MS) return "fora da janela";
+  const cst = await getJ(ck, { bot: [] });
+  const marcas = new Set(cst.bot || []);
+  if (L.some(x => x.out && Date.now() - (Date.parse(x.at) || 0) < DM.EQUIPE_PAUSA_MS && !marcas.has(DM.marca(x.text)))) { await avisaUmaVez("equipe", "a equipe respondeu nesta conversa: o robô fica quieto nela por 12 h"); return "equipe assumiu"; }
+  if ((cst.pausaAte || 0) > Date.now()) return "pausado";
+  const claim = await mutJ(ck, { bot: [] }, s => {
+    if (ult.id && s.ultimo === ult.id) return "repetido";
+    if (!s.dia || s.dia.d !== hoje) s.dia = { d: hoje, n: 0 };
+    if (s.dia.n >= DM.LIM.porConversaDia) return "limite";
+    s.ultimo = ult.id; s.dia.n++; return "ok";
+  });
+  if (claim === "limite") { await avisaUmaVez("limite", `chegou a ${DM.LIM.porConversaDia} respostas hoje nesta conversa`); return "limite conversa"; }
+  if (claim !== "ok") return claim;
+  const diaOk = await mutJ(`dmbot/${cl.id}/dia`, { d: hoje, n: 0 }, s => { if (s.d !== hoje) { s.d = hoje; s.n = 0; } if (s.n >= DM.LIM.porClienteDia) return false; s.n++; return true; });
+  if (!diaOk) { await avisaUmaVez("limite-dia", `chegou a ${DM.LIM.porClienteDia} respostas hoje neste cliente`); return "limite cliente"; }
+
+  const novas = []; for (let i = L.length - 1; i >= 0 && !L[i].out; i--) novas.unshift(L[i]);
+  const base2 = { ...base, texto: novas.map(x => x.text).join(" / ").slice(0, 400) };
+  let r;
+  try {
+    const user = "CONVERSA NO DIRECT (da mais antiga para a mais nova)\n" + DM.historico(L.slice(-16), nome || "Cliente") + "\n\nResponda à última mensagem do cliente (e às anteriores dele que ainda não tiveram resposta).";
+    r = DM.travaResposta(cl, DM.leResposta(await dmIa(await dmPrompt(cl, cfg), user, 45000)));
+  } catch (err) { await dmLog(cl.id, { ...base2, acao: "erro", motivo: String(err.message || err).slice(0, 160) }); await logAiError("Atendente do Direct: " + String(err.message || err).slice(0, 160)); return "erro ia"; }
+  if (r.acao === "nada") { await dmLog(cl.id, { ...base2, acao: "sem resposta", motivo: r.motivo || "não precisava responder" }); return "nada"; }
+  if (r.acao === "erro") { await dmLog(cl.id, { ...base2, acao: "erro", motivo: r.motivo }); return "erro formato"; }
+  const equipe = r.acao === "equipe";
+  let texto = r.resposta;
+  if (equipe && cfg.encaminhar !== false) texto = texto || cfg.espera || DM.ESPERA_PADRAO;
+  if (!texto) { await dmLog(cl.id, { ...base2, acao: "quieto", motivo: r.motivo || "sem resposta segura" }); return "sem texto"; }
+  try {
+    await z(`/inbox/conversations/${encodeURIComponent(conv)}/messages`, { method: "POST", ms: 15000, headers: { "Idempotency-Key": "bot-" + (ult.id || uid(12)) }, body: JSON.stringify({ accountId: acc, message: texto }) });
+  } catch (err) {
+    const m0 = String(err.message || err);
+    await dmLog(cl.id, { ...base2, acao: "erro", resposta: texto, motivo: (/409|another app|owns/i.test(m0) ? "outro app controla esta conversa. " : /403|window|janela/i.test(m0) ? "a Meta não deixou responder (fora das 24 h ou permissão de mensagens desligada). " : "") + m0.slice(0, 140) });
+    return "erro envio";
+  }
+  await mutJ(ck, { bot: [] }, s => { s.bot = [...(s.bot || []), DM.marca(texto)].slice(-40); if (equipe && cfg.encaminhar !== false) s.pausaAte = Date.now() + DM.EQUIPE_PAUSA_MS; });
+  await dmLog(cl.id, { ...base2, acao: equipe ? "equipe" : "respondido", resposta: texto, motivo: r.motivo });
+  if (equipe && cfg.encaminhar !== false)
+    await notify({ kind: "direct", cid: cl.id, view: "inbox", title: `${cl.name}: Direct para a equipe responder`,
+      text: `${nome || "Cliente"} no Instagram: "${base2.texto.slice(0, 200)}". O robô avisou que a equipe vai responder e ficou quieto nessa conversa por 12 h (${String(r.motivo || "precisa da equipe").slice(0, 80)}).` });
+  return equipe ? "equipe" : "respondido";
 }
 
 // ---------- rotas ----------
@@ -4315,6 +4444,68 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
         const x = await mutItem("clients", cl.id, k => { k.autoReply = { on: body.on === true, by: me.name, at: Date.now() }; }, "Cliente não encontrado.");
         return json({ on: x.autoReply.on });
       }
+    }
+    if (c === "dmbot") {
+      if (!canSpend(me)) fail(403, "Só a equipe LND mexe no atendente do Direct.");
+      const cfg0 = await getJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true });
+      const pub = x => ({ on: !!x.on, tom: x.tom || "", conhecimento: x.conhecimento || "", encaminhar: x.encaminhar !== false, espera: x.espera || "", esperaPadrao: DM.ESPERA_PADRAO, docs: (x.docs || []).map(d => ({ id: d.id, nome: d.nome, paginas: d.paginas, chars: d.chars, at: d.at, by: d.by })), by: x.by || null, at: x.at || null, lim: DM.LIM });
+      if (!d && m === "GET") {
+        const log = (await getJ(`dmbot/${cl.id}/log`, [])).slice(-60).reverse();
+        const dia = await getJ(`dmbot/${cl.id}/dia`, { d: "", n: 0 });
+        return json({ ...pub(cfg0), hoje: dia.d === spNow().date ? dia.n : 0, log, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
+      }
+      if (!d && m === "PUT") {
+        const out = await mutJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true }, x => { Object.assign(x, DM.cleanCfg(body, x)); x.by = me.name; x.at = Date.now(); });
+        if (DM.totalChars(out, (out.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) > DM.LIM.totalChars) fail(400, `O treino passou de ${DM.LIM.totalChars.toLocaleString("pt-BR")} letras somando texto e PDFs. Encurte o texto ou tire um PDF.`);
+        return json(pub(out));
+      }
+      if (d === "liga" && m === "PUT") {
+        const on = body.on === true;
+        if (on) {
+          if (!cl.zernioProfileId) fail(400, "Este cliente ainda não está ligado à Zernio. Conecte as redes em Contas.");
+          const accs = await activeAccounts(cl);
+          if (!accs.some(a => DM.REDES.includes(a.platform))) fail(400, "Este cliente não tem Instagram conectado. Conecte em Contas e tente de novo.");
+          if (!cfg0.conhecimento && !(cfg0.docs || []).length) fail(400, "Escreva o treino ou mande um PDF antes de ligar.");
+          await dmWebhookGarante(me);
+        }
+        const out = await mutJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true }, x => { x.on = on; x.onBy = me.name; x.onAt = Date.now(); });
+        await dmLog(cl.id, { acao: on ? "ligado" : "desligado", nome: me.name, texto: "" });
+        return json(pub(out));
+      }
+      if (d === "pdf" && !e && m === "POST") {
+        if ((cfg0.docs || []).length >= DM.LIM.docs) fail(400, `Já tem ${DM.LIM.docs} PDFs. Tire um para mandar outro.`);
+        const nome = String(body.nome || "documento.pdf").replace(/[\\/<>"]/g, "").trim().slice(0, 80) || "documento.pdf";
+        const bin = Buffer.from(String(body.base64 || "").replace(/^data:[^,]*,/, ""), "base64");
+        if (!bin.length) fail(400, "Arquivo vazio.");
+        if (bin.length > DM.LIM.pdfBytes) fail(400, "O PDF passa de 3,5 MB. Mande uma versão menor (sem fotos pesadas).");
+        if (bin.subarray(0, 5).toString("latin1") !== "%PDF-") fail(400, "Esse arquivo não é um PDF.");
+        let t;
+        try { t = await DM.textoDoPdf(bin); } catch (err) { console.error("pdf", err); fail(400, "Não consegui ler esse PDF. Se ele tiver senha, tire a senha e mande de novo."); }
+        if (t.texto.length < 40) fail(400, "Esse PDF não tem texto para ler (parece imagem escaneada). Exporte o documento como PDF de texto, pelo Word ou Google Docs.");
+        const id = uid(10);
+        const meta = { id, nome, paginas: t.paginas, chars: t.texto.length, at: Date.now(), by: me.name };
+        const soma = DM.totalChars(cfg0, [...(cfg0.docs || []), meta].map(x => ({ texto: "x".repeat(x.chars || 0) })));
+        if (soma > DM.LIM.totalChars) fail(400, `Com esse PDF o treino passa de ${DM.LIM.totalChars.toLocaleString("pt-BR")} letras. Tire outro PDF ou encurte o texto.`);
+        await setJ(`dmbot/${cl.id}/doc/${id}`, { texto: t.texto });
+        const out = await mutJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true }, x => { x.docs = [...(x.docs || []), meta]; x.by = me.name; x.at = Date.now(); });
+        return json({ ...pub(out), lido: { nome, paginas: t.paginas, chars: t.texto.length, inicio: t.texto.slice(0, 400) } });
+      }
+      if (d === "pdf" && e && m === "DELETE") {
+        const out = await mutJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true }, x => { x.docs = (x.docs || []).filter(y => y.id !== e); x.by = me.name; x.at = Date.now(); });
+        await store().delete(`dmbot/${cl.id}/doc/${e}`).catch(() => {});
+        return json(pub(out));
+      }
+      if (d === "teste" && m === "POST") {
+        const texto = String(body.texto || "").trim().slice(0, 800);
+        if (!texto) fail(400, "Escreva a mensagem de teste.");
+        const ant = (Array.isArray(body.historico) ? body.historico : []).slice(-10).map(x => ({ out: !!x.out, text: String(x.text || "").slice(0, 800) }));
+        const user = "CONVERSA NO DIRECT (da mais antiga para a mais nova)\n" + DM.historico([...ant, { out: false, text: texto }], "Cliente") + "\n\nResponda à última mensagem do cliente.";
+        const cfgT = body.rascunho && typeof body.rascunho === "object" ? DM.cleanCfg(body.rascunho, cfg0) : cfg0; // testa o que está escrito na tela, mesmo antes de salvar
+        const r = DM.travaResposta(cl, DM.leResposta(await dmIa(await dmPrompt(cl, cfgT), user, 9000)));
+        if (r.acao === "equipe" && cfgT.encaminhar !== false && !r.resposta) r.resposta = cfgT.espera || DM.ESPERA_PADRAO;
+        return json(r);
+      }
+      fail(404, "Rota do atendente não encontrada.");
     }
     if (c === "inbox") {
       const q = new URL(req.url).searchParams, P5 = parts[5], P6 = parts[6];
