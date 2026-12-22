@@ -4448,7 +4448,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
     if (c === "dmbot") {
       if (!canSpend(me)) fail(403, "Só a equipe LND mexe no atendente do Direct.");
       const cfg0 = await getJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true });
-      const pub = x => ({ on: !!x.on, tom: x.tom || "", conhecimento: x.conhecimento || "", encaminhar: x.encaminhar !== false, espera: x.espera || "", esperaPadrao: DM.ESPERA_PADRAO, docs: (x.docs || []).map(d => ({ id: d.id, nome: d.nome, paginas: d.paginas, chars: d.chars, at: d.at, by: d.by })), by: x.by || null, at: x.at || null, lim: DM.LIM });
+      const pub = x => ({ on: !!x.on, nome: x.nome || "", tom: x.tom || "", conhecimento: x.conhecimento || "", encaminhar: x.encaminhar !== false, espera: x.espera || "", esperaPadrao: DM.ESPERA_PADRAO, docs: (x.docs || []).map(d => ({ id: d.id, nome: d.nome, paginas: d.paginas, chars: d.chars, at: d.at, by: d.by })), by: x.by || null, at: x.at || null, lim: DM.LIM });
       if (!d && m === "GET") {
         const log = (await getJ(`dmbot/${cl.id}/log`, [])).slice(-60).reverse();
         const dia = await getJ(`dmbot/${cl.id}/dia`, { d: "", n: 0 });
