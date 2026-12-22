@@ -172,6 +172,26 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .marquee-track span{display:inline-block;font-family:var(--display);font-size:1.1rem;letter-spacing:.06em;text-transform:uppercase;padding:0 30px;}
   .marquee-track span.mk{color:var(--vermelho);}
 
+  /* ---------- faixa de clientes (22/12) ---------- */
+  .clientes{background:var(--preto);color:var(--branco);padding:clamp(26px,4vw,40px) 0 clamp(28px,4vw,44px);border-top:2px solid var(--vermelho);overflow:hidden;}
+  .cl-tit{margin:0 auto 20px;max-width:var(--max);padding:0 var(--gut);font-family:var(--display);text-transform:uppercase;letter-spacing:.06em;font-size:clamp(1rem,1.6vw,1.25rem);display:flex;align-items:center;gap:10px;}
+  .cl-rec{width:10px;height:10px;border-radius:50%;background:var(--vermelho);box-shadow:0 0 12px var(--vermelho);animation:clRec 1.6s steps(2,start) infinite;}
+  .cl-faixa{-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);}
+  .cl-trilho{list-style:none;margin:0;padding:0;display:flex;gap:clamp(14px,2vw,22px);width:max-content;animation:clAnda 32s linear infinite;}
+  .cl-faixa:hover .cl-trilho{animation-play-state:paused;}
+  .cl-item{flex:0 0 auto;width:clamp(150px,17vw,210px);height:clamp(70px,7.5vw,92px);display:grid;place-items:center;padding:14px 20px;border-radius:var(--r);background:var(--grafite);border:1px solid var(--linha-escura);transition:border-color .3s var(--ease),transform .3s var(--ease);}
+  .cl-item:hover{border-color:var(--vermelho);transform:translateY(-3px);}
+  .cl-item.cl-claro{background:var(--branco);}
+  .cl-item img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;}
+  @keyframes clAnda{to{transform:translateX(calc(-50% - clamp(14px,2vw,22px)/2));}}
+  @keyframes clRec{to{opacity:.15;}}
+  @media (prefers-reduced-motion:reduce){
+    .cl-trilho{animation:none;flex-wrap:wrap;justify-content:center;width:auto;padding:0 var(--gut);}
+    .cl-trilho .cl-item:nth-child(n+5){display:none;}
+    .cl-faixa{-webkit-mask-image:none;mask-image:none;}
+    .cl-rec{animation:none;}
+  }
+
   /* ---------- afirmação ---------- */
   .statement-grid{display:grid;gap:clamp(36px,5vw,64px);align-items:center;}
   .statement h2{font-size:clamp(2.2rem,4.8vw,4.2rem);line-height:1;}
@@ -853,6 +873,15 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
         </div>
       </aside>
     </div>
+  </div>
+</section>
+
+
+<!-- Faixa de clientes (22/12): logos oficiais das empresas que a LND já atendeu, em movimento. Só CSS; para no hover; sem movimento para quem pede menos animação. -->
+<section id="clientes" class="clientes" aria-labelledby="cl-tit">
+  <p id="cl-tit" class="cl-tit"><span class="cl-rec" aria-hidden="true"></span>Empresas que já confiaram na LND</p>
+  <div class="cl-faixa">
+    <ul class="cl-trilho"><li class="cl-item"><img src="/assets/clientes/estrela-moveis-49bf0d2bcf.webp" alt="Estrela Móveis" width="236" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/thacisio-rios-c622fc3f23.webp" alt="Thacísio Rios Advogados Associados" width="402" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/castelo-dos-moveis-6a1739f4e0.webp" alt="Castelo dos Móveis" width="390" height="120" loading="lazy" decoding="async"></li><li class="cl-item cl-claro"><img src="/assets/clientes/duda-moveis-09c0997d31.webp" alt="Duda Móveis" width="166" height="160" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/estrela-moveis-49bf0d2bcf.webp" alt="" width="236" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/thacisio-rios-c622fc3f23.webp" alt="" width="402" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/castelo-dos-moveis-6a1739f4e0.webp" alt="" width="390" height="120" loading="lazy" decoding="async"></li><li class="cl-item cl-claro"><img src="/assets/clientes/duda-moveis-09c0997d31.webp" alt="" width="166" height="160" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/estrela-moveis-49bf0d2bcf.webp" alt="" width="236" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/thacisio-rios-c622fc3f23.webp" alt="" width="402" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/castelo-dos-moveis-6a1739f4e0.webp" alt="" width="390" height="120" loading="lazy" decoding="async"></li><li class="cl-item cl-claro"><img src="/assets/clientes/duda-moveis-09c0997d31.webp" alt="" width="166" height="160" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/estrela-moveis-49bf0d2bcf.webp" alt="" width="236" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/thacisio-rios-c622fc3f23.webp" alt="" width="402" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/castelo-dos-moveis-6a1739f4e0.webp" alt="" width="390" height="120" loading="lazy" decoding="async"></li><li class="cl-item cl-claro"><img src="/assets/clientes/duda-moveis-09c0997d31.webp" alt="" width="166" height="160" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/estrela-moveis-49bf0d2bcf.webp" alt="" width="236" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/thacisio-rios-c622fc3f23.webp" alt="" width="402" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/castelo-dos-moveis-6a1739f4e0.webp" alt="" width="390" height="120" loading="lazy" decoding="async"></li><li class="cl-item cl-claro"><img src="/assets/clientes/duda-moveis-09c0997d31.webp" alt="" width="166" height="160" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/estrela-moveis-49bf0d2bcf.webp" alt="" width="236" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/thacisio-rios-c622fc3f23.webp" alt="" width="402" height="120" loading="lazy" decoding="async"></li><li class="cl-item"><img src="/assets/clientes/castelo-dos-moveis-6a1739f4e0.webp" alt="" width="390" height="120" loading="lazy" decoding="async"></li><li class="cl-item cl-claro"><img src="/assets/clientes/duda-moveis-09c0997d31.webp" alt="" width="166" height="160" loading="lazy" decoding="async"></li></ul>
   </div>
 </section>
 
