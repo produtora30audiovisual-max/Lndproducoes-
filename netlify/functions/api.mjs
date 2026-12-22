@@ -3462,7 +3462,7 @@ async function prospPlanilha(por) {
   let res = { novos: [], somados: [], pulados: [] };
   if (novas.length) res = await prospImportar(novas.slice(0, PR.LIM.porImportacao), por, "planilha");
   await mutJ("prosp-planilha", {}, v => { const t = Date.now(); for (const o of novas.slice(0, PR.LIM.porImportacao)) v[PR.linhaHash(o)] = t; });
-  await mutJ(PROSP_CFG, {}, c => { c.planilha = { at: Date.now(), linhas: linhas.length, novas: novas.length, erro: "" }; });
+  await mutJ(PROSP_CFG, {}, c => { const ant = c.planilha || {}; c.planilha = { at: Date.now(), linhas: linhas.length, novas: novas.length, erro: "", pulados: novas.length ? res.pulados.slice(0, 40) : (ant.pulados || []), puladosEm: novas.length ? Date.now() : ant.puladosEm }; });
   const n = res.novos.length + res.somados.length;
   if (n) await notify({ kind: "prospeccao", view: "prosp", title: `Prospecção: ${n} novos para aprovar`, text: `A planilha trouxe ${n} prospecto${n > 1 ? "s" : ""}${res.pulados.length ? ` (${res.pulados.length} pulado${res.pulados.length > 1 ? "s" : ""})` : ""}. Nada sai antes de você aprovar na aba Prospecção.` });
   return { linhas: linhas.length, novas: novas.length, ...res };
