@@ -2646,7 +2646,7 @@ async function dmWebhookGarante(me) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Registro curto de cada aviso da Zernio e de cada checagem (sem texto de mensagem), para achar problema rápido
-async function dmDiag(item) { await addItem("dmbot-diag", { at: Date.now(), ...item }, 60).catch(() => {}); }
+async function dmDiag(item) { console.log("dmbot diag", JSON.stringify(item)); await addItem("dmbot-diag", { at: Date.now(), ...item }, 60).catch(() => {}); }
 // Chamado pela função dmbot-background com o corpo cru do webhook da Zernio
 export async function dmBotWebhook(raw, sig) {
   if (!DM.assinaturaOk(raw, sig, await dmSecret())) { await dmDiag({ via: "aviso", r: "assinatura inválida", sig: !!sig }); return "assinatura inválida"; }
@@ -2696,17 +2696,19 @@ export async function dmVarredura() {
     const cfg = await getJ(dmKey(cl.id), null);
     if (!cfg?.on) continue;
     let lista = [];
-    try { lista = (await z(`/inbox/conversations?profileId=${encodeURIComponent(cl.zernioProfileId)}&limit=20`, { ms: 15000 })).data || []; }
+    try { lista = (await z(`/inbox/conversations?profileId=${encodeURIComponent(cl.zernioProfileId)}&platform=instagram&sortOrder=desc&limit=50`, { ms: 15000 })).data || []; }
     catch (err) { out.push(cl.name + ": erro na lista"); await dmDiag({ via: "checagem", cid: cl.id, r: "erro lista: " + String(err.message || err).slice(0, 100) }); continue; }
     const vk = `dmbot/${cl.id}/vistos`, vistos = await getJ(vk, {}), novos = {};
+    console.log("dmbot lista", cl.id, lista.length, lista.slice(0, 5).map(x => `${String(x.platform || "").slice(0, 9)}:${String(x.id).slice(-6)}:${x.updatedTime || x.updatedAt || "-"}`).join(" "));
     for (const x of lista) {
       if (Date.now() - t0 > 12 * 60e3) break;
       if (!DM.REDES.some(r => String(x.platform || "").toLowerCase().includes(r))) continue;
       const upd = String(x.updatedTime || x.updatedAt || ""), t = Date.parse(upd);
-      if (!t || Date.now() - t > DM.JANELA_MS || vistos[x.id] === upd) continue;
+      if (!t || Date.now() - t > DM.JANELA_MS || vistos[x.id] === upd) { if (t && Date.now() - t <= DM.JANELA_MS) console.log("dmbot conv", cl.id, String(x.id).slice(-6), "já vista", upd); continue; }
       const last = typeof x.lastMessage === "string" ? x.lastMessage : (x.lastMessage?.message || x.lastMessage?.text || "");
       const r = await dmAtende(cl, cfg, { conv: x.id, acc: x.accountId, nome: String(x.participantName || "").slice(0, 60), texto: String(last).slice(0, 300), sentAt: t });
       novos[x.id] = upd;
+      console.log("dmbot conv", cl.id, String(x.id).slice(-6), upd, r);
       if (!["já respondida", "repetido", "pausado", "equipe assumiu", "conversa vazia"].includes(r)) { out.push(`${cl.name}: ${r}`); await dmDiag({ via: "checagem", cid: cl.id, r }); }
     }
     if (Object.keys(novos).length) await mutJ(vk, {}, mp => { Object.assign(mp, novos); const lim = Date.now() - 2 * 864e5; for (const k of Object.keys(mp)) if (!(Date.parse(mp[k]) > lim)) delete mp[k]; });
@@ -2726,6 +2728,7 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt }) {
   } catch (err) { await dmLog(cl.id, { ...base, acao: "erro", motivo: "não consegui ler a conversa: " + String(err.message || err).slice(0, 140) }); return "erro leitura"; }
   if (!L.length) return "conversa vazia";
   const ult = L[L.length - 1];
+  console.log("dmbot msgs", cl.id, String(conv).slice(-6), L.slice(-6).map(x => `${x.out ? "out" : "in"}@${String(x.at || "").slice(11, 19)}${x.text === "[anexo]" ? "+anexo" : ""}`).join(" "));
   if (ult.out) return "já respondida";
   if (Date.now() - (Date.parse(ult.at) || sentAt) > DM.JANELA_MS) return "fora da janela";
   const cst = await getJ(ck, { bot: [] });
