@@ -164,9 +164,10 @@ export function planilhaItens(txt) {
   return L.slice(1).filter(r => r.some(c => String(c).trim())).slice(0, 500).map(r => {
     const o = {};
     cab.forEach((c, i) => { if (COLS.includes(c)) o[c] = String(r[i] ?? "").trim(); });
-    o.canais = String(o.canais || "").toLowerCase().split(/[\s,;\/]+/).map(x => x === "e-mail" ? "email" : x).filter(Boolean);
+    o.canais = String(o.canais || "").toLowerCase().split(/[\s,;\/|]+/).map(x => x.replace(/[^a-z-]/g, "")).map(x => x === "e-mail" ? "email" : x).filter(Boolean);
     if (o.seguidores !== undefined) o.seguidores = parseInt(String(o.seguidores).replace(/\D/g, ""), 10) || 0;
     return o;
   });
 }
-export const linhaHash = o => crypto.createHash("sha256").update(JSON.stringify([o.username || "", o.email_comercial || "", o.canais || []])).digest("hex").slice(0, 24);
+// a linha inteira: se alguém corrigir uma linha pulada, ela é lida de novo (repetidos continuam barrados pela base)
+export const linhaHash = o => crypto.createHash("sha256").update(JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]))).digest("hex").slice(0, 24);
