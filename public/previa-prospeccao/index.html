@@ -2167,7 +2167,7 @@ function vProsp(){
   const emEstado=!cf.em?.ligado?'desligado':cf.em?.pausado?'pausado':'ligado';
   const imp=S.prImp;
   return `<section class="card"><div class="p16" style="display:grid;gap:8px"><h1 class="t">Prospecção</h1>
-    <p class="mut">Só a administração da LND vê esta tela. A lista vem pronta do Muse; aqui o sistema confere, você aprova e a fila manda dentro dos limites. Nada sai sem a sua aprovação.</p>
+    <p class="mut">Só a administração da LND vê esta tela. A lista vem pronta (da rotina semanal ou colada aqui); o sistema confere, você aprova e a fila manda dentro dos limites. Nada sai sem a sua aprovação.</p>
     <p style="font-weight:700;color:${P.janela?.aberta?'#2f855a':'var(--mut)'}">${P.janela?.aberta?'Fila aberta agora (seg a sex, 09:00 às 18:00).':'Fila esperando: '+esc(P.janela?.motivo||'')+'.'}</p></div></section>
   <section class="card"><div class="p16" style="display:grid;gap:10px"><div class="row"><h2 style="flex:1">Instagram (envio assistido)</h2><button class="btn" data-pr="igpausa">${cf.ig?.pausado?'Retomar Instagram':'Pausar Instagram'}</button></div>
     <p class="mut">A Meta não deixa nenhum sistema mandar a primeira mensagem no Direct para quem nunca falou com a LND. Por isso a equipe manda pelo app do Instagram, com a mensagem pronta daqui, e toca em Enviei. Quando a loja responder, a Gabi assume normalmente.</p>
@@ -2180,7 +2180,7 @@ function vProsp(){
   <section class="card"><div class="p16" style="display:grid;gap:10px"><div class="row"><h2 style="flex:1">E-mail comercial</h2>${cf.em?.ligado?`<button class="btn" data-pr="empausa">${cf.em?.pausado?'Retomar e-mail':'Pausar e-mail'}</button>`:''}</div>
     <p><b>Situação:</b> ${emEstado==='ligado'?'<b style="color:#2f855a">ligado</b>':emEstado==='pausado'?'<b style="color:var(--red)">pausado</b>':'<b>desligado</b>'} · hoje ${dia.em||0} de ${lim.em} (fixo em ${lim.emMax} por dia para proteger o domínio)</p>
     <p class="mut">Remetente: ${E.from?esc(E.from):'ainda não definido'}${E.replyTo?' · respostas para '+esc(E.replyTo):''}. Sai um por vez, com intervalo de ${lim.emIntervalo} a ${lim.emIntervalo+15} min, só seg a sex das 09:00 às 18:00. Todo e-mail leva a identificação da LND e o link de descadastro. Se um e-mail voltar ou alguém marcar como spam, o envio pausa na hora para proteger o domínio.</p>
-    ${E.falta?.length?`<div class="warnbox"><b>Antes de ligar, falta:</b><br>${E.falta.map(f=>'• '+esc(f)).join('<br>')}</div>`:'<p style="color:#2f855a;font-weight:700">Tudo pronto para ligar.</p>'}
+    ${E.falta?.length?`<div class="warnbox"><b>Antes de ligar, falta:</b><br>${E.falta.map(f=>'• '+esc(f)).join('<br>')}</div>`:(cf.em?.ligado?'<p style="color:#2f855a;font-weight:700">Tudo certo: o e-mail manda os aprovados dentro do limite.</p>':'<p style="color:#2f855a;font-weight:700">Tudo pronto para ligar.</p>')}
     ${E.dominioConf?`<p class="mut">Última conferência do domínio ${esc(E.dominioConf.dom)}: ${E.dominioConf.ok?'verificado':esc(E.dominioConf.status)} em ${prDT(E.dominioConf.at)}.</p>`:''}
     <div class="row">${E.dominio?'<button class="btn" data-pr="emdominio">Conferir domínio na Resend</button>':''}${!cf.em?.ligado?`<button class="btn red" data-pr="emliga" ${E.falta?.length?'disabled':''}>Ligar e-mail</button>`:'<button class="link" data-pr="emdesliga">Desligar e-mail</button>'}
       <label class="f" style="width:190px">Máximo por dia (até ${lim.emMax})<input type="number" min="1" max="${lim.emMax}" value="${esc(cf.em?.max||lim.emMax)}" data-prmax></label></div></div></section>
