@@ -539,9 +539,11 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   #intro .ov-scan{position:absolute;inset:0;pointer-events:none;opacity:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 2px,transparent 2px 5px);mix-blend-mode:overlay;}
   /* timeline (CSS puro) — começa quando #intro recebe .go */
   #intro.go .ov-img{animation:ovImg 3.6s cubic-bezier(.16,.7,.2,1) 0.03s forwards;}
-  #intro.go .ov-imgwrap{animation:ovGl 3.12s steps(1,end) 0s 1;}
   #intro.go .ov-glow{animation:ovGlow 3.6s ease-in-out 0.03s forwards;}
-  #intro.go .ov-stage{animation:ovShake 0.19s linear 0.93s 1,ovShake 0.19s linear 1.17s 1,ovShake 0.3s linear 2.17s 1;}
+  /* no lugar do tremor (pedido do Léo, 22/12): a cena chega um pouco mais perto, devagar */
+  #intro.go .ov-stage{animation:ovSuave 2.6s cubic-bezier(.22,1,.36,1) .85s 1 both;}
+  @keyframes ovSuave{from{transform:scale(1);}to{transform:scale(1.025);}}
+  @media (prefers-reduced-motion:reduce){#intro.go .ov-stage{animation:none;}}
   #intro.go .ov-a{animation:ovAOut 0.21s ease-in 2.1s forwards;}
   #intro.go .ov-a .ov-small{animation:ovSlideX 0.36s cubic-bezier(.2,.8,.2,1) 0.48s forwards;}
   #intro.go .ov-a .l-ov{animation:ovSlam 0.33s cubic-bezier(.2,1.2,.3,1) 0.9s forwards;}
@@ -549,8 +551,8 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   #intro.go .ov-a .ov-sub{animation:ovSlideX 0.36s cubic-bezier(.2,.8,.2,1) 1.53s forwards;}
   #intro.go .ov-a .ov-sub i{animation:ovBar 0.42s cubic-bezier(.2,.8,.2,1) 1.65s forwards;}
   #intro.go .ov-b{animation:ovBIn 0.01s linear 2.17s forwards;}
-  #intro.go .ov-b .l-fu{animation:ovWipe 0.27s cubic-bezier(.7,0,.2,1) 2.21s forwards,ovTxtGl 0.3s steps(1,end) 2.21s 1;}
-  #intro.go .ov-b .l-pa{animation:ovWipe 0.3s cubic-bezier(.7,0,.2,1) 2.39s forwards,ovTxtGl 0.3s steps(1,end) 2.39s 1;}
+  #intro.go .ov-b .l-fu{animation:ovWipe 0.27s cubic-bezier(.7,0,.2,1) 2.21s forwards;}
+  #intro.go .ov-b .l-pa{animation:ovWipe 0.3s cubic-bezier(.7,0,.2,1) 2.39s forwards;}
   #intro.go .ov-b .ov-sub{animation:ovSlideX 0.3s cubic-bezier(.2,.8,.2,1) 2.73s forwards;}
   #intro.go .ov-b .ov-sub i{animation:ovBar 0.36s cubic-bezier(.2,.8,.2,1) 2.82s forwards;}
   #intro.go .ov-flash{animation:ovFlash1 0.18s ease-out 0.9s 1,ovFlash2 0.27s ease-out 2.16s 1;}
@@ -627,6 +629,16 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .case{position:relative;overflow:hidden;}
 
   .manifesto h2 .wd{display:inline-block;white-space:nowrap;}
+  /* animação suave do "Prova, não promessa." (22/12) */
+  .pv{position:relative;}
+  .pv .pv-w{display:inline-block;opacity:0;transform:translateY(.35em);transition:opacity 1s ease,transform 1.3s cubic-bezier(.22,1,.36,1);transition-delay:calc(var(--i) * 160ms);}
+  .pv.on .pv-w{opacity:1;transform:none;}
+  .pv .pv-traco{display:block;width:3.2em;height:4px;margin-top:.28em;background:var(--vermelho);border-radius:4px;transform:scaleX(0);transform-origin:left;transition:transform 1.4s cubic-bezier(.22,1,.36,1) .55s;}
+  .pv.on .pv-traco{transform:scaleX(1);}
+  /* manifesto (22/12): as letras chegam com calma, sem quicar nem girar */
+  .manifesto h2 .ch.suave{opacity:0;transform:translateY(-.4em);transition:opacity .9s ease,transform 1.2s cubic-bezier(.22,1,.36,1);}
+  .manifesto h2.on .ch.suave{opacity:1;transform:none;}
+  @media (prefers-reduced-motion:reduce){.pv .pv-w,.pv .pv-traco,.manifesto h2 .ch.suave{opacity:1!important;transform:none!important;transition:none!important;}}
   .manifesto h2 .ch{display:inline-block;transform-origin:50% 100%;will-change:transform;}
 
   @keyframes bolt{to{stroke-dashoffset:-400;}}
@@ -779,6 +791,63 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1459948134864840&ev=PageView&noscript=1" alt=""></noscript>
+<style>
+/* Ideias da Sand (22/12): botão Assistir reel, cases, números de entrega, time. */
+html:not(.ver-rasc) [data-preencher]{display:none!important}
+html.ver-rasc [data-preencher]{outline:2px dashed #ffd400;outline-offset:3px}
+.preencher{display:none}
+html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:6px;background:#ffd400;color:#111;font:700 10px/1.3 var(--corpo);letter-spacing:.08em;text-transform:uppercase;vertical-align:middle}
+.btn-reel{display:inline-flex;align-items:center;gap:12px;min-height:54px;padding:0 6px;border:0;background:none;color:inherit;font:800 .875rem/1 var(--corpo);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.btn-reel i{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--vermelho);color:#fff;transition:transform .2s}
+.btn-reel i svg{width:18px;height:18px;margin-left:3px;fill:currentColor}
+.btn-reel:hover i,.btn-reel:focus-visible i{transform:scale(1.08)}
+.btn-reel small{font-weight:600;opacity:.6;letter-spacing:.04em}
+#reelModal{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(5,4,4,.94);padding:max(16px,3vw)}
+#reelModal.on{display:flex}
+#reelModal .rm-box{width:min(1280px,100%);aspect-ratio:16/9;max-height:calc(100vh - 96px);background:#000;position:relative}
+#reelModal iframe{width:100%;height:100%;border:0;display:block}
+#reelModal .rm-x{position:absolute;top:-52px;right:0;width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:none;color:#fff;font-size:26px;line-height:1;cursor:pointer}
+.cases{padding-top:0}
+.cases-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px;margin-bottom:28px}
+.cases-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.cs{position:relative;display:block;border-radius:18px;overflow:hidden;background:#000;color:#fff;text-decoration:none;aspect-ratio:3/4}
+.cs img.cs-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55;transition:opacity .3s,transform .6s}
+.cs:hover img.cs-bg{opacity:.4;transform:scale(1.04)}
+.cs-in{position:absolute;inset:auto 0 0 0;padding:18px;background:linear-gradient(transparent,rgba(0,0,0,.85))}
+.cs-n{font:700 .75rem/1 var(--corpo);letter-spacing:.12em;color:var(--vermelho)}
+.cs h3{font:400 clamp(1.4rem,2.2vw,1.9rem)/1 var(--display);text-transform:uppercase;margin:8px 0 6px}
+.cs p{margin:0;font-size:.9rem;opacity:.8}
+.cs-go{display:inline-block;margin-top:10px;font-weight:800;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;border-bottom:2px solid var(--vermelho)}
+.cs-logo{position:absolute;top:14px;left:14px;width:52px;height:52px;border-radius:50%;background:#fff;object-fit:contain}
+@media (max-width:959px){.cases-grid{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:520px){.cases-grid{grid-template-columns:1fr 1fr;gap:10px}.cs-in{padding:12px}.cs p{display:none}.cs-logo{width:40px;height:40px}}
+.entregas .ent-grid{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid rgba(255,255,255,.16)}
+.entregas .ent{padding:28px 18px 8px 0;border-bottom:1px solid rgba(255,255,255,.16)}
+.entregas .ent b{display:block;font:400 clamp(2.8rem,6vw,5.2rem)/1 var(--display);color:#fff}
+.entregas .ent b em{font-style:normal;color:var(--vermelho)}
+.entregas .ent span{display:block;margin-top:8px;color:rgba(247,245,242,.7);font-size:.95rem;max-width:22ch}
+@media (max-width:959px){.entregas .ent-grid{grid-template-columns:repeat(2,1fr)}}
+.time-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:16px;margin-top:28px}
+.tm{margin:0}
+.tm-foto{aspect-ratio:4/5;border-radius:16px;background:var(--preto);display:grid;place-items:center;overflow:hidden;color:#fff;font:400 3rem/1 var(--display)}
+.tm-foto img{width:100%;height:100%;object-fit:cover}
+.tm figcaption{padding-top:10px}
+.tm b{display:block;font:400 1.4rem/1 var(--display);text-transform:uppercase}
+.tm small{display:block;color:var(--vermelho);font-weight:700;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;margin-top:4px}
+.tm p{margin:6px 0 0;font-size:.9rem;opacity:.75}
+@media (max-width:959px){.time-grid{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:520px){.time-grid{grid-template-columns:repeat(2,1fr);gap:12px}}
+</style>
+<style>
+.depo-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:28px}
+.depo{margin:0;padding:24px;border-radius:18px;background:var(--grafite);color:var(--branco);display:flex;flex-direction:column;gap:16px}
+.depo blockquote{margin:0;font-size:1.02rem;line-height:1.55}
+.depo blockquote::before{content:"\201C";display:block;font:400 3rem/0.6 var(--display);color:var(--vermelho);margin-bottom:10px}
+.depo figcaption{display:flex;align-items:center;gap:12px;margin-top:auto}
+.depo figcaption img{width:44px;height:44px;border-radius:50%;object-fit:cover}
+.depo figcaption b{display:block}.depo figcaption small{opacity:.65}
+@media (max-width:959px){.depo-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <div id="intro" role="dialog" aria-label="Introdução LND PRODUÇÕES">
@@ -896,6 +965,7 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
       <div class="ctas">
         <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
         <a class="btn btn--ghost" href="#trabalhos">Ver trabalhos reais</a>
+        <button type="button" class="btn-reel" id="reelBtn" data-yt="MsWAt8giKYU" aria-haspopup="dialog"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></i>Assistir reel<span class="rasc" title="Rascunho: hoje toca o institucional da Estrela; trocar pelo reel da LND">trocar vídeo</span></button>
       </div>
       <p class="hero-chips"><a href="#servicos">Vídeo</a><a href="#servicos">Foto</a><a href="#servicos">Drone</a><a href="#servicos">Eventos</a><a href="#servicos">Tráfego pago</a><a href="#servicos">Atendimento com IA</a></p>
     </div>
@@ -1218,8 +1288,42 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
       <figcaption class="m3-cap"><b>13 lojas</b> da Estrela Móveis, no Rio e em Nova Iguaçu.</figcaption>
       <script>(function(){var f=document.getElementById('mapa3d');if(!f||!('IntersectionObserver' in window))return;if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;f.classList.add('pre');var io=new IntersectionObserver(function(e){if(e[0].isIntersecting){f.classList.add('on');io.disconnect();}},{threshold:.35});io.observe(f);})();</script>
     </figure>
+    <p style="margin:0 0 18px"><a class="btn btn--ghost" href="/cases/?c=estrela-moveis">Ver o case completo</a></p>
     <p class="case-quote">Você não está contratando um vídeo. Está terceirizando uma <span class="red">operação de conteúdo.</span></p>
   <a class="aval" href="https://www.google.com/maps/place/?q=place_id:ChIJXZXBhavObGwROgryhR9yglw" target="_blank" rel="noopener" aria-label="Nota 5,0 no Google, 30 avaliações. Ver as avaliações da LND no Google"><span class="aval-nota">5,0</span><span class="aval-txt"><span class="aval-estrelas" aria-hidden="true">★★★★★</span><b>Nota 5,0 no Google</b><small>30 avaliações de clientes · ver todas no Google</small></span></a>
+  </div>
+</section>
+
+
+<!-- Cases (22/12, ideia da Sand): uma página por cliente, só com material real -->
+<section id="cases" class="sec sec--dark cases" aria-labelledby="cases-tit">
+  <div class="wrap">
+    <div class="cases-head">
+      <h2 id="cases-tit" class="h-display h2">Cases.<br><span class="red">Por dentro do trabalho.</span></h2>
+      <p class="lead muted" style="max-width:38ch;margin:0">O que cada cliente precisava, o que a LND fez e os vídeos que foram ao ar.</p>
+    </div>
+    <div class="cases-grid">
+      <a class="cs" href="/cases/?c=estrela-moveis"><img class="cs-bg" src="/assets/reels/DhBvz8qhzGR.webp" alt="" loading="lazy" decoding="async"><img class="cs-logo" src="/assets/clientes/estrela-moveis-edd9752d51.webp" alt="" loading="lazy" decoding="async"><span class="cs-in"><span class="cs-n">CASE 01</span><h3>Estrela Móveis</h3><p>481 vídeos para 13 lojas no Rio.</p><span class="cs-go">Ver o case</span></span></a>
+      <a class="cs" href="/cases/?c=patrao-dos-imoveis"><img class="cs-bg" src="/assets/reels/DfuusRzNGui.webp" alt="" loading="lazy" decoding="async"><img class="cs-logo" src="/assets/clientes/patrao-dos-imoveis-6c5095bbcc.webp" alt="" loading="lazy" decoding="async"><span class="cs-in"><span class="cs-n">CASE 02</span><h3>Patrão dos Imóveis</h3><p>Tour do imóvel, drone e corretor na câmera.</p><span class="cs-go">Ver o case</span></span></a>
+      <a class="cs" href="/cases/?c=thacisio-rios"><img class="cs-bg" src="/assets/reels/DgzpkC-xqdz.webp" alt="" loading="lazy" decoding="async"><img class="cs-logo" src="/assets/clientes/thacisio-rios-684c0797a9.webp" alt="" loading="lazy" decoding="async"><span class="cs-in"><span class="cs-n">CASE 03</span><h3>Dr. Thacísio Rios</h3><p>Reels de autoridade para advocacia.</p><span class="cs-go">Ver o case</span></span></a>
+      <a class="cs" href="/cases/?c=lissis-cenografia"><img class="cs-bg" src="/assets/reels/Db9sfjXR56i.webp" alt="" loading="lazy" decoding="async"><img class="cs-logo" src="/assets/clientes/lissis-cenografia-b27e9675ba.webp" alt="" loading="lazy" decoding="async"><span class="cs-in"><span class="cs-n">CASE 04</span><h3>Lissis Cenografia</h3><p>Cobertura de evento no Sesc.</p><span class="cs-go">Ver o case</span></span></a>
+    </div>
+  </div>
+</section>
+
+<!-- Números de entrega (22/12, ideia da Sand): só número real. O que falta fica escondido no site até o Léo mandar. -->
+<section id="entregas" class="sec sec--dark entregas" aria-labelledby="ent-tit">
+  <div class="wrap">
+    <h2 id="ent-tit" class="h-display h2" style="margin-bottom:28px">A LND <span class="red">em entregas.</span></h2>
+    <div class="ent-grid">
+      <div class="ent"><b data-conta="481">481</b><span>vídeos entregues para a Estrela Móveis</span></div>
+      <div class="ent"><b data-conta="14">14</b><span>empresas que já confiaram na LND</span></div>
+      <div class="ent"><b data-conta="13">13</b><span>lojas atendidas numa única rede</span></div>
+      <div class="ent"><b>5,0<em>★</em></b><span>nota no Google, com 30 avaliações</span></div>
+      <div class="ent" data-preencher><b>00<em>%</em></b><span>das entregas no prazo<span class="preencher">preencher</span></span></div>
+      <div class="ent" data-preencher><b>00<em>%</em></b><span>dos vídeos aprovados de primeira<span class="preencher">preencher</span></span></div>
+      <div class="ent" data-preencher><b>00</b><span>anos de mercado<span class="preencher">preencher</span></span></div>
+    </div>
   </div>
 </section>
 
@@ -1259,6 +1363,22 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
       <li><b>RJ</b><span>Rio de Janeiro e região</span></li>
       <li><b>1</b><span>equipe para vídeo, foto, drone e marketing</span></li>
     </ul>
+  </div>
+</section>
+
+
+<!-- O time (22/12, ideia da Sand): escondido no site até o Léo confirmar nomes, funções e fotos -->
+<section id="time" class="sec" data-preencher aria-labelledby="time-tit">
+  <div class="wrap">
+    <h2 id="time-tit" class="h-display h2">O time.<span class="preencher">preencher</span></h2>
+    <p class="lead muted" style="max-width:48ch">Quem pensa, grava, edita e coloca o seu conteúdo no ar.</p>
+    <div class="time-grid">
+      <figure class="tm"><div class="tm-foto">L</div><figcaption><b>Léo</b><small>Função<span class="preencher">preencher</span></small><p>Uma frase sobre o trabalho.<span class="preencher">preencher</span></p></figcaption></figure>
+      <figure class="tm"><div class="tm-foto">C</div><figcaption><b>Clara</b><small>Função<span class="preencher">preencher</span></small><p>Uma frase sobre o trabalho.<span class="preencher">preencher</span></p></figcaption></figure>
+      <figure class="tm"><div class="tm-foto">G</div><figcaption><b>Gabi</b><small>Função<span class="preencher">preencher</span></small><p>Uma frase sobre o trabalho.<span class="preencher">preencher</span></p></figcaption></figure>
+      <figure class="tm"><div class="tm-foto">R</div><figcaption><b>Ricardo</b><small>Função<span class="preencher">preencher</span></small><p>Uma frase sobre o trabalho.<span class="preencher">preencher</span></p></figcaption></figure>
+      <figure class="tm"><div class="tm-foto">R</div><figcaption><b>Rafinha</b><small>Função<span class="preencher">preencher</span></small><p>Uma frase sobre o trabalho.<span class="preencher">preencher</span></p></figcaption></figure>
+    </div>
   </div>
 </section>
 
@@ -1361,6 +1481,14 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
     <p class="plans-note">Preços sem surpresa: é o mesmo valor do pagamento online. Contrate com Pix ou cartão e receba o recibo por e-mail. Diárias adicionais, viagens, cenografia e produções especiais são orçadas à parte.</p>
     <p class="plans-note" style="margin-top:12px">Precisa de um vídeo só, ou só da edição? Fazemos <b>vídeo avulso</b> e <b>edição avulsa</b> sob orçamento. <a href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20um%20or%C3%A7amento%20de%20v%C3%ADdeo%20avulso%20com%20a%20LND!" target="_blank" rel="noopener">Pedir orçamento no WhatsApp</a>.</p>
     <div class="sys-band"><div><h3>Publicação automática nas redes</h3><p>Suba fotos e vídeos uma vez e o sistema da LND distribui em todas as redes do seu negócio, no horário certo.</p></div><a class="btn btn--red" href="/publicacao-automatica/" data-ima>Conhecer e testar grátis</a></div>
+  </div>
+</section>
+
+<!-- Depoimentos (22/12): vêm da aba Site do sistema; sem nenhum marcado, a seção fica escondida -->
+<section id="depoimentos" class="sec sec--dark" hidden aria-labelledby="depo-tit">
+  <div class="wrap">
+    <h2 id="depo-tit" class="h-display h2">Quem contratou <span class="red">conta.</span></h2>
+    <div class="depo-grid"></div>
   </div>
 </section>
 
@@ -1669,6 +1797,15 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
 
   /* ===== 3. raios elétricos: "Prova, não promessa." ===== */
   (function(){
+    /* no lugar dos raios tremidos (pedido do Léo, 22/12): as palavras sobem devagar, uma de cada vez, e um traço vermelho cresce embaixo */
+    (function(){
+      var h = D.querySelector('#case h2'); if(!h || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      var label = h.textContent.replace(/\s+/g, ' ').trim(); h.setAttribute('aria-label', label); h.classList.add('pv');
+      h.innerHTML = label.split(' ').map(function(w, i){ return '<span class="pv-w" aria-hidden="true" style="--i:' + i + '">' + w + '</span>'; }).join(' ') + '<span class="pv-traco" aria-hidden="true"></span>';
+      if(!('IntersectionObserver' in W)){ h.classList.add('on'); return; }
+      var io = new IntersectionObserver(function(es){ if(es[0].isIntersecting){ h.classList.add('on'); io.disconnect(); } }, {threshold: .5}); io.observe(h);
+    })();
+    return;
     var h = D.querySelector('#case h2'); if(!h) return;
     var label = h.textContent.replace(/\s+/g, ' ').trim();
     h.setAttribute('aria-label', label); h.classList.add('fx-elec');
@@ -1718,7 +1855,7 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
 
   /* ===== 4. letras caindo com física: manifesto ===== */
   (function(){
-    var h = D.querySelector('.manifesto h2'), shakeEl = D.getElementById('topo'); if(!h) return;
+    var h = D.querySelector('.manifesto h2'), shakeEl = null; /* site parado: tremor tirado a pedido do Léo (22/12) */ if(!h) return;
     var label = h.textContent.replace(/\s+/g, ' ').trim(); h.setAttribute('aria-label', label);
     var html = '';
     h.childNodes.forEach(function(nd){
@@ -1739,7 +1876,12 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
       if(amp < .15){ shakeEl.style.transform = ''; return; }
       shakeEl.style.transform = 'translate3d(' + ((rnd() - .5) * 2 * amp).toFixed(2) + 'px,' + ((rnd() - .5) * 2 * amp).toFixed(2) + 'px,0) rotate(' + ((rnd() - .5) * amp * .05).toFixed(3) + 'deg)';
     }
-    function runDrop(){
+    function runDrop(){ // versão suave (pedido do Léo, 22/12)
+      if(matchMedia('(prefers-reduced-motion: reduce)').matches){ chars.forEach(function(c){ c.style.opacity = ''; }); return; }
+      chars.forEach(function(c, i){ c.style.opacity = ''; c.classList.add('suave'); c.style.transitionDelay = (i * 35) + 'ms'; });
+      requestAnimationFrame(function(){ requestAnimationFrame(function(){ h.classList.add('on'); }); });
+    }
+    function runDropAntigo(){
       var id = ++token, START = Math.min(W.innerHeight * .75, 560), sim = [];
       chars.forEach(function(c, i){ sim.push({el: c, t0: i * .055 + rnd() * .03, y: -START - rnd() * 80, vy: 0, a: (rnd() - .5) * 70, av: (rnd() - .5) * 260, hit: false, done: false, started: false}); });
       var last = performance.now(), time = 0;
@@ -1994,5 +2136,55 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
 <script defer src="/assets/cine/cine-057ac1c44e.js"></script>
 <script defer src="/assets/motion/motion-5497a94e88.js"></script>
 <script defer src="/assets/3d/lnd3d-c36b4289f8.js"></script>
+<div id="reelModal" role="dialog" aria-modal="true" aria-label="Reel da LND Produções"><div class="rm-box"><button type="button" class="rm-x" id="reelX" aria-label="Fechar">&times;</button><div id="reelFrame" style="width:100%;height:100%"></div></div></div>
+<script>(function(){var b=document.getElementById('reelBtn'),m=document.getElementById('reelModal'),f=document.getElementById('reelFrame'),x=document.getElementById('reelX');if(!b||!m)return;
+function abre(){f.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+b.getAttribute('data-yt')+'?autoplay=1&rel=0&playsinline=1" title="Reel da LND Produções" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>';m.classList.add('on');document.documentElement.style.overflow='hidden';x.focus();}
+function fecha(){m.classList.remove('on');f.innerHTML='';document.documentElement.style.overflow='';b.focus();}
+b.addEventListener('click',abre);x.addEventListener('click',fecha);m.addEventListener('click',function(e){if(e.target===m)fecha();});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&m.classList.contains('on'))fecha();});
+var els=document.querySelectorAll('.entregas [data-conta]');if(!els.length||!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;io.unobserve(e.target);var el=e.target,alvo=+el.getAttribute('data-conta'),t0=performance.now();(function q(t){var k=Math.min(1,(t-t0)/1400);el.textContent=Math.round(alvo*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(q);})(t0);});},{threshold:.4});
+els.forEach(function(el){el.textContent='0';io.observe(el);});})();</script>
+<script>
+/* Aba Site do sistema (22/12): o que o Léo e o Claude mudam por lá aparece aqui na hora, sem nova publicação.
+   Se o sistema não responder, o site fica como está. */
+(function(){
+  if(!window.fetch) return;
+  var D=document;
+  function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function u(x){return typeof x==='string'&&/^\/(api\/site\/midia\/m[\w-]{11}|assets\/[\w\/.-]+)$/.test(x)?x:'';}
+  function slug(t){return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50);}
+  fetch('/api/site',{credentials:'omit'}).then(function(r){if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json();}).then(function(S){
+    // vídeo e capa do topo
+    var hv=D.getElementById('heroVideo');
+    if(hv&&S.topo){ if(u(S.topo.capa))hv.poster=S.topo.capa; if(u(S.topo.video)){var so=hv.querySelector('source');if(so&&so.getAttribute('src')!==S.topo.video){var tocando=!hv.paused;so.src=S.topo.video;hv.load();if(tocando)hv.play().catch(function(){});}} }
+    // textos curtos
+    var T=S.textos||{},q;
+    if(T.heroLead&&(q=D.querySelector('.hero-copy .lead')))q.textContent=T.heroLead;
+    if(T.tkTitulo&&(q=D.querySelector('.tk-top h3')))q.textContent=T.tkTitulo;
+    if((T.tkNum||T.tkSub)&&(q=D.querySelector('.tk-num'))){var sm=q.querySelector('small');q.innerHTML=esc(T.tkNum||q.firstChild.textContent)+'<small>'+esc(T.tkSub||(sm?sm.textContent:''))+'</small>';}
+    // fotos dos serviços
+    var SV=S.servicos||{};
+    D.querySelectorAll('.svx-c').forEach(function(a){var h=a.querySelector('h4');if(!h)return;var f=u(SV[slug(h.textContent)]);if(!f)return;
+      var im=a.querySelector('img.svx-f');
+      if(im){im.removeAttribute('srcset');im.removeAttribute('sizes');im.src=f;return;}
+      var old=a.querySelector('.svx-yt,video.svx-f,.svx-i');var n=D.createElement('img');n.className='svx-f';n.src=f;n.alt='';n.loading='lazy';n.decoding='async';
+      if(old)old.replaceWith(n);else a.insertBefore(n,a.firstChild);a.classList.add('svx-c--foto');});
+    // faixa de clientes
+    var tr=D.querySelector('.cl-trilho');
+    if(tr&&S.clientes&&S.clientes.length){var li=function(c,esconde){return '<li class="cl-item"'+(esconde?' aria-hidden="true"':'')+'><img src="'+esc(u(c.logo))+'" alt="'+(esconde?'':esc(c.nome))+'" title="'+esc(c.nome)+'" width="200" height="200" loading="lazy" decoding="async"></li>';};
+      var ok=S.clientes.filter(function(c){return u(c.logo);});tr.innerHTML=ok.map(function(c){return li(c,0);}).join('')+ok.map(function(c){return li(c,1);}).join('');}
+    // cases
+    var cg=D.querySelector('.cases-grid');
+    if(cg&&S.cases&&S.cases.length){cg.innerHTML=S.cases.map(function(k,i){var cp=u(k.capa),lg=u(k.logo);return '<a class="cs" href="/cases/?c='+encodeURIComponent(k.slug)+'">'+(cp?'<img class="cs-bg" src="'+esc(cp)+'" alt="" loading="lazy" decoding="async">':'')+(lg?'<img class="cs-logo" src="'+esc(lg)+'" alt="" loading="lazy" decoding="async">':'')+'<span class="cs-in"><span class="cs-n">CASE '+(i<9?'0':'')+(i+1)+'</span><h3>'+esc(k.cliente)+'</h3><p>'+esc(k.titulo)+'</p><span class="cs-go">Ver o case</span></span></a>';}).join('');}
+    else if(cg&&S.cases&&!S.cases.length){var sc=D.getElementById('cases');if(sc)sc.hidden=true;}
+    // time
+    var tg=D.querySelector('#time .time-grid');
+    if(tg&&S.time&&S.time.length){tg.innerHTML=S.time.map(function(p){var f=u(p.foto);return '<figure class="tm"><div class="tm-foto">'+(f?'<img src="'+esc(f)+'" alt="'+esc(p.nome)+'" loading="lazy" decoding="async">':esc(p.nome.charAt(0)))+'</div><figcaption><b>'+esc(p.nome)+'</b>'+(p.funcao?'<small>'+esc(p.funcao)+'</small>':'')+(p.frase?'<p>'+esc(p.frase)+'</p>':'')+'</figcaption></figure>';}).join('');var st=D.getElementById('time');st.removeAttribute('data-preencher');st.querySelectorAll('.preencher').forEach(function(x){x.remove();});}
+    // depoimentos
+    var dp=D.getElementById('depoimentos');
+    if(dp&&S.depoimentos&&S.depoimentos.length){dp.querySelector('.depo-grid').innerHTML=S.depoimentos.slice(0,6).map(function(x){var f=u(x.foto);return '<figure class="depo"><blockquote>'+esc(x.texto)+'</blockquote><figcaption>'+(f?'<img src="'+esc(f)+'" alt="" loading="lazy" decoding="async">':'')+'<span><b>'+esc(x.nome)+'</b>'+(x.empresa?'<small>'+esc(x.empresa)+'</small>':'')+'</span></figcaption></figure>';}).join('');dp.hidden=false;}
+  }).catch(function(){});
+})();
+</script>
 </body>
 </html>

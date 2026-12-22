@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cases · LND Produções</title>
+<meta name="description" content="Cases da LND Produções: o que cada cliente precisava, o que a LND fez e os vídeos que foram ao ar.">
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preload" href="/assets/fontes/inter-latin-wght-normal-1795f65060.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fontes/anton-latin-400-normal-b9beea0804.woff2" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/assets/fontes/inter-latin-wght-normal-1795f65060.woff2) format('woff2')}@font-face{font-family:'Anton';font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fontes/anton-latin-400-normal-b9beea0804.woff2) format('woff2')}</style>
+<script>try{if(!/(^|\.)producoeslnd\.com\.br$/.test(location.hostname))document.documentElement.classList.add('ver-rasc')}catch(e){}</script>
+<style>
+:root{--preto:#0D0B0C;--grafite:#1B1819;--vermelho:#FC0101;--branco:#f7f5f2;--mut:rgba(247,245,242,.7);--line:rgba(255,255,255,.14)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--preto);color:var(--branco);font:17px/1.65 Inter,system-ui,sans-serif}
+a{color:#fff}
+.top{display:flex;align-items:center;gap:12px;padding:16px max(5vw,16px);border-bottom:1px solid var(--line)}
+.top img{width:44px;height:44px;border-radius:10px}
+.top a{text-decoration:none;font-weight:700;font-size:14px}
+.top a.back{margin-left:auto;border-bottom:2px solid var(--vermelho);padding:6px 0}
+main{max-width:1080px;margin:0 auto;padding:clamp(28px,5vw,64px) max(5vw,18px) 80px}
+.kick{display:flex;align-items:center;gap:14px;color:var(--mut);font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+.kick img{width:64px;height:64px;border-radius:50%;background:#fff;object-fit:contain}
+h1{font:400 clamp(44px,8vw,96px)/.95 Anton,Impact,sans-serif;text-transform:uppercase;margin:18px 0 12px}
+h1 em{font-style:normal;color:var(--vermelho)}
+.lead{font-size:clamp(18px,2vw,22px);color:var(--mut);max-width:60ch}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));border-top:1px solid var(--line);margin:36px 0}
+.nums div{padding:22px 16px 18px 0;border-bottom:1px solid var(--line)}
+.nums b{display:block;font:400 clamp(44px,6vw,72px)/1 Anton,Impact,sans-serif}
+.nums span{color:var(--mut);font-size:15px}
+.blocos{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:36px 0}
+.bloco{padding:22px;border-radius:16px;background:var(--grafite)}
+.bloco h2{font:400 24px/1 Anton,Impact,sans-serif;text-transform:uppercase;margin:0 0 10px;color:var(--vermelho)}
+.bloco p{margin:0;color:var(--mut);white-space:pre-line}
+h2.sec{font:400 clamp(28px,4vw,44px)/1 Anton,Impact,sans-serif;text-transform:uppercase;margin:48px 0 18px}
+.vids{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.vid{position:relative;display:block;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:9/16;text-decoration:none;border:0;padding:0;cursor:pointer;color:#fff;width:100%}
+.vid.yt{aspect-ratio:16/9;grid-column:1/-1}
+.vid img,.vid iframe,.vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
+.vid .pl{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:var(--vermelho);display:grid;place-items:center}
+.vid .pl svg{width:22px;height:22px;fill:#fff;margin-left:4px}
+.vid .cap{position:absolute;left:0;right:0;bottom:0;padding:14px;background:linear-gradient(transparent,rgba(0,0,0,.85));font-weight:700;font-size:14px;text-align:left}
+.fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.fotos figure{margin:0}.fotos img,.fotos video{width:100%;border-radius:12px;display:block}
+.fotos figcaption{font-size:14px;color:var(--mut);margin-top:6px}
+.cta{margin:56px 0 0;padding:clamp(24px,4vw,44px);border-radius:20px;background:var(--vermelho);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px}
+.cta h2{font:400 clamp(28px,4vw,44px)/1 Anton,Impact,sans-serif;text-transform:uppercase;margin:0}
+.btn{display:inline-flex;align-items:center;min-height:54px;padding:0 30px;border-radius:999px;background:var(--preto);color:#fff;font:800 14px/1 Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;text-decoration:none}
+.outros{display:flex;flex-wrap:wrap;gap:10px;margin-top:40px}
+.outros a{padding:10px 16px;border:1.5px solid var(--line);border-radius:999px;text-decoration:none;font-weight:700;font-size:14px}
+.outros a:hover{border-color:var(--vermelho)}
+.lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:28px}
+.lista a{position:relative;display:block;aspect-ratio:3/4;border-radius:18px;overflow:hidden;background:#000;text-decoration:none}
+.lista a img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.55}
+.lista a span{position:absolute;left:0;right:0;bottom:0;padding:18px;background:linear-gradient(transparent,rgba(0,0,0,.85))}
+.lista b{display:block;font:400 28px/1 Anton,Impact,sans-serif;text-transform:uppercase}
+.pre{display:none}
+html.ver-rasc .pre{display:inline-block;margin-left:8px;padding:2px 7px;border-radius:6px;background:#ffd400;color:#111;font:700 10px/1.3 Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;vertical-align:middle}
+html:not(.ver-rasc) [data-preencher]{display:none!important}
+html.ver-rasc [data-preencher]{outline:2px dashed #ffd400;outline-offset:3px}
+footer{border-top:1px solid var(--line);padding:24px max(5vw,16px);font-size:14px;color:var(--mut);text-align:center}
+@media (max-width:760px){.blocos{grid-template-columns:1fr}}
+</style>
+<!-- Meta Pixel (LND produções) -->
+<script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
+<noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1459948134864840&ev=PageView&noscript=1" alt=""></noscript>
+
+</head>
+<body>
+<header class="top"><a href="/"><img src="/favicon-96x96.png" alt="LND Produções"></a><a href="/">LND Produções</a><a class="back" href="/#cases">Voltar ao site</a></header>
+<main id="caso"><p class="lead">Carregando…</p></main>
+<footer><a href="/termos/">Termos de Uso</a> · <a href="/privacidade/">Política de Privacidade</a> · LND Produções · Rio de Janeiro/RJ</footer>
+<script type="application/json" id="padrao">[{"slug":"estrela-moveis","cliente":"Estrela Móveis","titulo":"481 vídeos para 13 lojas no Rio.","resumo":"A LND é responsável pela produção de vídeo da Estrela Móveis, rede de móveis com presença forte no Rio de Janeiro.","desafio":"","feito":"Produção de vídeo da rede: Reels de produto e de loja, treinamento de vendas gravado e o vídeo institucional com Maurício Mattar.","resultado":"","logo":"/assets/clientes/estrela-moveis-edd9752d51.webp","capa":"","numeros":[{"v":"481","r":"vídeos produzidos pela LND"},{"v":"13","r":"lojas no Rio e em Nova Iguaçu"}],"links":[{"url":"https://youtu.be/MsWAt8giKYU","titulo":"Vídeo institucional com Maurício Mattar","capa":"/assets/servicos/institucional-7fb0909a7f.webp","yt":"MsWAt8giKYU"},{"url":"https://www.instagram.com/reel/DhBvz8qhzGR/","titulo":"Treinamento de vendas · dia 1","capa":"","yt":""},{"url":"https://www.instagram.com/reel/DhEkrDGT7V4/","titulo":"Treinamento de vendas · dia 2","capa":"","yt":""}],"midias":[]},{"slug":"patrao-dos-imoveis","cliente":"Patrão dos Imóveis","titulo":"Tour do imóvel, drone e corretor na câmera.","resumo":"Vídeos imobiliários para a Patrão dos Imóveis.","desafio":"","feito":"Tour do imóvel, imagem com drone e corretor na frente da câmera, pronto para anúncio.","resultado":"","logo":"/assets/clientes/patrao-dos-imoveis-6c5095bbcc.webp","capa":"","numeros":[],"links":[{"url":"https://www.instagram.com/reel/DfuusRzNGui/","titulo":"Black do Patrão · visita","capa":"","yt":""}],"midias":[]},{"slug":"thacisio-rios","cliente":"Dr. Thacísio Rios","titulo":"Reels de autoridade para advocacia.","resumo":"Reels de autoridade para o escritório do Dr. Thacísio Rios.","desafio":"","feito":"Reels que explicam o serviço com linguagem simples e atraem o cliente certo.","resultado":"","logo":"/assets/clientes/thacisio-rios-684c0797a9.webp","capa":"","numeros":[],"links":[{"url":"https://www.instagram.com/reel/DgzpkC-xqdz/","titulo":"Advocacia · Cidade da Polícia","capa":"","yt":""},{"url":"https://www.instagram.com/reel/Dgw5ymiRvFx/","titulo":"Advocacia · Reels de autoridade","capa":"","yt":""}],"midias":[]},{"slug":"lissis-cenografia","cliente":"Lissis Cenografia","titulo":"Cobertura de evento no Sesc.","resumo":"Vídeo de evento para a Lissis Cenografia, no Sesc.","desafio":"","feito":"Cobertura do evento e o vídeo de resultado para as redes.","resultado":"","logo":"/assets/clientes/lissis-cenografia-b27e9675ba.webp","capa":"","numeros":[],"links":[{"url":"https://www.instagram.com/reel/Db9sfjXR56i/","titulo":"Resultado do vídeo · Sesc","capa":"","yt":""}],"midias":[]}]</script>
+<script>
+(function(){
+  var D=document,M=D.getElementById('caso'),WA='https://wa.me/5521970131471?text=';
+  var PADRAO=JSON.parse(D.getElementById('padrao').textContent);
+  function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function u(x){return typeof x==='string'&&/^\/(api\/site\/midia\/m[\w-]{11}|assets\/[\w\/.-]+)$/.test(x)?x:'';}
+  function link(x){try{var a=new URL(x);return a.protocol==='https:'?a.href:'';}catch(e){return '';}}
+  var PLAY='<span class="pl" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>';
+  var sl=(new URLSearchParams(location.search).get('c')||(location.pathname.match(/\/cases\/([a-z0-9-]+)\/?$/)||[])[1]||'').toLowerCase();
+  function bloco(t,v){return v?'<div class="bloco"><h2>'+t+'</h2><p>'+esc(v)+'</p></div>':'<div class="bloco" data-preencher><h2>'+t+'<span class="pre">preencher</span></h2><p>Falta o Léo mandar.</p></div>';}
+  function lista(L){D.title='Cases · LND Produções';M.innerHTML='<p class="kick">LND Produções</p><h1>Cases<em>.</em></h1><p class="lead">O que cada cliente precisava, o que a LND fez e os vídeos que foram ao ar.</p><div class="lista">'+L.map(function(k){return '<a href="/cases/?c='+encodeURIComponent(k.slug)+'">'+(u(k.capa)?'<img src="'+esc(u(k.capa))+'" alt="" loading="lazy">':'')+'<span><b>'+esc(k.cliente)+'</b>'+esc(k.titulo)+'</span></a>';}).join('')+'</div>';}
+  function mostra(L){
+    var k=L.filter(function(x){return x.slug===sl;})[0];
+    if(!k){lista(L);return;}
+    D.title=k.cliente+' · Case LND Produções';
+    var md=D.querySelector('meta[name=description]');if(md)md.content=(k.resumo||k.titulo||'').slice(0,160);
+    var h='<p class="kick">'+(u(k.logo)?'<img src="'+esc(u(k.logo))+'" alt="">':'')+'Case · '+esc(k.cliente)+'</p>';
+    h+='<h1>'+esc(k.cliente)+'<em>.</em></h1>';
+    if(k.titulo)h+='<p class="lead"><b style="color:#fff">'+esc(k.titulo)+'</b></p>';
+    if(k.resumo)h+='<p class="lead">'+esc(k.resumo)+'</p>';
+    if(k.numeros&&k.numeros.length)h+='<div class="nums">'+k.numeros.map(function(n){return '<div><b>'+esc(n.v)+'</b><span>'+esc(n.r)+'</span></div>';}).join('')+'</div>';
+    h+='<div class="blocos">'+bloco('O desafio',k.desafio)+bloco('O que a LND fez',k.feito)+bloco('O resultado',k.resultado)+'</div>';
+    var ls=(k.links||[]).filter(function(l){return link(l.url);});
+    if(ls.length){h+='<h2 class="sec">Os vídeos</h2><div class="vids">'+ls.map(function(l){var cp=u(l.capa);
+      if(l.yt&&/^[\w-]{11}$/.test(l.yt))return '<button type="button" class="vid yt" data-yt="'+esc(l.yt)+'" aria-label="Tocar: '+esc(l.titulo||k.cliente)+'">'+(cp?'<img src="'+esc(cp)+'" alt="" loading="lazy">':'')+PLAY+(l.titulo?'<span class="cap">'+esc(l.titulo)+'</span>':'')+'</button>';
+      return '<a class="vid" href="'+esc(link(l.url))+'" target="_blank" rel="noopener">'+(cp?'<img src="'+esc(cp)+'" alt="" loading="lazy">':'')+PLAY+'<span class="cap">'+esc(l.titulo||'Assistir')+'</span></a>';}).join('')+'</div>';}
+    var ms=(k.midias||[]).filter(function(m){return u(m.url);});
+    if(ms.length)h+='<h2 class="sec">Fotos e bastidores</h2><div class="fotos">'+ms.map(function(m){return '<figure>'+(m.tipo==='video'?'<video src="'+esc(u(m.url))+'" controls playsinline preload="metadata"></video>':'<img src="'+esc(u(m.url))+'" alt="'+esc(m.legenda)+'" loading="lazy">')+(m.legenda?'<figcaption>'+esc(m.legenda)+'</figcaption>':'')+'</figure>';}).join('')+'</div>';
+    h+='<div class="cta"><h2>Quer um case assim?</h2><a class="btn" href="'+WA+encodeURIComponent('Olá! Vi o case da '+k.cliente+' no site e quero falar com a LND.')+'" target="_blank" rel="noopener">Falar no WhatsApp</a></div>';
+    var out=L.filter(function(x){return x.slug!==k.slug;});
+    if(out.length)h+='<div class="outros">'+out.map(function(x){return '<a href="/cases/?c='+encodeURIComponent(x.slug)+'">'+esc(x.cliente)+'</a>';}).join('')+'</div>';
+    M.innerHTML=h;
+    M.querySelectorAll('[data-yt]').forEach(function(b){b.addEventListener('click',function(){b.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+b.getAttribute('data-yt')+'?autoplay=1&rel=0&playsinline=1" title="Vídeo" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>';},{once:true});});
+  }
+  fetch('/api/site',{credentials:'omit'}).then(function(r){if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json();}).then(function(S){mostra(S.cases&&S.cases.length?S.cases:PADRAO);}).catch(function(){mostra(PADRAO);});
+})();
+</script>
+</body>
+</html>

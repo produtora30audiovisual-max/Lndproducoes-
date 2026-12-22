@@ -166,3 +166,9 @@
   from = "/entrega/*"
   to = "/entrega/index.html"
   status = 200
+
+# Cases (22/12): uma página só, que mostra o case pelo endereço /cases/<cliente>/
+[[redirects]]
+  from = "/cases/:slug/"
+  to = "/cases/index.html"
+  status = 200

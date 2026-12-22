@@ -28,6 +28,7 @@ import * as AV from "../lib/avisos.mjs";
 import * as AJ from "../lib/ajuda.mjs";
 import * as CT from "../lib/contador.mjs";
 import * as OP from "../lib/operacao.mjs";
+import * as SITE from "../lib/site.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -2833,6 +2834,117 @@ async function rotinaDiaria() {
   return out;
 }
 
+
+// ---------- aba Site (22/12): conteúdo do site lido do Blobs na hora, sem nova publicação ----------
+// Quem mexe: administrador e o perfil "Claude" da equipe (pedido do Léo). Nomes extras na variável SITE_EDITORES (separados por vírgula).
+const siteStore = () => getStore({ name: "lnd-site-midia", consistency: "strong" });
+const siteEditor = u => isAdmin(u) || (u.role === "equipe" && u.active !== false && ["claude", ...env("SITE_EDITORES").split(",").map(x => x.trim().toLowerCase()).filter(Boolean)].includes(String(u.name || "").trim().toLowerCase()));
+const needSite = u => { if (!siteEditor(u)) fail(403, "Só o administrador e o perfil Claude mexem no site."); };
+const siteKey = l => "site/" + l;
+async function siteLista(l) { // primeira vez: a lista começa com o que o site já mostra hoje
+  const v = await getJ(siteKey(l), null);
+  if (v) return v;
+  await store().setJSON(siteKey(l), SITE.PADRAO[l], { onlyIfNew: true });
+  return (await getJ(siteKey(l), null)) || SITE.PADRAO[l];
+}
+async function siteTudo() {
+  const [cfg, ...L] = await Promise.all([getJ("site/config", {}), ...SITE.LISTAS.map(l => getJ(siteKey(l), null))]);
+  return { cfg, L: Object.fromEntries(SITE.LISTAS.map((l, i) => [l, L[i] || SITE.PADRAO[l]])) };
+}
+async function siteApaga(ids) { // mídia que saiu do site: apaga os pedaços (não trava a resposta se falhar)
+  const st = siteStore();
+  for (const id of ids || []) {
+    if (!SITE.isMid(id)) continue;
+    try { const meta = await st.get(id + "/meta", { type: "json" }); for (let i = 0; i < (meta?.partes || 1); i++) await st.delete(id + "/" + i); await st.delete(id + "/meta"); } catch (err) { console.error("site apaga", id, err); }
+  }
+}
+const siteSobra = (antes, depois) => { const fica = new Set(depois); return antes.filter(x => !fica.has(x)); };
+async function siteMidia(req, id) {
+  if (!SITE.isMid(id)) fail(404, "Arquivo não encontrado.");
+  const st = siteStore(), meta = await st.get(id + "/meta", { type: "json" });
+  if (!meta?.ok) fail(404, "Arquivo não encontrado.");
+  const H = { "content-type": meta.tipo, "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff", "accept-ranges": "bytes", "content-disposition": "inline" };
+  const r = (req.headers.get("range") || "").match(/^bytes=(\d*)-(\d*)$/);
+  if (!r && meta.partes === 1) { const b = await st.get(id + "/0", { type: "arrayBuffer" }); return new Response(b, { status: 200, headers: { ...H, "content-length": String(meta.tamanho) } }); }
+  let ini = r && r[1] !== "" ? +r[1] : 0, fim = r && r[2] !== "" ? +r[2] : meta.tamanho - 1;
+  if (r && r[1] === "" && r[2] !== "") { ini = Math.max(0, meta.tamanho - +r[2]); fim = meta.tamanho - 1; }
+  if (!(ini >= 0 && ini < meta.tamanho)) return new Response(null, { status: 416, headers: { ...H, "content-range": `bytes */${meta.tamanho}` } });
+  const n = Math.floor(ini / SITE.PARTE), base = n * SITE.PARTE;
+  fim = Math.min(fim, meta.tamanho - 1, base + SITE.PARTE - 1); // no máximo um pedaço por resposta
+  const b = new Uint8Array(await st.get(id + "/" + n, { type: "arrayBuffer" }));
+  const out = b.subarray(ini - base, fim - base + 1);
+  return new Response(out, { status: 206, headers: { ...H, "content-range": `bytes ${ini}-${fim}/${meta.tamanho}`, "content-length": String(out.length) } });
+}
+async function siteRota(req, me, m, body, b, c, d) {
+  needSite(me);
+  const st = siteStore();
+  if (b === "painel" && m === "GET") { const { cfg, L } = await siteTudo(); return json({ config: cfg, ...L, servicos: SITE.SERVICOS.map(t => ({ titulo: t, slug: SITE.servicoSlug(t) })), parte: SITE.PARTE, maxVideo: SITE.MAX_VIDEO }); }
+  if (b === "config" && m === "PUT") {
+    let antes = [];
+    const cfg = await mutJ("site/config", {}, cur => { antes = SITE.midiasConfig(cur); const nx = SITE.limpaConfig(body, cur); for (const k of Object.keys(cur)) delete cur[k]; Object.assign(cur, nx, { atualizado: Date.now(), por: me.name }); });
+    await siteApaga(siteSobra(antes, SITE.midiasConfig(cfg)));
+    return json({ ok: true, config: cfg });
+  }
+  // subir arquivo: 1) avisa nome, tipo e tamanho; 2) manda os pedaços; 3) fecha
+  if (b === "midia" && !c && m === "POST") {
+    const tipo = String(body.tipo || ""), tam = parseInt(body.tamanho, 10);
+    if (!SITE.TIPOS[tipo]) fail(400, "Formato não aceito. Use foto JPG, PNG ou WebP, ou vídeo MP4.");
+    const max = SITE.TIPOS[tipo] === "video" ? SITE.MAX_VIDEO : SITE.MAX_FOTO;
+    if (!(tam > 0 && tam <= max)) fail(400, SITE.TIPOS[tipo] === "video" ? "O vídeo pode ter até 40 MB. Exporte em 1080p ou menos." : "A foto ficou grande demais. Tente outra.");
+    const id = "m" + uid(11);
+    await st.setJSON(id + "/meta", { id, tipo, tamanho: tam, partes: Math.ceil(tam / SITE.PARTE), nome: String(body.nome || "").slice(0, 80), por: me.name, at: Date.now(), ok: false });
+    return json({ id, parte: SITE.PARTE, partes: Math.ceil(tam / SITE.PARTE) });
+  }
+  if (b === "midia" && SITE.isMid(c) && /^\d+$/.test(d || "") && m === "PUT") {
+    const meta = await st.get(c + "/meta", { type: "json" }), n = +d;
+    if (!meta || meta.ok) fail(404, "Envio não encontrado. Comece de novo.");
+    if (n >= meta.partes) fail(400, "Pedaço fora do arquivo.");
+    const buf = Buffer.from(String(body.dados || ""), "base64"), esperado = n === meta.partes - 1 ? meta.tamanho - n * SITE.PARTE : SITE.PARTE;
+    if (buf.length !== esperado) fail(400, "Pedaço incompleto. Tente de novo.");
+    if (n === 0 && !SITE.confereTipo(buf, meta.tipo)) fail(400, "O arquivo não é uma foto ou um vídeo MP4 de verdade.");
+    await st.set(c + "/" + n, buf);
+    return json({ ok: true });
+  }
+  if (b === "midia" && SITE.isMid(c) && d === "fim" && m === "POST") {
+    const meta = await st.get(c + "/meta", { type: "json" });
+    if (!meta) fail(404, "Envio não encontrado. Comece de novo.");
+    for (let i = 0; i < meta.partes; i++) if (!(await st.getMetadata(c + "/" + i))) fail(400, "Faltou um pedaço do arquivo. Tente de novo.");
+    meta.ok = true; await st.setJSON(c + "/meta", meta);
+    return json({ ok: true, id: c, url: SITE.midUrl(c), tipo: SITE.TIPOS[meta.tipo] });
+  }
+  if (SITE.LISTAS.includes(b)) {
+    const k = siteKey(b);
+    if (!c && m === "POST") {
+      await siteLista(b);
+      let x; try { x = SITE.limpa(b, body); } catch (err) { fail(400, err.message); }
+      x.id = b[0] + uid(9); x.criado = Date.now(); x.por = me.name;
+      if (b === "cases") { const L = await getJ(k, []); let s0 = SITE.slugify(x.cliente) || "case", sl = s0, i = 2; while (L.some(y => y.slug === sl)) sl = s0 + "-" + i++; x.slug = sl; }
+      await addItem(k, x, 200);
+      return json({ ok: true, item: x });
+    }
+    if (c === "ordem" && m === "POST") {
+      const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+      await siteLista(b);
+      await mutJ(k, [], arr => { const pos = id => { const i = ids.indexOf(id); return i < 0 ? 1e9 : i; }; arr.sort((p, q) => pos(p.id) - pos(q.id)); });
+      return json({ ok: true });
+    }
+    if (c && m === "PUT") {
+      await siteLista(b); let antes = [], depois = [];
+      const x = await mutItem(k, c, y => { antes = SITE.midiasDe(y); let n; try { n = SITE.limpa(b, body, y); } catch (err) { throw new HttpError(400, err.message); } Object.assign(y, n, { id: y.id, atualizado: Date.now() }); depois = SITE.midiasDe(y); });
+      await siteApaga(siteSobra(antes, depois));
+      return json({ ok: true, item: x });
+    }
+    if (c && m === "DELETE") {
+      await siteLista(b);
+      const L = await getJ(k, []), x = L.find(y => y.id === c);
+      await delItem(k, c);
+      if (x) await siteApaga(SITE.midiasDe(x));
+      return json({ ok: true });
+    }
+  }
+  fail(404, "Rota não encontrada.");
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -3291,12 +3403,18 @@ async function route(req, parts) {
     return json({ ok: true, google: nota >= 9 && conf.googleReview ? conf.googleReview : null });
   }
 
+  // Site público: conteúdo da aba Site (só o que está marcado para aparecer) e os arquivos que subiram por lá
+  if (a === "site" && !b && m === "GET") { const { cfg, L } = await siteTudo(); return json(SITE.publico(cfg, L), 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" }); }
+  if (a === "site" && b === "midia" && c && !d && m === "GET") return siteMidia(req, c);
+
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
+  if (a === "site") return siteRota(req, me, m, body, b, c, d);
+
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: pubUser(me), clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
+    return json({ user: { ...pubUser(me), site: siteEditor(me) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
 
   // Ajuda: chat de dúvidas sobre o uso do sistema. Nível pelo login, nunca pelo que a pessoa escreve.
