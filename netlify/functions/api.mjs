@@ -31,6 +31,7 @@ import * as CT from "../lib/contador.mjs";
 import * as OP from "../lib/operacao.mjs";
 import * as SITE from "../lib/site.mjs";
 import * as DM from "../lib/dmbot.mjs";
+import * as PR from "../lib/prospeccao.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -168,7 +169,7 @@ async function notify(n) {
   if (!n.noEmail) try { await emailTeam(item); } catch (err) { console.error("emailTeam", err); }
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao"].includes(n.kind));
 async function emailTeam(item) {
   if (!emailOn()) return;
   const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && isEmail(u.info?.email));
@@ -3150,6 +3151,240 @@ async function siteRota(req, me, m, body, b, c, d) {
   fail(404, "Rota não encontrada.");
 }
 
+// ---------- prospecção da LND (só administradores; nunca no painel do cliente) ----------
+// Pedido do Léo (22/12): importar a lista pronta do Muse, validar, nunca repetir, fila por canal com limite e horário,
+// e-mail com descadastro e supressão permanente, status e auditoria.
+// Instagram: a Zernio/Meta não deixam o sistema mandar a PRIMEIRA mensagem no Direct (só responder quem escreveu).
+// Por isso a fila do Instagram é de envio assistido: o sistema mostra a mensagem pronta e o perfil, a equipe manda no app
+// e marca "Enviei". Quando a loja responde, o atendente do Direct assume normalmente.
+// E-mail: sai pela Resend, de um subdomínio próprio (PROSPECCAO_FROM), nunca do domínio principal. Fica desligado até
+// o domínio estar verificado, o webhook da Resend ligado e o Léo ligar na tela.
+//   PROSPECCAO_FROM       remetente, ex.: Gabi da LND Produções <gabi@contato.producoeslnd.com.br> (subdomínio verificado na Resend)
+//   PROSPECCAO_REPLY_TO   endereço que recebe as respostas (monitorado)
+//   RESEND_WEBHOOK_SECRET segredo (whsec_...) do webhook da Resend que aponta para /.netlify/functions/prospeccao-resend
+const PROSP = "prosp", PROSP_CFG = "prosp-cfg", PROSP_SUP = "prosp-sup", PROSP_AUD = "prosp-audit", PROSP_DIA = "prosp-dia";
+const PST = ["aprovar", "aguardando", "enviado", "respondeu", "lead", "descadastrado", "bounce", "descartado"];
+const prospCfg = async () => { const c = await getJ(PROSP_CFG, {}); return { ig: { pausado: false, ...(c.ig || {}) }, em: { ligado: false, pausado: false, max: PR.LIM.emDia, dias: [], bounces: [], ...(c.em || {}) }, bloqueio: Array.isArray(c.bloqueio) ? c.bloqueio : [] }; };
+async function prospAudit(canal, x, extra) {
+  await addItem(PROSP_AUD, { id: uid(8), at: Date.now(), canal, pid: x.id, nome: x.nome, username: x.username || "", email: x.email || "", fonteEmail: x.fonteEmail || "", ...extra }, 5000).catch(err => console.error("prospAudit", err));
+}
+// Tudo que não pode receber: bloqueio fixo, bloqueio da tela, clientes atuais da LND, leads e a supressão
+async function prospBarreiras() {
+  const [cfg, sup, clients, leads] = await Promise.all([prospCfg(), getJ(PROSP_SUP, { emails: {}, usuarios: {} }), getJ("clients", []), getJ("leads", [])]);
+  const B = { usuarios: new Set(PR.BLOQUEIO_FIXO.usuarios), dominios: new Set(PR.BLOQUEIO_FIXO.dominios), emails: new Set(), nomes: new Set() };
+  for (const b of cfg.bloqueio) { const v = String(b.v || "").trim().toLowerCase(); if (!v) continue; if (b.tipo === "usuario") B.usuarios.add(PR.normUser(v)); else if (b.tipo === "email") B.emails.add(PR.normEmail(v)); else if (b.tipo === "dominio") B.dominios.add(v.replace(/^@/, "")); }
+  const C = { usuarios: new Set(), emails: new Set(), dominios: new Set(), nomes: new Set() };
+  for (const c of clients) {
+    if (c.status === "encerrado") continue;
+    const i = c.info || {}, u = PR.igDeCadastro(i.instagram), e = PR.normEmail(i.email), ds = PR.dominioSite(i.site);
+    if (u) C.usuarios.add(u);
+    if (PR.emailOk(e)) { C.emails.add(e); if (!PR.emailGratis(e)) C.dominios.add(PR.dominio(e)); }
+    if (ds) C.dominios.add(ds);
+    if (PR.normNome(c.name).length >= 4) C.nomes.add(PR.normNome(c.name));
+  }
+  const L = new Set(leads.map(l => PR.normEmail(l.email)).filter(PR.emailOk));
+  return { cfg, sup: { emails: sup.emails || {}, usuarios: sup.usuarios || {} }, B, C, L };
+}
+// Motivo para não prospectar neste canal (ou "" se pode)
+function prospMotivo(canal, d, X, base, ignoraId) {
+  const u = d.username, e = d.email, dom = e ? PR.dominio(e) : "";
+  if (X.C.nomes.has(PR.normNome(d.nome))) return "já é cliente da LND (mesmo nome)";
+  if (canal === "instagram") {
+    if (X.B.usuarios.has(u)) return "na lista de bloqueio";
+    if (X.C.usuarios.has(u)) return "já é cliente da LND";
+    if (X.sup.usuarios[u]) return "descadastrado ou pediu para parar";
+    const o = base.find(x => x.id !== ignoraId && x.username === u && x.ig);
+    if (o) return ["aprovar", "aguardando"].includes(o.ig.status) ? "já está na base de prospectos" : "já recebeu prospecção no Instagram";
+  } else {
+    if (X.B.emails.has(e) || X.B.dominios.has(dom) || [...X.B.dominios].some(d0 => dom.endsWith("." + d0))) return "na lista de bloqueio";
+    if (X.C.emails.has(e) || X.C.dominios.has(dom)) return "já é cliente da LND";
+    if (X.sup.emails[e]) return "descadastrado, bounce ou spam";
+    if (X.L.has(e)) return "já está nos leads da LND";
+    const o = base.find(x => x.id !== ignoraId && x.email === e && x.em);
+    if (o) return ["aprovar", "aguardando"].includes(o.em.status) ? "já está na base de prospectos" : "já recebeu prospecção por e-mail";
+  }
+  return "";
+}
+async function prospSuprime(tipo, valor, motivo) {
+  const v = tipo === "email" ? PR.normEmail(valor) : PR.normUser(valor);
+  if (!v) return;
+  await mutJ(PROSP_SUP, { emails: {}, usuarios: {} }, s => { const k = tipo === "email" ? "emails" : "usuarios"; s[k] = s[k] || {}; if (!s[k][v]) s[k][v] = { motivo, at: Date.now() }; });
+}
+// Muda o status de um canal; descadastro e bounce vão para a supressão permanente
+async function prospStatus(id, canal, status, { por = "", nota = "", motivo = "" } = {}) {
+  const k = canal === "email" ? "em" : "ig";
+  const x = await mutItem(PROSP, id, x => {
+    if (!x[k]) throw new HttpError(400, "Este prospecto não tem esse canal.");
+    x[k].status = status; x[k].mudou = Date.now();
+    if (status === "respondeu" && !x[k].respondeuEm) x[k].respondeuEm = Date.now();
+    if (nota) x[k].nota = String(nota).slice(0, 300);
+    if (motivo) x[k].motivo = String(motivo).slice(0, 200);
+  }, "Prospecto não encontrado.");
+  if (["descadastrado", "bounce"].includes(status)) await prospSuprime(canal === "email" ? "email" : "usuario", canal === "email" ? x.email : x.username, motivo || status);
+  await prospAudit(canal, x, { status, por, nota: nota || motivo || "" });
+  return x;
+}
+// Contagem do dia (o mesmo blob segura limite e intervalo dos dois canais)
+const prospDiaVazio = d => ({ d, ig: 0, em: 0, igUlt: 0, emUlt: 0, emProx: 0 });
+async function prospDia() { const hoje = PR.spAgora().data, s = await getJ(PROSP_DIA, null); return s?.d === hoje ? s : prospDiaVazio(hoje); }
+// Situação do canal de e-mail: tudo que falta antes de poder ligar
+async function prospEmailEstado(cfg) {
+  const from = env("PROSPECCAO_FROM"), m = from.match(/[^\s<>"]+@([^\s<>"]+)/), dom = m ? m[1].toLowerCase() : "";
+  const sub = !!dom && dom !== "producoeslnd.com.br" && dom.endsWith(".producoeslnd.com.br");
+  const falta = [];
+  if (!emailOn()) falta.push("RESEND_API_KEY no Netlify");
+  if (!from) falta.push("PROSPECCAO_FROM no Netlify (remetente no subdomínio)");
+  else if (!sub) falta.push("PROSPECCAO_FROM precisa ser de um subdomínio de producoeslnd.com.br, nunca do domínio principal");
+  if (!isEmail(env("PROSPECCAO_REPLY_TO"))) falta.push("PROSPECCAO_REPLY_TO no Netlify (endereço monitorado para as respostas)");
+  if (!env("RESEND_WEBHOOK_SECRET")) falta.push("webhook da Resend (RESEND_WEBHOOK_SECRET no Netlify)");
+  if (sub && !(cfg.em.dominio?.dom === dom && cfg.em.dominio?.ok)) falta.push(`subdomínio ${dom} verificado na Resend (SPF, DKIM e DMARC no DNS)`);
+  if (env("EMAIL_TEST_TO")) falta.push("tirar o EMAIL_TEST_TO do Netlify (modo de teste desvia os e-mails)");
+  return { from, dominio: dom, replyTo: env("PROSPECCAO_REPLY_TO"), falta, pronto: !falta.length, dominioConf: cfg.em.dominio || null };
+}
+// Confere na Resend se o subdomínio do remetente está verificado
+async function prospConfereDominio() {
+  const cfg = await prospCfg(), E = await prospEmailEstado(cfg);
+  if (!E.dominio) fail(400, "Coloque o PROSPECCAO_FROM no Netlify primeiro.");
+  let r, j;
+  try { r = await fetch("https://api.resend.com/domains", { headers: { Authorization: "Bearer " + env("RESEND_API_KEY") } }); j = await r.json().catch(() => ({})); }
+  catch { fail(502, "Não consegui falar com a Resend agora."); }
+  if (r.status === 401 || r.status === 403) fail(502, "A chave da Resend no Netlify só manda e-mail, não lê domínios. Confira o domínio no painel da Resend e me avise.");
+  if (!r.ok) fail(502, "A Resend respondeu com erro: " + (j.message || r.status));
+  const d = (j.data || []).find(x => String(x.name || "").toLowerCase() === E.dominio);
+  const st = d ? String(d.status || "") : "não cadastrado";
+  const out = { dom: E.dominio, ok: st === "verified", status: st, at: Date.now() };
+  await mutJ(PROSP_CFG, {}, c => { c.em = { ...(c.em || {}), dominio: out }; });
+  return out;
+}
+// Próximo Direct da fila (ou o motivo de esperar)
+function prospProxIg(itens, cfg, dia, J) {
+  const fila = itens.filter(x => x.ig?.status === "aguardando").sort((a, b) => (a.ig.aprovadoEm || a.criado) - (b.ig.aprovadoEm || b.criado));
+  let espera = "";
+  if (cfg.ig.pausado) espera = "Instagram pausado";
+  else if (!J.aberta) espera = J.motivo;
+  else if (dia.ig >= PR.LIM.igDia) espera = `já foram ${PR.LIM.igDia} hoje: a fila volta no próximo dia útil`;
+  else if (dia.igUlt && Date.now() - dia.igUlt < PR.LIM.igIntervaloMin * 60e3) espera = `intervalo entre envios: o próximo libera às ${new Date(dia.igUlt + PR.LIM.igIntervaloMin * 60e3).toLocaleTimeString("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}`;
+  return { fila: fila.length, proximo: espera ? null : fila[0]?.id || null, espera: espera || (fila.length ? "" : "nada na fila") };
+}
+// Um envio da fila de e-mail (chamado pelo agendamento a cada 10 min, seg a sex no horário)
+async function prospEmailStep() {
+  const cfg = await prospCfg(), E = await prospEmailEstado(cfg), J = PR.janela();
+  if (!cfg.em.ligado || cfg.em.pausado) return { r: "desligado ou pausado" };
+  if (!E.pronto) return { r: "falta: " + E.falta.join("; ") };
+  if (!J.aberta) return { r: J.motivo };
+  const hoje = PR.spAgora().data, lim = PR.limiteEmail((cfg.em.dias || []).filter(d => d !== hoje).length, cfg.em.max);
+  const itens = await getJ(PROSP, []), X = await prospBarreiras();
+  const x = itens.filter(y => y.em?.status === "aguardando").sort((a, b) => (a.em.aprovadoEm || a.criado) - (b.em.aprovadoEm || b.criado))[0];
+  if (!x) return { r: "fila vazia" };
+  const mot = prospMotivo("email", x, X, itens, x.id);
+  if (mot) { await prospStatus(x.id, "email", mot.includes("descadastr") ? "descadastrado" : "descartado", { por: "sistema", motivo: mot }); return { r: "pulado: " + mot }; }
+  // reserva a vez (limite do dia e intervalo) antes de mandar
+  const vez = await mutJ(PROSP_DIA, prospDiaVazio(hoje), s => {
+    if (s.d !== hoje) Object.assign(s, prospDiaVazio(hoje));
+    if (s.em >= lim) return "limite";
+    if (s.emProx && Date.now() < s.emProx) return "intervalo";
+    s.em++; s.emUlt = Date.now(); s.emProx = Date.now() + (PR.LIM.emIntervaloMin + Math.floor(Math.random() * 16)) * 60e3; return "ok";
+  });
+  if (vez !== "ok") return { r: vez };
+  const descad = PR.linkDescad(env("URL") || SITE_LND, x.email, await secret());
+  const mail = PR.montaEmail({ assunto: x.em.assunto, msg: x.em.msg, fonte: x.fonteEmail, descad });
+  let res, j = {};
+  try {
+    res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env("RESEND_API_KEY"), "content-type": "application/json", "Idempotency-Key": "prosp-" + x.id },
+      body: JSON.stringify({ from: env("PROSPECCAO_FROM"), to: [x.email], reply_to: env("PROSPECCAO_REPLY_TO"), subject: mail.subject, text: mail.text, html: mail.html, headers: mail.headers, tags: [{ name: "origem", value: "prospeccao" }, { name: "pid", value: x.id.replace(/[^A-Za-z0-9_-]/g, "_") }] }) });
+    j = await res.json().catch(() => ({}));
+  } catch { res = null; }
+  if (!res || !res.ok) {
+    const why = res ? (j.message || j.name || "erro " + res.status) : "falha de conexão";
+    await mutJ(PROSP_DIA, prospDiaVazio(hoje), s => { if (s.d === hoje && s.em > 0) s.em--; });
+    const y = await mutItem(PROSP, x.id, y => { y.em.erro = String(why).slice(0, 200); y.em.tentativas = (y.em.tentativas || 0) + 1; if (y.em.tentativas >= 3) y.em.status = "descartado"; });
+    await prospAudit("email", y, { status: y.em.status === "descartado" ? "descartado" : "erro", por: "sistema", nota: "não saiu: " + why });
+    if (y.em.status === "descartado") await notify({ kind: "prospeccao", view: "prosp", title: "Prospecção: e-mail não saiu", text: `${x.nome} (${x.email}): ${why}. Tentei 3 vezes e tirei da fila.` });
+    return { r: "erro: " + why };
+  }
+  const agora = Date.now();
+  await mutItem(PROSP, x.id, y => { y.em.status = "enviado"; y.em.enviadoEm = agora; y.em.resendId = j.id || null; delete y.em.erro; y.em.mudou = agora; });
+  await mutJ(PROSP_CFG, {}, c => { c.em = c.em || {}; c.em.dias = [...new Set([...(c.em.dias || []), hoje])].slice(-60); });
+  await prospAudit("email", x, { status: "enviado", por: "sistema", assunto: x.em.assunto, mensagem: mail.text, resendId: j.id || null });
+  return { r: "enviado", id: x.id };
+}
+// Confere no Direct da LND quem respondeu a primeira mensagem
+async function prospConfereDirect() {
+  const itens = await getJ(PROSP, []), env0 = itens.filter(x => x.ig?.status === "enviado" && x.ig.enviadoEm && Date.now() - x.ig.enviadoEm < 60 * 864e5);
+  if (!env0.length) return { conferidos: 0, responderam: [] };
+  const lnd = (await getJ("clients", [])).find(c => isLnd(c) && c.zernioProfileId);
+  if (!lnd) fail(400, "O cliente LND não tem o Instagram ligado na Zernio.");
+  const lista = (await z(`/inbox/conversations?profileId=${encodeURIComponent(lnd.zernioProfileId)}&platform=instagram&limit=100&sortOrder=desc`, { ms: 20000 })).data || [];
+  const porUser = new Map(env0.map(x => [x.username, x])), out = [];
+  for (const cv of lista.slice(0, 100)) {
+    const nomes = [cv.instagramProfile?.username, cv.participantUsername, cv.participantName].map(PR.normUser).filter(Boolean);
+    const x = nomes.map(n => porUser.get(n)).find(Boolean);
+    if (!x || out.length >= 30) continue;
+    let msgs = [];
+    try { msgs = (await z(`/inbox/conversations/${encodeURIComponent(cv.id)}/messages?accountId=${encodeURIComponent(cv.accountId)}&limit=20&sortOrder=desc`, { ms: 15000 })).messages || []; } catch { continue; }
+    const deles = msgs.filter(mm => !["outgoing", "outbound", "sent"].includes(String(mm.direction || "").toLowerCase()) && (Date.parse(mm.createdAt) || 0) > x.ig.enviadoEm);
+    if (!deles.length) continue;
+    const txt = deles.map(mm => mm.message || mm.text || "").join(" / ");
+    const parar = PR.pedeParar(txt);
+    await prospStatus(x.id, "instagram", parar ? "descadastrado" : "respondeu", { por: "sistema", motivo: parar ? "pediu para parar no Direct" : "" });
+    out.push(x.nome);
+  }
+  return { conferidos: env0.length, responderam: out };
+}
+// Webhook da Resend: bounce, spam e respostas (quando o subdomínio recebe e-mail)
+export async function prospResendWebhook(raw, h) {
+  if (!PR.svixOk(raw, h, env("RESEND_WEBHOOK_SECRET"))) return "assinatura inválida";
+  let ev; try { ev = JSON.parse(raw); } catch { return "json inválido"; }
+  const tipo = String(ev.type || ""), d = ev.data || {};
+  const itens = await getJ(PROSP, []);
+  const achaEmail = e => itens.find(x => x.em && x.email === PR.normEmail(e));
+  if (tipo === "email.bounced" || tipo === "email.complained") {
+    const tos = [].concat(d.to || []).map(PR.normEmail).filter(PR.emailOk);
+    const bounce = tipo === "email.bounced", permanente = !bounce || !d.bounce?.type || /perm/i.test(d.bounce.type);
+    if (!permanente) return "bounce temporário";
+    const nossos = tos.map(achaEmail).filter(Boolean);
+    for (const e of tos) await prospSuprime("email", e, bounce ? "bounce permanente" : "marcou como spam");
+    if (!nossos.length) return "fora da prospecção";
+    for (const x of nossos) await prospStatus(x.id, "email", bounce ? "bounce" : "descadastrado", { por: "Resend", motivo: bounce ? "bounce permanente" : "marcou como spam" });
+    // proteção do domínio: spam pausa na hora; 2 bounces em 7 dias também
+    let pausou = "";
+    await mutJ(PROSP_CFG, {}, c => {
+      c.em = c.em || {}; const semana = Date.now() - 7 * 864e5;
+      if (bounce) c.em.bounces = [...(c.em.bounces || []).filter(t => t > semana), Date.now()];
+      if (!c.em.pausado && (!bounce || c.em.bounces.length >= 2)) { c.em.pausado = true; pausou = bounce ? "2 bounces em 7 dias" : "alguém marcou como spam"; }
+    });
+    await notify({ kind: "prospeccao", view: "prosp", title: pausou ? "Prospecção por e-mail pausada" : "Prospecção: bounce", text: `${nossos.map(x => x.nome + " (" + x.email + ")").join(", ")}: ${bounce ? "bounce permanente" : "marcou como spam"}. Entrou na supressão e nunca mais recebe.${pausou ? ` O e-mail ficou pausado (${pausou}) para proteger o domínio. Confira antes de retomar.` : ""}` });
+    return bounce ? "bounce" : "spam";
+  }
+  if (tipo === "email.received") {
+    const from = PR.normEmail(String(d.from || "").match(/[^\s<>"]+@[^\s<>"]+/)?.[0] || "");
+    const x = achaEmail(from);
+    if (!x) return "resposta de fora da prospecção";
+    let corpo = "";
+    try { const r = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(d.email_id || d.id || "")}`, { headers: { Authorization: "Bearer " + env("RESEND_API_KEY") } }); if (r.ok) { const j = await r.json(); corpo = String(j.text || "").slice(0, 2000); } } catch { /* segue sem o texto */ }
+    const parar = PR.pedeParar((d.subject || "") + " " + corpo.split(/\n\s*(em|on)\s.+(escreveu|wrote)/i)[0]);
+    await prospStatus(x.id, "email", parar ? "descadastrado" : "respondeu", { por: "e-mail", motivo: parar ? "pediu para parar por e-mail" : "" });
+    await notify({ kind: "prospeccao", view: "prosp", title: parar ? `Prospecção: ${x.nome} pediu para parar` : `Prospecção: ${x.nome} respondeu o e-mail`,
+      text: `${from} · "${String(d.subject || "").slice(0, 120)}"${corpo ? `\n\n${corpo.split(/\n\s*(em|on)\s.+(escreveu|wrote)/i)[0].trim().slice(0, 380)}` : ""}\n\n${parar ? "Entrou na supressão e nunca mais recebe." : "Ninguém responde automático por e-mail: a resposta é com você."}` });
+    return parar ? "parar" : "respondeu";
+  }
+  return "ignorado";
+}
+// Descadastro pelo link do e-mail (página simples, sem login)
+const paginaProsp = (titulo, corpo, form = "") => new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${titulo} · LND Produções</title></head><body style="font-family:Arial,Helvetica,sans-serif;background:#f5f5f5;margin:0;padding:40px 16px;color:#1a1a1a"><main style="max-width:460px;margin:auto;background:#fff;border-radius:14px;padding:28px"><p style="font-weight:700;letter-spacing:.04em;color:#c8102e;margin:0 0 14px">LND Produções</p><h1 style="font-size:20px;margin:0 0 10px">${titulo}</h1><p style="line-height:1.5">${corpo}</p>${form}</main></body></html>`, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer", "x-frame-options": "DENY" } });
+async function prospDescadastro(req, body) {
+  const u = new URL(req.url), e = u.searchParams.get("e"), t = u.searchParams.get("t");
+  const email = PR.leDescad(e, t, await secret());
+  if (!email) return paginaProsp("Link inválido", "Este link de descadastro não vale. Se quiser parar de receber, responda o e-mail pedindo para sair que a gente tira na hora.");
+  if (req.method === "POST") {
+    await prospSuprime("email", email, "descadastro pelo link");
+    const x = (await getJ(PROSP, [])).find(y => y.em && y.email === email);
+    if (x && x.em.status !== "descadastrado") { await prospStatus(x.id, "email", "descadastrado", { por: "link", motivo: "descadastro pelo link" }); await notify({ kind: "prospeccao", view: "prosp", noEmail: true, title: `Prospecção: ${x.nome} se descadastrou`, text: `${email} saiu pelo link do e-mail e nunca mais recebe.` }); }
+    return paginaProsp("Pronto, você foi descadastrado", `O endereço <b>${htmlEsc(email)}</b> não vai mais receber e-mails da LND Produções.`);
+  }
+  return paginaProsp("Descadastrar e-mail", `Toque no botão para que <b>${htmlEsc(email)}</b> não receba mais e-mails da LND Produções.`, `<form method="post"><button style="background:#c8102e;color:#fff;border:0;border-radius:10px;padding:12px 18px;font-size:15px;cursor:pointer">Descadastrar</button></form>`);
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -3424,6 +3659,10 @@ async function route(req, parts) {
     if (!(await cronOk(req, "cron-aprovacao"))) fail(403, "Proibido.");
     return json(await aprovacaoAvisos());
   }
+  if (a === "internal" && b === "prospeccao" && m === "POST") {
+    if (!(await cronOk(req, "cron-prospeccao"))) fail(403, "Proibido.");
+    return json(await prospEmailStep());
+  }
   if (a === "internal" && b === "fila" && m === "POST") {
     if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");
     return json(await filaWatch());
@@ -3611,6 +3850,9 @@ async function route(req, parts) {
   // Site público: conteúdo da aba Site (só o que está marcado para aparecer) e os arquivos que subiram por lá
   if (a === "site" && !b && m === "GET") { const { cfg, L } = await siteTudo(); return json(SITE.publico(cfg, L), 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" }); }
   if (a === "site" && b === "midia" && c && !d && m === "GET") return siteMidia(req, c);
+
+  // Descadastro da prospecção por e-mail (link do rodapé e botão de um clique do Gmail/Outlook)
+  if (a === "prospeccao" && b === "descadastro" && (m === "GET" || m === "POST")) return prospDescadastro(req, body);
 
   // daqui em diante, só com sessão
   const me = await currentUser(req);
@@ -3996,6 +4238,133 @@ async function route(req, parts) {
       return json({ doc: pubKt(d) });
     }
     fail(404, "Rota de contratos não encontrada.");
+  }
+
+  // Prospecção (só administradores da LND; nunca aparece para cliente)
+  if (a === "prospeccao") {
+    needAdmin(me);
+    const id = b && !["importar", "aprovar", "config", "supressao", "auditoria", "dominio", "conferir-direct"].includes(b) ? b : null;
+    if (!b && m === "GET") {
+      const [itens, X, dia] = await Promise.all([getJ(PROSP, []), prospBarreiras(), prospDia()]);
+      const J = PR.janela(), E = await prospEmailEstado(X.cfg), hoje = PR.spAgora().data;
+      return json({ itens: itens.slice().reverse(), cfg: X.cfg, janela: J, dia,
+        limites: { ig: PR.LIM.igDia, em: PR.limiteEmail((X.cfg.em.dias || []).filter(d => d !== hoje).length, X.cfg.em.max), emMax: PR.LIM.emDia, igIntervalo: PR.LIM.igIntervaloMin, emIntervalo: PR.LIM.emIntervaloMin },
+        ig: prospProxIg(itens, X.cfg, dia, J), email: E,
+        bloqueioFixo: { ...PR.BLOQUEIO_FIXO, clientes: X.C.usuarios.size + X.C.emails.size + X.C.dominios.size },
+        supressao: { emails: Object.keys(X.sup.emails).length, usuarios: Object.keys(X.sup.usuarios).length } });
+    }
+    if (b === "importar" && m === "POST") {
+      let lista = body.lista;
+      if (typeof lista === "string") { try { lista = JSON.parse(lista); } catch { fail(400, "O texto colado não é um JSON válido. Confira se começa com [ e termina com ]."); } }
+      if (lista && !Array.isArray(lista) && Array.isArray(lista.prospectos)) lista = lista.prospectos;
+      if (!Array.isArray(lista) || !lista.length) fail(400, "Cole uma lista (JSON) com pelo menos um prospecto.");
+      if (lista.length > PR.LIM.porImportacao) fail(400, `No máximo ${PR.LIM.porImportacao} prospectos por importação.`);
+      const X = await prospBarreiras(), impId = "imp" + uid(6), agora = Date.now();
+      const res = await mutJ(PROSP, [], base => {
+        const pulados = [], novos = [], somados = [];
+        lista.forEach((raw, i) => {
+          const nomeRaw = String(raw?.nome || raw?.username || `item ${i + 1}`).slice(0, 80);
+          const v = PR.validaItem(raw);
+          if (v.erro) { pulados.push({ nome: nomeRaw, canal: "—", motivo: v.erro }); return; }
+          const d = v.d;
+          for (const er of v.erros) pulados.push({ nome: d.nome, canal: er.startsWith("instagram") ? "Instagram" : "E-mail", motivo: er.replace(/^(instagram|e-mail): /, "") });
+          if (!d.canais.length) return;
+          const alvo = base.find(x => (d.username && x.username === d.username) || (d.email && x.email === d.email)) || null;
+          const rec = alvo || { id: "pr" + uid(9), nome: d.nome, segmento: d.segmento, cidade: d.cidade, seguidores: d.seguidores, criado: agora, importId: impId, por: me.name };
+          let algum = false;
+          if (d.canais.includes("instagram")) {
+            const mot = (alvo?.ig ? (["aprovar", "aguardando"].includes(alvo.ig.status) ? "já está na base de prospectos" : "já recebeu prospecção no Instagram") : "") || (alvo?.username && alvo.username !== d.username ? "o prospecto já tem outro Instagram" : "") || prospMotivo("instagram", d, X, base, rec.id);
+            if (mot) pulados.push({ nome: d.nome, canal: "Instagram", motivo: mot });
+            else { rec.username = d.username; rec.perfil = d.perfil; rec.ig = { msg: d.ig.msg, status: "aprovar", alertas: v.alertas.instagram || [], importId: impId }; algum = true; }
+          }
+          if (d.canais.includes("email")) {
+            const mot = (alvo?.em ? (["aprovar", "aguardando"].includes(alvo.em.status) ? "já está na base de prospectos" : "já recebeu prospecção por e-mail") : "") || (alvo?.email && alvo.email !== d.email ? "o prospecto já tem outro e-mail" : "") || prospMotivo("email", d, X, base, rec.id);
+            if (mot) pulados.push({ nome: d.nome, canal: "E-mail", motivo: mot });
+            else { rec.email = d.email; rec.fonteEmail = d.fonteEmail; rec.em = { assunto: d.em.assunto, msg: d.em.msg, status: "aprovar", alertas: v.alertas.email || [], importId: impId }; algum = true; }
+          }
+          if (!algum) return;
+          if (alvo) somados.push(rec.nome); else { base.push(rec); novos.push(rec.nome); }
+        });
+        return { novos, somados, pulados };
+      });
+      await addItem("prosp-imports", { id: impId, at: agora, por: me.name, total: lista.length, novos: res.novos.length, somados: res.somados.length, pulados: res.pulados }, 200);
+      return json({ importId: impId, ...res });
+    }
+    if (b === "aprovar" && m === "POST") {
+      const ids = new Set([].concat(body.ids || []).map(String)), comAlerta = body.comAlerta === true && ids.size === 1;
+      const canais = [].concat(body.canais || ["instagram", "email"]);
+      const X = await prospBarreiras(), agora = Date.now();
+      const r = await mutJ(PROSP, [], base => {
+        let ok = 0, alerta = 0; const barrados = [];
+        for (const x of base) {
+          if (!ids.has(x.id)) continue;
+          for (const [canal, k] of [["instagram", "ig"], ["email", "em"]]) {
+            if (!canais.includes(canal) || x[k]?.status !== "aprovar") continue;
+            if ((x[k].alertas || []).length && !comAlerta) { alerta++; continue; }
+            const mot = prospMotivo(canal, x, X, base, x.id);
+            if (mot) { x[k].status = "descartado"; x[k].motivo = mot; barrados.push(`${x.nome}: ${mot}`); continue; }
+            x[k].status = "aguardando"; x[k].aprovadoEm = agora; x[k].aprovadoPor = me.name; ok++;
+          }
+        }
+        return { ok, alerta, barrados };
+      });
+      for (const x of (await getJ(PROSP, [])).filter(y => ids.has(y.id))) for (const [canal, k] of [["instagram", "ig"], ["email", "em"]]) if (x[k]?.aprovadoEm === agora) await prospAudit(canal, x, { status: "aprovado", por: me.name });
+      return json(r);
+    }
+    if (b === "config" && m === "PUT") {
+      const cfg0 = await prospCfg();
+      if (body.emLigado === true) { const E = await prospEmailEstado(cfg0); if (!E.pronto) fail(400, "Ainda falta: " + E.falta.join("; ") + "."); }
+      const out = await mutJ(PROSP_CFG, {}, c => {
+        c.ig = c.ig || {}; c.em = c.em || {};
+        if (typeof body.igPausado === "boolean") c.ig.pausado = body.igPausado;
+        if (typeof body.emPausado === "boolean") { c.em.pausado = body.emPausado; if (!body.emPausado) c.em.bounces = []; }
+        if (typeof body.emLigado === "boolean") c.em.ligado = body.emLigado;
+        if (body.emMax !== undefined) c.em.max = Math.min(PR.LIM.emDia, Math.max(1, parseInt(body.emMax, 10) || PR.LIM.emDia));
+        if (Array.isArray(body.bloqueio)) c.bloqueio = body.bloqueio.slice(0, 300).map(x => ({ tipo: ["usuario", "email", "dominio"].includes(x?.tipo) ? x.tipo : "usuario", v: String(x?.v || "").trim().toLowerCase().replace(/^@/, "").slice(0, 120) })).filter(x => x.v);
+      });
+      await prospAudit("config", { id: "-", nome: "configuração" }, { status: "alterado", por: me.name, nota: JSON.stringify({ ig: out.ig, em: { ligado: out.em?.ligado, pausado: out.em?.pausado, max: out.em?.max }, bloqueio: (out.bloqueio || []).length }) });
+      return json({ ok: true });
+    }
+    if (b === "dominio" && m === "POST") return json({ dominio: await prospConfereDominio() });
+    if (b === "supressao" && m === "POST") {
+      const v = String(body.valor || "").trim();
+      if (PR.emailOk(v)) await prospSuprime("email", v, "adicionado na tela por " + me.name);
+      else if (PR.userOk(PR.normUser(v))) await prospSuprime("usuario", v, "adicionado na tela por " + me.name);
+      else fail(400, "Digite um e-mail ou um @ do Instagram.");
+      return json({ ok: true });
+    }
+    if (b === "auditoria" && m === "GET") return json({ registros: (await getJ(PROSP_AUD, [])).slice(-500).reverse(), importacoes: (await getJ("prosp-imports", [])).slice(-30).reverse() });
+    if (b === "conferir-direct" && m === "POST") return json(await prospConfereDirect());
+    if (id && c === "ig-enviado" && m === "POST") {
+      const [cfg, itens0] = await Promise.all([prospCfg(), getJ(PROSP, [])]), x0 = itens0.find(y => y.id === id);
+      if (!x0?.ig || x0.ig.status !== "aguardando") fail(400, "Este Direct não está aguardando na fila.");
+      if (cfg.ig.pausado) fail(400, "O Instagram está pausado.");
+      const J = PR.janela(); if (!J.aberta) fail(400, "Fora do horário: " + J.motivo + ".");
+      const mot = prospMotivo("instagram", x0, await prospBarreiras(), itens0, id);
+      if (mot) { await prospStatus(id, "instagram", "descartado", { por: me.name, motivo: mot }); fail(400, "Não mande: " + mot + ". Tirei da fila."); }
+      const hoje = PR.spAgora().data;
+      const vez = await mutJ(PROSP_DIA, prospDiaVazio(hoje), s => {
+        if (s.d !== hoje) Object.assign(s, prospDiaVazio(hoje));
+        if (s.ig >= PR.LIM.igDia) return `Já foram ${PR.LIM.igDia} primeiras mensagens hoje.`;
+        if (s.igUlt && Date.now() - s.igUlt < PR.LIM.igIntervaloMin * 60e3) return `Espere ${PR.LIM.igIntervaloMin} minutos entre um Direct e outro.`;
+        s.ig++; s.igUlt = Date.now(); return "ok";
+      });
+      if (vez !== "ok") fail(400, vez);
+      const agora = Date.now();
+      const x = await mutItem(PROSP, id, y => { y.ig.status = "enviado"; y.ig.enviadoEm = agora; y.ig.por = me.name; y.ig.mudou = agora; });
+      await prospAudit("instagram", x, { status: "enviado", por: me.name, mensagem: x.ig.msg });
+      return json({ ok: true });
+    }
+    if (id && c === "status" && m === "POST") {
+      const canal = body.canal === "email" ? "email" : "instagram", st = String(body.status || "");
+      if (!["respondeu", "lead", "descadastrado", "descartado"].includes(st)) fail(400, "Status inválido.");
+      return json({ item: await prospStatus(id, canal, st, { por: me.name, nota: body.nota, motivo: st === "descadastrado" ? "pediu para parar (marcado por " + me.name + ")" : "" }) });
+    }
+    if (id && !c && m === "DELETE") {
+      await mutJ(PROSP, [], base => { const i = base.findIndex(y => y.id === id); if (i < 0) throw new HttpError(404, "Prospecto não encontrado."); const y = base[i]; if ([y.ig, y.em].some(k => k && k.status !== "aprovar")) throw new HttpError(400, "Só dá para excluir quem ainda não foi aprovado. Depois disso, use Descartar."); base.splice(i, 1); });
+      return json({ ok: true });
+    }
+    fail(404, "Rota não encontrada.");
   }
 
   // Candidaturas da página Trabalhe Conosco (só administradores)

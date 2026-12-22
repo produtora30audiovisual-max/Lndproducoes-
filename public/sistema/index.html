@@ -491,6 +491,7 @@ async function refresh(){
   if(S.view==='team'&&S.me?.role==='admin'){try{const [j,q,cd]=await Promise.all([api('users'),api('admin/equipe?mes='+(S.eq?.mes||'')),api('admin/candidaturas').catch(()=>null),ktCarregar().catch(()=>null)]);S.users=j.users;S.eq=q;if(cd)S.cands=cd.candidaturas}catch(e){toast(e.message)}render()}
   if(S.view==='panel'&&S.me?.role==='admin'){S.ov=null;render();try{const [o,r,pq]=await Promise.all([api('admin/overview'),api('admin/relatorios'),api('admin/pesquisas').catch(()=>null)]);S.ov=o;S.rels=r;S.pesq=pq}catch(e){toast(e.message)}render();return}
   if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
+  if(S.view==='prosp'&&S.me?.role==='admin'){S.pr=null;render();try{await prCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}render();return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
@@ -1905,6 +1906,7 @@ const TAB_ICO={
   acc:'<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   types:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   sales:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17M16 7h6v6"/>',
+  prosp:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
   team:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
   entregas:'<path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/>',
   site:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20M12 2a15.3 15.3 0 0 0 0 20"/>',
@@ -2107,7 +2109,106 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}finally{b.disabled=false}
 });
 
-const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','sales','contratos','avulsos','fin']],['Configurações',['team','site','acc','types','tut']]];
+/* ---------- Prospecção (só administradores da LND): importa a lista pronta do Muse, aprova, fila por canal e auditoria ---------- */
+const PR_ST={aprovar:'Para aprovar',aguardando:'Aguardando',enviado:'Enviado',respondeu:'Respondeu',lead:'Virou lead',descadastrado:'Descadastrado',bounce:'Bounce',descartado:'Descartado'};
+const PR_COR={aprovar:'var(--mut)',aguardando:'#b7791f',enviado:'#2b6cb0',respondeu:'#2f855a',lead:'#2f855a',descadastrado:'var(--red)',bounce:'var(--red)',descartado:'var(--mut)'};
+const prDT=t=>t?new Date(t).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+const prChip=(k,canal)=>{const c=k?.status;return c?`<span style="display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid ${PR_COR[c]};color:${PR_COR[c]}">${canal} · ${PR_ST[c]||c}${k.enviadoEm&&c!=='aguardando'?' '+prDT(k.enviadoEm):''}</span>`:''};
+async function prCarregar(){S.pr=await api('prospeccao')}
+function prAlertas(A){return (A||[]).length?`<div class="warnbox" style="margin-top:6px;font-size:13px">⚠️ ${A.map(esc).join('<br>⚠️ ')}</div>`:''}
+function vProsp(){
+  const P=S.pr;if(!P)return '<section class="card"><div class="empty">Carregando…</div></section>';
+  const it=P.itens||[],ig=P.ig||{},E=P.email||{},cf=P.cfg||{},dia=P.dia||{},lim=P.limites||{};
+  const prox=ig.proximo?it.find(x=>x.id===ig.proximo):null;
+  const aprovar=it.filter(x=>x.ig?.status==='aprovar'||x.em?.status==='aprovar');
+  const fc=S.prFc||'todos',fs=S.prFs||'todos';
+  const lista=it.filter(x=>![x.ig,x.em].filter(Boolean).every(k=>k.status==='aprovar')).filter(x=>(fc==='todos'||(fc==='instagram'?x.ig:x.em))&&(fs==='todos'||[fc!=='email'&&x.ig?.status,fc!=='instagram'&&x.em?.status].includes(fs)));
+  const chipF=(v,l,cur,k)=>`<button class="chip" data-pr="${k}" data-v="${v}" aria-pressed="${cur===v}">${l}</button>`;
+  const emEstado=!cf.em?.ligado?'desligado':cf.em?.pausado?'pausado':'ligado';
+  const imp=S.prImp;
+  return `<section class="card"><div class="p16" style="display:grid;gap:8px"><h1 class="t">Prospecção</h1>
+    <p class="mut">Só a administração da LND vê esta tela. A lista vem pronta do Muse; aqui o sistema confere, você aprova e a fila manda dentro dos limites. Nada sai sem a sua aprovação.</p>
+    <p style="font-weight:700;color:${P.janela?.aberta?'#2f855a':'var(--mut)'}">${P.janela?.aberta?'Fila aberta agora (seg a sex, 09:00 às 18:00).':'Fila esperando: '+esc(P.janela?.motivo||'')+'.'}</p></div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><div class="row"><h2 style="flex:1">Instagram (envio assistido)</h2><button class="btn" data-pr="igpausa">${cf.ig?.pausado?'Retomar Instagram':'Pausar Instagram'}</button></div>
+    <p class="mut">A Meta não deixa nenhum sistema mandar a primeira mensagem no Direct para quem nunca falou com a LND. Por isso a equipe manda pelo app do Instagram, com a mensagem pronta daqui, e toca em Enviei. Quando a loja responder, a Gabi assume normalmente.</p>
+    <p><b>Hoje:</b> ${dia.ig||0} de ${lim.ig} · intervalo de ${lim.igIntervalo} min · ${ig.fila||0} na fila${cf.ig?.pausado?' · <b style="color:var(--red)">pausado</b>':''}</p>
+    ${prox?`<div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px"><b>${esc(prox.nome)} · @${esc(prox.username)}</b><span class="mut">${esc([prox.segmento,prox.cidade,prox.seguidores?prox.seguidores.toLocaleString('pt-BR')+' seguidores':''].filter(Boolean).join(' · '))}</span>
+      <div style="white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px">${esc(prox.ig.msg)}</div>
+      <div class="row"><a class="btn" href="${esc(prox.perfil)}" target="_blank" rel="noopener">Abrir perfil</a><button class="btn" data-pr="igcopia" data-id="${esc(prox.id)}">Copiar mensagem</button><button class="btn red" data-pr="igenviei" data-id="${esc(prox.id)}">Enviei</button></div>
+      <span class="mut" style="font-size:13px">Mande exatamente este texto, pelo perfil da LND. Só toque em Enviei depois de mandar.</span></div>`:`<p class="mut">${esc(ig.espera||'Nada na fila.')}</p>`}
+    <div class="row"><button class="btn" data-pr="igconfere">Conferir respostas no Direct</button></div></div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><div class="row"><h2 style="flex:1">E-mail comercial</h2>${cf.em?.ligado?`<button class="btn" data-pr="empausa">${cf.em?.pausado?'Retomar e-mail':'Pausar e-mail'}</button>`:''}</div>
+    <p><b>Situação:</b> ${emEstado==='ligado'?'<b style="color:#2f855a">ligado</b>':emEstado==='pausado'?'<b style="color:var(--red)">pausado</b>':'<b>desligado</b>'} · hoje ${dia.em||0} de ${lim.em} (aquecimento: começa com 3 por dia e sobe até ${lim.emMax} se não houver bounce nem spam)</p>
+    <p class="mut">Remetente: ${E.from?esc(E.from):'ainda não definido'}${E.replyTo?' · respostas para '+esc(E.replyTo):''}. Sai um por vez, com intervalo de ${lim.emIntervalo} a ${lim.emIntervalo+15} min, só seg a sex das 09:00 às 18:00. Todo e-mail leva a identificação da LND e o link de descadastro. Spam pausa na hora; 2 bounces em 7 dias também.</p>
+    ${E.falta?.length?`<div class="warnbox"><b>Antes de ligar, falta:</b><br>${E.falta.map(f=>'• '+esc(f)).join('<br>')}</div>`:'<p style="color:#2f855a;font-weight:700">Tudo pronto para ligar.</p>'}
+    ${E.dominioConf?`<p class="mut">Última conferência do domínio ${esc(E.dominioConf.dom)}: ${E.dominioConf.ok?'verificado':esc(E.dominioConf.status)} em ${prDT(E.dominioConf.at)}.</p>`:''}
+    <div class="row">${E.dominio?'<button class="btn" data-pr="emdominio">Conferir domínio na Resend</button>':''}${!cf.em?.ligado?`<button class="btn red" data-pr="emliga" ${E.falta?.length?'disabled':''}>Ligar e-mail</button>`:'<button class="link" data-pr="emdesliga">Desligar e-mail</button>'}
+      <label class="f" style="width:150px">Limite por dia<input type="number" min="1" max="${lim.emMax}" value="${esc(cf.em?.max||lim.emMax)}" data-prmax></label></div></div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><h2>Importar prospectos</h2>
+    <p class="mut">Cole o JSON do Muse ou escolha o arquivo .json. O sistema pula quem já está na base, já recebeu no mesmo canal, é cliente da LND, está bloqueado ou descadastrado, e mostra o motivo.</p>
+    <textarea id="prJson" style="height:140px;font-family:monospace;font-size:12px" placeholder='[{"nome":"…","username":"…","perfil":"https://www.instagram.com/…/","canais":["instagram"],"mensagem_instagram":"…"}]'></textarea>
+    <div class="row"><button class="btn red" data-pr="importa">Importar</button><button class="btn" data-pr="arquivo">Escolher arquivo .json</button></div>
+    ${imp?`<div style="border-top:1px solid var(--line);padding-top:10px;display:grid;gap:6px"><b>${imp.novos.length} ${imp.novos.length===1?'novo':'novos'}${imp.somados.length?` · ${imp.somados.length} com canal novo`:''} · ${imp.pulados.length} ${imp.pulados.length===1?'pulado':'pulados'}</b>
+      ${imp.pulados.map(p=>`<div style="font-size:13px"><b>${esc(p.nome)}</b> · ${esc(p.canal)}: ${esc(p.motivo)}</div>`).join('')}</div>`:''}</div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><div class="row"><h2 style="flex:1">Para aprovar (${aprovar.length})</h2>${aprovar.length?'<button class="btn red" data-pr="aprovatodos">Aprovar todos sem alerta</button>':''}</div>
+    <p class="mut">Confira cada mensagem. Quem tem alerta só entra na fila aprovado um por um.</p>
+    ${aprovar.map(x=>`<div style="border-top:1px solid var(--line);padding:10px 0;display:grid;gap:6px"><b>${esc(x.nome)}</b><span class="mut" style="font-size:13px">${esc([x.username?'@'+x.username:'',x.email||'',x.cidade,x.segmento].filter(Boolean).join(' · '))}${x.fonteEmail?' · fonte do e-mail: '+esc(x.fonteEmail):''}</span>
+      ${x.ig?.status==='aprovar'?`<div><span class="mut" style="font-size:12px">INSTAGRAM</span><div style="white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:8px;font-size:14px">${esc(x.ig.msg)}</div>${prAlertas(x.ig.alertas)}</div>`:''}
+      ${x.em?.status==='aprovar'?`<div><span class="mut" style="font-size:12px">E-MAIL · ${esc(x.em.assunto)}</span><div style="white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:8px;font-size:14px">${esc(x.em.msg)}</div>${prAlertas(x.em.alertas)}</div>`:''}
+      <div class="row"><button class="btn red" data-pr="aprova" data-id="${esc(x.id)}" data-alerta="${[x.ig,x.em].some(k=>k?.status==='aprovar'&&k.alertas?.length)?1:''}">Aprovar</button>${[x.ig,x.em].every(k=>!k||k.status==='aprovar')?`<button class="link" data-pr="exclui" data-id="${esc(x.id)}">Excluir</button>`:''}</div></div>`).join('')||'<div class="empty">Nada para aprovar.</div>'}</div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><h2>Prospectos (${lista.length})</h2>
+    <div class="chips">${chipF('todos','Todos os canais',fc,'fc')}${chipF('instagram','Instagram',fc,'fc')}${chipF('email','E-mail',fc,'fc')}</div>
+    <div class="chips">${chipF('todos','Todos',fs,'fs')}${['aguardando','enviado','respondeu','lead','descadastrado','bounce','descartado'].map(s=>chipF(s,PR_ST[s],fs,'fs')).join('')}</div>
+    ${lista.slice(0,150).map(x=>`<div style="border-top:1px solid var(--line);padding:10px 0;display:grid;gap:6px"><div class="row" style="align-items:center"><b style="flex:1">${esc(x.nome)}</b>${x.username?`<a class="link" href="${esc(x.perfil)}" target="_blank" rel="noopener">@${esc(x.username)}</a>`:''}${x.email?`<span class="mut" style="font-size:13px">${esc(x.email)}</span>`:''}</div>
+      <div class="row" style="gap:6px">${prChip(x.ig,'Instagram')}${prChip(x.em,'E-mail')}</div>
+      ${[['ig','instagram','Instagram'],['em','email','E-mail']].filter(([k])=>x[k]&&!['aprovar','descadastrado','bounce'].includes(x[k].status)).map(([k,c,l])=>`<label class="f" style="max-width:280px;font-size:13px">${l}: mudar status<select data-prst="${esc(x.id)}" data-canal="${c}"><option value="">Escolha…</option>${['respondeu','lead','descadastrado','descartado'].filter(s=>s!==x[k].status).map(s=>`<option value="${s}">${s==='descadastrado'?'Pediu para parar':PR_ST[s]}</option>`).join('')}</select></label>`).join('')}
+      ${[x.ig,x.em].map(k=>k?.motivo||k?.erro?`<span class="mut" style="font-size:12px">${esc(k.motivo||k.erro)}</span>`:'').join('')}</div>`).join('')||'<div class="empty">Ninguém aqui ainda.</div>'}
+    ${lista.length>150?'<p class="mut">Mostrando os 150 mais recentes. Use os filtros.</p>':''}</div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><h2>Bloqueio e supressão</h2>
+    <p class="mut">Nunca prospectar: ${P.bloqueioFixo.dominios.map(esc).join(', ')}, @${P.bloqueioFixo.usuarios.map(esc).join(', @')} e todo cliente atual da LND (pelo nome, Instagram, e-mail e site do cadastro).</p>
+    <label class="f">Mais bloqueios, um por linha (@usuario, e-mail ou domínio)<textarea id="prBloq" style="height:90px">${esc((cf.bloqueio||[]).map(b=>b.tipo==='usuario'?'@'+b.v:b.v).join('\n'))}</textarea></label>
+    <div class="row"><button class="btn" data-pr="bloqsalva">Salvar bloqueios</button></div>
+    <p><b>Supressão permanente:</b> ${P.supressao.emails} ${P.supressao.emails===1?'e-mail':'e-mails'} e ${P.supressao.usuarios} ${P.supressao.usuarios===1?'perfil':'perfis'} do Instagram. Quem descadastra, pede para parar, dá bounce ou marca spam entra aqui sozinho e nunca recebe de novo.</p>
+    <div class="row"><label class="f" style="flex:1">Adicionar à supressão<input id="prSup" placeholder="e-mail ou @perfil"></label><button class="btn" data-pr="supadd" style="align-self:end">Adicionar</button></div></div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><div class="row"><h2 style="flex:1">Auditoria</h2><button class="btn" data-pr="audit">${S.prAud?'Atualizar':'Ver registros'}</button></div>
+    <p class="mut">Cada aprovação, envio e mudança de status fica guardada com a mensagem exata, o assunto, a fonte do e-mail, a data e quem fez.</p>
+    ${S.prAud?S.prAud.registros.slice(0,200).map(r=>`<details style="border-top:1px solid var(--line);padding:6px 0"><summary style="cursor:pointer;font-size:14px">${prDT(r.at)} · ${esc(r.canal)} · <b>${esc(r.nome||'')}</b> · ${esc(PR_ST[r.status]||r.status||'')}${r.por?' · '+esc(r.por):''}</summary><div style="font-size:13px;display:grid;gap:4px;padding:6px 0">${r.username?'<span>@'+esc(r.username)+'</span>':''}${r.email?'<span>'+esc(r.email)+(r.fonteEmail?' (fonte: '+esc(r.fonteEmail)+')':'')+'</span>':''}${r.assunto?'<span><b>Assunto:</b> '+esc(r.assunto)+'</span>':''}${r.mensagem?'<div style="white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:8px">'+esc(r.mensagem)+'</div>':''}${r.nota?'<span class="mut">'+esc(r.nota)+'</span>':''}</div></details>`).join('')||'<div class="empty">Nada registrado ainda.</div>':''}</div></section>`;
+}
+document.addEventListener('change',async e=>{
+  const s=e.target;if(S.view!=='prosp')return;
+  if(s.matches('[data-prmax]')){try{await api('prospeccao/config',{method:'PUT',body:{emMax:s.value}});await prCarregar();render();toast('Limite salvo')}catch(err){toast(err.message)}return}
+  if(!s.matches('[data-prst]')||!s.value)return;
+  const st=s.value,x=S.pr.itens.find(y=>y.id===s.dataset.prst);
+  if(st==='descadastrado'&&!await segure(`${x?.nome||'Este prospecto'} pediu para parar? Entra na supressão permanente e nunca mais recebe neste canal.`,'Segure para confirmar')){s.value='';return}
+  try{await api(`prospeccao/${s.dataset.prst}/status`,{method:'POST',body:{canal:s.dataset.canal,status:st}});await prCarregar();render();toast('Status atualizado')}catch(err){toast(err.message);s.value=''}
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-pr]');if(!b||S.view!=='prosp')return;e.preventDefault();
+  const a=b.dataset.pr,id=b.dataset.id;
+  try{
+    if(a==='fc'){S.prFc=b.dataset.v;render();return}
+    if(a==='fs'){S.prFs=b.dataset.v;render();return}
+    if(a==='arquivo'){const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.onchange=async()=>{const f=i.files[0];if(!f)return;if(f.size>2e6){toast('Arquivo grande demais.');return}$('prJson').value=await f.text();toast('Arquivo carregado. Confira e toque em Importar.')};i.click();return}
+    b.disabled=true;
+    if(a==='importa'){const t=$('prJson').value.trim();if(!t)throw new Error('Cole o JSON ou escolha o arquivo.');let lista;try{lista=JSON.parse(t)}catch(x){throw new Error('O texto não é um JSON válido. Confira se começa com [ e termina com ].')}S.prImp=await api('prospeccao/importar',{method:'POST',body:{lista}});await prCarregar();render();toast(`Importado: ${S.prImp.novos.length+S.prImp.somados.length} para aprovar, ${S.prImp.pulados.length} pulados.`);return}
+    if(a==='aprova'){const al=b.dataset.alerta==='1';if(al&&!await segure('Este prospecto tem alerta. Leu a mensagem e quer aprovar mesmo assim?','Segure para aprovar')){b.disabled=false;return}const j=await api('prospeccao/aprovar',{method:'POST',body:{ids:[id],comAlerta:al}});await prCarregar();render();toast(j.ok?'Aprovado: entrou na fila.':j.barrados.length?'Não entrou: '+j.barrados[0]:'Nada aprovado.');return}
+    if(a==='aprovatodos'){const ids=S.pr.itens.filter(x=>x.ig?.status==='aprovar'||x.em?.status==='aprovar').map(x=>x.id);if(!await segure(`Aprovar ${ids.length} ${ids.length===1?'prospecto':'prospectos'}? Os que têm alerta ficam para aprovar um por um.`,'Segure para aprovar')){b.disabled=false;return}const j=await api('prospeccao/aprovar',{method:'POST',body:{ids}});await prCarregar();render();toast(`${j.ok} na fila${j.alerta?`, ${j.alerta} com alerta esperando`:''}${j.barrados.length?`, ${j.barrados.length} barrados`:''}.`);return}
+    if(a==='exclui'){if(!await segure('Excluir este prospecto da lista? Ele ainda não recebeu nada.','Segure para excluir')){b.disabled=false;return}await api('prospeccao/'+id,{method:'DELETE'});await prCarregar();render();toast('Excluído.');return}
+    if(a==='igcopia'){const x=S.pr.itens.find(y=>y.id===id);try{await navigator.clipboard.writeText(x.ig.msg);toast('Mensagem copiada')}catch(err){prompt('Copie a mensagem:',x.ig.msg)}b.disabled=false;return}
+    if(a==='igenviei'){const x=S.pr.itens.find(y=>y.id===id);if(!await segure(`Você já mandou a mensagem para @${x.username} pelo Instagram da LND?`,'Segure para confirmar')){b.disabled=false;return}await api(`prospeccao/${id}/ig-enviado`,{method:'POST',body:{}});await prCarregar();render();toast('Marcado como enviado.');return}
+    if(a==='igconfere'){const j=await api('prospeccao/conferir-direct',{method:'POST',body:{}});await prCarregar();render();toast(j.responderam.length?'Responderam: '+j.responderam.join(', '):`Conferi ${j.conferidos} ${j.conferidos===1?'conversa':'conversas'}: ninguém respondeu ainda.`);return}
+    if(a==='igpausa'){await api('prospeccao/config',{method:'PUT',body:{igPausado:!S.pr.cfg.ig?.pausado}});await prCarregar();render();toast(S.pr.cfg.ig.pausado?'Instagram pausado':'Instagram retomado');return}
+    if(a==='empausa'){await api('prospeccao/config',{method:'PUT',body:{emPausado:!S.pr.cfg.em?.pausado}});await prCarregar();render();toast(S.pr.cfg.em.pausado?'E-mail pausado':'E-mail retomado');return}
+    if(a==='emdominio'){const j=await api('prospeccao/dominio',{method:'POST',body:{}});await prCarregar();render();toast(j.dominio.ok?'Domínio verificado na Resend.':'Domínio ainda não verificado: '+j.dominio.status);return}
+    if(a==='emliga'){if(!await segure('Ligar a prospecção por e-mail? A fila começa a mandar no próximo horário útil, com 3 por dia no início.','Segure para ligar')){b.disabled=false;return}await api('prospeccao/config',{method:'PUT',body:{emLigado:true}});await prCarregar();render();toast('E-mail ligado.');return}
+    if(a==='emdesliga'){await api('prospeccao/config',{method:'PUT',body:{emLigado:false}});await prCarregar();render();toast('E-mail desligado.');return}
+    if(a==='bloqsalva'){const bloqueio=$('prBloq').value.split('\n').map(s=>s.trim()).filter(Boolean).map(v=>v.startsWith('@')||!/[.@]/.test(v)?{tipo:'usuario',v:v.replace(/^@/,'')}:v.includes('@')?{tipo:'email',v}:{tipo:'dominio',v:v.replace(/^https?:\/\//,'').replace(/^www\./,'').split('/')[0]});await api('prospeccao/config',{method:'PUT',body:{bloqueio}});await prCarregar();render();toast('Bloqueios salvos');return}
+    if(a==='supadd'){const v=$('prSup').value.trim();if(!v)throw new Error('Digite um e-mail ou @perfil.');await api('prospeccao/supressao',{method:'POST',body:{valor:v}});await prCarregar();render();toast('Adicionado à supressão');return}
+    if(a==='audit'){S.prAud=await api('prospeccao/auditoria');render();return}
+  }catch(err){toast(err.message);b.disabled=false}
+});
+
+const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','sales','prosp','contratos','avulsos','fin']],['Configurações',['team','site','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
@@ -2115,17 +2216,17 @@ function render(){
   const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]),['entregas','Entregas']);T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['prosp','Prospecção'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'])}
   if(S.me?.site)T.push(['site','Site']);
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','entregas','site','tut'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','prosp','team','contratos','clients','agenda','avulsos','entregas','site','tut'].includes(t[0]));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=S.me?.role==='cliente'?['portal','cal','res','inbox']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
   const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
-  if(!S.cur&&!['panel','hoje','fin','sales','team','contratos','clients','agenda','avulsos','entregas','site','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','sales','prosp','team','contratos','clients','agenda','avulsos','entregas','site','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML={fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
   grafSobe();
 }
@@ -2635,7 +2736,7 @@ document.addEventListener('input',e=>thHint(e.target));document.addEventListener
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','sales','team','clients','agenda','avulsos','entregas','site','tut'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','sales','prosp','team','clients','agenda','avulsos','entregas','site','tut'].includes(S.view))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 document.addEventListener('change',e=>{if(e.target?.id==='pubstory')try{localStorage.setItem('lndStory:'+S.cur,e.target.checked?'1':'0')}catch(x){}});
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));
