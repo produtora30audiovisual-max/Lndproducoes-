@@ -264,7 +264,7 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 (function(){const now=new Date().toISOString(),ago=m=>Date.now()-m*60e3;
 let D={on:false,tom:'Próximo, animado e profissional.',conhecimento:'A LND Produções faz vídeos para empresas no Rio de Janeiro. Planos de 15, 30 e 45 vídeos por mês.',encaminhar:true,espera:'',esperaPadrao:'Boa pergunta! Vou confirmar com a equipe e já te respondo por aqui. 🙂',docs:[{id:'d1',nome:'Guia LND - tudo que o sistema faz.pdf',paginas:12,chars:18450,at:Date.now(),by:'Léo'}],lim:{tom:1500,conhecimento:30000,docs:6,docChars:60000,totalChars:120000,espera:300},hoje:7,
  log:[{at:ago(3),acao:'respondido',nome:'Ana Souza',texto:'Quanto custa a diária?',resposta:'Oi, Ana! A diária de produção de conteúdo sai de R$ 3.500 a 4.500. Quer que eu te conte o que entra nela?'},{at:ago(40),acao:'equipe',nome:'Carlos',texto:'Consegue um desconto se eu fechar 2 meses?',resposta:'Boa pergunta! Vou confirmar com a equipe e já te respondo por aqui. 🙂',motivo:'pedido de desconto'},{at:ago(90),acao:'quieto',nome:'Bia',texto:'oi',motivo:'a equipe respondeu nesta conversa: o robô fica quieto nela por 12 h'},{at:ago(300),acao:'ligado',nome:'Léo',texto:''}]};
-const R={'me':{user:{id:'u1',name:'Léo',role:'admin',clients:[]},clients:[{id:'c1',name:'LND Produções',status:'ativo',types:[],paused:[],info:{}}],zernio:true,ia:true},
+const R={'me':{user:{id:'u1',name:'Claude',role:'equipe',clients:['c1']},clients:[{id:'c1',name:'LND Produções',status:'ativo',types:[],paused:[],info:{}}],zernio:true,ia:true},
  'clients/c1/autoreply':{on:true,hoje:2,log:[]},
  'clients/c1/accounts':{accounts:[{id:'acc1',platform:'instagram',username:'lndproducoes.rj'}],paused:[]},
  'clients/c1/inbox/conversations':{conversations:[{id:'cv1',platform:'instagram',accountId:'acc1',account:'lndproducoes.rj',name:'Ana Souza',last:'Oi, Ana! A diária de produção…',at:now,unread:0},{id:'cv2',platform:'instagram',accountId:'acc1',account:'lndproducoes.rj',name:'Carlos',last:'Consegue um desconto se eu fechar 2 meses?',at:now,unread:1}]},
@@ -279,7 +279,7 @@ const F=window.fetch;window.fetch=async(u,o={})=>{u=String(u);if(!u.startsWith('
  if(p.startsWith('clients/c1/dmbot/pdf/')){D.docs=D.docs.filter(x=>x.id!==p.split('/').pop());return J(D)}
  if(p.startsWith('clients/c1/inbox/conversations/'))return J({messages:[{id:'1',text:'Quanto custa a diária?',out:false,at:now},{id:'2',text:'Oi, Ana! A diária de produção de conteúdo sai de R$ 3.500 a 4.500.',out:true,at:now}]});
  if(R[p])return J(R[p]);
- return J({posts:[],events:[],cards:[],items:[],notif:[],list:[]});};
+ return J({error:'Prévia: sem dados'},404);};
 })();
 </script>
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
