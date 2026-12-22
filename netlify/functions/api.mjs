@@ -1557,7 +1557,7 @@ const DEFAULT_PACKAGES = [
   { id: "presenca", cat: "producao", name: "LND Presença", desc: "Até 15 vídeos/mês · até 1 diária de captação", price: 5900, kind: "mensal", active: true },
   { id: "impacto", cat: "producao", name: "LND Impacto", desc: "Até 30 vídeos/mês · até 2 diárias de captação", price: 8900, kind: "mensal", active: true },
   { id: "dominio", cat: "producao", name: "LND Domínio", desc: "Até 45 vídeos/mês · até 3 diárias de captação", price: 11900, kind: "mensal", active: true },
-  { id: "dia", cat: "producao", name: "LND Dia de Conteúdo", desc: "1 diária intensiva · 10 a 15 conteúdos", price: 3500, kind: "avulso", active: true },
+  { id: "dia", cat: "producao", name: "LND Dia de Conteúdo", desc: "1 diária intensiva · 10 a 15 conteúdos", price: 3500, kind: "avulso", active: true, faixa: "R$ 3.500 a 4.500" },
   { id: "auto-essencial", cat: "automacao", name: "LND Automação Essencial", desc: "Você sobe os vídeos e o sistema publica em até 4 redes, com legenda escrita por IA no tom da sua marca e relatório mensal de resultados. Rede extra: + R$ 39/mês.", price: 197, kind: "mensal", active: true },
   { id: "auto-gerenciada", cat: "automacao", name: "LND Automação Gerenciada", desc: "A equipe LND sobe, revisa as legendas, agenda nos melhores horários e envia o feedback mensal de resultados. Até 4 redes. Rede extra: + R$ 39/mês.", price: 697, kind: "mensal", active: true },
   { id: "auto-adicional", cat: "automacao", name: "Automação Gerenciada · adicional LND Presença", desc: "Para clientes do LND Presença: a LND também publica e acompanha os resultados dos seus vídeos.", price: 297, kind: "mensal", active: true },
@@ -1647,6 +1647,7 @@ const getPackages = async () => {
   saved = saved.filter(p => !DROPPED.has(p.id));
   const ids = new Set(saved.map(p => p.id));
   return saved.map(p => ({ venda: "online", cat: DEF_BY_ID[p.id]?.cat || "outros", ...p, ...(DEF_BY_ID[p.id]?.venda === "proposta" ? { venda: "proposta" } : {}) }))
+    .map(p => ({ ...p, faixa: DEF_BY_ID[p.id]?.faixa && Number(p.price) === DEF_BY_ID[p.id].price ? DEF_BY_ID[p.id].faixa : undefined }))
     .concat(DEFAULT_PACKAGES.filter(p => !ids.has(p.id)).map(p => ({ venda: "online", ...p })));
 };
 const brl = n => "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3036,7 +3037,7 @@ async function route(req, parts) {
   }
 
   if (a === "packages" && m === "GET") {
-    return json({ packages: (await getPackages()).filter(p => p.active && (p.price > 0 || p.venda === "proposta")).map(({ id, name, desc, price, kind, cat, venda }) => ({ id, name, desc, price, kind, cat, venda })) });
+    return json({ packages: (await getPackages()).filter(p => p.active && (p.price > 0 || p.venda === "proposta")).map(({ id, name, desc, price, kind, cat, venda, faixa }) => ({ id, name, desc, price, kind, cat, venda, ...(faixa ? { faixa } : {}) })) });
   }
 
   if (a === "checkout" && m === "POST") {

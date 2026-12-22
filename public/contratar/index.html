@@ -146,7 +146,7 @@ async function load(){
   const REC=['impacto','auto-gerenciada','foto-catalogo','whatsapp-ia','trafego-essencial'];
   const card=p=>p.venda==='proposta'
     ?`<article class="pk"><span class="tag">Contrato próprio</span><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p>${p.price>0?`<div class="price"><small>a partir de</small> ${brl(p.price)} <small>${p.kind==='mensal'?'/mês':''}</small></div>`:''}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/5521970131471?text=${encodeURIComponent('Olá! Quero uma proposta do serviço '+p.name+' da LND Produções.')}">Pedir proposta</a></article>`
-    :`<article class="pk ${REC.includes(p.id)?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`;
+    :`<article class="pk ${REC.includes(p.id)?'rec':''}"><h2>${esc(p.name)}</h2><p class="desc">${esc(p.desc)}</p><div class="price">${p.faixa?esc(p.faixa):brl(p.price)} <small>${p.kind==='mensal'?'/mês':'pagamento único'}</small></div><button class="btn" data-p="${esc(p.id)}">Contratar</button></article>`;
   const all=()=>{$('grid').innerHTML=CATS.map(([k,t,l])=>{const L=P.filter(p=>(p.cat||'outros')===k);return L.length?`<h2 class="cat">${t}</h2>${l?`<p class="catlead">${l}</p>`:''}<div class="grid">${L.map(card).join('')}</div>`:''}).join('')||'<p class="lead">No momento a contratação online está indisponível. Fale com a gente no WhatsApp.</p>'};
   /* veio de um plano do site: mostra só o plano escolhido (os outros serviços ficam a um toque) */
   const want=q.get('p'),sel=want&&P.find(p=>p.id===want&&p.venda!=='proposta');
