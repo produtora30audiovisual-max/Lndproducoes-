@@ -2628,37 +2628,84 @@ async function dmWebhookGarante(me) {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Registro curto de cada aviso da Zernio e de cada checagem (sem texto de mensagem), para achar problema rápido
+async function dmDiag(item) { await addItem("dmbot-diag", { at: Date.now(), ...item }, 60).catch(() => {}); }
 // Chamado pela função dmbot-background com o corpo cru do webhook da Zernio
 export async function dmBotWebhook(raw, sig) {
-  if (!DM.assinaturaOk(raw, sig, await dmSecret())) return "assinatura inválida";
-  let ev; try { ev = JSON.parse(raw); } catch { return "json inválido"; }
-  if (ev.event !== "message.received") return "outro evento";
-  const msg = ev.message || {};
-  if (msg.direction !== "incoming" || !DM.REDES.includes(msg.platform)) return "ignorado";
-  const conv = msg.conversationId || ev.conversation?.id || ev.conversation?._id, acc = ev.account?.accountId, prof = ev.account?.profileId;
-  if (!conv || !acc || !prof) return "faltam dados";
+  if (!DM.assinaturaOk(raw, sig, await dmSecret())) { await dmDiag({ via: "aviso", r: "assinatura inválida", sig: !!sig }); return "assinatura inválida"; }
+  let ev; try { ev = JSON.parse(raw); } catch { await dmDiag({ via: "aviso", r: "json inválido" }); return "json inválido"; }
+  const tipo = ev.event || ev.type || "";
+  const msg = ev.message || ev.data?.message || {};
+  const conv = msg.conversationId || msg.conversation_id || ev.conversation?.id || ev.conversation?._id || ev.conversationId, acc = ev.account?.accountId || ev.account?.id || msg.accountId || ev.accountId, prof = ev.account?.profileId || ev.profileId || msg.profileId;
+  const dir = String(msg.direction || "").toLowerCase(), plat = String(msg.platform || ev.account?.platform || ev.platform || "").toLowerCase();
+  const d0 = { via: "aviso", ev: String(tipo).slice(0, 40), plat, dir, conv: !!conv, acc: !!acc, prof: !!prof, standby: !!ev.metadata?.standby };
+  if (tipo !== "message.received") { await dmDiag({ ...d0, r: "outro evento" }); return "outro evento"; }
+  if (!["incoming", "inbound", "received"].includes(dir) || !DM.REDES.some(r => plat.includes(r))) { await dmDiag({ ...d0, r: "ignorado" }); return "ignorado"; }
+  if (!conv || !acc) { await dmDiag({ ...d0, r: "faltam dados" }); return "faltam dados"; }
   const evId = String(ev.id || msg.id || "");
   if (evId && !(await mutJ("dmbot-ev", {}, mp => { if (mp[evId]) return false; const lim = Date.now() - 3 * 864e5; for (const k of Object.keys(mp)) if (mp[k] < lim) delete mp[k]; mp[evId] = Date.now(); return true; }))) return "repetido";
-  const cl = (await getJ("clients", [])).find(c => c.zernioProfileId === prof && ["ativo", "teste"].includes(c.status || "ativo"));
-  if (!cl) return "sem cliente";
+  const ativos = (await getJ("clients", [])).filter(c => c.zernioProfileId && ["ativo", "teste"].includes(c.status || "ativo"));
+  let cl = prof ? ativos.find(c => c.zernioProfileId === prof) : null;
+  if (!cl) for (const c of ativos) { // sem profileId no aviso: acha o cliente pela conta do Instagram
+    if (!(await getJ(dmKey(c.id), null))?.on) continue;
+    try { if ((await activeAccounts(c)).some(a => a.id === acc)) { cl = c; break; } } catch { /* segue */ }
+  }
+  if (!cl) { await dmDiag({ ...d0, r: "sem cliente" }); return "sem cliente"; }
   const cfg = await getJ(dmKey(cl.id), null);
-  if (!cfg?.on) return "desligado";
+  if (!cfg?.on) { await dmDiag({ ...d0, r: "desligado", cid: cl.id }); return "desligado"; }
   const nome = String(msg.sender?.name || msg.sender?.username || "").slice(0, 60);
-  const base = { conv, acc, nome, texto: String(msg.text || (msg.attachments?.length ? "[anexo]" : "")).slice(0, 300) };
-  const ck = `dmbot/${cl.id}/conv/${conv}`, hoje = spNow().date;
-  const avisaUmaVez = async (tipo, motivo) => {
-    const ok = await mutJ(ck, { bot: [] }, s => { s.avisos = s.avisos || {}; if (s.avisos[tipo] === hoje) return false; s.avisos[tipo] = hoje; return true; });
-    if (ok) await dmLog(cl.id, { ...base, acao: "quieto", motivo });
-  };
-  if (ev.metadata?.standby) { await avisaUmaVez("standby", "outro app controla esta conversa (ex.: Meta AI ou outra ferramenta). Desligue a resposta automática dele."); return "standby"; }
-  const sentAt = Date.parse(msg.sentAt) || Date.now();
-  if (Date.now() - sentAt > DM.JANELA_MS) { await avisaUmaVez("janela", "passou das 24 h que a Meta permite para resposta automática"); return "fora da janela"; }
-
+  const texto = String(msg.text || msg.message || (msg.attachments?.length ? "[anexo]" : "")).slice(0, 300);
+  const sentAt = Date.parse(msg.sentAt || msg.createdAt) || Date.now();
+  if (ev.metadata?.standby) {
+    await dmAvisaUmaVez(cl, conv, { conv, acc, nome, texto }, "standby", "outro app controla esta conversa (ex.: Meta AI ou outra ferramenta). Desligue a resposta automática dele.");
+    await dmDiag({ ...d0, r: "standby", cid: cl.id }); return "standby";
+  }
+  if (Date.now() - sentAt > DM.JANELA_MS) { await dmAvisaUmaVez(cl, conv, { conv, acc, nome, texto }, "janela", "passou das 24 h que a Meta permite para resposta automática"); return "fora da janela"; }
   await sleep(8000); // junta mensagens seguidas numa resposta só
+  const r = await dmAtende(cl, cfg, { conv, acc, nome, texto, sentAt });
+  await dmDiag({ ...d0, r, cid: cl.id });
+  return r;
+}
+async function dmAvisaUmaVez(cl, conv, base, tipo, motivo) {
+  const hoje = spNow().date;
+  const ok = await mutJ(`dmbot/${cl.id}/conv/${conv}`, { bot: [] }, s => { s.avisos = s.avisos || {}; if (s.avisos[tipo] === hoje) return false; s.avisos[tipo] = hoje; return true; });
+  if (ok) await dmLog(cl.id, { ...base, acao: "quieto", motivo });
+}
+// Checagem a cada 2 min (reserva do aviso da Zernio): olha as conversas do Instagram que mudaram nas últimas 23 h
+export async function dmVarredura() {
+  const t0 = Date.now(), out = [];
+  const ativos = (await getJ("clients", [])).filter(c => c.zernioProfileId && ["ativo", "teste"].includes(c.status || "ativo"));
+  for (const cl of ativos) {
+    const cfg = await getJ(dmKey(cl.id), null);
+    if (!cfg?.on) continue;
+    let lista = [];
+    try { lista = (await z(`/inbox/conversations?profileId=${encodeURIComponent(cl.zernioProfileId)}&limit=20`, { ms: 15000 })).data || []; }
+    catch (err) { out.push(cl.name + ": erro na lista"); await dmDiag({ via: "checagem", cid: cl.id, r: "erro lista: " + String(err.message || err).slice(0, 100) }); continue; }
+    const vk = `dmbot/${cl.id}/vistos`, vistos = await getJ(vk, {}), novos = {};
+    for (const x of lista) {
+      if (Date.now() - t0 > 12 * 60e3) break;
+      if (!DM.REDES.some(r => String(x.platform || "").toLowerCase().includes(r))) continue;
+      const upd = String(x.updatedTime || x.updatedAt || ""), t = Date.parse(upd);
+      if (!t || Date.now() - t > DM.JANELA_MS || vistos[x.id] === upd) continue;
+      const last = typeof x.lastMessage === "string" ? x.lastMessage : (x.lastMessage?.message || x.lastMessage?.text || "");
+      const r = await dmAtende(cl, cfg, { conv: x.id, acc: x.accountId, nome: String(x.participantName || "").slice(0, 60), texto: String(last).slice(0, 300), sentAt: t });
+      novos[x.id] = upd;
+      if (!["já respondida", "repetido", "pausado", "equipe assumiu", "conversa vazia"].includes(r)) { out.push(`${cl.name}: ${r}`); await dmDiag({ via: "checagem", cid: cl.id, r }); }
+    }
+    if (Object.keys(novos).length) await mutJ(vk, {}, mp => { Object.assign(mp, novos); const lim = Date.now() - 2 * 864e5; for (const k of Object.keys(mp)) if (!(Date.parse(mp[k]) > lim)) delete mp[k]; });
+  }
+  return out;
+}
+// Lê a conversa e responde (ou fica quieto). Serve para o aviso da Zernio e para a checagem.
+async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt }) {
+  if (!conv || !acc) return "faltam dados";
+  const base = { conv, acc, nome, texto: textoCli };
+  const ck = `dmbot/${cl.id}/conv/${conv}`, hoje = spNow().date;
+  const avisaUmaVez = (tipo, motivo) => dmAvisaUmaVez(cl, conv, base, tipo, motivo);
   let L = [];
   try {
     const j = await z(`/inbox/conversations/${encodeURIComponent(conv)}/messages?accountId=${encodeURIComponent(acc)}&limit=20&sortOrder=desc`, { ms: 15000 });
-    L = (j.messages || []).map(x => ({ id: String(x.id || ""), text: x.message || (x.attachments?.length ? "[anexo]" : ""), out: x.direction === "outgoing", at: x.createdAt })).reverse();
+    L = (j.messages || []).map(x => ({ id: String(x.id || ""), text: x.message || x.text || (x.attachments?.length ? "[anexo]" : ""), out: ["outgoing", "outbound", "sent"].includes(String(x.direction || "").toLowerCase()), at: x.createdAt })).reverse();
   } catch (err) { await dmLog(cl.id, { ...base, acao: "erro", motivo: "não consegui ler a conversa: " + String(err.message || err).slice(0, 140) }); return "erro leitura"; }
   if (!L.length) return "conversa vazia";
   const ult = L[L.length - 1];
@@ -2666,7 +2713,9 @@ export async function dmBotWebhook(raw, sig) {
   if (Date.now() - (Date.parse(ult.at) || sentAt) > DM.JANELA_MS) return "fora da janela";
   const cst = await getJ(ck, { bot: [] });
   const marcas = new Set(cst.bot || []);
-  if (L.some(x => x.out && Date.now() - (Date.parse(x.at) || 0) < DM.EQUIPE_PAUSA_MS && !marcas.has(DM.marca(x.text)))) { await avisaUmaVez("equipe", "a equipe respondeu nesta conversa: o robô fica quieto nela por 12 h"); return "equipe assumiu"; }
+  // equipe assumiu: alguém da equipe respondeu com texto (não um reel ou foto compartilhado) depois de uma mensagem do cliente, nas últimas 12 h
+  const tAt = x => Date.parse(x.at) || 0;
+  if (L.some((x, i) => x.out && x.text && x.text !== "[anexo]" && Date.now() - tAt(x) < DM.EQUIPE_PAUSA_MS && !marcas.has(DM.marca(x.text)) && L.slice(0, i).some(y => !y.out && tAt(x) - tAt(y) < DM.EQUIPE_PAUSA_MS))) { await avisaUmaVez("equipe", "a equipe respondeu nesta conversa: o robô fica quieto nela por 12 h"); return "equipe assumiu"; }
   if ((cst.pausaAte || 0) > Date.now()) return "pausado";
   const claim = await mutJ(ck, { bot: [] }, s => {
     if (ult.id && s.ultimo === ult.id) return "repetido";
@@ -4453,7 +4502,8 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       if (!d && m === "GET") {
         const log = (await getJ(`dmbot/${cl.id}/log`, [])).slice(-60).reverse();
         const dia = await getJ(`dmbot/${cl.id}/dia`, { d: "", n: 0 });
-        return json({ ...pub(cfg0), hoje: dia.d === spNow().date ? dia.n : 0, log, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
+        const diag = (await getJ("dmbot-diag", [])).filter(x => !x.cid || x.cid === cl.id).slice(-8).reverse();
+        return json({ ...pub(cfg0), hoje: dia.d === spNow().date ? dia.n : 0, log, diag, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
       }
       if (!d && m === "PUT") {
         const out = await mutJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true }, x => { Object.assign(x, DM.cleanCfg(body, x)); x.by = me.name; x.at = Date.now(); });

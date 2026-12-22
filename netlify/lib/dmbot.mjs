@@ -22,10 +22,18 @@ export const ESPERA_PADRAO = "Boa pergunta! Vou confirmar com a equipe e já te 
 
 // Zernio assina o corpo cru com HMAC-SHA256 (hex) no cabeçalho X-Zernio-Signature
 export function assinaturaOk(raw, header, secret) {
-  const got = String(header || "").trim().toLowerCase().replace(/^sha256=/, "");
-  if (!got || !secret) return false;
-  const want = crypto.createHmac("sha256", secret).update(raw).digest("hex");
-  return got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+  if (!header || !secret) return false;
+  const mac = crypto.createHmac("sha256", secret).update(raw).digest();
+  const hex = mac.toString("hex"), b64 = mac.toString("base64");
+  // aceita "abc…", "sha256=abc…" e "v1,abc…" (hex ou base64), uma ou várias separadas por espaço
+  for (let got of String(header).trim().split(/\s+/)) {
+    got = got.replace(/^(sha256=|v1,)/i, "");
+    for (const want of [hex, b64]) {
+      const g = want === hex ? got.toLowerCase() : got;
+      if (g.length === want.length && crypto.timingSafeEqual(Buffer.from(g), Buffer.from(want))) return true;
+    }
+  }
+  return false;
 }
 
 const txt = (v, n) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").slice(0, n);
