@@ -166,6 +166,39 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     .hero-media--wide .hud-tc,.hero-media--wide .hud-meter,.hero-media--wide .hud-focus{display:none;}
   }
 
+  /* vídeo dos planos de ponta a ponta (22/12): largura inteira da tela, sem cortar nada do vídeo */
+  .hero--cine{padding-top:0;}
+  .hero--cine .hero-edge{display:none !important;}
+  .hero-cine{position:relative;width:100%;background:var(--preto);margin-bottom:clamp(36px,6vw,80px);}
+  .hero-cine .hero-video{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border-radius:0;box-shadow:none;}
+  .hero-cine .hud{border-radius:0;}
+  .hero-cine .hud-tc{display:none;}
+  .hero-side .ticket{position:relative;left:auto;bottom:auto;transform:none;width:min(280px,100%);}
+  @media (min-width:960px){
+    .hero-grid--cine{grid-template-columns:minmax(0,1.4fr) minmax(0,.6fr);}
+    .hero-side{justify-self:end;}
+    .hero-cine .hud .c{width:30px;height:30px;}
+    .hero-cine .hud .c1,.hero-cine .hud .c2{top:26px;}
+    .hero-cine .hud .c3,.hero-cine .hud .c4{bottom:26px;}
+    .hero-cine .hud .c1,.hero-cine .hud .c3{left:26px;}
+    .hero-cine .hud .c2,.hero-cine .hud .c4{right:26px;}
+    .hero-cine .hud-rec{top:34px;left:66px;font-size:.85rem;}
+    .hero-cine .hud-bat{top:35px;right:66px;}
+    .hero-cine .hud-meter{right:36px;bottom:66px;}
+  }
+  @media (max-width:959px){ .hero-side{margin-top:6px;} }
+  @media (max-width:699px){
+    .hero-cine .hud .c{width:14px;height:14px;}
+    .hero-cine .hud .c1,.hero-cine .hud .c2{top:8px;}
+    .hero-cine .hud .c3,.hero-cine .hud .c4{bottom:8px;}
+    .hero-cine .hud .c1,.hero-cine .hud .c3{left:8px;}
+    .hero-cine .hud .c2,.hero-cine .hud .c4{right:8px;}
+    .hero-cine .hud-rec{top:10px;left:28px;font-size:.6rem;gap:5px;}
+    .hero-cine .hud-rec b{width:7px;height:7px;}
+    .hero-cine .hud-bat{top:11px;right:28px;width:20px;height:10px;}
+    .hero-cine .hud-meter,.hero-cine .hud-focus{display:none;}
+  }
+
   /* ---------- faixa ---------- */
   .marquee{background:var(--preto);color:var(--branco);overflow:hidden;white-space:nowrap;padding:10px 0;border-bottom:2px solid var(--vermelho);}
   .marquee-track{display:inline-block;animation:marquee 46s linear infinite;}
@@ -839,20 +872,9 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
 
 <main id="topo">
 
-<section class="hero">
-  <span class="hero-edge" aria-hidden="true">Rio de Janeiro</span>
-  <div class="wrap hero-grid hero-grid--wide">
-    <div class="hero-copy">
-      <p class="rec-line"><span class="rec-dot" aria-hidden="true"></span>Produtora audiovisual no Rio de Janeiro</p>
-      <h1 class="h-display"><span class="ln"><span>Apareça.</span></span><span class="ln"><span>Ou <span class="red" id="dust">desapareça.</span></span></span></h1>
-      <p class="lead">Empresas que aparecem faturam mais. A LND transforma vídeo em percepção, autoridade e vendas — não em mais um arquivo guardado no celular.</p>
-      <div class="ctas">
-        <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
-        <a class="btn btn--ghost" href="#trabalhos">Ver trabalhos reais</a>
-      </div>
-      <p class="hero-chips"><a href="#servicos">Vídeo</a><a href="#servicos">Foto</a><a href="#servicos">Drone</a><a href="#servicos">Eventos</a><a href="#servicos">Tráfego pago</a><a href="#servicos">Atendimento com IA</a></p>
-    </div>
-    <div class="hero-media hero-media--wide">
+<section class="hero hero--cine">
+  <!-- vídeo dos planos de ponta a ponta (22/12): ocupa a largura inteira da tela, como a referência que o Léo mandou -->
+  <div class="hero-cine">
       <video class="hero-video" id="heroVideo" muted loop playsinline preload="none" poster="/assets/home/video-planos-16x9-capa-3a963673fc.webp" width="1280" height="720" aria-label="Vídeo dos planos da LND Produções: Plano 15, Plano 30, Plano 45 e Diária intensiva">
         <source src="/assets/home/video-planos-16x9-1bcf72f098.mp4" type="video/mp4">
       </video>
@@ -864,6 +886,20 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
         <span class="hud-focus"></span>
         <span class="hud-meter"><i style="--t:.55s;--dl:-.1s"></i><i style="--t:.8s;--dl:-.4s"></i><i style="--t:.45s;--dl:-.2s"></i><i style="--t:.7s;--dl:-.6s"></i><i style="--t:.6s;--dl:-.3s"></i><i style="--t:.9s;--dl:-.5s"></i></span>
       </div>
+  </div>
+  <span class="hero-edge" aria-hidden="true">Rio de Janeiro</span>
+  <div class="wrap hero-grid hero-grid--cine">
+    <div class="hero-copy">
+      <p class="rec-line"><span class="rec-dot" aria-hidden="true"></span>Produtora audiovisual no Rio de Janeiro</p>
+      <h1 class="h-display"><span class="ln"><span>Apareça.</span></span><span class="ln"><span>Ou <span class="red" id="dust">desapareça.</span></span></span></h1>
+      <p class="lead">Empresas que aparecem faturam mais. A LND transforma vídeo em percepção, autoridade e vendas — não em mais um arquivo guardado no celular.</p>
+      <div class="ctas">
+        <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
+        <a class="btn btn--ghost" href="#trabalhos">Ver trabalhos reais</a>
+      </div>
+      <p class="hero-chips"><a href="#servicos">Vídeo</a><a href="#servicos">Foto</a><a href="#servicos">Drone</a><a href="#servicos">Eventos</a><a href="#servicos">Tráfego pago</a><a href="#servicos">Atendimento com IA</a></p>
+    </div>
+    <div class="hero-side">
       <aside class="ticket" aria-label="Destaque">
         <div class="tk-top"><h3>Aparecer<br>todo mês.</h3></div>
         <div class="tk-bot">
