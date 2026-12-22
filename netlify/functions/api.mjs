@@ -2812,7 +2812,8 @@ async function autoReplyStep(st) {
   posts = (lista.data || []).filter(x => (x.commentCount || 0) > 0 && !x.isAd && Date.now() - new Date(x.createdTime || 0) < 21 * 864e5
     && redes.includes(x.platform)); // a lista fica igual em todos os passos da rodada (o passo avança pelo índice)
   if (pi === 0) { // contas que a Zernio pulou (ex.: TikTok conectado pelo app de desenvolvedor), para a tela mostrar o que reconectar
-    const sk = (lista.meta?.accountsSkipped || lista.meta?.failedAccounts || []).map(f => ({ rede: f.platform || "", conta: f.accountUsername || f.username || "", motivo: String(f.reason || f.error || f.message || "").slice(0, 160) }));
+    // só redes que têm comentários (Google Ads, Google Meu Negócio, Pinterest e outras não entram: não é erro)
+    const sk = (lista.meta?.accountsSkipped || lista.meta?.failedAccounts || []).filter(f => COM.COM_REDES.includes(String(f.platform || "").toLowerCase())).map(f => ({ rede: f.platform || "", conta: f.accountUsername || f.username || "", motivo: String(f.reason || f.error || f.message || "").slice(0, 160) }));
     if (JSON.stringify(sk) !== JSON.stringify(stt.pulos || [])) { stt.pulos = sk; await mutJ(key, {}, x => { x.pulos = sk; }); }
   }
   const post = posts[pi];
@@ -5007,7 +5008,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
         const hj = spNow().date;
         return json({ on: !!cl.autoReply?.on, hoje: stt.day?.d === hj ? stt.day.n : 0, log: (stt.log || []).slice(-40).reverse(),
           redes: COM.redesLigadas(cl.autoReply), todas: COM.COM_REDES, porRede: stt.porRede?.d === hj ? stt.porRede.n : {}, limRede: COM.COM_LIM_REDE,
-          pausas: Object.values(stt.pausas || {}).filter(v => v.ate > Date.now()), pulos: stt.pulos || [] });
+          pausas: Object.values(stt.pausas || {}).filter(v => v.ate > Date.now()), pulos: (stt.pulos || []).filter(p => COM.COM_REDES.includes(String(p.rede || "").toLowerCase())) });
       }
       if (m === "PUT") {
         if (!canSpend(me)) fail(403, "Só a equipe LND pode ligar ou desligar as respostas automáticas.");
