@@ -2610,9 +2610,26 @@ async function dmIa(system, user, ms) {
   }
   throw last || new HttpError(502, "Falha na IA.");
 }
+// Links de contratação que o atendente pode mandar: na LND, a página de contratar de cada pacote vendido online (gerada da tabela de pacotes)
+const SITE_LND = "https://producoeslnd.com.br";
+async function dmLinksLnd() {
+  const P = (await getPackages()).filter(p => p.active && (p.price > 0 || p.venda === "proposta"));
+  const valor = p => (p.faixa || brl(p.price).replace(/,00$/, "")) + (p.kind === "mensal" ? " por mês" : " (pagamento único)");
+  const links = P.filter(p => p.venda !== "proposta").map(p => ({ nome: "Contratar " + p.name, info: valor(p) + (p.desc ? " · " + String(p.desc).slice(0, 220) : ""), url: `${SITE_LND}/contratar/?p=${encodeURIComponent(p.id)}` }));
+  links.push({ nome: "Página com todos os pacotes da LND", url: SITE_LND + "/contratar/" });
+  const proposta = P.filter(p => p.venda === "proposta").map(p => `- ${p.name}${p.price > 0 ? " · a partir de " + brl(p.price).replace(/,00$/, "") : ""}: tem contrato próprio, sem link de pagamento. Use acao "equipe" para a equipe mandar a proposta.`);
+  const valores = P.flatMap(p => [Number(p.price), ...DM.achaValores(p.desc || ""), ...DM.achaValores(p.faixa || "")]).concat([3500, 4500]);
+  return { links, proposta, valores };
+}
 async function dmPrompt(cl, cfg) {
   const docs = await dmDocs(cl.id, cfg);
-  return [DM.regrasFixas(cl, cfg, oabRules0(cl)), DM.blocoTreino(cfg, docs), DM.FORMATO].join("\n\n");
+  const lnd = isLnd(cl), L = lnd ? await dmLinksLnd() : { links: [], proposta: [], valores: [] };
+  const links = [...L.links, ...(cfg.links || [])];
+  const tel = String(cl.info?.telefone || "").replace(/\D/g, "");
+  const extraTxt = [tel.length >= 10 ? "https://wa.me/" + (tel.length <= 11 ? "55" + tel : tel) + " https://wa.me/" + tel : "", lnd ? "https://wa.me/5521970131471 " + SITE_LND : ""];
+  const perm = DM.permitidos({ links, valores: L.valores, textos: [cfg.conhecimento, cfg.tom, ...docs.map(d => d.texto), ...extraTxt] });
+  const system = [DM.regrasFixas(cl, cfg, oabRules0(cl)), DM.blocoLinks(links), L.proposta.length ? "SERVIÇOS SEM LINK (só com proposta da equipe)\n" + L.proposta.join("\n") : "", lnd ? "Os valores e links acima são a tabela atual do site; se um documento do treino mostrar outro valor, vale o daqui." : "", DM.blocoTreino(cfg, docs), DM.FORMATO].filter(Boolean).join("\n\n");
+  return { system, perm };
 }
 async function dmWebhookGarante(me) {
   const w = await getJ("dmbot-webhook", null);
@@ -2733,7 +2750,8 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt }) {
   let r;
   try {
     const user = "CONVERSA NO DIRECT (da mais antiga para a mais nova)\n" + DM.historico(L.slice(-16), nome || "Cliente") + "\n\nResponda à última mensagem do cliente (e às anteriores dele que ainda não tiveram resposta).";
-    r = DM.travaResposta(cl, DM.leResposta(await dmIa(await dmPrompt(cl, cfg), user, 45000)));
+    const P = await dmPrompt(cl, cfg);
+    r = DM.travaResposta(cl, DM.leResposta(await dmIa(P.system, user, 45000)), P.perm);
   } catch (err) { await dmLog(cl.id, { ...base2, acao: "erro", motivo: String(err.message || err).slice(0, 160) }); await logAiError("Atendente do Direct: " + String(err.message || err).slice(0, 160)); return "erro ia"; }
   if (r.acao === "nada") { await dmLog(cl.id, { ...base2, acao: "sem resposta", motivo: r.motivo || "não precisava responder" }); return "nada"; }
   if (r.acao === "erro") { await dmLog(cl.id, { ...base2, acao: "erro", motivo: r.motivo }); return "erro formato"; }
@@ -2750,6 +2768,10 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt }) {
   }
   await mutJ(ck, { bot: [] }, s => { s.bot = [...(s.bot || []), DM.marca(texto)].slice(-40); if (equipe && cfg.encaminhar !== false) s.pausaAte = Date.now() + DM.EQUIPE_PAUSA_MS; });
   await dmLog(cl.id, { ...base2, acao: equipe ? "equipe" : "respondido", resposta: texto, motivo: r.motivo });
+  const linkMandado = !equipe && DM.achaUrls(texto).find(u => /\/contratar|pag|checkout|mpago|mercadopago|pix/i.test(u) || (cfg.links || []).some(l => DM.chaveUrl(l.url) === DM.chaveUrl(u)));
+  if (linkMandado)
+    await notify({ kind: "direct", cid: cl.id, view: "inbox", title: `${cl.name}: link de contratação enviado no Direct`,
+      text: `${nome || "Cliente"} no Instagram pediu para fechar e recebeu o link ${linkMandado}. Vale acompanhar se o pagamento sai.` });
   if (equipe && cfg.encaminhar !== false)
     await notify({ kind: "direct", cid: cl.id, view: "inbox", title: `${cl.name}: Direct para a equipe responder`,
       text: `${nome || "Cliente"} no Instagram: "${base2.texto.slice(0, 200)}". O robô avisou que a equipe vai responder e ficou quieto nessa conversa por 12 h (${String(r.motivo || "precisa da equipe").slice(0, 80)}).` });
@@ -4498,14 +4520,16 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
     if (c === "dmbot") {
       if (!canSpend(me)) fail(403, "Só a equipe LND mexe no atendente do Direct.");
       const cfg0 = await getJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true });
-      const pub = x => ({ on: !!x.on, nome: x.nome || "", tom: x.tom || "", conhecimento: x.conhecimento || "", encaminhar: x.encaminhar !== false, espera: x.espera || "", esperaPadrao: DM.ESPERA_PADRAO, docs: (x.docs || []).map(d => ({ id: d.id, nome: d.nome, paginas: d.paginas, chars: d.chars, at: d.at, by: d.by })), by: x.by || null, at: x.at || null, lim: DM.LIM });
+      const pub = x => ({ on: !!x.on, nome: x.nome || "", tom: x.tom || "", conhecimento: x.conhecimento || "", encaminhar: x.encaminhar !== false, espera: x.espera || "", esperaPadrao: DM.ESPERA_PADRAO, links: (x.links || []).map(l => ({ nome: l.nome, url: l.url })), docs: (x.docs || []).map(d => ({ id: d.id, nome: d.nome, paginas: d.paginas, chars: d.chars, at: d.at, by: d.by })), by: x.by || null, at: x.at || null, lim: DM.LIM });
       if (!d && m === "GET") {
         const log = (await getJ(`dmbot/${cl.id}/log`, [])).slice(-60).reverse();
         const dia = await getJ(`dmbot/${cl.id}/dia`, { d: "", n: 0 });
         const diag = (await getJ("dmbot-diag", [])).filter(x => !x.cid || x.cid === cl.id).slice(-8).reverse();
-        return json({ ...pub(cfg0), hoje: dia.d === spNow().date ? dia.n : 0, log, diag, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
+        const linksAuto = isLnd(cl) ? (await dmLinksLnd()).links.map(l => ({ nome: l.nome, url: l.url })) : [];
+        return json({ ...pub(cfg0), linksAuto, hoje: dia.d === spNow().date ? dia.n : 0, log, diag, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
       }
       if (!d && m === "PUT") {
+        try { DM.cleanCfg(body, {}); } catch (err) { fail(400, err.message); } // confere os links antes de gravar
         const out = await mutJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true }, x => { Object.assign(x, DM.cleanCfg(body, x)); x.by = me.name; x.at = Date.now(); });
         if (DM.totalChars(out, (out.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) > DM.LIM.totalChars) fail(400, `O treino passou de ${DM.LIM.totalChars.toLocaleString("pt-BR")} letras somando texto e PDFs. Encurte o texto ou tire um PDF.`);
         return json(pub(out));
@@ -4551,8 +4575,10 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
         if (!texto) fail(400, "Escreva a mensagem de teste.");
         const ant = (Array.isArray(body.historico) ? body.historico : []).slice(-10).map(x => ({ out: !!x.out, text: String(x.text || "").slice(0, 800) }));
         const user = "CONVERSA NO DIRECT (da mais antiga para a mais nova)\n" + DM.historico([...ant, { out: false, text: texto }], "Cliente") + "\n\nResponda à última mensagem do cliente.";
-        const cfgT = body.rascunho && typeof body.rascunho === "object" ? DM.cleanCfg(body.rascunho, cfg0) : cfg0; // testa o que está escrito na tela, mesmo antes de salvar
-        const r = DM.travaResposta(cl, DM.leResposta(await dmIa(await dmPrompt(cl, cfgT), user, 9000)));
+        let cfgT = cfg0;
+        if (body.rascunho && typeof body.rascunho === "object") try { cfgT = DM.cleanCfg(body.rascunho, cfg0); } catch (err) { fail(400, err.message); } // testa o que está escrito na tela, mesmo antes de salvar
+        const P = await dmPrompt(cl, cfgT);
+        const r = DM.travaResposta(cl, DM.leResposta(await dmIa(P.system, user, 9000)), P.perm);
         if (r.acao === "equipe" && cfgT.encaminhar !== false && !r.resposta) r.resposta = cfgT.espera || DM.ESPERA_PADRAO;
         return json(r);
       }
