@@ -2626,7 +2626,7 @@ async function dmPrompt(cl, cfg) {
   const lnd = isLnd(cl), L = lnd ? await dmLinksLnd() : { links: [], proposta: [], valores: [] };
   const links = [...L.links, ...(cfg.links || [])];
   const tel = String(cl.info?.telefone || "").replace(/\D/g, "");
-  const extraTxt = [tel.length >= 10 ? "https://wa.me/" + (tel.length <= 11 ? "55" + tel : tel) + " https://wa.me/" + tel : "", lnd ? "https://wa.me/5521970131471 " + SITE_LND : ""];
+  const extraTxt = [DM.waLink(cl, cfg), tel.length >= 10 ? "https://wa.me/" + (tel.length <= 11 ? "55" + tel : tel) + " https://wa.me/" + tel : "", lnd ? "https://wa.me/5521970131471 " + SITE_LND : ""];
   const perm = DM.permitidos({ links, valores: L.valores, textos: [cfg.conhecimento, cfg.tom, ...docs.map(d => d.texto), ...extraTxt] });
   const system = [DM.regrasFixas(cl, cfg, oabRules0(cl)), DM.blocoLinks(links), L.proposta.length ? "SERVIÇOS SEM LINK (só com proposta da equipe)\n" + L.proposta.join("\n") : "", lnd ? "Os valores e links acima são a tabela atual do site; se um documento do treino mostrar outro valor, vale o daqui." : "", DM.blocoTreino(cfg, docs), DM.FORMATO].filter(Boolean).join("\n\n");
   return { system, perm };
@@ -2757,7 +2757,7 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt }) {
   if (r.acao === "erro") { await dmLog(cl.id, { ...base2, acao: "erro", motivo: r.motivo }); return "erro formato"; }
   const equipe = r.acao === "equipe";
   let texto = r.resposta;
-  if (equipe && cfg.encaminhar !== false) texto = texto || cfg.espera || DM.ESPERA_PADRAO;
+  if (equipe && cfg.encaminhar !== false) texto = DM.mensagemEquipe(cl, cfg, texto);
   if (!texto) { await dmLog(cl.id, { ...base2, acao: "quieto", motivo: r.motivo || "sem resposta segura" }); return "sem texto"; }
   try {
     await z(`/inbox/conversations/${encodeURIComponent(conv)}/messages`, { method: "POST", ms: 15000, headers: { "Idempotency-Key": "bot-" + (ult.id || uid(12)) }, body: JSON.stringify({ accountId: acc, message: texto }) });
@@ -2774,7 +2774,7 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt }) {
       text: `${nome || "Cliente"} no Instagram pediu para fechar e recebeu o link ${linkMandado}. Vale acompanhar se o pagamento sai.` });
   if (equipe && cfg.encaminhar !== false)
     await notify({ kind: "direct", cid: cl.id, view: "inbox", title: `${cl.name}: Direct para a equipe responder`,
-      text: `${nome || "Cliente"} no Instagram: "${base2.texto.slice(0, 200)}". O robô avisou que a equipe vai responder e ficou quieto nessa conversa por 12 h (${String(r.motivo || "precisa da equipe").slice(0, 80)}).` });
+      text: `${nome || "Cliente"} no Instagram: "${base2.texto.slice(0, 200)}". ${/wa\.me\//.test(texto) ? "O robô mandou o cliente para o WhatsApp da equipe" : "O robô avisou que a equipe vai responder"} e ficou quieto nessa conversa por 12 h (${String(r.motivo || "precisa da equipe").slice(0, 80)}).` });
   return equipe ? "equipe" : "respondido";
 }
 
@@ -4520,13 +4520,13 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
     if (c === "dmbot") {
       if (!canSpend(me)) fail(403, "Só a equipe LND mexe no atendente do Direct.");
       const cfg0 = await getJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true });
-      const pub = x => ({ on: !!x.on, nome: x.nome || "", tom: x.tom || "", conhecimento: x.conhecimento || "", encaminhar: x.encaminhar !== false, espera: x.espera || "", esperaPadrao: DM.ESPERA_PADRAO, links: (x.links || []).map(l => ({ nome: l.nome, url: l.url })), docs: (x.docs || []).map(d => ({ id: d.id, nome: d.nome, paginas: d.paginas, chars: d.chars, at: d.at, by: d.by })), by: x.by || null, at: x.at || null, lim: DM.LIM });
+      const pub = x => ({ on: !!x.on, nome: x.nome || "", tom: x.tom || "", conhecimento: x.conhecimento || "", encaminhar: x.encaminhar !== false, espera: x.espera || "", esperaPadrao: DM.ESPERA_PADRAO, links: (x.links || []).map(l => ({ nome: l.nome, url: l.url })), whatsapp: x.whatsapp || "", waEquipe: x.waEquipe !== false, docs: (x.docs || []).map(d => ({ id: d.id, nome: d.nome, paginas: d.paginas, chars: d.chars, at: d.at, by: d.by })), by: x.by || null, at: x.at || null, lim: DM.LIM });
       if (!d && m === "GET") {
         const log = (await getJ(`dmbot/${cl.id}/log`, [])).slice(-60).reverse();
         const dia = await getJ(`dmbot/${cl.id}/dia`, { d: "", n: 0 });
         const diag = (await getJ("dmbot-diag", [])).filter(x => !x.cid || x.cid === cl.id).slice(-8).reverse();
         const linksAuto = isLnd(cl) ? (await dmLinksLnd()).links.map(l => ({ nome: l.nome, url: l.url })) : [];
-        return json({ ...pub(cfg0), linksAuto, hoje: dia.d === spNow().date ? dia.n : 0, log, diag, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
+        return json({ ...pub(cfg0), linksAuto, waPadrao: DM.waNumero(cl, {}), hoje: dia.d === spNow().date ? dia.n : 0, log, diag, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
       }
       if (!d && m === "PUT") {
         try { DM.cleanCfg(body, {}); } catch (err) { fail(400, err.message); } // confere os links antes de gravar
@@ -4579,7 +4579,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
         if (body.rascunho && typeof body.rascunho === "object") try { cfgT = DM.cleanCfg(body.rascunho, cfg0); } catch (err) { fail(400, err.message); } // testa o que está escrito na tela, mesmo antes de salvar
         const P = await dmPrompt(cl, cfgT);
         const r = DM.travaResposta(cl, DM.leResposta(await dmIa(P.system, user, 9000)), P.perm);
-        if (r.acao === "equipe" && cfgT.encaminhar !== false && !r.resposta) r.resposta = cfgT.espera || DM.ESPERA_PADRAO;
+        if (r.acao === "equipe" && cfgT.encaminhar !== false) r.resposta = DM.mensagemEquipe(cl, cfgT, r.resposta);
         return json(r);
       }
       fail(404, "Rota do atendente não encontrada.");
