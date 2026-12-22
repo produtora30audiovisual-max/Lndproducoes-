@@ -2733,9 +2733,10 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt }) {
   if (Date.now() - (Date.parse(ult.at) || sentAt) > DM.JANELA_MS) return "fora da janela";
   const cst = await getJ(ck, { bot: [] });
   const marcas = new Set(cst.bot || []);
-  // equipe assumiu: alguém da equipe respondeu com texto (não um reel ou foto compartilhado) depois de uma mensagem do cliente, nas últimas 12 h
-  const tAt = x => Date.parse(x.at) || 0;
-  if (L.some((x, i) => x.out && x.text && x.text !== "[anexo]" && Date.now() - tAt(x) < DM.EQUIPE_PAUSA_MS && !marcas.has(DM.marca(x.text)) && L.slice(0, i).some(y => !y.out && tAt(x) - tAt(y) < DM.EQUIPE_PAUSA_MS))) { await avisaUmaVez("equipe", "a equipe respondeu nesta conversa: o robô fica quieto nela por 12 h"); return "equipe assumiu"; }
+  // equipe assumiu: alguém da equipe respondeu com texto (não um reel ou foto compartilhado) depois de uma mensagem do cliente, nas últimas 12 h,
+  // e depois que o atendente foi ligado (ou retomado nesta conversa). O que a marca mandou antes disso não pausa o robô.
+  const tAt = x => Date.parse(x.at) || 0, desde = Math.max(cfg.onAt || 0, cst.retomadoEm || 0);
+  if (L.some((x, i) => x.out && x.text && x.text !== "[anexo]" && tAt(x) > desde && Date.now() - tAt(x) < DM.EQUIPE_PAUSA_MS && !marcas.has(DM.marca(x.text)) && L.slice(0, i).some(y => !y.out && tAt(x) - tAt(y) < DM.EQUIPE_PAUSA_MS))) { await avisaUmaVez("equipe", "a equipe respondeu nesta conversa: o robô fica quieto nela por 12 h (toque em Retomar para ele voltar a responder)"); return "equipe assumiu"; }
   if ((cst.pausaAte || 0) > Date.now()) return "pausado";
   const claim = await mutJ(ck, { bot: [] }, s => {
     if (ult.id && s.ultimo === ult.id) return "repetido";
@@ -4572,6 +4573,14 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
         const out = await mutJ(dmKey(cl.id), { on: false, docs: [], encaminhar: true }, x => { x.docs = (x.docs || []).filter(y => y.id !== e); x.by = me.name; x.at = Date.now(); });
         await store().delete(`dmbot/${cl.id}/doc/${e}`).catch(() => {});
         return json(pub(out));
+      }
+      if (d === "retomar" && m === "POST") { // tira a pausa de uma conversa: o robô volta a responder na próxima checagem
+        const conv = String(body.conv || "").slice(0, 200);
+        if (!conv) fail(400, "Conversa não informada.");
+        await mutJ(`dmbot/${cl.id}/conv/${conv}`, { bot: [] }, s => { s.pausaAte = 0; s.retomadoEm = Date.now(); if (s.avisos) delete s.avisos.equipe; });
+        await mutJ(`dmbot/${cl.id}/vistos`, {}, mp => { delete mp[conv]; });
+        await dmLog(cl.id, { acao: "retomado", conv, nome: String(body.nome || "").slice(0, 60), texto: "", motivo: "retomado por " + me.name });
+        return json({ ok: true });
       }
       if (d === "teste" && m === "POST") {
         const texto = String(body.texto || "").trim().slice(0, 800);
