@@ -3164,7 +3164,7 @@ async function siteRota(req, me, m, body, b, c, d) {
 //   RESEND_WEBHOOK_SECRET segredo (whsec_...) do webhook da Resend que aponta para /.netlify/functions/prospeccao-resend
 const PROSP = "prosp", PROSP_CFG = "prosp-cfg", PROSP_SUP = "prosp-sup", PROSP_AUD = "prosp-audit", PROSP_DIA = "prosp-dia";
 const PST = ["aprovar", "aguardando", "enviado", "respondeu", "lead", "descadastrado", "bounce", "descartado"];
-const prospCfg = async () => { const c = await getJ(PROSP_CFG, {}); return { ig: { pausado: false, ...(c.ig || {}) }, em: { ligado: true, pausado: false, max: PR.LIM.emDia, dias: [], bounces: [], ...(c.em || {}) }, bloqueio: Array.isArray(c.bloqueio) ? c.bloqueio : [] }; };
+const prospCfg = async () => { const c = await getJ(PROSP_CFG, {}); return { ig: { pausado: false, ...(c.ig || {}) }, em: { ligado: true, pausado: false, max: PR.LIM.emDia, dias: [], bounces: [], ...(c.em || {}) }, bloqueio: Array.isArray(c.bloqueio) ? c.bloqueio : [], planilha: c.planilha || null }; };
 async function prospAudit(canal, x, extra) {
   await addItem(PROSP_AUD, { id: uid(8), at: Date.now(), canal, pid: x.id, nome: x.nome, username: x.username || "", email: x.email || "", fonteEmail: x.fonteEmail || "", ...extra }, 5000).catch(err => console.error("prospAudit", err));
 }
@@ -3445,6 +3445,29 @@ async function prospRotina(req, body) {
   return json(r);
 }
 
+// Planilha "Prospecção LND" no Google Drive do Léo: o sistema lê só as linhas novas e põe como "para aprovar".
+// PROSPECCAO_PLANILHA_ID = id da planilha (a planilha precisa estar como "qualquer pessoa com o link pode ver").
+async function prospPlanilha(por) {
+  const id = env("PROSPECCAO_PLANILHA_ID");
+  if (!/^[A-Za-z0-9_-]{20,80}$/.test(id)) return { r: "planilha não configurada" };
+  let txt = "";
+  try {
+    const r = await fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=csv`, { redirect: "follow" });
+    txt = await r.text();
+    if (!r.ok || /^\s*</.test(txt)) { await mutJ(PROSP_CFG, {}, c => { c.planilha = { ...(c.planilha || {}), at: Date.now(), erro: "a planilha não abriu (confira se está com o link aberto para leitura)" }; }); return { r: "planilha não abriu" }; }
+  } catch { return { r: "planilha não abriu" }; }
+  const linhas = PR.planilhaItens(txt);
+  const vistos = await getJ("prosp-planilha", {});
+  const novas = linhas.filter(o => !vistos[PR.linhaHash(o)]);
+  let res = { novos: [], somados: [], pulados: [] };
+  if (novas.length) res = await prospImportar(novas.slice(0, PR.LIM.porImportacao), por, "planilha");
+  await mutJ("prosp-planilha", {}, v => { const t = Date.now(); for (const o of novas.slice(0, PR.LIM.porImportacao)) v[PR.linhaHash(o)] = t; });
+  await mutJ(PROSP_CFG, {}, c => { c.planilha = { at: Date.now(), linhas: linhas.length, novas: novas.length, erro: "" }; });
+  const n = res.novos.length + res.somados.length;
+  if (n) await notify({ kind: "prospeccao", view: "prosp", title: `Prospecção: ${n} novos para aprovar`, text: `A planilha trouxe ${n} prospecto${n > 1 ? "s" : ""}${res.pulados.length ? ` (${res.pulados.length} pulado${res.pulados.length > 1 ? "s" : ""})` : ""}. Nada sai antes de você aprovar na aba Prospecção.` });
+  return { linhas: linhas.length, novas: novas.length, ...res };
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -3718,6 +3741,10 @@ async function route(req, parts) {
   if (a === "internal" && b === "aprovacao" && m === "POST") {
     if (!(await cronOk(req, "cron-aprovacao"))) fail(403, "Proibido.");
     return json(await aprovacaoAvisos());
+  }
+  if (a === "internal" && b === "prospeccao-planilha" && m === "POST") {
+    if (!(await cronOk(req, "cron-prospeccao-planilha"))) fail(403, "Proibido.");
+    return json(await prospPlanilha("Planilha (automático)"));
   }
   if (a === "internal" && b === "prospeccao" && m === "POST") {
     if (!(await cronOk(req, "cron-prospeccao"))) fail(403, "Proibido.");
@@ -4304,7 +4331,7 @@ async function route(req, parts) {
   // Prospecção (só administradores da LND; nunca aparece para cliente)
   if (a === "prospeccao") {
     needAdmin(me);
-    const id = b && !["importar", "aprovar", "config", "supressao", "auditoria", "dominio", "conferir-direct"].includes(b) ? b : null;
+    const id = b && !["importar", "aprovar", "config", "supressao", "auditoria", "dominio", "conferir-direct", "planilha"].includes(b) ? b : null;
     if (!b && m === "GET") {
       const [itens, X, dia] = await Promise.all([getJ(PROSP, []), prospBarreiras(), prospDia()]);
       const J = PR.janela(), hoje = PR.spAgora().data;
@@ -4314,9 +4341,11 @@ async function route(req, parts) {
         limites: { ig: PR.LIM.igDia, em: PR.limiteEmail((X.cfg.em.dias || []).filter(d => d !== hoje).length, X.cfg.em.max), emMax: PR.LIM.emDia, igIntervalo: PR.LIM.igIntervaloMin, emIntervalo: PR.LIM.emIntervaloMin },
         ig: prospProxIg(itens, X.cfg, dia, J), email: E,
         bloqueioFixo: { ...PR.BLOQUEIO_FIXO, clientes: X.C.usuarios.size + X.C.emails.size + X.C.dominios.size },
-        supressao: { emails: Object.keys(X.sup.emails).length, usuarios: Object.keys(X.sup.usuarios).length } });
+        supressao: { emails: Object.keys(X.sup.emails).length, usuarios: Object.keys(X.sup.usuarios).length },
+        planilha: { ligada: !!env("PROSPECCAO_PLANILHA_ID"), ...(X.cfg.planilha || {}) } });
     }
     if (b === "importar" && m === "POST") return json(await prospImportar(body, me.name, "tela"));
+    if (b === "planilha" && m === "POST") return json(await prospPlanilha(me.name));
     if (b === "aprovar" && m === "POST") {
       const ids = new Set([].concat(body.ids || []).map(String)), comAlerta = body.comAlerta === true && ids.size === 1;
       const canais = [].concat(body.canais || ["instagram", "email"]);

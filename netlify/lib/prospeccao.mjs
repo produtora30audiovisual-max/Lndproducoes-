@@ -140,3 +140,33 @@ export function svixOk(raw, h, segredo) {
   const want = crypto.createHmac("sha256", key).update(`${id}.${ts}.${raw}`).digest("base64");
   return String(sig).split(" ").some(p => { const v = p.split(",")[1] || ""; return v.length === want.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(want)); });
 }
+
+// Planilha "Prospecção LND" (Google Sheets, exportada em CSV): uma loja por linha, primeira linha com os nomes das colunas
+export function csvLinhas(txt) {
+  const out = []; let row = [], cel = "", q = false;
+  const t = String(txt || "").replace(/^\uFEFF/, "");
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { cel += '"'; i++; } else q = false; } else cel += ch; continue; }
+    if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cel); cel = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && t[i + 1] === "\n") i++; row.push(cel); out.push(row); row = []; cel = ""; }
+    else cel += ch;
+  }
+  if (cel !== "" || row.length) { row.push(cel); out.push(row); }
+  return out;
+}
+const COLS = ["nome", "username", "perfil", "canais", "mensagem_instagram", "email_comercial", "fonte_email", "assunto_email", "mensagem_email", "segmento", "cidade", "seguidores"];
+export function planilhaItens(txt) {
+  const L = csvLinhas(txt);
+  if (!L.length) return [];
+  const cab = L[0].map(c => String(c).trim().toLowerCase());
+  return L.slice(1).filter(r => r.some(c => String(c).trim())).slice(0, 500).map(r => {
+    const o = {};
+    cab.forEach((c, i) => { if (COLS.includes(c)) o[c] = String(r[i] ?? "").trim(); });
+    o.canais = String(o.canais || "").toLowerCase().split(/[\s,;\/]+/).map(x => x === "e-mail" ? "email" : x).filter(Boolean);
+    if (o.seguidores !== undefined) o.seguidores = parseInt(String(o.seguidores).replace(/\D/g, ""), 10) || 0;
+    return o;
+  });
+}
+export const linhaHash = o => crypto.createHash("sha256").update(JSON.stringify([o.username || "", o.email_comercial || "", o.canais || []])).digest("hex").slice(0, 24);
