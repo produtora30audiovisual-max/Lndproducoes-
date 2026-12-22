@@ -6,13 +6,13 @@ import crypto from "node:crypto";
 export const CANAIS = ["instagram", "email"];
 export const LIM = {
   igDia: 5,            // primeiras mensagens de Instagram por dia (envio assistido: a equipe manda no app)
-  emDia: 10,           // e-mails por dia, no máximo
+  emDia: 3,            // e-mails por dia: fixo em 3 (Léo, 22/12: "sempre com 3 por dia, só trocar quando eu pedir")
   igIntervaloMin: 15,  // minutos entre um Direct e outro
   emIntervaloMin: 20,  // minutos entre um e-mail e outro (mais um sorteio de até 15)
   porImportacao: 200,
 };
 // Aquecimento do e-mail: começa com pouco e só sobe se não houver bounce nem spam
-export const limiteEmail = (diasEnvio, max) => Math.min(Math.max(1, max || LIM.emDia), LIM.emDia, diasEnvio < 3 ? 3 : diasEnvio < 7 ? 5 : LIM.emDia);
+export const limiteEmail = (diasEnvio, max) => Math.min(Math.max(1, max || LIM.emDia), LIM.emDia);
 
 // Lista de bloqueio fixa (pedido do Léo, 22/12): nunca prospectar. Clientes atuais da LND entram sozinhos (api.mjs).
 export const BLOQUEIO_FIXO = { dominios: ["estrelamoveis.com.br"], usuarios: ["castelodosmoveis", "estrela.cafe.taquara"] };
@@ -52,7 +52,7 @@ export function alertasTexto(t, canal) {
   const fones = (x.match(/(\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-.\s]?\d{4}/g) || []).map(f => f.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""));
   if (fones.some(f => f !== WA_LND)) A.push("telefone diferente do WhatsApp oficial (21) 97013-1471");
   const urls = x.match(/https?:\/\/[^\s)>\]]+|\bwww\.[^\s)>\]]+/gi) || [];
-  if (urls.some(u => !/(^|\/\/|\.)(producoeslnd\.com\.br|wa\.me\/5521970131471)/i.test(u))) A.push("link de fora da LND");
+  if (urls.some(u => !/(^|\/\/|\.)(producoeslnd\.com\.br|wa\.me\/5521970131471|instagram\.com\/lndproducoes\.rj)/i.test(u))) A.push("link de fora da LND");
   if (canal === "email" && (x.match(/\?/g) || []).length !== 1) A.push("o e-mail precisa ter uma única pergunta");
   if (canal === "email" && !/\?\s*$/.test(x.split(/\n\s*\n/).filter(p => p.trim()).slice(-1)[0] || "")) A.push("a pergunta precisa ficar no final do e-mail");
   return A;
@@ -124,10 +124,10 @@ export function leDescad(e, t, chave) {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 // E-mail de prospecção: a mensagem exata do Muse, mais a identificação da LND e o descadastro
 export function montaEmail({ assunto, msg, fonte, descad }) {
-  const rodape = `--\nLND Produções · produtora de vídeo e foto · Rio de Janeiro/RJ\nproducoeslnd.com.br · WhatsApp (21) 97013-1471\n\nVocê recebeu este e-mail porque o endereço aparece como contato comercial público da sua empresa (${fonte}). Não quer mais receber? Descadastre aqui: ${descad}`;
+  const rodape = `--\nLND Produções · produtora de vídeo e foto · Rio de Janeiro/RJ\nproducoeslnd.com.br · WhatsApp (21) 97013-1471 · Instagram @lndproducoes.rj\n\nVocê recebeu este e-mail porque o endereço aparece como contato comercial público da sua empresa (${fonte}). Não quer mais receber? Descadastre aqui: ${descad}`;
   const text = `${msg}\n\n${rodape}`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:600px">${esc(msg).replace(/\n/g, "<br>")}
-<p style="margin-top:28px;padding-top:12px;border-top:1px solid #ddd;font-size:12px;line-height:1.5;color:#666">LND Produções · produtora de vídeo e foto · Rio de Janeiro/RJ<br><a href="https://producoeslnd.com.br" style="color:#666">producoeslnd.com.br</a> · WhatsApp (21) 97013-1471<br><br>Você recebeu este e-mail porque o endereço aparece como contato comercial público da sua empresa (${esc(fonte)}). Não quer mais receber? <a href="${esc(descad)}" style="color:#666">Descadastre aqui</a>.</p></div>`;
+<p style="margin-top:28px;padding-top:12px;border-top:1px solid #ddd;font-size:12px;line-height:1.5;color:#666">LND Produções · produtora de vídeo e foto · Rio de Janeiro/RJ<br><a href="https://producoeslnd.com.br" style="color:#666">producoeslnd.com.br</a> · <a href="https://wa.me/5521970131471" style="color:#666">WhatsApp (21) 97013-1471</a> · <a href="https://www.instagram.com/lndproducoes.rj/" style="color:#666">Instagram @lndproducoes.rj</a><br><br>Você recebeu este e-mail porque o endereço aparece como contato comercial público da sua empresa (${esc(fonte)}). Não quer mais receber? <a href="${esc(descad)}" style="color:#666">Descadastre aqui</a>.</p></div>`;
   return { subject: assunto, text, html, headers: { "List-Unsubscribe": `<${descad}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } };
 }
 

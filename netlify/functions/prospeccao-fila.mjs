@@ -12,7 +12,7 @@ export default async () => {
   const base = process.env.URL;
   if (!s || !base) return new Response("sem configuração");
   const cfg = (await st.get("prosp-cfg", { type: "json" })) || {};
-  if (!cfg.em?.ligado || cfg.em?.pausado) return new Response("e-mail desligado ou pausado");
+  if (cfg.em?.ligado === false || cfg.em?.pausado) return new Response("e-mail desligado ou pausado");
   const fila = ((await st.get("prosp", { type: "json" })) || []).some(x => x.em?.status === "aguardando");
   if (!fila) return new Response("fila vazia");
   const key = crypto.createHmac("sha256", s.v).update("cron-prospeccao").digest("hex");
