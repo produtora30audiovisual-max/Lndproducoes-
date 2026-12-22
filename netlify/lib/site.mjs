@@ -17,7 +17,7 @@ export const MAX_FOTO = PARTE;               // foto chega já diminuída pelo n
 export const MAX_VIDEO = 40 * 1024 * 1024;   // vídeo de até 40 MB (o do topo hoje tem 1,6 MB)
 export const TIPOS = { "image/jpeg": "foto", "image/png": "foto", "image/webp": "foto", "video/mp4": "video" };
 export const isMid = s => typeof s === "string" && /^m[A-Za-z0-9_-]{11}$/.test(s);
-export const isAsset = s => typeof s === "string" && /^\/assets\/[a-z0-9/_.-]+\.(webp|png|jpe?g|mp4)$/.test(s) && !s.includes("..");
+export const isAsset = s => typeof s === "string" && /^\/assets\/[A-Za-z0-9/_.-]+\.(webp|png|jpe?g|mp4)$/.test(s) && !s.includes("..");
 export const midUrl = s => isMid(s) ? "/api/site/midia/" + s : isAsset(s) ? s : "";
 // confere os primeiros bytes: só passa JPG, PNG, WebP e MP4 de verdade (nada de HTML ou SVG disfarçado)
 export function confereTipo(buf, tipo) {
