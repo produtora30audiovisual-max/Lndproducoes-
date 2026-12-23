@@ -1298,6 +1298,10 @@ const addM = (a, b) => { for (const k of MKEYS) a[k] += Number(b?.[k]) || 0; ret
 const erOf = m => { const base = Math.max(m.impressions || 0, m.reach || 0, m.views || 0); return base ? Math.min(100, Math.round(((m.likes + m.comments + m.shares + m.saves) / base) * 10000) / 100) : 0; };
 const isStory = x => [x?.type, x?.postType, x?.contentType, x?.mediaType, x?.format, ...(Array.isArray(x?.platforms) ? x.platforms.flatMap(p => [p?.type, p?.postType, p?.contentType, p?.platformSpecificData?.contentType]) : [])].some(v => /stor/i.test(String(v || "")));
 const ER_MIN_BASE = 50; // abaixo disso a porcentagem engana e o post não entra em "mais engajamento"
+// TikTok e YouTube não mandam impressões: cada visualização conta como impressão; e alcance nunca passa das impressões da mesma rede
+const normM = a => { if (!a) return a; const m = { ...a }; const imp = Number(m.impressions) || 0, v = Number(m.views) || 0; if (!imp && v) m.impressions = v; if ((Number(m.impressions) || 0) > 0 && (Number(m.reach) || 0) > Number(m.impressions)) m.reach = Number(m.impressions); return m; };
+// YouTube e Pinterest voltam da Zernio com o título colado na descrição ("Gancho\n\nGancho\n\nresto"): mostra a frase uma vez só
+const capUnica = s => { s = String(s || ""); const i = s.indexOf("\n\n"); if (i > 0) { const t = s.slice(0, i).trim(); if (t && s.slice(i + 2).trimStart().startsWith(t)) return s.slice(i + 2).trimStart(); } return s; };
 async function results(cl, days) {
   if (!cl.zernioProfileId) fail(400, "Este cliente ainda não está ligado à Zernio.");
   const to = spNow().date, from = addDays(to, -days + 1);
@@ -1316,16 +1320,18 @@ async function results(cl, days) {
     if (plats.some(p => p.analytics)) {
       for (const p of plats) {
         if (!p.analytics) continue;
-        addM(m, p.analytics);
-        const n = p.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), p.analytics);
+        const an = normM(p.analytics);
+        addM(m, an);
+        const n = p.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), an);
       }
     } else if (x.analytics) {
-      addM(m, x.analytics);
-      const n = x.platform || plats[0]?.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), x.analytics);
+      const an = normM(x.analytics);
+      addM(m, an);
+      const n = x.platform || plats[0]?.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), an);
     }
     addM(total, m);
     return {
-      id: x._id || x.id, caption: String(x.content || x.caption || "").slice(0, 400),
+      id: x._id || x.id, caption: capUnica(x.content || x.caption).slice(0, 400),
       date: String(x.publishedAt || x.scheduledFor || x.createdAt || "").slice(0, 10),
       networks: [...new Set(plats.map(p => p.platform).concat(x.platform ? [x.platform] : []))],
       url: plats.find(p => p.platformPostUrl)?.platformPostUrl || x.platformPostUrl || null,
@@ -5046,6 +5052,17 @@ async function route(req, parts) {
       }
     }
 
+    // remove uma conexão repetida (mesma rede conectada duas vezes): só administrador, só a que já está pausada
+    if (c === "accounts" && d && m === "DELETE") {
+      needAdmin(me);
+      const accs = await activeAccounts(cl), acc = accs.find(x => x.id === d);
+      if (!acc) fail(404, "Conta não encontrada neste cliente.");
+      if (accs.filter(x => x.platform === acc.platform).length < 2) fail(400, "Esta é a única conexão dessa rede. Para trocar, use Reconectar.");
+      if (!(cl.paused || []).includes(acc.id)) fail(400, "Pause esta conexão antes de remover, para confirmar que é a repetida.");
+      await z(`/accounts/${encodeURIComponent(acc.id)}`, { method: "DELETE" });
+      await mutItem("clients", cl.id, x => { x.paused = (x.paused || []).filter(i => i !== acc.id); }, "Cliente não encontrado.");
+      return json({ ok: true });
+    }
     if (c === "accounts" && m === "GET") {
       const accounts = await activeAccounts(cl);
       // saúde da conexão (Zernio /accounts/health): validade do acesso, se precisa reconectar e o que está errado.
