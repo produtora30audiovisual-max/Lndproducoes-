@@ -22,7 +22,7 @@ const C={from:'2026-11-24',to:'2026-12-23',days:30,timeline:tl,total:{spend:tl.r
 let LEADS=[{id:'l1',tipo:'contato',status:'descartado',nome:'Cliente Teste',empresa:'Empresa Exemplo',whatsapp:'+5521900000000',email:'teste@exemplo.com',msg:'teste de email',at:'2026-12-11T12:00:00Z',created:'2026-12-11T12:00:00Z'},{id:'l2',tipo:'teste',status:'descartado',nome:'Fulano Exemplo',empresa:'Loja Exemplo',whatsapp:'21900000001',email:'fulano@exemplo.com',redes:['Instagram'],at:'2026-12-10T12:00:00Z',created:'2026-12-10T12:00:00Z'},{id:'l3',tipo:'contato',status:'novo',nome:'Maria Exemplo',empresa:'Café Exemplo',whatsapp:'21900000002',email:'maria@exemplo.com',msg:'Quero um orçamento de vídeo',at:'2026-12-20T12:00:00Z',created:'2026-12-20T12:00:00Z'}];
 const R={'me':{user:{id:'u1',name:'Leo LND',role:'admin',clients:['c1']},clients:[{id:'c1',name:'LND PRODUÇÕES',status:'ativo',types:[],paused:[],info:{}}],zernio:true,ia:true},
  'clients/c1/ads/accounts':{connections:[{id:'AM',kind:'meta',adAccounts:[{id:'act_1',name:'LND PRODUÇÕES',usable:true}]},{id:'AG',kind:'google',adAccounts:[{id:'1',name:'LND',usable:true}]}],verba:600,gastoImpulsos:0,podeGastar:true},
- 'admin/sales':{orders:[],mp:true,email:true},'notif':{items:[],unread:0,seen:Date.now(),salvos:0}};
+ 'admin/sales':{orders:[],packages:[],mp:true,email:true},'notif':{items:[],unread:0,seen:Date.now(),salvos:0}};
 const F=window.fetch;window.fetch=async(u,o={})=>{u=String(u);if(!u.startsWith('/api/'))return F(u,o);const p=u.slice(5).split('?')[0],m=o.method||'GET';await new Promise(r=>setTimeout(r,150));
  const J=(x,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{'content-type':'application/json'}});
  if(p==='clients/c1/ads/campaigns')return J(C);
