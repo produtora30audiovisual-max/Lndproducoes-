@@ -1795,7 +1795,6 @@ async function adsSpentThisMonth(cl) {
   const log = await getJ("ads-log/" + cl.id, []), mo = spNow().date.slice(0, 7);
   return log.filter(x => x.action === "impulsionar" && new Date(x.at - 3 * 3600e3).toISOString().slice(0, 7) === mo).reduce((n, x) => n + (Number(x.amount) || 0), 0);
 }
-const platKindS = p => p === "google" ? "google" : p === "tiktok" ? "tiktok" : "meta";
 const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "clicks", "engagement", "conversions"]) a[k] = (a[k] || 0) + (Number(r?.[k]) || 0); return a; };
 // Números ao vivo da Meta. A lista da Zernio (/ads/campaigns e /ads/timeline) lê uma cópia sincronizada que atrasa
 // e pode ficar em 0 quando o anúncio entrega com R$ 0 gasto (saldo pré-pago zerado). O Gerenciador mostra o número direto da Meta,
@@ -5358,8 +5357,8 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         }));
         // campanha por dia (gasto > 0 ou resultado) e resultados da Meta por campanha no período
         const campDays = Object.values(campDaysByCon).flat().filter(r => r.spend > 0 || r.clicks > 0 || r.conversions > 0);
-        const campRes = {}; for (const r of campDays) { const c = campRes[r.id] || (campRes[r.id] = { conversions: 0, conversas: 0, contatos: 0 }); c.conversions += r.conversions; c.conversas += r.conversas || 0; c.contatos += r.contatos || 0; }
-        for (const cp of camps) { const hit = campRes[String(cp.id)] || campRes[String(cp.id).split("/").pop()]; if (hit && platKindS(cp.platform) === "meta") { cp.m.conversions = hit.conversions; cp.m.conversas = hit.conversas; } }
+        const campRes = {}; for (const r of campDays) { const c = campRes[r.id] || (campRes[r.id] = { plat: r.plat, conversions: 0, conversas: 0, contatos: 0 }); c.conversions += r.conversions; c.conversas += r.conversas || 0; c.contatos += r.contatos || 0; }
+        for (const cp of camps) { const hit = campRes[String(cp.id)] || campRes[String(cp.id).split("/").pop()]; if (hit && hit.plat === "meta" && platKindSrv(cp.platform) === "meta") { cp.m.conversions = hit.conversions; cp.m.conversas = hit.conversas; } }
         if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
         // o total nunca fica abaixo da soma das campanhas mostradas na tela
         const somaCamps = camps.reduce((acc, cp) => sumRow(acc, cp.m), {});
