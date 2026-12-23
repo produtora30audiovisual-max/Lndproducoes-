@@ -111,6 +111,9 @@ const json = (data, status = 200, headers = {}) =>
 const uid = (n = 10) => crypto.randomBytes(n).toString("base64url").slice(0, n);
 
 // ---------- datas no fuso de São Paulo ----------
+// post "atrasado": continua agendado 2 horas depois do horário (dá tempo de a publicação ser conferida na rede)
+function atrasoCorte() { const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(Date.now() - 2 * 3600e3)); const g = t => p.find(x => x.type === t).value; return `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}`; }
+const atrasada = (p, corte = atrasoCorte()) => p.status === "agendada" && (p.date + " " + p.time) < corte;
 function spNow() {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
   const g = t => p.find(x => x.type === t).value;
@@ -2608,6 +2611,8 @@ async function hojeDe(me) {
     const aprov = posts.filter(p => p.status === "aprovacao").length, ajuste = posts.filter(p => p.status === "ajuste").length;
     const falhou = posts.filter(p => p.status === "falhou" && p.date >= addDays(now.date, -7)).length;
     if (ajuste) itens.push({ nivel: 1, view: "cal", texto: `${ajuste} ${ajuste === 1 ? "post com pedido" : "posts com pedido"} de ajuste do cliente` });
+    const presos = posts.filter(p => atrasada(p) && p.date >= addDays(now.date, -7)).length;
+    if (presos) itens.push({ nivel: 1, view: "cal", texto: `${presos} ${presos === 1 ? "post agendado passou do horário e não saiu" : "posts agendados passaram do horário e não saíram"} (aparece como atrasado no Calendário)` });
     if (falhou) itens.push({ nivel: 1, view: "hist", texto: `${falhou} ${falhou === 1 ? "post falhou" : "posts falharam"} ao publicar nos últimos 7 dias` });
     if (f.publica && !f.nos3dias) itens.push({ nivel: 1, view: "cal", texto: f.proxima ? `Fila vazia até ${brDia(f.proxima.date)}: nada agendado nos próximos ${FILA_DIAS} dias` : `Fila vazia: nenhum post agendado${f.ultima ? " (último publicado em " + brDia(f.ultima.date) + ")" : ""}` });
     // legenda: post da fila dos próximos 7 dias sem legenda ou com a mesma legenda de outro post (últimos 30 dias ou na fila)
@@ -4947,12 +4952,12 @@ async function route(req, parts) {
       try { accounts = await activeAccounts(cl); } catch (err) { accError = err.message; }
       // mesma regra da tela Hoje e do Calendário: "próxima" é o próximo post para frente (agendado ou esperando aprovação);
       // "última" é a última publicação de verdade; post agendado com data que já passou conta como atrasado, não como agendado
-      const f = filaOf(posts, now), atrasada = posts.filter(p => p.status === "agendada" && (p.date < now.date || (p.date === now.date && p.time < now.time))).length;
+      const corte = atrasoCorte(), f = filaOf(posts, now), nAtrasada = posts.filter(p => atrasada(p, corte)).length;
       const last = f.ultima, next = f.proxima;
       return {
         id: cl.id, name: cl.name, created: cl.created || null, status: cl.status || "ativo", info: cl.info || {},
         accounts: accounts.map(x => ({ id: x.id, platform: x.platform, username: x.username, paused: (cl.paused || []).includes(x.id) })), accError,
-        month: { total: inM.length, agendada: inM.filter(p => p.status === "agendada" && !(p.date < now.date || (p.date === now.date && p.time < now.time))).length, publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") }, atrasada,
+        month: { total: inM.length, agendada: inM.filter(p => p.status === "agendada" && !atrasada(p, corte)).length, publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") }, atrasada: nAtrasada,
         total: posts.length,
         last: last ? { date: last.date, time: last.time, status: "publicada" } : null,
         next: next ? { date: next.date, time: next.time } : null,
@@ -4960,7 +4965,7 @@ async function route(req, parts) {
         quota: quotaOf(cl, posts), aprovacoes: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).length,
       };
     }));
-    return json({ now, clients: out, users: isLeitor(me) ? [] : users.map(pubUser), settings: isLeitor(me) ? {} : await settingsPub(), proximas: (await getJ("agenda", [])).filter(ev => ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6) });
+    return json({ now, clients: out, users: isLeitor(me) ? [] : users.map(pubUser), settings: isLeitor(me) ? { capacidade: (await settingsPub()).capacidade } : await settingsPub(), proximas: (await getJ("agenda", [])).filter(ev => ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6) });
   }
 
   if (a === "users") {
