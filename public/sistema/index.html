@@ -109,7 +109,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .vs-card.vs-fora{opacity:.6}
 .vs-card textarea{height:220px;padding:10px;line-height:1.4;resize:vertical}
 .vs-h{display:flex;align-items:center;gap:8px}.vs-h .sp{flex:1}
-.vs-apv{display:flex;align-items:center;gap:6px;font-weight:700;min-height:40px;cursor:pointer}.vs-apv input,.vs-sw input{width:20px;height:20px;accent-color:var(--ok)}
+.vs-apv{display:flex;align-items:center;gap:6px;font-weight:700;min-height:40px;cursor:pointer}.vs-apv input,.vs-sw input{width:20px;height:20px;flex:none;accent-color:var(--ok)}
 .vs-sw{display:flex;align-items:center;gap:8px;font-size:14px;flex-wrap:wrap}
 .vs-n{font-size:12px;margin-top:-4px}.vs-nota{font-size:13px}
 .vs-al{margin:0;padding-left:18px;font-size:13px;display:grid;gap:4px}
@@ -602,6 +602,8 @@ function versoesTela(o){return new Promise(resolve=>{
   const fim=v=>{clearTimeout(st.timer);ov.remove();document.removeEventListener('keydown',esc_);resolve(v)};
   const esc_=e=>{if(e.key==='Escape'&&!st.gerando)fim(null)};document.addEventListener('keydown',esc_);
   const pend=()=>st.redes.filter(r=>vsSai(st.vs[r],r)&&!st.vs[r].ok);
+  /* o que o servidor ajustou sozinho (telefone oficial, hashtags de sobra, site por extenso) entra no texto na hora de aprovar */
+  const aplica=r=>{const v=st.vs[r],f=v.fix;if(!f)return false;let mud=false;if(f.texto!=null&&f.texto!==v.texto){v.texto=f.texto;mud=true}if(f.titulo!=null&&v.titulo!=null&&f.titulo!==v.titulo){v.titulo=f.titulo;mud=true}delete v.fix;return mud};
   const trav=()=>st.redes.filter(r=>vsSai(st.vs[r],r)&&(st.vs[r].alertas||[]).some(a=>a.nivel==='bloqueia'));
   const card=r=>{const v=st.vs[r],sai=vsSai(v,r),tg=(String(v.texto||'').match(/#[\p{L}\p{N}_]+/gu)||[]).length,[t0,t1]=VS_TAGS[r],max=VS_MAX[r];
     const off=st.conectadas&&!st.conectadas.includes(r);
@@ -634,7 +636,7 @@ function versoesTela(o){return new Promise(resolve=>{
   };
   const conferir=()=>{clearTimeout(st.timer);st.timer=setTimeout(async()=>{
     try{const j=await api(`clients/${S.cur}/versoes/conferir`,{method:'POST',body:{versoes:st.vs,caption:o.caption}});
-      for(const r of st.redes)if(j.versoes[r]){st.vs[r].alertas=j.versoes[r].alertas;st.vs[r].ok=j.versoes[r].ok;st.vs[r].link=j.versoes[r].link}
+      for(const r of st.redes)if(j.versoes[r]){const w=j.versoes[r];Object.assign(st.vs[r],{alertas:w.alertas,ok:w.ok,link:w.link,fix:{texto:w.texto,titulo:w.titulo}})}
       const foco=document.activeElement,sel=foco&&ov.contains(foco)?[foco.getAttribute('data-vsx')?'data-vsx':foco.getAttribute('data-vst')?'data-vst':null,foco.selectionStart,foco.selectionEnd]:null,fr=foco?.closest?.('[data-r]')?.dataset.r;
       draw();if(sel&&sel[0]&&fr){const el=ov.querySelector(`[${sel[0]}="${fr}"]`);if(el){el.focus();try{el.setSelectionRange(sel[1],sel[2])}catch(e){}}}
     }catch(e){st.erro=e.message;draw()}},700)};
@@ -647,16 +649,20 @@ function versoesTela(o){return new Promise(resolve=>{
   ov.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
     if(b.hasAttribute('data-vsx0')){if(!st.vs||confirm('Sair sem agendar? As versões não ficam salvas.'))fim(null)}
     else if(b.hasAttribute('data-vsnew')){if(!st.vs||confirm('Gerar todas as versões de novo? O que você editou aqui se perde.'))gerar()}
-    else if(b.hasAttribute('data-vsall')){for(const r of st.redes){const v=st.vs[r];if(vsSai(v,r)&&!(v.alertas||[]).some(a=>a.nivel==='bloqueia'))v.ok=true}draw()}
+    else if(b.hasAttribute('data-vsall')){let mud=false;for(const r of st.redes){const v=st.vs[r];if(vsSai(v,r)&&!(v.alertas||[]).some(a=>a.nivel==='bloqueia')){mud=aplica(r)||mud;v.ok=true}}draw();if(mud)toast('Apliquei no texto os ajustes do sistema.')}
     else if(b.dataset.vscopy){try{await navigator.clipboard.writeText(st.vs[b.dataset.vscopy].texto);toast('Texto copiado.')}catch(err){toast('Não deu para copiar. Selecione o texto e copie.')}}
-    else if(b.hasAttribute('data-vsgo')){if(pend().length||trav().length)return;fim(st.vs)}
+    else if(b.hasAttribute('data-vsgo')){if(pend().length||trav().length)return;clearTimeout(st.timer);b.disabled=true;b.textContent='Conferindo…';
+      try{const j=await api(`clients/${S.cur}/versoes/conferir`,{method:'POST',body:{versoes:st.vs,caption:o.caption}});let mud=false; // última conferência: o que sai é exatamente o que está na tela
+        for(const r of st.redes){const w=j.versoes[r];if(!w)continue;Object.assign(st.vs[r],{alertas:w.alertas,link:w.link,fix:{texto:w.texto,titulo:w.titulo}});mud=aplica(r)||mud;if(w.alertas.some(a=>a.nivel==='bloqueia'))st.vs[r].ok=false}
+        if(mud||pend().length||trav().length){draw();toast(trav().length?'Apareceu trava numa versão. Confira antes de seguir.':'Apliquei no texto os ajustes do sistema. Confira e toque de novo.',6000);return}
+        fim(st.vs)}catch(err){st.erro=err.message;draw()}}
   });
   ov.addEventListener('input',e=>{const el=e.target,r=el.closest('[data-r]')?.dataset.r;if(!r)return;const v=st.vs[r];
     if(el.dataset.vsx){v.texto=el.value;v.ok=false;const n=el.closest('.vs-card').querySelectorAll('.vs-n');const tg=(el.value.match(/#[\p{L}\p{N}_]+/gu)||[]).length;const[t0,t1]=VS_TAGS[r];n[n.length-(r==='pinterest'?2:1)].textContent=`${el.value.length} de ${VS_MAX[r]} caracteres · ${tg} hashtag${tg===1?'':'s'} (guia: ${t0===t1?t0:t0+' a '+t1})`;el.closest('.vs-card').classList.remove('vs-ok');const ck=el.closest('.vs-card').querySelector('[data-vsok]');if(ck)ck.checked=false;conferir()}
     else if(el.dataset.vst){v.titulo=el.value;v.ok=false;el.closest('.vs-card').querySelector('.vs-n').textContent=`${el.value.length} de ${VS_TIT[r]} caracteres`;el.closest('.vs-card').classList.remove('vs-ok');const ck=el.closest('.vs-card').querySelector('[data-vsok]');if(ck)ck.checked=false;conferir()}
   });
   ov.addEventListener('change',e=>{const el=e.target,r=el.closest('[data-r]')?.dataset.r;if(!r)return;const v=st.vs[r];
-    if(el.dataset.vsok){if(el.checked&&(v.alertas||[]).some(a=>a.nivel==='bloqueia')){el.checked=false;toast('Essa versão tem trava. Edite o texto primeiro.');return}v.ok=el.checked;draw()}
+    if(el.dataset.vsok){if(el.checked&&(v.alertas||[]).some(a=>a.nivel==='bloqueia')){el.checked=false;toast('Essa versão tem trava. Edite o texto primeiro.');return}const mud=el.checked&&aplica(r);v.ok=el.checked;draw();if(mud)toast('Apliquei no texto os ajustes do sistema.')}
     else if(el.dataset.vsusar){v.usar=el.checked;v.ok=false;draw();conferir()}
     else if(el.dataset.vsb){v.board=el.value}
     else if(el.dataset.vsbt){v.botao=el.value;v.ok=false;draw()}
