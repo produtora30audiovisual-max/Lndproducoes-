@@ -5504,7 +5504,8 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         // platDays: o mesmo dia separado por plataforma (meta, google, tiktok), para o gráfico dizer onde foi cada real
         const days2 = {}, platDays = {}, total = {}, add = (r, conv, plat) => {
           const row = conv ? { ...r } : { ...r, conversions: 0, engagement: 0 };
-          if (row.reach != null && row.impressions != null && +row.reach > +row.impressions) row.reach = +row.impressions; // alcance nunca passa das impressões do mesmo dia days2[r.date] = sumRow(days2[r.date] || {}, row); sumRow(total, row);
+          if (row.reach != null && row.impressions != null && +row.reach > +row.impressions) row.reach = +row.impressions; // alcance nunca passa das impressões do mesmo dia
+          days2[r.date] = sumRow(days2[r.date] || {}, row); sumRow(total, row);
           const pd = platDays[r.date] || (platDays[r.date] = {}); pd[plat] = sumRow(pd[plat] || {}, row);
         };
         await Promise.all(cons.map(async a => {
