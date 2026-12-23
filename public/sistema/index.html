@@ -598,12 +598,13 @@ function pin23(src){const w=src.naturalWidth||src.width,h=src.naturalHeight||src
   const c=document.createElement('canvas');c.width=1000;c.height=1500;const x=c.getContext('2d');x.fillStyle='#0b0b0b';x.fillRect(0,0,1000,1500);
   if('filter' in x){const k=Math.max(1000/w,1500/h);x.filter='blur(36px) brightness(.4)';x.drawImage(src,(1000-w*k)/2,(1500-h*k)/2,w*k,h*k);x.filter='none'}
   const k=Math.min(1000/w,1500/h);x.drawImage(src,(1000-w*k)/2,(1500-h*k)/2,w*k,h*k);return c}
-const pinBlob=c=>new Promise(ok=>c.toBlob(ok,'image/jpeg',.9));
+const pinBlob=c=>new Promise(ok=>{try{c.toBlob(ok,'image/jpeg',.9)}catch(e){ok(null)}});
+const pinPrev=c=>{try{return c?c.toDataURL('image/jpeg',.6):null}catch(e){return null}};
 function pin23Arquivo(f){return new Promise(res=>{if(!f||!/^image\//.test(f.type)){res(null);return}const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{let c=null;try{c=pin23(i)}catch(e){}URL.revokeObjectURL(u);res(c)};i.onerror=()=>{URL.revokeObjectURL(u);res(null)};i.src=u})}
 /* sobe a imagem 2:3 do pin (só se o Pinterest sai neste post); devolve o endereço ou null */
 async function pinSobe(c,vs){if(!c||!vs?.pinterest||!vsSai(vs.pinterest,'pinterest'))return null;
-  const bl=await pinBlob(c);if(!bl)return null;const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'pin-2x3.jpg',contentType:'image/jpeg'}});
-  const up=await upPut(pre.uploadUrl,'image/jpeg',bl,()=>{});if(!up.ok)throw new Error('Falha ao enviar a imagem 2:3 do Pinterest.');return pre.publicUrl}
+  const bl=await pinBlob(c);if(!bl)return null;try{const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'pin-2x3.jpg',contentType:'image/jpeg'}});
+  const up=await upPut(pre.uploadUrl,'image/jpeg',bl,()=>{});return up.ok?pre.publicUrl:null}catch(e){return null}} // sem a 2:3, o pin sai com a imagem original
 /* Liga por cliente no cadastro; na LND vem ligado */
 const versoesOn=c=>{const v=c?.info?.versoes;return v==='sim'||(v!=='nao'&&/\blnd\b/i.test(c?.name||''))};
 const vsSai=(v,r)=>!!v&&!(VS_OPC.includes(r)&&v.usar===false);
@@ -710,7 +711,7 @@ async function upload(files){
         caption=r.text;by=r.edited?'manual':'ia';
       }
       let vs=null,pin=null;
-      if(versoesOn(client())){$('toast').classList.remove('show');pin=await pin23Arquivo(f);vs=await versoesTela({caption,kind:f.type.startsWith('video')?'video':'image',hint,label:f.name,thumb:img?.thumb||null,pin23:pin?pin.toDataURL('image/jpeg',.6):null});if(!vs){toast('Envio cancelado: '+f.name);continue}}
+      if(versoesOn(client())){$('toast').classList.remove('show');pin=await pin23Arquivo(f);vs=await versoesTela({caption,kind:f.type.startsWith('video')?'video':'image',hint,label:f.name,thumb:img?.thumb||null,pin23:pinPrev(pin)});if(!vs){toast('Envio cancelado: '+f.name);continue}}
       const lab=(f.type.startsWith('video')?'Enviando o vídeo':'Enviando a imagem')+(files.length>1?` (${i+1} de ${files.length})`:'')+'…';
       toast(lab,600000,{p:0});
       const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
@@ -860,7 +861,7 @@ async function openImage(opt={}){
       try{const cv=$('giCv');$('giLeg').value=await aiCaption($('giType').value,{frames:[cv.toDataURL('image/jpeg',.78)]},($('giDesc').value||'').slice(0,300),'imagem-ia.jpg')}catch(e){$('giE').textContent=e.message}
       b.disabled=false;b.textContent='✨ Gerar outra legenda'};
     $('giGo').onclick=async()=>{if(st.busy)return;const leg=$('giLeg').value.trim();if(!leg){$('giE').textContent='Gere ou escreva a legenda antes de agendar.';return}
-      let vs=null,pin=null;if(versoesOn(client())){st.busy=true;try{pin=pin23($('giCv'));vs=await versoesTela({caption:leg,kind:'image',hint:($('giDesc').value||'').slice(0,300),label:'Imagem com IA',pin23:pin?pin.toDataURL('image/jpeg',.6):null})}finally{st.busy=false}if(!vs)return}
+      let vs=null,pin=null;if(versoesOn(client())){st.busy=true;try{pin=pin23($('giCv'));vs=await versoesTela({caption:leg,kind:'image',hint:($('giDesc').value||'').slice(0,300),label:'Imagem com IA',pin23:pinPrev(pin)})}finally{st.busy=false}if(!vs)return}
       st.busy=true;const b=$('giGo');b.disabled=true;$('giE').textContent='';
       try{b.textContent='Enviando a imagem… 0%';bprog(b,.05);const bl=await blob();
         const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'imagem-ia.jpg',contentType:'image/jpeg'}});
