@@ -1795,6 +1795,7 @@ async function adsSpentThisMonth(cl) {
   const log = await getJ("ads-log/" + cl.id, []), mo = spNow().date.slice(0, 7);
   return log.filter(x => x.action === "impulsionar" && new Date(x.at - 3 * 3600e3).toISOString().slice(0, 7) === mo).reduce((n, x) => n + (Number(x.amount) || 0), 0);
 }
+const platKindS = p => p === "google" ? "google" : p === "tiktok" ? "tiktok" : "meta";
 const sumRow = (a, r) => { for (const k of ["spend", "impressions", "reach", "clicks", "engagement", "conversions"]) a[k] = (a[k] || 0) + (Number(r?.[k]) || 0); return a; };
 // Números ao vivo da Meta. A lista da Zernio (/ads/campaigns e /ads/timeline) lê uma cópia sincronizada que atrasa
 // e pode ficar em 0 quando o anúncio entrega com R$ 0 gasto (saldo pré-pago zerado). O Gerenciador mostra o número direto da Meta,
@@ -1804,10 +1805,24 @@ const liveRow = r => ({ spend: +r.spend || 0, impressions: +r.impressions || 0, 
 async function metaLive(con, adAccId, from, to) {
   const obj = actId(adAccId); if (!obj) return null;
   const q = (level, fields, inc) => z(`/ads/insights?accountId=${encodeURIComponent(con.id)}&objectId=${encodeURIComponent(obj)}&level=${level}&fields=${fields}&fromDate=${from}&toDate=${to}&timeIncrement=${inc}&limit=500`);
-  const [cj, dj] = await Promise.all([q("campaign", "campaign_id,spend,impressions,reach,clicks", "all_days"), q("account", "spend,impressions,reach,clicks", "1")]);
+  const [cj, dj, campDays] = await Promise.all([q("campaign", "campaign_id,spend,impressions,reach,clicks", "all_days"), q("account", "spend,impressions,reach,clicks", "1"),
+    metaCampDays(q).catch(err => { console.error("metaCampDays", err.message); return null; })]);
   const camps = {}; for (const r of cj.data || []) if (r.campaign_id) camps[String(r.campaign_id)] = liveRow(r);
   const days = (dj.data || []).map(r => ({ date: r.date_start, ...liveRow(r) })).filter(r => r.date);
-  return { camps, days };
+  return { camps, days, campDays };
+}
+// Resultados da Meta lidos do campo "actions": conversa iniciada no WhatsApp/Direct/Messenger e cadastro (lead).
+const metaRes = acts => { let conversas = 0, contatos = 0; for (const a of acts || []) { if (a.action_type === "onsite_conversion.messaging_conversation_started_7d") conversas += +a.value || 0; else if (a.action_type === "lead") contatos += +a.value || 0; } return { conversas, contatos, conversions: conversas + contatos }; };
+// Gasto, cliques e resultados de cada campanha, dia a dia (para o gráfico "Investimento por dia" dizer onde foi cada real)
+async function metaCampDays(q) {
+  const out = []; let after = "";
+  for (let i = 0; i < 6; i++) {
+    const j = await q("campaign", "campaign_id,campaign_name,spend,impressions,clicks,actions", "1" + (after ? "&after=" + encodeURIComponent(after) : ""));
+    for (const r of j.data || []) if (r.campaign_id && r.date_start) out.push({ date: r.date_start, id: String(r.campaign_id), name: r.campaign_name || "Campanha", spend: +r.spend || 0, impressions: +r.impressions || 0, clicks: +r.clicks || 0, ...metaRes(r.actions) });
+    after = j.paging?.cursors?.after && j.paging?.next ? j.paging.cursors.after : (j.paging?.after || "");
+    if (!after || !(j.data || []).length) break;
+  }
+  return out;
 }
 // Números e status ao vivo do Google Ads. A Zernio repassa consultas GAQL (só leitura) em GET /ads/insights com "query".
 // Valores de dinheiro vêm em micros da moeda da conta; contadores vêm como texto.
@@ -1840,7 +1855,13 @@ async function googleLive(con, adAccId, from, to, solo) {
   for (const r of st) { const id = String(r.campaign?.id || ""); if (id) camps[id] = { m: { spend: 0, impressions: 0, reach: 0, clicks: 0, conversions: 0 }, g: { customer: r.customer?.status || null, status: r.campaign?.status || null, primary: r.campaign?.primaryStatus || null, reasons: r.campaign?.primaryStatusReasons || [] } }; }
   for (const r of mt) { const id = String(r.campaign?.id || ""); if (!id) continue; const row = gRow(r.metrics); const c = camps[id] || (camps[id] = { m: { spend: 0, impressions: 0, reach: 0, clicks: 0, conversions: 0 }, g: null }); for (const k of Object.keys(row)) c.m[k] += row[k]; }
   const days = dy.map(r => ({ date: r.segments?.date, ...gRow(r.metrics) })).filter(r => r.date);
-  return { camps, days };
+  // campanha por dia (gráfico "Investimento por dia"); se falhar, o resto da tela continua igual
+  let campDays = null;
+  try {
+    const cd = await gaql(con, adAccId, `SELECT segments.date, campaign.id, campaign.name, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM campaign WHERE ${per}`, solo);
+    campDays = cd.map(r => { const g = gRow(r.metrics); return { date: r.segments?.date, id: String(r.campaign?.id || ""), name: r.campaign?.name || "Campanha", spend: g.spend, impressions: g.impressions, clicks: g.clicks, conversions: g.conversions, contatos: g.conversions, conversas: 0 }; }).filter(r => r.date && r.id);
+  } catch (err) { console.error("googleCampDays", err.message); }
+  return { camps, days, campDays };
 }
 // Motivos do Google em português (os que mais aparecem); o resto vai com o código original
 const G_REASON = {
@@ -1870,7 +1891,7 @@ function applyGoogleStatus(cp) {
   else if (g.primary === "ELIGIBLE") cp.qualificada = true;
 }
 // Troca os números das campanhas da Meta pelos ao vivo (resultados/conversões continuam os da Zernio). Devolve as linhas diárias por conexão.
-async function overlayMetaLive(cons, adAccsByCon, camps, from, to) {
+async function overlayMetaLive(cons, adAccsByCon, camps, from, to, campDaysByCon = {}) {
   const daysByCon = {};
   await Promise.all(cons.filter(a => a.kind === "meta" || a.kind === "google").map(async a => {
     const rows = [];
@@ -1885,6 +1906,7 @@ async function overlayMetaLive(cons, adAccsByCon, camps, from, to) {
           if (a.kind === "google" && hit.g) cp.g = hit.g;
         }
         rows.push(...live.days);
+        if (live.campDays) (campDaysByCon[a.id] || (campDaysByCon[a.id] = [])).push(...live.campDays.map(r => ({ ...r, plat: a.kind })));
       } catch (err) { console.error(a.kind + "Live", a.id, err.message); }
     }
     // Google: o número ao vivo já traz os resultados (conversões); na Meta os resultados continuam os da Zernio
@@ -4501,6 +4523,7 @@ async function route(req, parts) {
     needAdmin(me);
     if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse() });
     if (c && m === "PUT") { let out; await mutJ("leads", [], arr => { const l = arr.find(x => x.id === c); if (!l) throw new HttpError(404, "Pedido não encontrado."); if (["novo", "contatado", "ativado", "fechado", "descartado"].includes(body.status)) l.status = body.status; if (body.nota !== undefined) l.nota = String(body.nota).slice(0, 500); out = l; }); return json({ lead: out }); }
+    if (c && m === "DELETE") { await delItem("leads", c); return json({ ok: true }); }
   }
 
   if (a === "pin" && m === "POST") {
@@ -5312,18 +5335,31 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         // Conta sem pagamento ou indisponível vira "Parada"; contas da Meta usam os números ao vivo
         const semPag = new Set(), adAccs = {};
         await Promise.all(cons.map(async a => { try { const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`); adAccs[a.id] = (j.accounts || []).map(x => x.id); if ((j.accounts || []).some(x => x.billingStatus === "missing" || x.selectable === false || x.unusableReason)) semPag.add(a.id); } catch { /* sem leitura agora */ } }));
-        const liveDays = await overlayMetaLive(cons, adAccs, camps, from, to);
-        const days2 = {}, total = {}, add = (r, conv) => { const row = conv ? r : { ...r, conversions: 0, engagement: 0 }; days2[r.date] = sumRow(days2[r.date] || {}, row); sumRow(total, row); };
+        const campDaysByCon = {};
+        const liveDays = await overlayMetaLive(cons, adAccs, camps, from, to, campDaysByCon);
+        // platDays: o mesmo dia separado por plataforma (meta, google, tiktok), para o gráfico dizer onde foi cada real
+        const days2 = {}, platDays = {}, total = {}, add = (r, conv, plat) => {
+          const row = conv ? r : { ...r, conversions: 0, engagement: 0 }; days2[r.date] = sumRow(days2[r.date] || {}, row); sumRow(total, row);
+          const pd = platDays[r.date] || (platDays[r.date] = {}); pd[plat] = sumRow(pd[plat] || {}, row);
+        };
         await Promise.all(cons.map(async a => {
+          const plat = a.kind === "google" ? "google" : a.kind === "tiktok" ? "tiktok" : "meta";
+          // Meta com campanha por dia lida: os resultados vêm de lá (conversas no WhatsApp), não da cópia da Zernio
+          const cd = campDaysByCon[a.id], metaRes2 = plat === "meta" && cd;
           try {
+            if (metaRes2 && liveDays[a.id]) { for (const r of liveDays[a.id]) add(r, false, plat); for (const r of cd) add({ date: r.date, conversions: r.conversions }, true, plat); return; }
             const t = await z(`/ads/timeline?accountId=${encodeURIComponent(a.id)}&fromDate=${from}&toDate=${to}`);
-            if (!liveDays[a.id]) { for (const r of t.rows || []) add(r, true); return; }
-            if (liveDays[a.id].conv) { for (const r of liveDays[a.id]) add(r, true); return; }
+            if (!liveDays[a.id]) { for (const r of t.rows || []) add(r, true, plat); return; }
+            if (liveDays[a.id].conv) { for (const r of liveDays[a.id]) add(r, true, plat); return; }
             // Meta: impressões, alcance, cliques e gasto vêm ao vivo; resultados e engajamento continuam da Zernio
-            for (const r of liveDays[a.id]) add(r, false);
-            for (const r of t.rows || []) add({ date: r.date, conversions: r.conversions, engagement: r.engagement }, true);
-          } catch { if (liveDays[a.id]) for (const r of liveDays[a.id]) add(r, !!liveDays[a.id].conv); }
+            for (const r of liveDays[a.id]) add(r, false, plat);
+            for (const r of t.rows || []) add({ date: r.date, conversions: r.conversions, engagement: r.engagement }, true, plat);
+          } catch { if (liveDays[a.id]) for (const r of liveDays[a.id]) add(r, !!liveDays[a.id].conv, plat); }
         }));
+        // campanha por dia (gasto > 0 ou resultado) e resultados da Meta por campanha no período
+        const campDays = Object.values(campDaysByCon).flat().filter(r => r.spend > 0 || r.clicks > 0 || r.conversions > 0);
+        const campRes = {}; for (const r of campDays) { const c = campRes[r.id] || (campRes[r.id] = { conversions: 0, conversas: 0, contatos: 0 }); c.conversions += r.conversions; c.conversas += r.conversas || 0; c.contatos += r.contatos || 0; }
+        for (const cp of camps) { const hit = campRes[String(cp.id)] || campRes[String(cp.id).split("/").pop()]; if (hit && platKindS(cp.platform) === "meta") { cp.m.conversions = hit.conversions; cp.m.conversas = hit.conversas; } }
         if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
         // o total nunca fica abaixo da soma das campanhas mostradas na tela
         const somaCamps = camps.reduce((acc, cp) => sumRow(acc, cp.m), {});
@@ -5341,7 +5377,10 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
           else if (/review|pending|analise/i.test(String(cp.reviewStatus || ""))) cp.aviso = "Ativa · anúncio em análise na Meta";
           else if (!cp.m.spend && Date.now() - (watch.first?.[cp.id] || Date.now()) > 864e5) cp.aviso = "Ativa · ainda sem gasto registrado";
         }
-        const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r }));
+        const partsByDay = {}; for (const r of campDays) (partsByDay[r.date] || (partsByDay[r.date] = [])).push({ id: r.id, name: r.name, plat: r.plat === "google" ? "google" : r.plat === "tiktok" ? "tiktok" : "meta", spend: Math.round(r.spend * 100) / 100, clicks: r.clicks, impressions: r.impressions, conversions: r.conversions, conversas: r.conversas || 0 });
+        const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r, plat: platDays[date] || {}, parts: (partsByDay[date] || []).sort((a, b) => b.spend - a.spend) }));
+        // os resultados do topo somam os mesmos das plataformas (Meta: conversas lidas por campanha)
+        if (campDays.length) total.conversions = tl.reduce((n, r) => n + Object.values(r.plat).reduce((x, p) => x + (p.conversions || 0), 0), 0);
         return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), admin: isAdmin(me), hoje: spNow().date, tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
       }
       if (d === "campaigns" && e && (m === "PUT" || m === "POST")) {

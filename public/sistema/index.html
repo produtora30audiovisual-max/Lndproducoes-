@@ -169,6 +169,7 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 .brow{display:grid;grid-template-columns:110px minmax(0,1fr) auto;text-align:left;gap:10px;align-items:center;font-size:14px}
 .btrack{height:12px;background:var(--soft);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .btrack i{display:block;height:100%;background:var(--red)}
+.bday>summary{list-style:none;cursor:pointer}.bday>summary::-webkit-details-marker{display:none}.bday>summary:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:6px}
 .fb{white-space:pre-wrap;padding:14px 16px;margin:0 16px 16px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:15px;overflow-wrap:anywhere}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .pk{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end;padding:12px 16px;border-top:1px solid var(--line)}
@@ -863,6 +864,48 @@ const dataSP=t=>new Date(t).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Pa
 const ADS={meta:['Meta Ads','#1877f2','Facebook e Instagram'],google:['Google Ads','#1e8e3e','Pesquisa, YouTube e Display'],tiktok:['TikTok Ads','#222','Vídeos no TikTok']};
 const STA={active:['Ativa','var(--ok)'],paused:['Pausada','var(--mut)'],pending_review:['Em análise','var(--warn)'],rejected:['Reprovada','var(--bad)'],completed:['Concluída','var(--mut)'],cancelled:['Cancelada','var(--mut)'],error:['Com erro','var(--bad)']};
 const platKind=p=>p==='google'?'google':p==='tiktok'?'tiktok':'meta';
+/* Investimento por dia: cada barra dividida por plataforma; tocar no dia abre campanha por campanha */
+const PCOL={meta:'#1877f2',google:'#1e8e3e',tiktok:'var(--sch)'},PORD=['meta','google','tiktok'];
+const RES_NOME={meta:'conversas no WhatsApp',google:'contatos pelo site',tiktok:'resultados'};
+const dm=d=>d.slice(8,10)+'/'+d.slice(5,7);
+function platTot(tl){const o={};for(const r of tl)for(const[k,v]of Object.entries(r.plat||{})){const a=o[k]||(o[k]={spend:0,clicks:0,impressions:0,conversions:0});for(const f of['spend','clicks','impressions','conversions'])a[f]+=Number(v[f])||0}return o}
+const RES_UM={meta:'conversa no WhatsApp',google:'contato pelo site',tiktok:'resultado'};
+const resTxt=(n,k)=>`${fmtN(Math.round((n||0)*100)/100)} ${n===1?RES_UM[k]||'resultado':RES_NOME[k]||'resultados'}`;
+function vGastoDia(D){
+  const tl=D.timeline,rows=tl.slice(-31),max=Math.max(1,...rows.map(r=>r.spend||0)),T=platTot(tl),ps=PORD.filter(k=>T[k]&&(T[k].spend>0||T[k].conversions>0));
+  const leg=ps.map(k=>`<span style="display:inline-flex;align-items:center;gap:6px"><i style="width:12px;height:12px;border-radius:3px;background:${PCOL[k]};display:inline-block"></i>${esc(ADS[k][0])}: <b class="num">${brl(T[k].spend)}</b></span>`).join('');
+  const row=r=>{const P=r.plat||{},has=Object.keys(P).length,sp=r.spend||0;
+    const segs=has?PORD.filter(k=>P[k]?.spend>0).map(k=>`<i title="${esc(ADS[k][0])}: ${brl(P[k].spend)}" style="width:${(P[k].spend/max*100).toFixed(2)}%;background:${PCOL[k]};display:inline-block;vertical-align:top"></i>`).join(''):`<i style="width:${Math.round(sp/max*100)}%"></i>`;
+    const head=`<span>${esc(dm(r.date))}</span><span class="btrack" style="white-space:nowrap;font-size:0">${segs}</span><span class="num">${brl(sp)}${sp>0?' <span class="mut" aria-hidden="true">▾</span>':''}</span>`;
+    if(!(sp>0))return `<div class="brow">${head}</div>`;
+    const parts=r.parts||[];
+    const det=PORD.filter(k=>P[k]&&(P[k].spend>0||P[k].conversions>0)).map(k=>{const pk=parts.filter(x=>x.plat===k);
+      return `<div style="margin-top:8px"><div style="display:flex;align-items:center;gap:8px;font-weight:700"><i style="width:10px;height:10px;border-radius:3px;background:${PCOL[k]};display:inline-block;flex:none"></i>${esc(ADS[k][0])}: <span class="num">${brl(P[k].spend)}</span> <span class="mut" style="font-weight:400">(${Math.round(P[k].spend/sp*100)||0}% do dia)</span></div>
+       <div class="mut">${fmtN(P[k].clicks)} cliques · ${resTxt(P[k].conversions,k)}${P[k].conversions?' · '+brl(P[k].spend/P[k].conversions)+' cada':''}</div>
+       ${pk.length?pk.map(x=>`<div style="padding-left:18px;margin-top:4px">${esc(x.name)}: <b class="num">${brl(x.spend)}</b> <span class="mut">· ${fmtN(x.clicks)} cliques · ${resTxt(x.conversions,k)}</span></div>`).join(''):`<div class="mut" style="padding-left:18px">Sem detalhe por campanha neste dia.</div>`}</div>`}).join('')||'<div class="mut">Sem divisão por plataforma neste dia.</div>';
+    return `<details class="bday"><summary class="brow">${head}</summary><div style="padding:4px 0 10px;font-size:14px">${det}</div></details>`};
+  return `<section class="card"><div class="p16"><h2>Investimento por dia</h2><p class="mut">Cada cor é uma plataforma. Toque no dia para ver quanto foi para cada campanha.${tl.length>31?' Mostrando os últimos 31 dias do período.':''}</p>
+   ${leg?`<div class="stats" style="padding:8px 0 0;font-weight:400">${leg}</div>`:''}</div><div class="bars">${rows.map(row).join('')}</div></section>`;
+}
+/* Onde o dinheiro rende mais: período escolhido, por plataforma e por campanha */
+function vRende(D){
+  const T=platTot(D.timeline),ps=PORD.filter(k=>T[k]&&(T[k].spend>0||T[k].conversions>0));if(!ps.length)return '';
+  const tot=ps.reduce((n,k)=>n+T[k].spend,0)||1;
+  const C={};for(const r of D.timeline)for(const x of r.parts||[]){const c=C[x.plat+x.id]||(C[x.plat+x.id]={name:x.name,plat:x.plat,spend:0,clicks:0,conversions:0});c.spend+=x.spend||0;c.clicks+=x.clicks||0;c.conversions+=x.conversions||0}
+  let camps=Object.values(C);if(!camps.length)camps=(D.campaigns||[]).filter(cp=>cp.m?.spend>0).map(cp=>({name:cp.name,plat:platKind(cp.platform),spend:cp.m.spend,clicks:cp.m.clicks,conversions:cp.m.conversions}));
+  camps.sort((a,b)=>b.spend-a.spend);
+  const comRes=ps.filter(k=>T[k].conversions>0).sort((a,b)=>T[a].spend/T[a].conversions-T[b].spend/T[b].conversions);
+  const top=comRes.length?`Mais barato por resultado no período: <b>${esc(ADS[comRes[0]][0])}</b>, ${brl(T[comRes[0]].spend/T[comRes[0]].conversions)} por ${RES_UM[comRes[0]]}.`:'Nenhuma plataforma trouxe resultado no período ainda.';
+  const sem=ps.filter(k=>T[k].spend>0&&!T[k].conversions);
+  const cpr=(sp,n)=>n?brl(sp/n):'sem resultado';
+  return `<section class="card"><div class="p16"><h2>Onde o dinheiro rende mais</h2><p class="mut">Últimos ${D.days} dias. Na Meta, resultado é conversa iniciada no WhatsApp. No Google, é contato registrado pelo site.</p>
+   <p style="margin:8px 0 0">${top}${sem.length?' '+sem.map(k=>esc(ADS[k][0])).join(' e ')+(sem.length>1?' gastaram':' gastou')+' sem trazer resultado.':''}</p></div>
+   <table class="tbl"><thead><tr><th>Plataforma</th><th>Investido</th><th>Cliques</th><th>Resultados</th><th>Custo por resultado</th></tr></thead><tbody>
+   ${ps.map(k=>{const t=T[k];return `<tr><td data-l="Plataforma"><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:${PCOL[k]};display:inline-block"></i><b>${esc(ADS[k][0])}</b></span></td><td data-l="Investido" class="num">${brl(t.spend)} <span class="mut">(${Math.round(t.spend/tot*100)}%)</span></td><td data-l="Cliques" class="num">${fmtN(t.clicks)}${t.clicks?' <span class="mut">· '+brl(t.spend/t.clicks)+' cada</span>':''}</td><td data-l="Resultados">${resTxt(t.conversions,k)}</td><td data-l="Custo por resultado" class="num">${cpr(t.spend,t.conversions)}</td></tr>`}).join('')}</tbody></table>
+   ${camps.length?`<div class="p16" style="padding-bottom:0"><h3 style="margin:0">Por campanha</h3></div><table class="tbl"><thead><tr><th>Campanha</th><th>Investido</th><th>Cliques</th><th>Resultados</th><th>Custo por resultado</th></tr></thead><tbody>
+   ${camps.map(c=>`<tr><td data-l="Campanha"><b>${esc(c.name)}</b><div class="mut">${esc(ADS[c.plat]?.[0]||'')}</div></td><td data-l="Investido" class="num">${brl(c.spend)}</td><td data-l="Cliques" class="num">${fmtN(c.clicks)}</td><td data-l="Resultados">${resTxt(c.conversions,c.plat)}</td><td data-l="Custo por resultado" class="num">${cpr(c.spend,c.conversions)}</td></tr>`).join('')}</tbody></table>`:''}
+   <div style="height:8px"></div></section>`;
+}
 function vAds(){
   const A=S.adsAcc,D=S.ads,c=client();
   const head=`<div class="p16"><h1 class="t">Tráfego pago</h1><p class="mut">Anúncios de ${esc(c.name)} na Meta, Google e TikTok. A verba sai da conta de anúncios do cliente; toda ação que gasta pede confirmação.</p>
@@ -875,7 +918,7 @@ function vAds(){
    ${A?.verba?`<div class="stats"><span>Verba mensal: <b class="num">&nbsp;${brl(A.verba)}</b></span><span>Impulsos neste mês: <b class="num">&nbsp;${brl(A.gastoImpulsos)}</b></span></div>`:`<div class="card warnbox">Defina a <b>verba mensal máxima de anúncios</b> no cadastro do cliente (Clientes → Editar cadastro). Sem ela, o sistema bloqueia impulsos e mudanças de orçamento.</div>`}
    <div class="tiles"><div class="tile"><b class="num">${brl(t.spend||0)}</b><span>investido</span></div><div class="tile"><b class="num">${fmtN(t.impressions)}</b><span>impressões</span></div><div class="tile"><b class="num">${fmtN(t.clicks)}</b><span>cliques · CTR ${pct(ctr)}</span></div><div class="tile"><b class="num">${fmtN(t.conversions)}</b><span>resultados${cpr?' · '+brl(cpr)+' cada':''}</span></div></div>
    ${cpc?`<div class="stats"><span>Custo por clique: <b class="num">&nbsp;${brl(cpc)}</b></span><span>Alcance: <b class="num">&nbsp;${fmtN(t.reach)}</b></span></div>`:''}</section>
-  ${(D.timeline||[]).length?`<section class="card"><div class="p16"><h2>Investimento por dia</h2></div><div class="bars">${D.timeline.slice(-14).map(r=>`<div class="brow"><span>${esc(r.date.slice(8,10)+'/'+r.date.slice(5,7))}</span><span class="btrack"><i style="width:${Math.round((r.spend||0)/max*100)}%"></i></span><span class="num">${brl(r.spend||0)}</span></div>`).join('')}</div></section>`:''}
+  ${(D.timeline||[]).length?vGastoDia(D)+vRende(D):''}
   <section class="card"><div class="p16"><h2>Contas de anúncio</h2><p class="mut">${isCli()?'Contas de anúncio ligadas ao seu painel.':'Conecte com o login de quem administra a conta de anúncios do cliente. A Meta exige uma Página do Facebook.'}</p></div>
    ${Object.entries(ADS).map(([k,[nm,col,sub]])=>{const L=cons.filter(x=>x.kind===k);return `<div class="net"><span class="badge" style="background:${col}">${nm.split(' ')[0].slice(0,2).toUpperCase()}</span><div><b>${nm}</b> <span class="mut">· ${sub}</span><div class="mut">${L.length?L.map(x=>x.error?esc(x.error):(x.adAccounts.map(a=>esc(a.name||a.id)+(a.billing==='missing'?' (sem forma de pagamento)':'')+(a.usable?'':' (indisponível'+(a.reason?': '+esc(a.reason):'')+')')).join(', ')||'Nenhuma conta de anúncio liberada')).join(' · '):'Não conectada'}</div></div>${A?.podeGastar?`<button class="btn" data-adsconn="${k}">${L.length?'Reconectar':'Conectar'}</button>`:''}</div>`}).join('')}</section>
   ${isCli()&&!(D.tests||[]).length?'':`<section class="card"><div class="p16 row"><div style="flex:1"><h2>Teste entre dois vídeos</h2><p class="mut">Mesma verba, mesmos dias e mesmo público para os dois. Depois de rodar, o sistema mostra qual trouxe resultado mais barato.</p></div>${D.podeGastar?'<button class="btn" data-abtest="1">Testar dois vídeos</button>':''}</div>
@@ -1695,7 +1738,7 @@ function leadsHTML(){
   const msgWa=l=>l.tipo==='contato'?`Olá, ${l.nome.split(' ')[0]}! Aqui é da LND Produções. Recebemos sua mensagem pelo site e queremos entender melhor o seu projeto. Podemos conversar?`:`Olá, ${l.nome.split(' ')[0]}! Aqui é da LND Produções. Recebemos seu pedido de teste grátis da Publicação Automática. Vamos liberar seu acesso? 🎬`;
   return `<section class="card"><div class="p16"><h2>Leads${n?` <span class="role" style="color:var(--red);border-color:currentColor">${n} novo${n>1?'s':''}</span>`:''}</h2><p class="mut">Contatos do formulário da home e pedidos de teste grátis da página Publicação Automática. Para ativar um teste: crie o cliente com status "Teste grátis", defina a data final e mande o acesso.</p>
     <div class="row">${[['todos','Todos'],['contato','Contatos do site'],['teste','Testes grátis']].map(([k,t])=>`<button class="btn ${f===k?'red':''}" data-leadf="${k}">${t}</button>`).join('')}</div></div>${V.map(l=>{const st=LST[l.status]||LST.novo;return `<div class="cli"><div class="row"><b style="flex:1">${esc(l.nome)}${l.empresa?' · '+esc(l.empresa):''}</b><span class="mut" style="font-size:.8rem">${l.tipo==='contato'?'Contato do site':'Teste grátis'}</span><span class="role" style="color:${st[1]};border-color:currentColor">${st[0]}</span></div><div class="mut">${esc(l.whatsapp||'')}${l.email?' · '+esc(l.email):''}${l.redes?' · redes: '+esc(l.redes):''} · ${new Date(l.at).toLocaleDateString('pt-BR')}</div>${l.mensagem?`<div style="margin:6px 0;white-space:pre-wrap">${esc(l.mensagem)}</div>`:''}
-    <div class="row">${l.whatsapp?linkBtn(`https://wa.me/${waNum(l.whatsapp)}?text=${encodeURIComponent(msgWa(l))}`,'Chamar no WhatsApp'):''}${l.email?linkBtn(`mailto:${l.email}`,'Mandar e-mail'):''}<select data-leadst="${esc(l.id)}" aria-label="Status do lead">${Object.entries(LST).filter(([k])=>l.tipo==='contato'?k!=='ativado':k!=='fechado').map(([k,[t]])=>`<option value="${k}" ${l.status===k?'selected':''}>${t}</option>`).join('')}</select></div></div>`}).join('')||'<div class="empty">Nenhum lead ainda.</div>'}</section>`;
+    <div class="row">${l.whatsapp?linkBtn(`https://wa.me/${waNum(l.whatsapp)}?text=${encodeURIComponent(msgWa(l))}`,'Chamar no WhatsApp'):''}${l.email?linkBtn(`mailto:${l.email}`,'Mandar e-mail'):''}<select data-leadst="${esc(l.id)}" aria-label="Status do lead">${Object.entries(LST).filter(([k])=>l.tipo==='contato'?k!=='ativado':k!=='fechado').map(([k,[t]])=>`<option value="${k}" ${l.status===k?'selected':''}>${t}</option>`).join('')}</select><button class="btn" data-leaddel="${esc(l.id)}" style="${S.leadArm===l.id?'color:#fff;background:var(--bad);border-color:var(--bad)':'color:var(--bad)'}">${S.leadArm===l.id?'Confirmar exclusão':'Excluir'}</button></div></div>`}).join('')||'<div class="empty">Nenhum lead ainda.</div>'}</section>`;
 }
 function vPanel(){
   const O=S.ov;
@@ -2674,6 +2717,7 @@ document.addEventListener('click',async e=>{
   else if(ds.ibtab){S.inbox={tab:ds.ibtab};await refresh()}
   else if(ds.leadf){S.leadF=ds.leadf;render()}
   else if(ds.candf){S.candF=ds.candf;render()}
+  else if(ds.leaddel){if(S.leadArm!==ds.leaddel){S.leadArm=ds.leaddel;render();toast('Excluir este lead? Não dá para desfazer. Toque em "Confirmar exclusão" para apagar.',6000);return}S.leadArm=null;try{await api('admin/leads/'+ds.leaddel,{method:'DELETE'});S.leads=(S.leads||[]).filter(x=>x.id!==ds.leaddel);render();toast('Lead excluído')}catch(err){render();toast(err.message)}}
   else if(ds.candel){if(S.candArm!==ds.candel){S.candArm=ds.candel;toast('Toque de novo em "Apagar" para apagar esta candidatura de vez.',6000);return}S.candArm=null;await api('admin/candidaturas/'+ds.candel,{method:'DELETE'});S.cands=S.cands.filter(x=>x.id!==ds.candel);render();toast('Candidatura apagada')}
   else if(ds.cancelcard){S.fromCard=null;render()}
   else if('calfeed' in ds)calFeedDialog();
