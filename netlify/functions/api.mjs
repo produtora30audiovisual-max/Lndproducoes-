@@ -5063,6 +5063,18 @@ async function route(req, parts) {
       await mutItem("clients", cl.id, x => { x.paused = (x.paused || []).filter(i => i !== acc.id); }, "Cliente não encontrado.");
       return json({ ok: true });
     }
+    // o @ do X mudou no X e a Zernio continua mostrando o antigo: grava o @ novo na mesma conexão (só administrador; não troca o acesso nem a fila)
+    if (c === "accounts" && d && m === "PUT") {
+      needAdmin(me);
+      const acc = (await activeAccounts(cl)).find(x => x.id === d);
+      if (!acc) fail(404, "Conta não encontrada neste cliente.");
+      if (acc.platform !== "twitter") fail(400, "Só a conta do X tem a troca de @ por aqui.");
+      const u = String(body.username || "").trim().replace(/^@/, "");
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(u)) fail(400, "O @ do X tem até 15 letras, números ou _.");
+      await z(`/accounts/${encodeURIComponent(acc.id)}`, { method: "PUT", body: JSON.stringify({ username: u }) });
+      return json({ ok: true, username: u });
+    }
+
     if (c === "accounts" && m === "GET") {
       const accounts = await activeAccounts(cl);
       // saúde da conexão (Zernio /accounts/health): validade do acesso, se precisa reconectar e o que está errado.
