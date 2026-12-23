@@ -1707,13 +1707,15 @@ const PKG_VER = 2, RESET_V2 = new Set(["social-media", "videocast", "foto-produt
 const DEF_BY_ID = Object.fromEntries(DEFAULT_PACKAGES.map(p => [p.id, p]));
 const getPackages = async () => {
   let saved = await getJ("packages", null);
-  if (!saved) return DEFAULT_PACKAGES.map(p => ({ venda: "online", ...p }));
+  if (!saved) return DEFAULT_PACKAGES.map(p => ({ ...p, venda: "proposta" })); // tudo com contrato (Léo, 23/12/2026)
   if ((await getJ("packages-ver", 1)) < PKG_VER) saved = saved.filter(p => !RESET_V2.has(p.id));
   saved = saved.filter(p => !DROPPED.has(p.id));
   const ids = new Set(saved.map(p => p.id));
-  return saved.map(p => ({ venda: "online", cat: DEF_BY_ID[p.id]?.cat || "outros", ...p, ...(DEF_BY_ID[p.id]?.venda === "proposta" ? { venda: "proposta" } : {}) }))
+  // regra do Léo (23/12/2026): "Tudo tem que ter contrato." Nenhum pacote é vendido online sem contrato antes:
+  // todos ficam como "proposta" (contrato à parte) e o checkout recusa.
+  return saved.map(p => ({ cat: DEF_BY_ID[p.id]?.cat || "outros", ...p, venda: "proposta" }))
     .map(p => ({ ...p, faixa: DEF_BY_ID[p.id]?.faixa && Number(p.price) === DEF_BY_ID[p.id].price ? DEF_BY_ID[p.id].faixa : undefined }))
-    .concat(DEFAULT_PACKAGES.filter(p => !ids.has(p.id)).map(p => ({ venda: "online", ...p })));
+    .concat(DEFAULT_PACKAGES.filter(p => !ids.has(p.id)).map(p => ({ ...p, venda: "proposta" })));
 };
 const brl = n => "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const brDate = k => k ? k.split("-").reverse().join("/") : "";
@@ -2739,7 +2741,7 @@ async function dmLinksLnd() {
   const valor = p => (p.faixa || brl(p.price).replace(/,00$/, "")) + (p.kind === "mensal" ? " por mês" : " (pagamento único)");
   const links = P.filter(p => p.venda !== "proposta").map(p => ({ nome: "Contratar " + p.name, info: valor(p) + (p.desc ? " · " + String(p.desc).slice(0, 220) : ""), url: `${SITE_LND}/contratar/?p=${encodeURIComponent(p.id)}` }));
   links.push({ nome: "Página com todos os pacotes da LND", url: SITE_LND + "/contratar/" });
-  const proposta = P.filter(p => p.venda === "proposta").map(p => `- ${p.name}${p.price > 0 ? " · a partir de " + brl(p.price).replace(/,00$/, "") : ""}: tem contrato próprio, sem link de pagamento. Use acao "equipe" para a equipe mandar a proposta.`);
+  const proposta = P.filter(p => p.venda === "proposta").map(p => `- ${p.name}${p.faixa || p.price > 0 ? " · " + valor(p) : ""}: toda contratação é com contrato assinado antes do pagamento, sem link de pagamento. Use acao "equipe" para a equipe mandar a proposta e o contrato.`);
   const valores = P.flatMap(p => [Number(p.price), ...DM.achaValores(p.desc || ""), ...DM.achaValores(p.faixa || "")]).concat([3500, 4500]);
   return { links, proposta, valores };
 }
@@ -3741,7 +3743,7 @@ async function route(req, parts) {
   if (a === "checkout" && m === "POST") {
     const pkg = (await getPackages()).find(p => p.id === body.pkg && p.active && p.price > 0);
     if (!pkg) fail(400, "Pacote indisponível.");
-    if (pkg.venda === "proposta") fail(400, "Este serviço tem contrato próprio. Peça a proposta pelo WhatsApp.");
+    if (pkg.venda === "proposta") fail(400, "Toda contratação da LND é feita com contrato. Peça a proposta pelo WhatsApp.");
     if (body.aceite !== true) fail(400, "Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
     const sub = pkg.kind === "mensal" && body.mode === "assinatura";
     const name = String(body.name || "").trim().slice(0, 80), email = String(body.email || "").trim().slice(0, 120);
@@ -4691,7 +4693,7 @@ async function route(req, parts) {
     if (!Array.isArray(body.packages)) fail(400, "Lista de pacotes inválida.");
     const pk = body.packages.slice(0, 40).map(p => ({
       id: String(p.id || "p" + uid(5)).replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || "p" + uid(5),
-      name: String(p.name || "Pacote").trim().slice(0, 60), desc: String(p.desc || "").trim().slice(0, 420), cat: String(p.cat || DEF_BY_ID[p.id]?.cat || "outros").replace(/[^a-z-]/g, "").slice(0, 20), venda: p.venda === "proposta" ? "proposta" : "online",
+      name: String(p.name || "Pacote").trim().slice(0, 60), desc: String(p.desc || "").trim().slice(0, 420), cat: String(p.cat || DEF_BY_ID[p.id]?.cat || "outros").replace(/[^a-z-]/g, "").slice(0, 20), venda: "proposta", // tudo com contrato (Léo, 23/12/2026)
       price: Math.max(0, Math.round(Number(String(p.price).replace(/\./g, "").replace(",", ".")) * 100) / 100 || 0),
       kind: p.kind === "avulso" ? "avulso" : "mensal", active: !!p.active,
     }));
