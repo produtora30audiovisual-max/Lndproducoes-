@@ -98,6 +98,26 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .chip{min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-size:14px;font-weight:600}
 .chip[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
 .post{border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+.vs-ov{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:stretch;justify-content:center;padding:12px;overflow:auto;animation:vsIn .18s ease-out}
+@keyframes vsIn{from{opacity:0}to{opacity:1}}
+.vs-box{background:var(--card);color:var(--ink);border-radius:18px;width:min(1600px,100%);display:flex;flex-direction:column;max-height:100%;overflow:auto}
+.vs-th{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none}
+.vs-top{display:flex;gap:12px;align-items:flex-start;padding:16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
+.vs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;padding:16px}
+.vs-card{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--soft);transition:border-color .2s ease,background-color .2s ease}
+.vs-card.vs-ok{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--soft))}
+.vs-card.vs-fora{opacity:.6}
+.vs-card textarea{height:220px;padding:10px;line-height:1.4;resize:vertical}
+.vs-h{display:flex;align-items:center;gap:8px}.vs-h .sp{flex:1}
+.vs-apv{display:flex;align-items:center;gap:6px;font-weight:700;min-height:40px;cursor:pointer}.vs-apv input,.vs-sw input{width:20px;height:20px;accent-color:var(--ok)}
+.vs-sw{display:flex;align-items:center;gap:8px;font-size:14px;flex-wrap:wrap}
+.vs-n{font-size:12px;margin-top:-4px}.vs-nota{font-size:13px}
+.vs-al{margin:0;padding-left:18px;font-size:13px;display:grid;gap:4px}
+.vs-al .vs-bloqueia{color:var(--bad);font-weight:700}.vs-al .vs-aviso{color:var(--warn)}.vs-al .vs-ajuste{color:var(--mut)}
+.vs-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:16px;border-top:1px solid var(--line);position:sticky;bottom:0;background:var(--card)}
+.vs-foot .btn[disabled]{opacity:.45}
+.vs-res summary{cursor:pointer;font-weight:600;margin:6px 0}.vs-ri{border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+@media (prefers-reduced-motion:reduce){.vs-ov{animation:none}.vs-card{transition:none}}
 .ptop{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;padding:12px}
 .thumb{width:72px;height:72px;border-radius:10px;background:linear-gradient(135deg,#2a2a2a,#0b0b0b);display:grid;place-items:center;color:#fff;font-weight:800;font-size:11px;overflow:hidden;position:relative}
 .thumb img{width:100%;height:100%;object-fit:cover}
@@ -318,7 +338,7 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 
 <script>
 {
-const NET={instagram:['Instagram','#c13584','IG'],facebook:['Facebook','#1877f2','FB'],tiktok:['TikTok','#222','TT'],youtube:['YouTube','#e00000','YT'],linkedin:['LinkedIn','#0a66c2','IN'],threads:['Threads','#555','TH'],pinterest:['Pinterest','#bd081c','PI'],twitter:['X','#333','X']};
+const NET={instagram:['Instagram','#c13584','IG'],facebook:['Facebook','#1877f2','FB'],tiktok:['TikTok','#222','TT'],youtube:['YouTube','#e00000','YT'],linkedin:['LinkedIn','#0a66c2','IN'],threads:['Threads','#555','TH'],pinterest:['Pinterest','#bd081c','PI'],twitter:['X','#333','X'],googlebusiness:['Google Meu Negócio','#1a73e8','GM']};
 const MES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const SEM=['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
 const ROLE={admin:'Administrador',equipe:'Equipe LND',cliente:'Cliente'};
@@ -563,6 +583,89 @@ function reviewCaption(img,type,hint,first,label){return new Promise(resolve=>{
   $('rvX').onclick=$('rvSkip').onclick=()=>done(null);
   $('rvNew').onclick=async()=>{const b=$('rvNew');b.disabled=true;b.textContent='Escrevendo…';$('rvE').textContent='';try{const c=await aiCaption(type,img,hint,label);T.value=c;first=c;cnt()}catch(e){$('rvE').textContent=e.message}b.disabled=false;b.textContent='Gerar outra'};
 })}
+/* ---------- versões por rede (guia de linguagem): cada rede recebe o próprio texto, aprovado antes de agendar ---------- */
+const VS_ORDEM=['instagram','tiktok','youtube','threads','facebook','linkedin','pinterest','googlebusiness','twitter'];
+const VS_NOME={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube Shorts',threads:'Threads',facebook:'Facebook',linkedin:'LinkedIn',pinterest:'Pinterest',googlebusiness:'Google Meu Negócio',twitter:'X'};
+const VS_MAX={instagram:2200,tiktok:2200,youtube:4500,threads:500,facebook:5000,linkedin:3000,pinterest:500,googlebusiness:1500,twitter:280};
+const VS_TAGS={instagram:[5,8],tiktok:[3,5],youtube:[0,5],threads:[0,1],facebook:[2,4],linkedin:[3,5],pinterest:[0,5],googlebusiness:[0,0],twitter:[0,2]};
+const VS_TIT={youtube:60,pinterest:100};
+const VS_OPC=['linkedin','googlebusiness'];
+/* Liga por cliente no cadastro; na LND vem ligado */
+const versoesOn=c=>{const v=c?.info?.versoes;return v==='sim'||(v!=='nao'&&/\blnd\b/i.test(c?.name||''))};
+const vsSai=(v,r)=>!!v&&!(VS_OPC.includes(r)&&v.usar===false);
+const vsBadge=r=>{const n=NET[r]||['','#555',r.slice(0,2).toUpperCase()];return `<span class="badge" style="background:${n[1]}">${esc(n[2])}</span>`};
+/* Abre a tela das versões. Devolve as versões aprovadas (com ok por rede) ou null se cancelar.
+   o: {caption, kind: video|image|carousel, hint, thumb, label, inicial (versões já salvas), botao (texto do botão final)} */
+function versoesTela(o){return new Promise(resolve=>{
+  const ov=document.createElement('div');ov.className='vs-ov';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Versões por rede');document.body.appendChild(ov);
+  const st={vs:o.inicial?JSON.parse(JSON.stringify(o.inicial)):null,redes:o.inicial?VS_ORDEM.filter(r=>o.inicial[r]):[],fora:[],conectadas:o.conectadas||null,boards:[],erro:'',gerando:false,timer:null};
+  const fim=v=>{clearTimeout(st.timer);ov.remove();document.removeEventListener('keydown',esc_);resolve(v)};
+  const esc_=e=>{if(e.key==='Escape'&&!st.gerando)fim(null)};document.addEventListener('keydown',esc_);
+  const pend=()=>st.redes.filter(r=>vsSai(st.vs[r],r)&&!st.vs[r].ok);
+  const trav=()=>st.redes.filter(r=>vsSai(st.vs[r],r)&&(st.vs[r].alertas||[]).some(a=>a.nivel==='bloqueia'));
+  const card=r=>{const v=st.vs[r],sai=vsSai(v,r),tg=(String(v.texto||'').match(/#[\p{L}\p{N}_]+/gu)||[]).length,[t0,t1]=VS_TAGS[r],max=VS_MAX[r];
+    const off=st.conectadas&&!st.conectadas.includes(r);
+    const al=(v.alertas||[]).map(a=>`<li class="vs-${a.nivel}">${a.nivel==='bloqueia'?'Trava: ':a.nivel==='aviso'?'Confira: ':'Ajustado: '}${esc(a.msg)}</li>`).join('');
+    return `<section class="vs-card ${v.ok&&sai?'vs-ok':''} ${sai?'':'vs-fora'}" data-r="${r}">
+     <div class="vs-h">${vsBadge(r)}<b>${esc(VS_NOME[r])}</b><span class="sp"></span>${sai?`<label class="vs-apv"><input type="checkbox" data-vsok="${r}" ${v.ok?'checked':''}> Aprovar</label>`:'<span class="mut">Não sai</span>'}</div>
+     ${VS_OPC.includes(r)?`<label class="vs-sw"><input type="checkbox" data-vsusar="${r}" ${sai?'checked':''}> Sai neste post${v.motivo?`<span class="mut"> · IA: ${esc(v.motivo)}</span>`:''}</label>`:''}
+     ${off?`<div class="mut vs-nota">${r==='googlebusiness'?'Não está conectado: depois de aprovar, copie e poste no Perfil da Empresa no Google.':'Não está conectada agora: a versão fica guardada.'}${r==='googlebusiness'?` <button type="button" class="link" data-vscopy="${r}">Copiar texto</button>`:''}</div>`:''}
+     ${r==='googlebusiness'&&o.kind!=='image'&&sai?'<div class="mut vs-nota">O Google não aceita vídeo nem carrossel pela publicação automática: poste à mão com uma foto.</div>':''}
+     ${VS_TIT[r]?`<label class="f">Título<input data-vst="${r}" maxlength="100" value="${esc(v.titulo||'')}" ${sai?'':'disabled'}></label><div class="mut vs-n">${(v.titulo||'').length} de ${VS_TIT[r]} caracteres</div>`:''}
+     <label class="f">${r==='youtube'?'Descrição':r==='pinterest'?'Descrição do pin':'Texto'}<textarea data-vsx="${r}" maxlength="${max}" ${sai?'':'disabled'}>${esc(v.texto||'')}</textarea></label>
+     <div class="mut vs-n">${String(v.texto||'').length} de ${max} caracteres · ${tg} hashtag${tg===1?'':'s'} (guia: ${t0===t1?t0:t0+' a '+t1})</div>
+     ${r==='pinterest'?`<div class="mut vs-n">Link do pin: ${esc(v.link||'site')}${st.boards.length?'':v.board?' · pasta: '+esc(v.board):''}</div>${st.boards.length?`<label class="f">Pasta (tema)<select data-vsb="${r}"><option value="">Pasta padrão</option>${st.boards.map(b=>`<option ${b===v.board?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`:''}`:''}
+     ${r==='googlebusiness'?`<label class="f">Botão<select data-vsbt="${r}" ${sai?'':'disabled'}><option value="site">Site</option><option value="whatsapp" ${v.botao==='whatsapp'?'selected':''}>WhatsApp</option></select></label>`:''}
+     ${al&&sai?`<ul class="vs-al">${al}</ul>`:''}
+    </section>`};
+  const draw=()=>{
+    const sc=ov.querySelector('.vs-box')?.scrollTop||0,ta=[...ov.querySelectorAll('textarea[data-vsx]')].map(x=>[x.dataset.vsx,x.scrollTop]);
+    const p=st.vs?pend():[],t=st.vs?trav():[];
+    ov.innerHTML=`<div class="vs-box"><div class="vs-top">${o.thumb?`<img class="vs-th" src="${esc(o.thumb)}" alt="">`:''}<div style="flex:1"><h2>Versões por rede</h2><div class="mut">${esc(o.label||'')}${o.label?' · ':''}cada rede com o próprio texto, no guia de linguagem${(client()&&/\blnd\b/i.test(client().name))?' da LND':' do cliente'}. Aprove uma por uma.</div></div><button class="sq" data-vsx0 aria-label="Cancelar">✕</button></div>
+     ${st.gerando?`<div class="empty">A IA está escrevendo uma versão para cada rede… <span id="vsSeg"></span></div>`:''}
+     ${st.erro?`<div class="aerr" style="margin:0 16px">${esc(st.erro)}</div>`:''}
+     ${st.vs?`<div class="vs-grid">${st.redes.map(card).join('')}</div>${st.fora.length?`<div class="mut" style="padding:0 16px">Fora deste post: ${st.fora.map(([r,m])=>esc(VS_NOME[r]||r)+' ('+esc(m)+')').join(', ')}.</div>`:''}`:''}
+     <div class="vs-foot"><div class="mut" style="flex:1 1 100%">${!st.vs?'':t.length?'Com trava: '+t.map(r=>VS_NOME[r]).join(', ')+'. Edite o texto para liberar.':p.length?'Falta aprovar: '+p.map(r=>VS_NOME[r]).join(', ')+'.':'Tudo aprovado. Nada sai sem passar por aqui.'}</div>
+      <button class="btn red" data-vsgo ${!st.vs||p.length||t.length||st.gerando?'disabled':''}>${esc(o.botao||'Agendar com estas versões')}</button>
+      ${st.vs?`<button class="btn" data-vsall ${st.gerando?'disabled':''}>Aprovar todas sem trava</button>`:''}
+      <button class="btn" data-vsnew ${st.gerando?'disabled':''}>${st.vs?'Gerar de novo':'Gerar versões'}</button>
+      <button class="link" data-vsx0>Cancelar</button></div></div>`;
+    const bx=ov.querySelector('.vs-box');if(bx)bx.scrollTop=sc;for(const [r,y] of ta){const x=ov.querySelector(`textarea[data-vsx="${r}"]`);if(x)x.scrollTop=y}
+  };
+  const conferir=()=>{clearTimeout(st.timer);st.timer=setTimeout(async()=>{
+    try{const j=await api(`clients/${S.cur}/versoes/conferir`,{method:'POST',body:{versoes:st.vs,caption:o.caption}});
+      for(const r of st.redes)if(j.versoes[r]){st.vs[r].alertas=j.versoes[r].alertas;st.vs[r].ok=j.versoes[r].ok;st.vs[r].link=j.versoes[r].link}
+      const foco=document.activeElement,sel=foco&&ov.contains(foco)?[foco.getAttribute('data-vsx')?'data-vsx':foco.getAttribute('data-vst')?'data-vst':null,foco.selectionStart,foco.selectionEnd]:null,fr=foco?.closest?.('[data-r]')?.dataset.r;
+      draw();if(sel&&sel[0]&&fr){const el=ov.querySelector(`[${sel[0]}="${fr}"]`);if(el){el.focus();try{el.setSelectionRange(sel[1],sel[2])}catch(e){}}}
+    }catch(e){st.erro=e.message;draw()}},700)};
+  const gerar=async()=>{st.gerando=true;st.erro='';draw();const t0=Date.now(),tk=setInterval(()=>{const s=ov.querySelector('#vsSeg');if(s)s.textContent=Math.round((Date.now()-t0)/1000)+'s'},1000);
+    try{const j=await iaWait(await api(`clients/${S.cur}/versoes`,{method:'POST',body:{caption:o.caption,kind:o.kind,hint:o.hint||''}}),null);
+      st.vs=j.versoes;st.redes=VS_ORDEM.filter(r=>j.versoes[r]);st.fora=j.fora||[];st.conectadas=j.conectadas?.length?j.conectadas:null;st.boards=j.boards||[];
+      for(const r of st.redes)st.vs[r].ok=false}
+    catch(e){st.erro=e.message}
+    clearInterval(tk);st.gerando=false;draw()};
+  ov.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+    if(b.hasAttribute('data-vsx0')){if(!st.vs||confirm('Sair sem agendar? As versões não ficam salvas.'))fim(null)}
+    else if(b.hasAttribute('data-vsnew')){if(!st.vs||confirm('Gerar todas as versões de novo? O que você editou aqui se perde.'))gerar()}
+    else if(b.hasAttribute('data-vsall')){for(const r of st.redes){const v=st.vs[r];if(vsSai(v,r)&&!(v.alertas||[]).some(a=>a.nivel==='bloqueia'))v.ok=true}draw()}
+    else if(b.dataset.vscopy){try{await navigator.clipboard.writeText(st.vs[b.dataset.vscopy].texto);toast('Texto copiado.')}catch(err){toast('Não deu para copiar. Selecione o texto e copie.')}}
+    else if(b.hasAttribute('data-vsgo')){if(pend().length||trav().length)return;fim(st.vs)}
+  });
+  ov.addEventListener('input',e=>{const el=e.target,r=el.closest('[data-r]')?.dataset.r;if(!r)return;const v=st.vs[r];
+    if(el.dataset.vsx){v.texto=el.value;v.ok=false;const n=el.closest('.vs-card').querySelectorAll('.vs-n');const tg=(el.value.match(/#[\p{L}\p{N}_]+/gu)||[]).length;const[t0,t1]=VS_TAGS[r];n[n.length-(r==='pinterest'?2:1)].textContent=`${el.value.length} de ${VS_MAX[r]} caracteres · ${tg} hashtag${tg===1?'':'s'} (guia: ${t0===t1?t0:t0+' a '+t1})`;el.closest('.vs-card').classList.remove('vs-ok');const ck=el.closest('.vs-card').querySelector('[data-vsok]');if(ck)ck.checked=false;conferir()}
+    else if(el.dataset.vst){v.titulo=el.value;v.ok=false;el.closest('.vs-card').querySelector('.vs-n').textContent=`${el.value.length} de ${VS_TIT[r]} caracteres`;el.closest('.vs-card').classList.remove('vs-ok');const ck=el.closest('.vs-card').querySelector('[data-vsok]');if(ck)ck.checked=false;conferir()}
+  });
+  ov.addEventListener('change',e=>{const el=e.target,r=el.closest('[data-r]')?.dataset.r;if(!r)return;const v=st.vs[r];
+    if(el.dataset.vsok){if(el.checked&&(v.alertas||[]).some(a=>a.nivel==='bloqueia')){el.checked=false;toast('Essa versão tem trava. Edite o texto primeiro.');return}v.ok=el.checked;draw()}
+    else if(el.dataset.vsusar){v.usar=el.checked;v.ok=false;draw();conferir()}
+    else if(el.dataset.vsb){v.board=el.value}
+    else if(el.dataset.vsbt){v.botao=el.value;v.ok=false;draw()}
+  });
+  draw();if(!st.vs)gerar();
+})}
+/* Versões já salvas num post (detalhes do post) */
+function vsResumo(p){if(!p.versoes)return p.versoesAntigas?'<div class="warnbox" style="margin:8px 0">A legenda mudou depois das versões por rede. Toque em "Editar versões" para gerar e aprovar de novo.</div>':'';
+  return `<details class="vs-res" style="flex-basis:100%"><summary>Versões por rede (${VS_ORDEM.filter(r=>vsSai(p.versoes[r],r)).length} redes)${p.versoesBy?' · aprovadas por '+esc(p.versoesBy):''}</summary>${VS_ORDEM.filter(r=>p.versoes[r]).map(r=>{const v=p.versoes[r];return `<div class="vs-ri">${vsBadge(r)} <b>${esc(VS_NOME[r])}</b>${vsSai(v,r)?'':' <span class="mut">· não sai</span>'}${v.titulo?`<div><b>${esc(v.titulo)}</b></div>`:''}<div style="white-space:pre-wrap">${esc(v.texto||'')}</div></div>`}).join('')}</details>`}
 async function upload(files){
   if(S.busy)return;const T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários.');return}
   const sel=$('ctype').value,cap=$('capin').value.trim(),hint=$('hint').value.trim(),now=$('pubnow').checked,fc=S.fromCard,story=!!$('pubstory')?.checked;
@@ -585,12 +688,14 @@ async function upload(files){
         if(!r){toast('Envio cancelado: '+f.name);continue}
         caption=r.text;by=r.edited?'manual':'ia';
       }
+      let vs=null;
+      if(versoesOn(client())){$('toast').classList.remove('show');vs=await versoesTela({caption,kind:f.type.startsWith('video')?'video':'image',hint,label:f.name,thumb:img?.thumb||null});if(!vs){toast('Envio cancelado: '+f.name);continue}}
       const lab=(f.type.startsWith('video')?'Enviando o vídeo':'Enviando a imagem')+(files.length>1?` (${i+1} de ${files.length})`:'')+'…';
       toast(lab,600000,{p:0});
       const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
       const up=await upPut(pre.uploadUrl,f.type,f,q=>toast(lab,600000,{p:q}));
       if(!up.ok)throw new Error('Falha ao enviar '+f.name);
-      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(story&&f.type.startsWith('video')?{story:true,dur:img?.dur||null}:{}),...(fc?{cardId:fc.id}:{})}});
+      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(vs?{versoes:vs}:{}),...(story&&f.type.startsWith('video')?{story:true,dur:img?.dur||null}:{}),...(fc?{cardId:fc.id}:{})}});
       S.posts.push(j.post);ok++;if(fc){S.fromCard=null;if(j.card&&S.board){const k=S.board.find(x=>x.id===j.card.id);if(k)Object.assign(k,j.card)}}
       if(j.quota)S.quota=j.quota;
       const stw=(j.post.warnings||[]).find(w=>/Story/.test(w));
@@ -663,6 +768,7 @@ async function openCarousel(){
     $('crDl').onclick=async()=>{const bs=await blobs();bs.forEach((b,k)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`carrossel-${String(k+1).padStart(2,'0')}.png`;a.click()})};
     $('crGo').onclick=async()=>{
       if(st.busy)return;const leg=$('crLeg').value.trim();if(!leg){$('crE').textContent='A legenda está vazia.';return}
+      let vs=null;if(versoesOn(client())){st.busy=true;try{vs=await versoesTela({caption:leg,kind:'carousel',label:'Carrossel'})}finally{st.busy=false}if(!vs)return}
       st.busy=true;const b=$('crGo');b.disabled=true;$('crE').textContent='';
       try{const bs=await blobs(),urls=[];
         const tam=bs.reduce((n,x)=>n+x.size,0)||1;let feito=0;const prog=q=>{const f=(feito+q)/tam;bprog(b,.05+.85*f);b.textContent=`Enviando as artes… ${Math.round(f*100)}%`};prog(0);
@@ -671,7 +777,7 @@ async function openCarousel(){
           const up=await upPut(pre.uploadUrl,'image/png',bl,q=>prog(q*bl.size));feito+=bl.size;if(!up.ok)throw new Error('Falha ao enviar a arte '+(k+1));urls.push(pre.publicUrl)}
         const cv0=$('crEd').querySelector('canvas'),th=document.createElement('canvas');th.width=160;th.height=200;th.getContext('2d').drawImage(cv0,0,0,160,200);
         b.textContent='Agendando…';bprog(b,.92);
-        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('crType').value,caption:leg,captionBy:'ia',mediaUrls:urls,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('crNow').checked}});
+        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('crType').value,caption:leg,captionBy:'ia',mediaUrls:urls,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('crNow').checked,...(vs?{versoes:vs}:{})}});
         S.posts.push(j.post);if(j.quota)S.quota=j.quota;$('sheet').classList.remove('open');render();
         toast(j.post.status==='aprovacao'?'Carrossel enviado para aprovação do cliente.':$('crNow').checked?'Publicando o carrossel agora.':`Carrossel agendado: ${br(j.post.date)} ${j.post.time}`,7000,{ok:true});
       }catch(e){$('crE').textContent=e.message}
@@ -732,13 +838,14 @@ async function openImage(opt={}){
       try{const cv=$('giCv');$('giLeg').value=await aiCaption($('giType').value,{frames:[cv.toDataURL('image/jpeg',.78)]},($('giDesc').value||'').slice(0,300),'imagem-ia.jpg')}catch(e){$('giE').textContent=e.message}
       b.disabled=false;b.textContent='✨ Gerar outra legenda'};
     $('giGo').onclick=async()=>{if(st.busy)return;const leg=$('giLeg').value.trim();if(!leg){$('giE').textContent='Gere ou escreva a legenda antes de agendar.';return}
+      let vs=null;if(versoesOn(client())){st.busy=true;try{vs=await versoesTela({caption:leg,kind:'image',hint:($('giDesc').value||'').slice(0,300),label:'Imagem com IA'})}finally{st.busy=false}if(!vs)return}
       st.busy=true;const b=$('giGo');b.disabled=true;$('giE').textContent='';
       try{b.textContent='Enviando a imagem… 0%';bprog(b,.05);const bl=await blob();
         const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'imagem-ia.jpg',contentType:'image/jpeg'}});
         const up=await upPut(pre.uploadUrl,'image/jpeg',bl,q=>{bprog(b,.05+.8*q);b.textContent=`Enviando a imagem… ${Math.round(q*100)}%`});if(!up.ok)throw new Error('Falha ao enviar a imagem.');
         const cv=$('giCv'),th=document.createElement('canvas');th.width=th.height=160;const k=Math.max(160/cv.width,160/cv.height);th.getContext('2d').drawImage(cv,(160-cv.width*k)/2,(160-cv.height*k)/2,cv.width*k,cv.height*k);
         b.textContent='Agendando…';bprog(b,.9);
-        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('giType').value,caption:leg,captionBy:'ia',mediaUrl:pre.publicUrl,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('giNow').checked,...(opt.card?{cardId:opt.card.id}:{})}});
+        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('giType').value,caption:leg,captionBy:'ia',mediaUrl:pre.publicUrl,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('giNow').checked,...(vs?{versoes:vs}:{}),...(opt.card?{cardId:opt.card.id}:{})}});
         S.posts.push(j.post);if(j.quota)S.quota=j.quota;if(j.card&&S.board){const x=S.board.find(y=>y.id===j.card.id);if(x)Object.assign(x,j.card)}
         $('sheet').classList.remove('open');render();
         toast(j.post.status==='aprovacao'?'Enviado para aprovação do cliente.':$('giNow').checked?'Publicando agora.':`Agendado: ${br(j.post.date)} ${j.post.time}`,7000,{ok:true});
@@ -842,12 +949,12 @@ function postHTML(p,inSheet){
    <div class="bar"><i style="width:${pct}%"></i></div>
    <div class="pfoot"><b>${tot} destinos</b><span class="sp"></span>
    ${canOp()&&((p.status==='agendada'&&!okN)||['aprovacao','ajuste'].includes(p.status))?`<button class="link" data-a="del" data-id="${esc(p.id)}">Remover</button>`:''}
-   ${['aprovacao','ajuste'].includes(p.status)&&S.me?.role!=='cliente'?`<button class="link" data-apv="wa" data-id="${esc(p.id)}">Enviar p/ aprovação</button><button class="link" data-apv="copy" data-id="${esc(p.id)}">Copiar link</button><button class="link" data-apv="edit" data-id="${esc(p.id)}">Editar legenda</button><button class="link" data-apv="ok" data-id="${esc(p.id)}">Aprovar</button>`:''}
+   ${['aprovacao','ajuste'].includes(p.status)&&S.me?.role!=='cliente'?`<button class="link" data-apv="wa" data-id="${esc(p.id)}">Enviar p/ aprovação</button><button class="link" data-apv="copy" data-id="${esc(p.id)}">Copiar link</button><button class="link" data-apv="edit" data-id="${esc(p.id)}">${versoesOn(client())?'Editar versões':'Editar legenda'}</button><button class="link" data-apv="ok" data-id="${esc(p.id)}">Aprovar</button>`:''}
    ${canOp()&&(['ressalva','falhou'].includes(p.status)||anyBad)?`<button class="link" data-a="retry" data-id="${esc(p.id)}">Reenviar${anyBad?' só o que falhou':''}</button>`:''}
    ${['publicada','ressalva'].includes(p.status)&&S.me?.role!=='cliente'?`<button class="link" data-boost="${esc(p.id)}">Impulsionar${p.boosts?.length?' ('+p.boosts.length+')':''}</button>`:''}
    ${p.kind==='video'&&p.mediaUrl&&S.me?.role!=='cliente'?`<button class="link" data-vidpost="${esc(p.id)}">Revisar com o Gemini</button>`:''}
    <button class="link" data-a="det" data-id="${esc(p.id)}" aria-expanded="false">Detalhes ▾</button></div>
-   <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}</div></div>${AP.map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${netName(d)} · ${d.status==='published'||d.url?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
+   <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}${p.versoes?' · legenda do Instagram':''}</div></div>${S.me?.role!=='cliente'?vsResumo(p):''}${AP.map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${netName(d)} · ${d.status==='published'||d.url?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
 }
 const fmtN=n=>Number(n||0).toLocaleString('pt-BR');
 const pct=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
@@ -1818,13 +1925,15 @@ function vTypes(){
    <form class="row" data-as="${esc(t.id)}" style="margin-top:10px"><label class="f" style="flex:1">Novo horário<input type="time" required></label><button class="btn" style="align-self:end">Adicionar</button></form></div>`).join('')}
    <form class="typ row" id="newType"><label class="f" style="flex:1">Novo tipo de conteúdo<input required maxlength="24" placeholder="Ex.: Promoção"></label><button class="btn red" style="align-self:end">Criar tipo</button></form></section>`;
 }
-const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['aprovacao','Cliente aprova antes de publicar?','sim'],['autoatendimento','Cliente sobe e agenda os próprios posts?','auto'],['glossario','Nomes com grafia certa (a IA escreve sempre assim)','area',0,'Ex.: Dr. Thacísio Rios; Carlos Alberto'],['cota','Vídeos por mês (se o plano for outro)','number'],['verba','Verba mensal máxima de anúncios (R$)','text',0,'Ex.: 1.500 · trava para impulsos e orçamentos'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['testeAte','Teste grátis até (se estiver em teste)','date'],['obs','Observações','area']];
+const CF=[['name','Nome do cliente (marca)','text',1],['razao','Razão social'],['cnpj','CNPJ'],['segmento','Segmento','text',0,'Ex.: loja de móveis'],['responsavel','Responsável'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email'],['instagram','Instagram principal','text',0,'@perfil'],['site','Site','url',0,'https://'],['cidade','Cidade / bairro'],['endereco','Endereço'],['plano','Plano contratado','plano'],['valor','Valor mensal (R$)','text',0,'Ex.: 8.900'],['vencimento','Dia de vencimento','number'],['inicio','Início do contrato','date'],['tom','Tom de voz das legendas','area',0,'Ex.: próximo, bem-humorado, fala com famílias da Zona Oeste'],['cta','Chamada para ação','text',0,'Ex.: Chama no WhatsApp (21) 99999-0000'],['hashtags','Hashtags fixas','text',0,'#estrelamoveis #moveisrj'],['evitar','O que evitar nas legendas','area',0,'Ex.: não falar de preço'],['aprovacao','Cliente aprova antes de publicar?','sim'],['autoatendimento','Cliente sobe e agenda os próprios posts?','auto'],['glossario','Nomes com grafia certa (a IA escreve sempre assim)','area',0,'Ex.: Dr. Thacísio Rios; Carlos Alberto'],['cota','Vídeos por mês (se o plano for outro)','number'],['verba','Verba mensal máxima de anúncios (R$)','text',0,'Ex.: 1.500 · trava para impulsos e orçamentos'],['estilo','Exemplo de legenda ideal (a IA copia o estilo)','area',0,'Cole aqui uma legenda que você aprovou'],['versoes','Versões por rede (texto próprio em cada rede, aprovado antes de agendar)','versoes'],['linguagem','Guia de linguagem por rede (a IA segue em toda versão)','guia',0,'Cole aqui o guia do cliente: tom e formato em cada rede. Vazio: na LND vale o documento oficial; nos outros clientes, o padrão de formato com o tom do cadastro.'],['testeAte','Teste grátis até (se estiver em teste)','date'],['obs','Observações','area']];
 const PLANOS=['Plano 15','Plano 30','Plano 45','Diária intensiva','Só automação','Vídeos avulsos','Edição avulsa','Outro'];
 const AVULSO_PL=['vídeos avulsos','edição avulsa'];const isAvulsoPl=pl=>AVULSO_PL.includes(String(pl||'').toLowerCase()); // serviço avulso: sem mensalidade e sem cota de vídeos
 const UF=[['funcao','Função','text',0,'Ex.: videomaker, social media'],['telefone','Telefone / WhatsApp','tel'],['email','E-mail','email',0,'Recebe os avisos do sistema'],['obs','Observações','area']];
 const STC={ativo:['Ativo','var(--ok)'],teste:['Teste grátis','#7c4dff'],pausado:['Pausado','var(--warn)'],encerrado:['Encerrado','var(--mut)']};
 function fields(F,v){return `<div class="opts" style="padding:0">${F.map(([k,l,t='text',req,ph=''])=>{const val=esc(v[k]||'');const full=t==='area'||k==='endereco'?' style="grid-column:1/-1"':'';
   if(t==='area')return `<label class="f"${full}>${l}<textarea name="${k}" maxlength="600">${val}</textarea></label>`;
+  if(t==='guia')return `<label class="f" style="grid-column:1/-1">${l}<textarea name="${k}" maxlength="12000" style="height:160px" placeholder="${esc(ph)}">${val}</textarea></label>`;
+  if(t==='versoes')return `<label class="f">${l}<select name="${k}"><option value="">Padrão (ligado só na LND)</option><option value="sim" ${v[k]==='sim'?'selected':''}>Sim, liga para este cliente</option><option value="nao" ${v[k]==='nao'?'selected':''}>Não, mesma legenda em todas</option></select></label>`;
   if(t==='sim')return `<label class="f">${l}<select name="${k}"><option value="nao">Não, publica direto</option><option value="sim" ${v[k]==='sim'?'selected':''}>Sim, envia link de aprovação</option></select></label>`;
   if(t==='auto')return `<label class="f">${l}<select name="${k}"><option value="">Pelo plano (só no plano de automação)</option><option value="sim" ${v[k]==='sim'?'selected':''}>Sim, ele mesmo publica</option><option value="nao" ${v[k]==='nao'?'selected':''}>Não, só a equipe LND</option></select></label>`;
   if(t==='plano')return `<label class="f">${l}<select name="${k}"><option value="">—</option>${(v[k]&&!PLANOS.includes(v[k])?[v[k],...PLANOS]:PLANOS).map(o=>`<option ${v[k]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
@@ -2741,6 +2850,8 @@ document.addEventListener('click',async e=>{
       try{S.apvLinks=S.apvLinks||{};link=S.apvLinks[S.cur]||(S.apvLinks[S.cur]=(await api(`clients/${S.cur}/aprovar-link`)).link)}catch(e){link=apvLink(p)}
       if(ds.apv==='copy'){await navigator.clipboard.writeText(link);toast('Link de aprovação copiado. Ele mostra todos os conteúdos que esperam o ok do cliente.')}
       else{const tel=client().info?.telefone;const msg=`Olá! Tem conteúdo novo da LND Produções para você aprovar 🎬\nNo link estão todos os que esperam o seu ok:\n${link}`;const u=tel?`https://wa.me/${waNum(tel)}?text=${encodeURIComponent(msg)}`:`https://wa.me/?text=${encodeURIComponent(msg)}`;if(w)w.location=u;else window.open(u,'_blank','noopener')}}
+    else if(ds.apv==='edit'&&versoesOn(client())){const vs=await versoesTela({caption:p.caption,kind:p.kind==='carousel'||p.media?.length>1?'carousel':p.kind==='video'?'video':'image',inicial:p.versoes||null,label:'Editar post',botao:'Salvar versões'});
+      if(vs){try{const j=await api(`clients/${S.cur}/posts/${p.id}`,{method:'PUT',body:{caption:vs.instagram?.texto||p.caption,versoes:vs}});Object.assign(p,j.post);if(!j.post.versoesAntigas)delete p.versoesAntigas;render();toast('Versões salvas',4000,{ok:true})}catch(e){toast(e.message,8000)}}}
     else if(ds.apv==='edit'){dialog(`<h2>Editar legenda</h2><label class="f">Legenda<textarea name="cap" maxlength="2200" style="height:240px">${esc(p.caption)}</textarea></label>`,async fd=>{const j=await api(`clients/${S.cur}/posts/${p.id}`,{method:'PUT',body:{caption:fd.get('cap')}});Object.assign(p,j.post);toast('Legenda atualizada')})}
     else if(ds.apv==='ok'){b.disabled=true;const j=await api(`clients/${S.cur}/posts/${p.id}/decide`,{method:'POST',body:{decision:'aprovar'}});Object.assign(p,j.post);render();toast('Aprovado e agendado: '+br(p.date)+' '+p.time)}}
   else if('aprovall' in ds){const L=semAprov();if(!L.length)return;if(!confirm('Ligar a aprovação para '+L.map(c=>c.name).join(', ')+'?\n\nOs próximos posts deles vão esperar o cliente aprovar pelo link ou pelo Meu plano. Dá para desligar depois em Editar cadastro.'))return;b.disabled=true;const j=await api('admin/aprovacao',{method:'POST',body:{ids:L.map(c=>c.id)}});(j.clients||[]).forEach(x=>Object.assign(S.clients.find(c=>c.id===x.id)||{},x));toast('Aprovação ligada para '+(j.clients||[]).length+' cliente(s)');render()}

@@ -33,6 +33,7 @@ import * as SITE from "../lib/site.mjs";
 import * as DM from "../lib/dmbot.mjs";
 import * as PR from "../lib/prospeccao.mjs";
 import * as COM from "../lib/comentarios.mjs";
+import * as LG from "../lib/linguagem.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -946,10 +947,10 @@ async function syncZ(p) {
 }
 
 // ---------- clientes e posts ----------
-const CLIENT_FIELDS = ["testeAte", "razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba", "aprovacao", "cota", "autoatendimento", "glossario"];
+const CLIENT_FIELDS = ["testeAte", "razao", "cnpj", "responsavel", "telefone", "email", "cidade", "endereco", "segmento", "plano", "valor", "vencimento", "inicio", "instagram", "site", "obs", "tom", "cta", "hashtags", "evitar", "estilo", "verba", "aprovacao", "cota", "autoatendimento", "glossario", "versoes", "linguagem"];
 const USER_FIELDS = ["funcao", "telefone", "email", "obs"];
 const STATUS_CLI = ["ativo", "teste", "pausado", "encerrado"];
-const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, ["obs", "endereco", "tom", "evitar", "estilo", "glossario"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
+const cleanInfo = (src, keys) => Object.fromEntries(keys.map(k => [k, String(src?.[k] ?? "").trim().slice(0, k === "linguagem" ? 12000 : ["obs", "endereco", "tom", "evitar", "estilo", "glossario"].includes(k) ? 900 : 160)]).filter(([, v]) => v));
 const DEFAULT_TYPES = () => [
   { id: "com", name: "Comercial", slots: ["09:00", "12:00", "18:00"] },
   { id: "cmp", name: "Complementar", slots: ["15:00"] },
@@ -1208,6 +1209,14 @@ function isLegal(cl) {
   return !!i.oab || /advoca|advogad|jur[ií]dic|\bdireito\b|\boab\b|revis[aã]o de contrato/i.test([cl.name, i.segmento, i.nicho, i.obs].filter(Boolean).join(" "));
 }
 function oabRules(cl) { return namesRule(cl) + oabRules0(cl); }
+// Guia de linguagem por rede (documento oficial da LND ou o guia do cliente): entra em toda geração de legenda, pauta, roteiro e carrossel
+function guiaRule(cl) {
+  if (!versoesOn(cl) && !String(cl?.info?.linguagem || "").trim()) return "";
+  return `GUIA DE LINGUAGEM DA MARCA (referência permanente; quando as regras de estilo abaixo disserem diferente, vale o guia. O texto principal é o do Instagram.)
+${lgCtx(cl, []).guia}
+
+`;
+}
 function oabRules0(cl) {
   if (!isLegal(cl)) return "";
   return `REGRA OBRIGATÓRIA (prevalece sobre qualquer outra instrução abaixo): este cliente é da advocacia. Todo texto deve seguir o Provimento 205/2021 do Conselho Federal da OAB e o Código de Ética e Disciplina da OAB:
@@ -1232,7 +1241,7 @@ function captionJob(cl, type, frames, recent, hint, fname) {
     `Tipo de conteúdo deste post: ${type.name}`, fname && `Nome do arquivo enviado (costuma dizer o que é o vídeo, ex.: depoimento, bastidor, nome do cliente): ${fname}`, hint && `Assunto/orientação deste post (prioridade máxima): ${hint}`,
   ].filter(Boolean).join("\n");
   const prev = recent.length ? `\n\nGanchos já usados recentemente (NÃO repita):\n- ${recent.join("\n- ")}` : "";
-  const prompt = `${oabRules(cl)}Você é o social media sênior da LND Produções e escreve legendas que fazem as pessoas pararem, comentarem e chamarem no direct. Escreva UMA legenda em português do Brasil para este post (Instagram, Facebook e TikTok).
+  const prompt = `${oabRules(cl)}${guiaRule(cl)}Você é o social media sênior da LND Produções e escreve legendas que fazem as pessoas pararem, comentarem e chamarem no direct. Escreva UMA legenda em português do Brasil para este post (Instagram, Facebook e TikTok).
 
 SOBRE O CLIENTE
 ${ctx}${prev}
@@ -1386,6 +1395,43 @@ async function feedbackText(cl, r, plano, ads) {
 // O ChatGPT só gera imagens. Textos continuam com o Claude e anúncios com a Meta.
 const IMG_SIZES = { quadrado: "1024x1024", retrato: "1024x1280", vertical: "1008x1792", paisagem: "1536x1024" };
 const isLnd = cl => /\blnd\b/i.test(cl.name || "");
+// ---------- linguagem por rede (lib/linguagem.mjs) ----------
+// Liga por cliente no cadastro ("Versões por rede"). Na LND vem ligado (guia oficial); nos outros clientes, só quando marcado "sim".
+const versoesOn = cl => { const v = cl?.info?.versoes; return v === "sim" || (v !== "nao" && isLnd(cl)); };
+const PRECO_TXT = /R\$\s?(\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\d+(?:,\d{2})?)/g;
+// Preços que podem aparecer: catálogo oficial (só na LND) + os que já estão na legenda base aprovada
+async function lgPrecos(cl, base) {
+  const out = [...String(base || "").matchAll(PRECO_TXT)].map(m => Number(m[1].replace(/\./g, "").replace(",", ".")));
+  if (isLnd(cl)) for (const k of await getPackages()) {
+    if (k.active === false) continue;
+    out.push(Number(k.price));
+    for (const m of `${k.desc || ""} ${k.faixa || ""}`.matchAll(PRECO_TXT)) out.push(Number(m[1].replace(/\./g, "").replace(",", ".")));
+  }
+  return [...new Set(out.filter(n => n > 0))];
+}
+const lgCtx = (cl, precos) => LG.contexto(cl, { lnd: isLnd(cl), precos }); // na LND o site é sempre producoeslnd.com.br (regra do Léo)
+const lgExtra = cl => { const i = cl.info || {}; return [i.segmento && `Segmento: ${i.segmento}`, i.cidade && `Cidade/região: ${i.cidade}`, i.tom && `Tom de voz: ${i.tom}`, i.cta && `Chamada preferida: ${i.cta}`, i.hashtags && `Hashtags da marca (use 1 ou 2): ${i.hashtags}`, i.evitar && `Evitar: ${i.evitar}`].filter(Boolean).join("\n"); };
+// Confere as versões que vieram da tela (texto editado e aprovação por rede) com as mesmas travas do servidor.
+// Devolve as versões travadas ou lança erro dizendo o que falta. exigir: todas as redes que saem precisam estar aprovadas.
+async function lgConferir(cl, vs0, base, { exigir } = {}) {
+  if (!vs0 || typeof vs0 !== "object") fail(400, "Faltam as versões por rede. Gere e aprove as versões antes de agendar.");
+  const limpo = {};
+  for (const r of LG.ORDEM) {
+    const v = vs0[r]; if (!v || typeof v !== "object") continue;
+    limpo[r] = { texto: String(v.texto || "").slice(0, 6000), ok: v.ok === true,
+      ...(LG.REDES[r].titulo ? { titulo: String(v.titulo || "").slice(0, 200) } : {}),
+      ...(LG.OPCIONAIS.includes(r) ? { usar: v.usar !== false, motivo: String(v.motivo || "").slice(0, 200) } : {}),
+      ...(r === "pinterest" ? { board: String(v.board || "").slice(0, 80) } : {}), ...(r === "googlebusiness" ? { botao: v.botao === "whatsapp" ? "whatsapp" : "site" } : {}) };
+  }
+  if (!Object.keys(limpo).length) fail(400, "Faltam as versões por rede.");
+  const ctx = lgCtx(cl, await lgPrecos(cl, base || limpo.instagram?.texto));
+  const vs = LG.travarTudo(limpo, ctx);
+  const b = LG.bloqueios(vs);
+  if (exigir && b.length) fail(400, "Tem trava aberta: " + b[0]);
+  const pend = Object.keys(vs).filter(r => LG.sai(vs, r) && !vs[r].ok);
+  if (exigir && pend.length) fail(400, "Aprove cada rede antes de agendar. Falta: " + pend.map(r => LG.NOME[r]).join(", ") + ".");
+  return vs;
+}
 function imgPrompt(cl, body) {
   const i = cl.info || {};
   const desc = String(body.descricao || "").trim().slice(0, 1000);
@@ -1547,6 +1593,12 @@ async function iaResult(cl, job, jobId) {
     }
     const cd = (await getJ(k, [])).find(x => x.id === job.cardId);
     return cd ? { status: "ok", card: cd } : { status: "erro", error: "Card não encontrado." };
+  }
+  if (job.kind === "versoes") {
+    const lidas = LG.ler(text, job.redes || []);
+    if (!lidas || !Object.keys(lidas).length) return { status: "erro", error: "A IA respondeu num formato inesperado. Tente de novo." };
+    const vs = LG.travarTudo(lidas, lgCtx(cl, job.precos || []));
+    return { status: "ok", versoes: vs, redes: job.redes, fora: job.fora || [], conectadas: job.conectadas || [], boards: job.boards || [] };
   }
   if (job.kind === "pautas") {
     const m0 = text.match(/\[[\s\S]*\]/);
@@ -2133,6 +2185,12 @@ async function pinBoard(accountId) {
   if (!pool.length) return null;
   return PIN_PREF.map(re => pool.find(x => re.test(x.name || ""))).find(Boolean) || pool[0];
 }
+// Pasta do Pinterest escolhida na versão (board temático), pelo nome. Se não achar, fica a pasta padrão.
+async function pinBoardNome(accountId, nome) {
+  const n = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  let boards = []; try { boards = (await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { ms: 6000 })).boards || []; } catch { return null; }
+  return boards.find(b => b && b.id && n(b.name) === n(nome)) || null;
+}
 // Pinterest: todo pin precisa de um link de destino no domínio principal, em https e sem encurtador.
 // Sem link, a Zernio/Pinterest usa outro endereço (ex.: o do arquivo, num subdomínio) e o pin volta com
 // "Este site não permite salvar Pins". Então o sistema manda sempre um link escolhido aqui, nesta ordem:
@@ -2159,9 +2217,11 @@ async function pinFix(accountId) { // escolhe a pasta e deixa ela como padrão n
 }
 const pinTitle = c => (String(c || "").split("\n").map(t => t.trim()).find(Boolean) || "LND Produções").slice(0, 100);
 async function zPublish(cl, p, now) {
-  let accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id));
-  if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
+  const VS = p.versoes && typeof p.versoes === "object" ? p.versoes : null, semVersao = [], naoUsa = [];
   const nMedia = Array.isArray(p.media) ? p.media.length : 1, puladas = [];
+  // Google Meu Negócio só entra com versão aprovada marcada para sair, e só com foto (a API do Google não aceita vídeo nem carrossel)
+  let accs = (await activeAccounts(cl)).filter(x => (PLATFORMS.includes(x.platform) || (x.platform === "googlebusiness" && VS && LG.sai(VS, "googlebusiness") && p.kind === "image" && nMedia === 1)) && !(cl.paused || []).includes(x.id));
+  if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
   if (nMedia > 1) { // carrossel: só redes que aceitam várias imagens no mesmo post
     accs = accs.filter(x => { const ok = ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita carrossel. Conecte Instagram, Facebook, Threads ou LinkedIn.");
@@ -2169,20 +2229,37 @@ async function zPublish(cl, p, now) {
     accs = accs.filter(x => { const ok = x.platform !== "youtube"; if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita foto. Conecte Instagram, Facebook ou outra rede além do YouTube.");
   }
-  const thTxt = threadsText(p.caption), thCut = thTxt !== String(p.caption || "").trim();
-  const thAviso = thCut && accs.some(x => x.platform === "threads");
-  const pins = {}, pinLink = pinLinks(cl)[0];
-  for (const x of accs) if (x.platform === "pinterest") { const b = await pinBoard(x.id); pins[x.id] = { ...(b ? { boardId: b.id } : {}), link: pinLink, title: pinTitle(p.caption) }; }
+  if (VS) { // versões por rede: cada rede sai com o texto aprovado dela; rede sem versão aprovada não recebe cópia da legenda
+    accs = accs.filter(x => {
+      if (!VS[x.platform]) { semVersao.push(x.platform); return false; }
+      if (!LG.sai(VS, x.platform)) { naoUsa.push(x.platform); return false; }
+      return true;
+    });
+    if (!accs.length) fail(400, "Nenhuma rede conectada tem versão aprovada para este post.");
+  }
+  const thTxt = VS?.threads?.texto || threadsText(p.caption), thCut = thTxt !== String(p.caption || "").trim();
+  const thAviso = !VS && thCut && accs.some(x => x.platform === "threads");
+  const pins = {}, pinLink = VS?.pinterest?.link || pinLinks(cl)[0];
+  for (const x of accs) if (x.platform === "pinterest") { const b = (VS?.pinterest?.board && await pinBoardNome(x.id, VS.pinterest.board)) || await pinBoard(x.id); pins[x.id] = { ...(b ? { boardId: b.id } : {}), link: pinLink, title: (VS?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) }; }
+  const extra = x => { // texto e campos próprios de cada rede (versões aprovadas)
+    if (!VS) return x.platform === "threads" && thCut ? { customContent: thTxt } : {};
+    const v = VS[x.platform] || {}, o = { customContent: v.texto };
+    if (x.platform === "youtube" && v.titulo) o.platformSpecificData = { title: v.titulo.slice(0, 100) };
+    if (x.platform === "googlebusiness") o.platformSpecificData = { topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: v.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } };
+    return o;
+  };
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
     mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
-    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...(x.platform === "threads" && thCut ? { customContent: thTxt } : {}), ...(pins[x.id] ? { platformSpecificData: pins[x.id] } : {}) })),
+    platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...extra(x), ...(pins[x.id] ? { platformSpecificData: pins[x.id] } : {}) })),
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
   };
   const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") + "-" + accs.map(x => x.platform.slice(0, 2)).join("") }, body: JSON.stringify(payload) });
   const zp = j.post || j;
-  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : []);
+  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : [])
+    .concat(semVersao.length ? ["Sem versão aprovada, não sai em: " + semVersao.map(r => PLN_NOME[r] || r).join(", ") + "."] : [])
+    .concat(naoUsa.length ? ["Fora deste post por escolha na aprovação: " + naoUsa.map(r => LG.NOME[r] || r).join(", ") + "."] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
   if (accs.some(x => x.platform === "pinterest")) p.pinLink = pinLink;
   // Também nos Stories: só vídeo, com Instagram conectado e até 60 s
@@ -2236,6 +2313,7 @@ async function approveAndSchedule(cl, posts, p, who) {
     if (!slot) fail(409, "Sem horário livre para este tipo.");
     p.date = slot.date; p.time = slot.time;
   }
+  if (p.versoesAntigas && !p.versoes) fail(400, "A legenda mudou depois das versões por rede. A equipe LND precisa gerar e aprovar as versões de novo antes de publicar.");
   p.approval = { ...(p.approval || {}), decidedAt: Date.now(), decision: "aprovado", by: who };
   await zPublish(cl, p, false);
   return p;
@@ -2331,14 +2409,14 @@ function cleanCard(c0, prev = {}) {
 }
 function ideasPrompt(cl, n) {
   const i = cl.info || {};
-  const prompt = `${oabRules(cl)}Você é o estrategista de conteúdo da LND Produções. Sugira ${n} pautas de vídeos curtos (Reels/TikTok) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", em " + i.cidade : ""}.
+  const prompt = `${oabRules(cl)}${guiaRule(cl)}Você é o estrategista de conteúdo da LND Produções. Sugira ${n} pautas de vídeos curtos (Reels/TikTok) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", em " + i.cidade : ""}.
 ${i.tom ? "Tom da marca: " + i.tom + "\n" : ""}${i.obs ? "Sobre o cliente: " + i.obs + "\n" : ""}Misture: quebra de crença, bastidores, prova/resultado, produto/serviço em destaque e conteúdo que gera comentário.
 Responda SOMENTE com JSON válido, uma lista de objetos {"title": "título curto da pauta", "hook": "frase de gancho dos 3 primeiros segundos", "why": "por que funciona, 1 frase"}. Sem texto fora do JSON.`;
   return prompt;
 }
 function scriptPrompt(cl, card) {
   const i = cl.info || {};
-  const prompt = `${oabRules(cl)}Você é o roteirista da LND Produções. Escreva o roteiro de um vídeo curto (30 a 60 segundos) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}.
+  const prompt = `${oabRules(cl)}${guiaRule(cl)}Você é o roteirista da LND Produções. Escreva o roteiro de um vídeo curto (30 a 60 segundos) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}.
 Pauta: ${card.title}${card.notes ? "\nObservações: " + card.notes : ""}${i.tom ? "\nTom da marca: " + i.tom : ""}${i.cta ? "\nChamada para ação: " + i.cta : ""}
 Estrutura em takes: TAKE 1 gancho (3 s) · TAKE 2 problema · TAKE 3 consequência · TAKE 4 nova perspectiva · TAKE 5 solução/autoridade · TAKE 6 CTA.
 Para cada take: fala (o que dizer), imagem (o que gravar/B-roll) e texto na tela. Linguagem falada, extrovertida e profissional. Não invente preços ou números. Português do Brasil, sem markdown pesado.`;
@@ -2350,7 +2428,7 @@ function cardCaptionPrompt(cl, card) {
   const ctx = [`Empresa: ${cl.name}`, i.segmento && `Nicho/segmento: ${i.segmento}`, i.cidade && `Cidade/região: ${i.cidade}`, i.telefone && `WhatsApp: ${i.telefone}`,
     i.tom && `Tom de voz da marca: ${i.tom}`, i.cta && `Chamada comercial preferida: ${i.cta}`, i.hashtags && `Hashtags da marca (use 1 ou 2 delas): ${i.hashtags}`,
     i.evitar && `Evitar: ${i.evitar}`, i.obs && `Sobre o cliente: ${i.obs}`].filter(Boolean).join("\n");
-  return `${oabRules(cl)}Você é o social media sênior da LND Produções. Escreva UMA legenda em português do Brasil para o vídeo abaixo (Instagram, Facebook e TikTok), a partir da pauta e do roteiro.
+  return `${oabRules(cl)}${guiaRule(cl)}Você é o social media sênior da LND Produções. Escreva UMA legenda em português do Brasil para o vídeo abaixo (Instagram, Facebook e TikTok), a partir da pauta e do roteiro.
 
 SOBRE O CLIENTE
 ${ctx}
@@ -4907,7 +4985,7 @@ async function route(req, parts) {
     if (c === "accounts" && m === "GET") return json({ accounts: await activeAccounts(cl), paused: cl.paused || [] });
 
     if (c === "connect" && m === "GET") {
-      if (!PLATFORMS.includes(d)) fail(400, "Rede não suportada.");
+      if (!PLATFORMS.includes(d) && d !== "googlebusiness") fail(400, "Rede não suportada."); // Google Meu Negócio: só posts com versão aprovada (versões por rede)
       const back = new URL(req.url); back.pathname = "/sistema/"; back.search = "?conectado=" + d;
       const j = await z(`/connect/${d}?profileId=${encodeURIComponent(cl.zernioProfileId)}&redirect_url=${encodeURIComponent(back.toString())}`);
       if (!j.authUrl) fail(502, "A Zernio não devolveu o link de conexão.");
@@ -4929,7 +5007,7 @@ async function route(req, parts) {
       const tema = String(body.tema || "").trim().slice(0, 400);
       if (tema.length < 4) fail(400, "Escreva o tema do carrossel.");
       const n = Math.max(3, Math.min(10, parseInt(body.slides, 10) || 6));
-      const prompt = `${oabRules(cl)}Você é o social media da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", de " + i.cidade : ""}.
+      const prompt = `${oabRules(cl)}${guiaRule(cl)}Você é o social media da marca "${cl.name}"${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", de " + i.cidade : ""}.
 Tom de voz: ${i.tom || "extrovertido, humano e profissional"}.
 ${i.estilo ? "Estilo de legenda que a marca gosta:\n" + String(i.estilo).slice(0, 1500) + "\n" : ""}${i.cta ? "Chamada para ação preferida: " + i.cta + "\n" : ""}${i.hashtags ? "Hashtags da marca: " + i.hashtags + "\n" : ""}${i.evitar ? "Evite: " + i.evitar + "\n" : ""}
 Crie um CARROSSEL de Instagram com exatamente ${n} lâminas sobre: "${tema}".
@@ -5591,6 +5669,30 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       return json({ status: "ok", caption: fixNames(capOut(job.text), glossOf(cl)) });
     }
 
+    // Versões por rede: a IA adapta a legenda base para cada rede conectada seguindo o guia de linguagem do cliente
+    if (c === "versoes" && !d && m === "POST") {
+      needOperate(me, cl, "gerar as versões por rede");
+      const base = String(body.caption || "").trim().slice(0, 2200);
+      if (!base) fail(400, "Escreva ou gere a legenda base primeiro.");
+      const kind = ["video", "image", "carousel"].includes(body.kind) ? body.kind : "image";
+      let accs = []; try { accs = (await activeAccounts(cl)).filter(x => !(cl.paused || []).includes(x.id)); } catch { /* sem Zernio: gera para as redes do guia */ }
+      const conectadas = [...new Set(accs.map(x => x.platform))];
+      const lista = Array.isArray(body.redes) ? body.redes.filter(r => LG.REDES[r]) : conectadas.length ? conectadas : LG.ORDEM.filter(r => r !== "twitter");
+      const { redes, fora } = LG.redesDoPost(lista, kind, { lnd: isLnd(cl) });
+      if (!redes.length) fail(400, "Nenhuma rede conectada recebe este tipo de post.");
+      let boards = [];
+      const pin = accs.find(x => x.platform === "pinterest");
+      if (pin && redes.includes("pinterest")) { try { boards = ((await z(`/accounts/${encodeURIComponent(pin.id)}/pinterest-boards`, { ms: 6000 })).boards || []).filter(b => b && b.id && !/secret|protected/i.test(b.privacy || "")).map(b => String(b.name || "").slice(0, 80)).filter(Boolean).slice(0, 30); } catch {} }
+      const precos = await lgPrecos(cl, base);
+      const pr = LG.prompt(lgCtx(cl, precos), { caption: base, kind, redes, hint: String(body.hint || "").slice(0, 300), boards, extra: isLnd(cl) ? "" : lgExtra(cl) });
+      return json(await aiQueue(req, cl, "versoes", namesRule(cl) + oabRules0(cl) + pr, 4000, { redes, fora, precos, conectadas, boards }));
+    }
+    // Confere as versões editadas na tela (mesmas travas do servidor), sem salvar nada
+    if (c === "versoes" && d === "conferir" && m === "POST") {
+      needOperate(me, cl, "conferir as versões por rede");
+      return json({ versoes: await lgConferir(cl, body.versoes, String(body.caption || "")), bloqueios: [] });
+    }
+
     if (c === "posts") {
       const key = "posts/" + cl.id;
       let posts = await getJ(key, []);
@@ -5627,11 +5729,16 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         const slot = body.publishNow ? spNow() : nextSlot(posts, type);
         if (!slot) fail(409, "Sem horário livre nos próximos 180 dias para este tipo.");
         const id = uid(12);
-        const caption = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
+        let caption = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
         const captionBy = body.captionBy === "ia" ? "ia" : "manual";
         if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
         if (looksLikeFile(caption)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda ou deixe a IA gerar.");
-        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
+        let versoes = null;
+        if (versoesOn(cl) || body.versoes) {
+          versoes = await lgConferir(cl, body.versoes, caption, { exigir: true });
+          if (versoes.instagram?.texto) caption = versoes.instagram.texto.slice(0, 2200); // a legenda principal do post é a do Instagram
+        }
+        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
         if (body.story === true && p.kind === "video") { p.stories = true; const dur = Number(body.dur); if (dur > 0 && dur < 36000) p.dur = Math.round(dur * 10) / 10; }
         if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
           const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
@@ -5656,11 +5763,15 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       if (!e && m === "PUT") {
         needOperate(me, cl, "editar a legenda");
         if (!["aprovacao", "ajuste"].includes(p.status)) fail(400, "Só dá para editar a legenda antes da aprovação.");
-        const cap = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
+        let cap = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
+        let vsNovas = null;
+        if (body.versoes) { vsNovas = await lgConferir(cl, body.versoes, cap, { exigir: true }); if (vsNovas.instagram?.texto) cap = vsNovas.instagram.texto.slice(0, 2200); }
         if (!cap) fail(400, "A legenda está vazia.");
         if (looksLikeFile(cap)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda.");
         const out = await mutItem(key, p.id, x => {
           if (!["aprovacao", "ajuste"].includes(x.status)) throw new HttpError(400, "Só dá para editar a legenda antes da aprovação.");
+          if (vsNovas) { x.versoes = vsNovas; x.versoesAt = Date.now(); x.versoesBy = me.name; }
+          else if (x.versoes && x.caption !== cap) { x.versoes = null; x.versoesAntigas = true; } // legenda mudou sem as versões: precisa gerar e aprovar de novo
           x.caption = cap; x.captionBy = "manual";
           if (x.status === "ajuste") { // voltou para o cliente: guarda o pedido no histórico e zera o aviso, para o cliente receber o e-mail da versão nova
             const ap = x.approval || {};
@@ -5696,8 +5807,8 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         if (!p.zernioPostId) fail(400, "Publicação sem vínculo na Zernio.");
         const before = snap(p);
         // Threads recusou por tamanho: troca a legenda do Threads pela versão curta antes de reenviar
-        const thTxt = threadsText(p.caption), plats = p.platforms || [];
-        const thFix = thTxt !== String(p.caption || "").trim() && plats.some(x => x.platform === "threads" && /fail|error/.test(x.status || ""));
+        const thTxt = p.versoes?.threads?.texto || threadsText(p.caption), plats = p.platforms || [];
+        const thFix = !p.versoes && thTxt !== String(p.caption || "").trim() && plats.some(x => x.platform === "threads" && /fail|error/.test(x.status || ""));
         // Pinterest recusou (ex.: pasta apagada): escolhe uma pasta que existe e manda o boardId antes de reenviar
         const pins = {};
         for (const x of plats) if (x.platform === "pinterest" && x.accountId && !/publish|success/.test(x.status || "")) { const b = await pinFix(x.accountId); if (b) pins[x.accountId] = b.id; }
@@ -5713,7 +5824,9 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
           let okPut = true;
           try { await z("/posts/" + p.zernioPostId, { method: "PUT", ms: 4000, body: JSON.stringify({ platforms: plats.map(x => ({ platform: x.platform, accountId: x.accountId,
             ...(x.platform === "threads" ? { customContent: thTxt } : {}),
-            ...(x.platform === "pinterest" && pinNovo ? { platformSpecificData: { ...(pins[x.accountId] ? { boardId: pins[x.accountId] } : {}), link: pinNovo, title: pinTitle(p.caption) } } : {}) })) }) }); }
+            ...(p.versoes?.[x.platform]?.texto ? { customContent: p.versoes[x.platform].texto } : {}), // versões por rede: cada rede mantém o texto aprovado
+            ...(x.platform === "youtube" && p.versoes?.youtube?.titulo ? { platformSpecificData: { title: p.versoes.youtube.titulo.slice(0, 100) } } : {}),
+            ...(x.platform === "pinterest" && pinNovo ? { platformSpecificData: { ...(pins[x.accountId] ? { boardId: pins[x.accountId] } : {}), link: pinNovo, title: (p.versoes?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) } } : {}) })) }) }); }
           catch { okPut = false; /* post ainda publicando */ }
           if (okPut && pinNovo) p.pinLink = pinNovo;
         }
