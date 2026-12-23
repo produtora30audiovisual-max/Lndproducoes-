@@ -105,7 +105,7 @@ export function caixa(mes, D) {
   const telOf = c => c.telefone || clients.find(x => x.id === c.cid)?.info?.telefone || "";
   const meses = []; for (let i = 5; i >= 0; i--) meses.push(addMonths(mes, -i));
   const aprov = avulsos.filter(o => o.status === "aprovado").map(avulsoFin);
-  const equipe = users.filter(u => u.active !== false && u.role !== "cliente");
+  const equipe = users.filter(u => u.active !== false && (u.role === "admin" || u.role === "equipe")); // acesso "leitura" não é equipe
 
   // entradas e saídas de um mês qualquer (para o gráfico) e a lista detalhada do mês escolhido
   function mov(k, det) {
@@ -154,7 +154,7 @@ export function caixa(mes, D) {
   for (const x of M.sai) if (x.origem !== "equipe" && (x.cid || x.cliente)) slot(x.cid, x.cliente).custo += x.valor;
   let equipeSemCliente = 0;
   for (const f of fichas) for (const [cid, v] of Object.entries(f.porCliente)) { if (cid) slot(cid, "").custo += v; else equipeSemCliente += v; }
-  const porCliente = Object.values(pc).map(x => ({ ...x, receita: r2(x.receita), custo: r2(x.custo), lucro: r2(x.receita - x.custo) })).sort((a, b) => b.receita - a.receita || a.cliente.localeCompare(b.cliente));
+  const porCliente = Object.values(pc).map(x => ({ ...x, receita: r2(x.receita), custo: r2(x.custo), lucro: r2(x.receita - x.custo), semCusto: x.custo <= 0 && x.receita > 0 })).sort((a, b) => b.receita - a.receita || a.cliente.localeCompare(b.cliente));
 
   const aReceber = r2(pend.reduce((n, x) => n + x.valor, 0) + avReceber.reduce((n, x) => n + x.falta, 0));
   const aPagar = r2(aPagarDesp.reduce((n, x) => n + x.valor, 0) + aPagarEq.reduce((n, x) => n + x.valor, 0));

@@ -161,8 +161,14 @@ async function currentUser(req) {
   return u;
 }
 const isAdmin = u => u.role === "admin";
-const canClient = (u, cid) => isAdmin(u) || (u.clients || []).includes(cid);
-const needAdmin = u => { if (!isAdmin(u)) fail(403, "Só administradores podem fazer isso."); };
+// "leitura": acesso só de leitura (auditoria, sócio, contador da operação). Vê a operação de todos os clientes,
+// não vê dinheiro, contratos, chaves, vendas, prospecção nem dados da equipe, e não muda nada (o servidor recusa toda escrita).
+const isLeitor = u => u?.role === "leitura";
+const ROLES = ["admin", "equipe", "cliente", "leitura"];
+const isTime = u => u.role === "admin" || u.role === "equipe"; // pessoa da equipe LND (recebe avisos, entra em escala e cachê)
+const canClient = (u, cid) => isAdmin(u) || isLeitor(u) || (u.clients || []).includes(cid);
+const needAdmin = u => { if (!isAdmin(u)) fail(403, isLeitor(u) ? "Este acesso é só de leitura e não vê esta parte." : "Só administradores podem fazer isso."); };
+const needAdminOuLeitor = u => { if (!isAdmin(u) && !isLeitor(u)) fail(403, "Só administradores podem fazer isso."); };
 
 // ---------- avisos para a equipe ----------
 async function notify(n) {
@@ -521,7 +527,7 @@ async function ktSugestao(tipo, ref) {
   if (tipo === "equipe" && ref.cand && !ref.uid) {
     // botão Contratar da candidatura (Trabalhe Conosco): se a pessoa já entra no sistema (mesmo e-mail), usa o cadastro dela
     const c = (await getJ("candidaturas", [])).find(x => x.id === ref.cand); if (!c) fail(404, "Candidatura não encontrada.");
-    const em = String(c.email || "").trim().toLowerCase(), u = em ? (await getJ("users", [])).find(x => x.active !== false && x.role !== "cliente" && String(x.info?.email || "").trim().toLowerCase() === em) : null;
+    const em = String(c.email || "").trim().toLowerCase(), u = em ? (await getJ("users", [])).find(x => x.active !== false && isTime(x) && String(x.info?.email || "").trim().toLowerCase() === em) : null;
     if (u) { const s = await ktSugestao("equipe", { uid: u.id }); return { ...s, ref: { uid: u.id, cand: c.id } }; }
     const conf = await ktConf(), modelo = Object.hasOwn(KT.FUNCOES, c.vaga) ? c.vaga : "outra";
     const regime = KT.regimeDe((c.ficha || []).flatMap(([, L]) => L).find(([k]) => k === "Regime preferido")?.[1]) || "freelancer";
@@ -533,7 +539,7 @@ async function ktSugestao(tipo, ref) {
     return { tipo, modelo, ref: {}, nomeRef: "", parte: KT.cleanParte({}), campos: KT.cleanCampos(tipo, modelo, { pagamento: conf.pagamentoEquipe, inicio: spNow().date, acesso: false }) };
   }
   if (tipo === "equipe") {
-    const u = (await getJ("users", [])).find(x => x.id === ref.uid && x.active !== false && x.role !== "cliente");
+    const u = (await getJ("users", [])).find(x => x.id === ref.uid && x.active !== false && isTime(x));
     if (!u) fail(404, "Pessoa da equipe não encontrada.");
     const conf = await ktConf(), modelo = KT.funcaoDe(u.info?.funcao) || "outra";
     // regime: o "Regime preferido" da candidatura com o mesmo e-mail (Trabalhe Conosco), se houver; senão freelancer
@@ -2497,7 +2503,7 @@ async function agendaFeed(req, raw) {
   const tok = String(raw || "").replace(/\.ics$/i, "");
   const nf = () => new Response("Link de agenda inválido ou desligado.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   if (!/^[A-Za-z0-9_-]{24,64}$/.test(tok)) return nf();
-  const u = (await getJ("users", [])).find(x => x.active !== false && x.role !== "cliente" && typeof x.calToken === "string" && x.calToken.length === tok.length && crypto.timingSafeEqual(Buffer.from(x.calToken), Buffer.from(tok)));
+  const u = (await getJ("users", [])).find(x => x.active !== false && isTime(x) && typeof x.calToken === "string" && x.calToken.length === tok.length && crypto.timingSafeEqual(Buffer.from(x.calToken), Buffer.from(tok)));
   if (!u) return nf();
   const todas = calAllOf(u), since = addDays(spNow().date, -60), origin = new URL(req.url).origin;
   const cls = Object.fromEntries((await getJ("clients", [])).map(c => [c.id, c.name]));
@@ -2604,6 +2610,15 @@ async function hojeDe(me) {
     if (ajuste) itens.push({ nivel: 1, view: "cal", texto: `${ajuste} ${ajuste === 1 ? "post com pedido" : "posts com pedido"} de ajuste do cliente` });
     if (falhou) itens.push({ nivel: 1, view: "hist", texto: `${falhou} ${falhou === 1 ? "post falhou" : "posts falharam"} ao publicar nos últimos 7 dias` });
     if (f.publica && !f.nos3dias) itens.push({ nivel: 1, view: "cal", texto: f.proxima ? `Fila vazia até ${brDia(f.proxima.date)}: nada agendado nos próximos ${FILA_DIAS} dias` : `Fila vazia: nenhum post agendado${f.ultima ? " (último publicado em " + brDia(f.ultima.date) + ")" : ""}` });
+    // legenda: post da fila dos próximos 7 dias sem legenda ou com a mesma legenda de outro post (últimos 30 dias ou na fila)
+    { const ate7 = addDays(now.date, 7), de30 = addDays(now.date, -30), normCap = t => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+      const fila7 = posts.filter(p => FILA_ST.includes(p.status) && p.date >= now.date && p.date <= ate7);
+      const semLeg = fila7.filter(p => !normCap(p.caption)).length;
+      const outras = posts.filter(p => p.status !== "cancelada" && p.date >= de30), cont = {};
+      for (const p of outras) { const k = normCap(p.caption); if (k.length >= 20) cont[k] = (cont[k] || 0) + 1; }
+      const repetida = fila7.filter(p => (cont[normCap(p.caption)] || 0) > 1).length;
+      if (semLeg) itens.push({ nivel: 2, view: "cal", texto: `${semLeg} ${semLeg === 1 ? "post agendado" : "posts agendados"} nos próximos 7 dias sem legenda` });
+      if (repetida) itens.push({ nivel: 2, view: "cal", texto: `${repetida} ${repetida === 1 ? "post agendado" : "posts agendados"} nos próximos 7 dias com a mesma legenda de outro post` }); }
     if (paraVoce.length) itens.push({ nivel: 2, view: "inbox", texto: `${paraVoce.length} ${paraVoce.length === 1 ? "comentário" : "comentários"} que a IA deixou para a equipe responder` });
     if (aprov) itens.push({ nivel: 2, view: "cal", acao: "apvwa", texto: `${aprov} ${aprov === 1 ? "post esperando" : "posts esperando"} aprovação do cliente` });
     if (aprov && cl.info?.aprovacao === "sim" && !isEmail(cl.info?.email)) itens.push({ nivel: 2, view: isAdmin(me) ? "clients" : "cal", texto: "O cliente não tem e-mail no cadastro, então não recebe o aviso de aprovação. Mande o link pelo WhatsApp ou cadastre o e-mail." });
@@ -3065,7 +3080,7 @@ async function emailPessoa(u, subject, text, idem, html) {
   if (!r.ok) await emailFail("pessoa", "Aviso por e-mail para a equipe não saiu", `${u.name}: ${r.why}`);
   return r;
 }
-const pessoaDoNome = (users, nome) => users.find(u => u.active !== false && u.role !== "cliente" && nome && OP.nameIn(nome, u.name));
+const pessoaDoNome = (users, nome) => users.find(u => u.active !== false && isTime(u) && nome && OP.nameIn(nome, u.name));
 const clientesVivos = async () => (await getJ("clients", [])).filter(cl => ["ativo", "teste"].includes(cl.status || "ativo"));
 
 // Prazo de edição: avisa no sino quando um card passa do prazo (1 aviso por card e prazo). O e-mail sai no resumo do dia de quem é o responsável.
@@ -3091,7 +3106,7 @@ async function avisosDoDia(hoje) {
   const agenda = agenda0.map(ev => ({ ...ev, cliente: ev.cid ? nomes[ev.cid] || "" : "" }));
   const dados = await Promise.all(cls.map(async c => ({ id: c.id, name: c.name, cards: await getJ("board/" + c.id, []), posts: (await getJ("posts/" + c.id, [])).filter(p => ["ajuste", "aprovacao"].includes(p.status)) })));
   let enviados = 0;
-  for (const u of users.filter(x => x.active !== false && x.role !== "cliente" && emailDe(x) && !/^claude/i.test(x.name || ""))) {
+  for (const u of users.filter(x => x.active !== false && isTime(x) && emailDe(x) && !/^claude/i.test(x.name || ""))) {
     const meus = dados.filter(c => canClient(u, c.id) || u.role === "equipe" && c.cards.some(cd => cd.owner && OP.nameIn(cd.owner, u.name)));
     const d = OP.diaDe(u, { hoje, agenda, clientes: meus.map(c => canClient(u, c.id) ? c : { ...c, posts: [] }) });
     if (!d.n) continue;
@@ -4101,6 +4116,15 @@ async function route(req, parts) {
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
+  // acesso só de leitura: nenhuma escrita passa (só sair do sistema), e as partes de dinheiro, contratos, equipe,
+  // vendas, prospecção, links de aprovação/conexão e conversas privadas ficam fora
+  if (isLeitor(me)) {
+    if (m !== "GET" && m !== "HEAD" && !(a === "notif" && b === "visto") && a !== "pin") fail(403, "Este acesso é só de leitura: dá para ver, mas não para mudar nada.");
+    const FORA = ["despesas", "equipe-pag", "caixa-avulso", "contracts", "contratos", "nota-fiscal", "recibo", "cadastro-link", "avulsos", "prospeccao", "users", "ajuda"];
+    const FORA_CLI = ["aprovar-link", "connect", "presign", "exclusao", "excluir", "inbox", "dmbot"];
+    if (FORA.includes(a) || (a === "clients" && FORA_CLI.includes(c)) || (a === "clients" && c === "ads" && d === "connect")) fail(403, "Este acesso é só de leitura e não vê esta parte.");
+  }
+
   if (a === "site") return siteRota(req, me, m, body, b, c, d);
 
   if (a === "me" && m === "GET") {
@@ -4171,7 +4195,7 @@ async function route(req, parts) {
   if (a === "equipe-nomes" && m === "GET") {
     if (me.role === "cliente") fail(403, "Só a equipe LND vê a lista da equipe.");
     const [users, docs, conf] = await Promise.all([getJ("users", []), getJ(KDOCS, []), ktConf()]);
-    const nomes = users.filter(u => u.active !== false && u.role !== "cliente" && !/^claude/i.test(u.name || ""))
+    const nomes = users.filter(u => u.active !== false && isTime(u) && !/^claude/i.test(u.name || ""))
       .map(u => ({ nome: u.name, funcao: u.info?.funcao || "", precisaContrato: !!conf.exigirEquipe && u.role === "equipe" && !ktAssinou(docs, u.id) }));
     // quem tem contrato assinado mas não entra no sistema (freelancer só de diária) também aparece para escalar
     for (const d of docs) if (d.tipo === "equipe" && !d.ref?.uid && d.status === "assinado" && d.parte?.nome && !nomes.some(n => n.nome.toLowerCase() === d.parte.nome.trim().toLowerCase()))
@@ -4248,7 +4272,7 @@ async function route(req, parts) {
     needAdmin(me);
     const mes = mesOk(new URL(req.url).searchParams.get("mes"), MONTH()), D = await caixaDados();
     const docs = await getJ(KDOCS, []);
-    const fichas = D.users.filter(u => u.active !== false && u.role !== "cliente").map(u => ({ ...CX.fichaDe(u, mes, D), email: isEmail(u.info?.email) ? u.info.email.trim() : "", contrato: u.role === "equipe" ? { assinou: ktAssinou(docs, u.id), status: ktDaPessoa(docs, u.id)?.status || "" } : null }));
+    const fichas = D.users.filter(u => u.active !== false && isTime(u)).map(u => ({ ...CX.fichaDe(u, mes, D), email: isEmail(u.info?.email) ? u.info.email.trim() : "", contrato: u.role === "equipe" ? { assinou: ktAssinou(docs, u.id), status: ktDaPessoa(docs, u.id)?.status || "" } : null }));
     return json({ mes, hoje: D.hoje, fichas, emailOn: emailOn() });
   }
 
@@ -4423,7 +4447,7 @@ async function route(req, parts) {
     if (!b && m === "GET") {
       const [docs, users, contracts, avulsos, clients, conf] = await Promise.all([getJ(KDOCS, []), getJ("users", []), getJ("contracts", []), getJ("avulsos", []), getJ("clients", []), ktConf()]);
       // todo mundo que entra no sistema e não é cliente, menos quem está usando agora (administrador também pode precisar de contrato)
-      const equipe = users.filter(u => u.active !== false && u.role !== "cliente" && u.id !== me.id).sort((x, y) => (x.role === "equipe" ? 0 : 1) - (y.role === "equipe" ? 0 : 1) || x.name.localeCompare(y.name)).map(u => { const d = ktDaPessoa(docs, u.id); return { id: u.id, name: u.name, role: u.role, funcao: u.info?.funcao || "", email: isEmail(u.info?.email) ? u.info.email.trim() : "", assinou: ktAssinou(docs, u.id), doc: d ? { id: d.id, status: d.status } : null }; });
+      const equipe = users.filter(u => u.active !== false && isTime(u) && u.id !== me.id).sort((x, y) => (x.role === "equipe" ? 0 : 1) - (y.role === "equipe" ? 0 : 1) || x.name.localeCompare(y.name)).map(u => { const d = ktDaPessoa(docs, u.id); return { id: u.id, name: u.name, role: u.role, funcao: u.info?.funcao || "", email: isEmail(u.info?.email) ? u.info.email.trim() : "", assinou: ktAssinou(docs, u.id), doc: d ? { id: d.id, status: d.status } : null }; });
       const nm = Object.fromEntries(clients.map(c => [c.id, c.name]));
       const fontes = [...contracts.filter(c => c.status === "ativo").map(c => ({ ref: { ct: c.id }, nome: (nm[c.cid] || c.cliente) + " · " + c.servico, assinado: c.assinado === "sim" })),
         ...avulsos.filter(o => o.status === "aprovado").map(o => ({ ref: { av: o.id }, nome: (o.contratante || nm[o.cid] || "") + " · " + o.projeto + " (vídeo avulso)" }))];
@@ -4813,8 +4837,38 @@ async function route(req, parts) {
     return json({ resumo: OP.resumoPesquisas(L, d90), pesquisas: L.slice(-60).reverse(), rotina: await getJ("rotina-ultima", null) });
   }
 
-  if (a === "admin" && b === "relatorios" && m === "GET") {
+  // Revisão de acessos e dados de teste: só lista. Excluir, desativar ou trocar perfil continua sendo um toque do administrador em cada item.
+  if (a === "admin" && b === "revisao" && m === "GET") {
     needAdmin(me);
+    const TESTE = /\b(test[e]?s?|demo|exemplo|fake|teste\d*|audit(oria)?|muse|qa|xxx+|asdf)\b/i;
+    const norm = t => semAcento(String(t || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
+    const [users, clients, leads, orders, ents] = await Promise.all([getJ("users", []), getJ("clients", []), getJ("leads", []), getJ("orders", []), getJ(ENT, [])]);
+    const ativos = users.filter(u => u.active !== false), agora = Date.now(), dia = 864e5;
+    const porNome = {}, porEmail = {};
+    for (const u of ativos) { (porNome[norm(u.name)] = porNome[norm(u.name)] || []).push(u.id); const em = String(u.info?.email || "").trim().toLowerCase(); if (em) (porEmail[em] = porEmail[em] || []).push(u.id); }
+    const acessos = ativos.map(u => {
+      const motivos = [];
+      if (u.role === "admin") motivos.push("administrador");
+      if (TESTE.test(u.name || "")) motivos.push("nome parece de teste");
+      if ((porNome[norm(u.name)] || []).length > 1) motivos.push("nome repetido em outro acesso");
+      const em = String(u.info?.email || "").trim().toLowerCase(); if (em && (porEmail[em] || []).length > 1) motivos.push("e-mail repetido em outro acesso");
+      if (!u.lastLogin) motivos.push("nunca entrou");
+      else if (agora - u.lastLogin > 30 * dia) motivos.push("sem entrar há mais de 30 dias");
+      if (u.role === "cliente" && !(u.clients || []).length) motivos.push("cliente sem nenhum cliente ligado");
+      if (u.role === "admin" && !u.totp) motivos.push("administrador sem verificação em 2 etapas");
+      return { id: u.id, name: u.name, role: u.role, lastLogin: u.lastLogin || null, created: u.created || null, has2fa: !!u.totp, motivos };
+    }).sort((x, y) => (y.role === "admin") - (x.role === "admin") || y.motivos.length - x.motivos.length || x.name.localeCompare(y.name));
+    const dados = [];
+    for (const c of clients) if (c.status === "teste" || TESTE.test(c.name || "")) dados.push({ tipo: "cliente", id: c.id, nome: c.name, motivo: c.status === "teste" ? "cliente marcado como teste" : "nome parece de teste" });
+    for (const l of leads) if (TESTE.test([l.nome, l.empresa, l.email].join(" "))) dados.push({ tipo: "lead", id: l.id, nome: l.nome || l.empresa || "Lead", motivo: "pedido do site com dados de teste" });
+    for (const o of orders) if (TESTE.test([o.buyer?.name, o.buyer?.company, o.buyer?.email].join(" "))) dados.push({ tipo: "venda", id: o.id, nome: (o.buyer?.name || "Venda") + " · " + (o.pkgName || ""), motivo: "venda com comprador de teste" + (o.status === "pago" ? " (está como paga e entra no Financeiro)" : "") });
+    for (const e of ents) if (e.ativo !== false && !e.principal && !(e.reels || []).length) dados.push({ tipo: "entrega", id: e.id, nome: e.titulo || "Entrega", motivo: "entrega aberta sem vídeo" });
+    for (const e of ents) if (TESTE.test([e.titulo, e.cliente].join(" "))) dados.push({ tipo: "entrega", id: e.id, nome: e.titulo || "Entrega", motivo: "entrega com nome de teste" });
+    const pacotes = (await getPackages()).filter(p => p.active && p.venda !== "proposta" && p.price >= 3000).map(p => ({ id: p.id, name: p.name, price: p.price, kind: p.kind }));
+    return json({ acessos, admins: acessos.filter(u => u.role === "admin").length, dados, pacotes });
+  }
+  if (a === "admin" && b === "relatorios" && m === "GET") {
+    needAdminOuLeitor(me);
     const mo = spNow().date.slice(0, 7);
     const clients = await getJ("clients", []);
     const out = [];
@@ -4881,7 +4935,7 @@ async function route(req, parts) {
   }
 
   if (a === "admin" && b === "overview" && m === "GET") {
-    needAdmin(me);
+    needAdminOuLeitor(me);
     const now = spNow(), month = now.date.slice(0, 7);
     const clients = await getJ("clients", []);
     const users = (await getJ("users", [])).filter(x => x.active !== false);
@@ -4891,14 +4945,16 @@ async function route(req, parts) {
       const cnt = st => inM.filter(p => p.status === st).length;
       let accounts = [], accError = null;
       try { accounts = await activeAccounts(cl); } catch (err) { accError = err.message; }
-      const last = posts.filter(p => p.status !== "agendada").sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time))[0];
-      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0];
+      // mesma regra da tela Hoje e do Calendário: "próxima" é o próximo post para frente (agendado ou esperando aprovação);
+      // "última" é a última publicação de verdade; post agendado com data que já passou conta como atrasado, não como agendado
+      const f = filaOf(posts, now), atrasada = posts.filter(p => p.status === "agendada" && (p.date < now.date || (p.date === now.date && p.time < now.time))).length;
+      const last = f.ultima, next = f.proxima;
       return {
         id: cl.id, name: cl.name, created: cl.created || null, status: cl.status || "ativo", info: cl.info || {},
         accounts: accounts.map(x => ({ id: x.id, platform: x.platform, username: x.username, paused: (cl.paused || []).includes(x.id) })), accError,
-        month: { total: inM.length, agendada: cnt("agendada"), publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") },
+        month: { total: inM.length, agendada: inM.filter(p => p.status === "agendada" && !(p.date < now.date || (p.date === now.date && p.time < now.time))).length, publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") }, atrasada,
         total: posts.length,
-        last: last ? { date: last.date, time: last.time, status: last.status } : null,
+        last: last ? { date: last.date, time: last.time, status: "publicada" } : null,
         next: next ? { date: next.date, time: next.time } : null,
         team: users.filter(u => u.role === "admin" || (u.clients || []).includes(cl.id)).map(u => u.name),
         quota: quotaOf(cl, posts), aprovacoes: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).length,
@@ -4915,7 +4971,7 @@ async function route(req, parts) {
       const name = String(body.name || "").trim().slice(0, 40);
       if (!name || !validPin(body.pin)) fail(400, "Informe um nome e um PIN de 4 a 8 números.");
       const salt = uid(16);
-      const u = { id: uid(), name, role: ["admin", "equipe", "cliente"].includes(body.role) ? body.role : "equipe", clients: Array.isArray(body.clients) ? body.clients : [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), info: cleanInfo(body.info, USER_FIELDS), pay: CX.cleanPay(body.pay) };
+      const u = { id: uid(), name, role: ROLES.includes(body.role) ? body.role : "equipe", clients: Array.isArray(body.clients) ? body.clients : [], salt, pinHash: hashPin(body.pin, salt), ver: 1, active: true, created: Date.now(), info: cleanInfo(body.info, USER_FIELDS), pay: CX.cleanPay(body.pay) };
       await mutJ("users", [], all => { if (all.some(x => x.active !== false && x.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, "Já existe um usuário com esse nome."); all.push(u); });
       return json({ user: adminUser(u) });
     }
@@ -4924,7 +4980,7 @@ async function route(req, parts) {
       if (body.pin && !validPin(body.pin)) fail(400, "PIN de 4 a 8 números.");
       const salt = body.pin ? uid(16) : null, pinHash = body.pin ? hashPin(body.pin, salt) : null;
       const u = await mutItem("users", b, (u, all) => {
-        if (body.role && u.id !== me.id) u.role = ["admin", "equipe", "cliente"].includes(body.role) ? body.role : u.role;
+        if (body.role && u.id !== me.id) u.role = ROLES.includes(body.role) ? body.role : u.role;
         if (Array.isArray(body.clients)) u.clients = body.clients;
         if (body.info) u.info = cleanInfo(body.info, USER_FIELDS);
         if (body.name) {
@@ -4983,7 +5039,19 @@ async function route(req, parts) {
       }
     }
 
-    if (c === "accounts" && m === "GET") return json({ accounts: await activeAccounts(cl), paused: cl.paused || [] });
+    if (c === "accounts" && m === "GET") {
+      const accounts = await activeAccounts(cl);
+      // saúde da conexão (Zernio /accounts/health): validade do acesso, se precisa reconectar e o que está errado.
+      // Se a leitura falhar, a lista sai igual a antes, sem a saúde.
+      let saude = null;
+      if (new URL(req.url).searchParams.get("saude") === "1") try {
+        const h = await z("/accounts/health?profileId=" + encodeURIComponent(cl.zernioProfileId), { ms: 6000 });
+        saude = Object.fromEntries((h.accounts || []).map(x => [x.accountId, { status: x.status || null, reconectar: !!x.needsReconnect, tokenOk: x.tokenValid !== false, expira: x.tokenExpiresAt || null, problemas: (x.issues || []).slice(0, 3).map(t => String(t).slice(0, 160)), desde: x.unhealthySince || null }]));
+      } catch (err) { console.error("accounts/health", err.message); }
+      // a mesma rede conectada mais de uma vez no cliente
+      const vistos = {}; for (const x of accounts) vistos[x.platform] = (vistos[x.platform] || 0) + 1;
+      return json({ accounts: accounts.map(x => ({ ...x, saude: saude?.[x.id] || null, duplicada: vistos[x.platform] > 1 })), paused: cl.paused || [], saudeLida: !!saude });
+    }
 
     if (c === "connect" && m === "GET") {
       if (!PLATFORMS.includes(d) && d !== "googlebusiness") fail(400, "Rede não suportada."); // Google Meu Negócio: só posts com versão aprovada (versões por rede)
@@ -5428,7 +5496,8 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         const liveDays = await overlayMetaLive(cons, adAccs, camps, from, to, campDaysByCon);
         // platDays: o mesmo dia separado por plataforma (meta, google, tiktok), para o gráfico dizer onde foi cada real
         const days2 = {}, platDays = {}, total = {}, add = (r, conv, plat) => {
-          const row = conv ? r : { ...r, conversions: 0, engagement: 0 }; days2[r.date] = sumRow(days2[r.date] || {}, row); sumRow(total, row);
+          const row = conv ? { ...r } : { ...r, conversions: 0, engagement: 0 };
+          if (row.reach != null && row.impressions != null && +row.reach > +row.impressions) row.reach = +row.impressions; // alcance nunca passa das impressões do mesmo dia days2[r.date] = sumRow(days2[r.date] || {}, row); sumRow(total, row);
           const pd = platDays[r.date] || (platDays[r.date] = {}); pd[plat] = sumRow(pd[plat] || {}, row);
         };
         await Promise.all(cons.map(async a => {
@@ -5449,10 +5518,15 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         const campDays = Object.values(campDaysByCon).flat().filter(r => r.spend > 0 || r.clicks > 0 || r.conversions > 0);
         const campRes = {}; for (const r of campDays) { const c = campRes[r.id] || (campRes[r.id] = { plat: r.plat, conversions: 0, conversas: 0, contatos: 0 }); c.conversions += r.conversions; c.conversas += r.conversas || 0; c.contatos += r.contatos || 0; }
         for (const cp of camps) { const hit = campRes[String(cp.id)] || campRes[String(cp.id).split("/").pop()]; if (hit && hit.plat === "meta" && platKindSrv(cp.platform) === "meta") { cp.m.conversions = hit.conversions; cp.m.conversas = hit.conversas; } }
-        if (!Object.keys(total).length) for (const cp of camps) sumRow(total, cp.m);
-        // o total nunca fica abaixo da soma das campanhas mostradas na tela
+        const somaDias = !!Object.keys(total).length;
+        if (!somaDias) for (const cp of camps) sumRow(total, cp.m);
+        // o total do topo é a soma dos dias do gráfico (antes era puxado para a soma das campanhas e deixava de bater com os dias).
+        // Se as campanhas somam mais gasto que os dias, os dias ainda não chegaram todos: a tela avisa, sem mexer no total.
         const somaCamps = camps.reduce((acc, cp) => sumRow(acc, cp.m), {});
-        for (const k of ["spend", "impressions", "reach", "clicks", "conversions"]) if ((somaCamps[k] || 0) > (total[k] || 0)) total[k] = somaCamps[k];
+        const faltaDias = somaDias && (somaCamps.spend || 0) - (total.spend || 0) > 1 ? Math.round(((somaCamps.spend || 0) - (total.spend || 0)) * 100) / 100 : 0;
+        // alcance somado dia a dia conta a mesma pessoa mais de uma vez; ele nunca passa das impressões
+        if ((total.reach || 0) > (total.impressions || 0)) total.reach = total.impressions || 0;
+        total.reachSomado = somaDias;
         const watch = await getJ("ads-watch/" + cl.id, { first: {} });
         // Google lido ao vivo: status real (pausada, não qualificada, limitada, conta suspensa) vem direto do Google
         for (const cp of camps) { applyGoogleStatus(cp); if (cp.g?.primary === "ENDED") cp.gEnded = true; delete cp.g; }
@@ -5470,7 +5544,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r, plat: platDays[date] || {}, parts: (partsByDay[date] || []).sort((a, b) => b.spend - a.spend) }));
         // os resultados do topo somam os mesmos das plataformas (Meta: conversas lidas por campanha)
         if (campDays.length) total.conversions = tl.reduce((n, r) => n + Object.values(r.plat).reduce((x, p) => x + (p.conversions || 0), 0), 0);
-        return json({ from, to, days, campaigns: camps, total, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), admin: isAdmin(me), hoje: spNow().date, tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
+        return json({ from, to, days, campaigns: camps, total, faltaDias, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), admin: isAdmin(me), hoje: spNow().date, tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
       }
       if (d === "campaigns" && e && (m === "PUT" || m === "POST")) {
         if (!canSpend(me)) fail(403, "Só a equipe LND pode alterar campanhas.");
