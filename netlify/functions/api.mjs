@@ -2245,6 +2245,7 @@ async function zPublish(cl, p, now) {
     if (!VS) return x.platform === "threads" && thCut ? { customContent: thTxt } : {};
     const v = VS[x.platform] || {}, o = { customContent: v.texto };
     if (x.platform === "youtube" && v.titulo) o.platformSpecificData = { title: v.titulo.slice(0, 100) };
+    if (x.platform === "pinterest" && p.pinMedia && p.kind === "image") o.customMedia = [{ url: p.pinMedia, type: "image" }]; // pin em 2:3
     if (x.platform === "googlebusiness") o.platformSpecificData = { topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: v.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } };
     return o;
   };
@@ -5738,7 +5739,9 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
           versoes = await lgConferir(cl, body.versoes, caption, { exigir: true });
           if (versoes.instagram?.texto) caption = versoes.instagram.texto.slice(0, 2200); // a legenda principal do post é a do Instagram
         }
-        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
+        // Pinterest: imagem 2:3 feita no navegador (só para foto; a mídia principal continua a mesma nas outras redes)
+        const pinMedia = !media.length && body.kind !== "video" && /^https:\/\//.test(String(body.pinMedia || "")) ? String(body.pinMedia).slice(0, 600) : null;
+        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), ...(pinMedia ? { pinMedia } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
         if (body.story === true && p.kind === "video") { p.stories = true; const dur = Number(body.dur); if (dur > 0 && dur < 36000) p.dur = Math.round(dur * 10) / 10; }
         if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
           const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
