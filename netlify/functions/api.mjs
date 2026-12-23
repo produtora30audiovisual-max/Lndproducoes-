@@ -4960,7 +4960,7 @@ async function route(req, parts) {
         quota: quotaOf(cl, posts), aprovacoes: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).length,
       };
     }));
-    return json({ now, clients: out, users: users.map(pubUser), settings: await settingsPub(), proximas: (await getJ("agenda", [])).filter(ev => ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6) });
+    return json({ now, clients: out, users: isLeitor(me) ? [] : users.map(pubUser), settings: isLeitor(me) ? {} : await settingsPub(), proximas: (await getJ("agenda", [])).filter(ev => ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6) });
   }
 
   if (a === "users") {
