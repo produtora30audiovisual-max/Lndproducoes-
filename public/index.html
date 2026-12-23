@@ -11,8 +11,8 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0D0B0C">
-<title>LND Produções | Produtora de Vídeo no Rio de Janeiro</title>
-<meta name="description" content="LND Produções — produtora audiovisual no Rio de Janeiro. Vídeos institucionais, Reels, cobertura de eventos, drone e conteúdo estratégico para empresas que querem aparecer e vender mais.">
+<title>Produtora de Vídeo no Rio de Janeiro para Empresas | LND Produções</title>
+<meta name="description" content="Produtora de vídeo no Rio de Janeiro para empresas: Reels, vídeo institucional, eventos, drone e foto. Planos mensais com preço no site e proposta em até 24h.">
 <meta name="keywords" content="produtora de vídeo Rio de Janeiro, produção audiovisual, filmagem de eventos, vídeo institucional, Reels para empresas, LND Produções">
 <meta name="google-site-verification" content="ej3mDownef_UxzQE9cov13nvWjHGsiM6b5PDPcrl8CI">
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -21,7 +21,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="canonical" href="https://producoeslnd.com.br/">
-<meta property="og:title" content="LND Produções | Produtora de Vídeo no Rio de Janeiro">
+<meta property="og:title" content="Produtora de Vídeo no Rio de Janeiro para Empresas | LND Produções">
 <meta property="og:description" content="Empresas que aparecem faturam mais. Conheça a LND Produções — vídeos, eventos e conteúdo estratégico para marcas.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="pt_BR">
@@ -112,11 +112,11 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .hero-grid{display:grid;gap:clamp(40px,6vw,72px);align-items:center;}
   .rec-line{display:flex;align-items:center;gap:10px;margin:0 0 clamp(18px,2.4vw,28px);font-weight:600;font-size:.95rem;}
   .rec-dot{width:10px;height:10px;border-radius:50%;background:var(--vermelho);animation:rec 1.6s ease-in-out infinite;}
-  .hero h1{font-size:clamp(3rem,7.4vw,6.8rem);line-height:.92;}
+  .hero .hero-slogan{font-size:clamp(3rem,7.4vw,6.8rem);line-height:.92;}
   .hero-grid>*,.statement-grid>*,.case-grid>*,.apply-grid>*{min-width:0;}
-  .hero h1 .ln{display:block;}
-  .hero h1 .ln>span{display:inline-block;opacity:0;transform:translateY(.28em);animation:rise .9s var(--ease) forwards;}
-  .hero h1 .ln:nth-child(2)>span{animation-delay:.14s;}
+  .hero .hero-slogan .ln{display:block;}
+  .hero .hero-slogan .ln>span{display:inline-block;opacity:0;transform:translateY(.28em);animation:rise .9s var(--ease) forwards;}
+  .hero .hero-slogan .ln:nth-child(2)>span{animation-delay:.14s;}
   .hero .lead{margin:clamp(22px,3vw,34px) 0 0;color:var(--texto-2);}
   .ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:clamp(26px,3.4vw,40px);}
   .hero-media{position:relative;width:min(100%,380px);margin-inline:auto;}
@@ -147,7 +147,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .hero-media--wide .hud-tc{display:none;}
   @media (min-width:960px){
     .hero-grid--wide{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);}
-    .hero-grid--wide h1{font-size:clamp(3rem,5.4vw,5.6rem);}
+    .hero-grid--wide .hero-slogan{font-size:clamp(3rem,5.4vw,5.6rem);}
     .hero-media--wide{margin-bottom:70px;}
   }
   @media (max-width:959px){
@@ -509,7 +509,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   @keyframes float{0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);}}
   @media (prefers-reduced-motion:reduce){
     html{scroll-behavior:auto;}
-    .hero h1 .ln>span{opacity:1;transform:none;animation:none;}
+    .hero .hero-slogan .ln>span{opacity:1;transform:none;animation:none;}
     .rec-dot,.marquee-track,.gear-icon,.hud-rec b,.hud-meter i,.hud-focus,.tl-play i,.wave i{animation:none;}
     .hud-focus,.tl-play{display:none;}
     .hud-meter i{transform:scaleY(.6);}
@@ -521,7 +521,7 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
 
   /* ---------- efeitos de texto ---------- */
   html.intro-on,html.intro-on body{overflow:hidden;}
-  html.intro-on .hero h1 .ln>span,html.intro-on .rec-dot{animation-play-state:paused;}
+  html.intro-on .hero .hero-slogan .ln>span,html.intro-on .rec-dot{animation-play-state:paused;}
   #intro{display:none;position:fixed;inset:0;z-index:100;background:#000;overflow:hidden;transition:opacity .55s ease;color:#f7f5f2;}
   html.intro-on #intro{display:block;}
   #intro.out{opacity:0;pointer-events:none;}
@@ -788,7 +788,8 @@ html.ver-rasc [data-rasc]{outline:2px dashed #ffd400;outline-offset:3px}
 .form-aceite input{margin-top:3px}
 </style>
 <script>try{if(!/(^|\.)producoeslnd\.com\.br$/.test(location.hostname))document.documentElement.classList.add('ver-rasc')}catch(e){}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "ProfessionalService", "@id": "https://producoeslnd.com.br/#lnd", "name": "LND Produções", "description": "Produtora audiovisual no Rio de Janeiro: Reels e vídeos para empresas, vídeo institucional, cobertura de eventos, drone, fotografia, social media e tráfego pago.", "url": "https://producoeslnd.com.br/", "logo": "https://producoeslnd.com.br/favicon-192x192.png", "image": "https://producoeslnd.com.br/assets/og/lnd-compartilhar-18172020b3.jpg", "telephone": "+55-21-97013-1471", "taxID": "53.922.367/0001-29", "priceRange": "R$ 197 a R$ 11.900", "address": {"@type": "PostalAddress", "addressLocality": "Rio de Janeiro", "addressRegion": "RJ", "addressCountry": "BR"}, "areaServed": {"@type": "City", "name": "Rio de Janeiro"}, "openingHoursSpecification": [{"@type": "OpeningHoursSpecification", "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "opens": "09:00", "closes": "19:00"}], "sameAs": ["https://instagram.com/lndproducoes.rj", "https://www.tiktok.com/@lndproducoes.rj", "https://www.youtube.com/@lndproducoes", "https://www.facebook.com/share/17fsJGtGD6/"], "hasOfferCatalog": {"@type": "OfferCatalog", "name": "Planos de conteúdo", "itemListElement": [{"@type": "Offer", "name": "LND Presença (até 15 vídeos por mês)", "price": "5900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Impacto (até 30 vídeos por mês)", "price": "8900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Domínio (até 45 vídeos por mês)", "price": "11900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Dia de Conteúdo (1 diária)", "price": "3500", "priceCurrency": "BRL"}]}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "ProfessionalService", "@id": "https://producoeslnd.com.br/#lnd", "name": "LND Produções", "description": "Produtora de vídeo para empresas no Rio de Janeiro: Reels e vídeos para redes, vídeo institucional, cobertura de eventos, imagens com drone, fotografia, social media, tráfego pago e atendimento com IA.", "url": "https://producoeslnd.com.br/", "logo": "https://producoeslnd.com.br/favicon-192x192.png", "image": "https://producoeslnd.com.br/assets/og/lnd-compartilhar-18172020b3.jpg", "telephone": "+55-21-97013-1471", "taxID": "53.922.367/0001-29", "priceRange": "R$ 197 a R$ 11.900", "address": {"@type": "PostalAddress", "addressLocality": "Rio de Janeiro", "addressRegion": "RJ", "addressCountry": "BR"}, "areaServed": {"@type": "City", "name": "Rio de Janeiro"}, "openingHoursSpecification": [{"@type": "OpeningHoursSpecification", "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "opens": "09:00", "closes": "19:00"}], "sameAs": ["https://instagram.com/lndproducoes.rj", "https://www.tiktok.com/@lndproducoes.rj", "https://www.youtube.com/@lndproducoes", "https://www.facebook.com/share/17fsJGtGD6/"], "hasOfferCatalog": {"@type": "OfferCatalog", "name": "Planos de conteúdo", "itemListElement": [{"@type": "Offer", "name": "LND Presença (até 15 vídeos por mês)", "price": "5900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Impacto (até 30 vídeos por mês)", "price": "8900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Domínio (até 45 vídeos por mês)", "price": "11900", "priceCurrency": "BRL"}, {"@type": "Offer", "name": "LND Dia de Conteúdo (1 diária)", "price": "3500", "priceCurrency": "BRL"}]}, "hasMap": "https://www.google.com/maps/place/?q=place_id:ChIJXZXBhavObGwROgryhR9yglw", "slogan": "Apareça. Ou desapareça.", "knowsAbout": ["Produção de vídeo", "Reels para empresas", "Vídeo institucional", "Filmagem de eventos", "Filmagem com drone", "Fotografia de produto", "Social media", "Tráfego pago"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "@id": "https://producoeslnd.com.br/#site", "name": "LND Produções", "url": "https://producoeslnd.com.br/", "inLanguage": "pt-BR", "publisher": {"@id": "https://producoeslnd.com.br/#lnd"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Tem fidelidade ou contrato mínimo?", "acceptedAnswer": {"@type": "Answer", "text": "Não. Nos planos mensais você pode cancelar quando quiser e o mês já pago vale até o fim. No LND Domínio a gente recomenda 3 ou 6 meses, porque a operação rende mais com tempo."}}, {"@type": "Question", "name": "Como eu cancelo?", "acceptedAnswer": {"@type": "Answer", "text": "Pela sua conta do Mercado Pago ou falando com a gente no WhatsApp. O cancelamento só interrompe as próximas cobranças. Em compra pela internet você também pode desistir em até 7 dias do pagamento, com devolução integral se o serviço ainda não tiver começado."}}, {"@type": "Question", "name": "Quem posta nas redes?", "acceptedAnswer": {"@type": "Answer", "text": "Nos planos Impacto e Domínio a publicação automática está inclusa: o sistema da LND posta nas suas redes no melhor horário, depois do seu \"Aprovar\". No Presença, você recebe os vídeos prontos e posta, ou contrata a publicação automática à parte."}}, {"@type": "Question", "name": "Quem responde o Direct e os comentários?", "acceptedAnswer": {"@type": "Answer", "text": "Nos planos mensais (Presença, Impacto e Domínio), o sistema da LND responde automaticamente a sua empresa no Direct do Instagram, no Messenger do Facebook e nos comentários das redes, como Instagram, Facebook, TikTok, YouTube, LinkedIn e Threads. Ele é treinado com as informações do seu negócio, responde 24h no tom da sua marca e passa para a sua equipe o que precisar de uma pessoa. Nos comentários, não fala preço e convida para o Direct ou o WhatsApp. No TikTok, a conta precisa estar no TikTok for Business."}}, {"@type": "Question", "name": "Os vídeos são meus?", "acceptedAnswer": {"@type": "Answer", "text": "Sim. Os vídeos finalizados e pagos podem ser usados nos seus canais por tempo indeterminado. Os arquivos brutos ficam com a LND, salvo combinado."}}]}</script>
 <!-- Meta Pixel (LND produções) -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1459948134864840');fbq('track','PageView');</script>
@@ -850,6 +851,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
 .depo figcaption img{width:44px;height:44px;border-radius:50%;object-fit:cover}
 .depo figcaption b{display:block}.depo figcaption small{opacity:.65}
 @media (max-width:959px){.depo-grid{grid-template-columns:1fr}}
+.depo-mais{margin:24px 0 0}.depo-mais a{color:inherit;font-weight:700;text-underline-offset:4px}.depo-mais a:hover{color:var(--vermelho)}
 </style>
 </head>
 <body>
@@ -962,8 +964,8 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
   <span class="hero-edge" aria-hidden="true">Rio de Janeiro</span>
   <div class="wrap hero-grid hero-grid--cine">
     <div class="hero-copy">
-      <p class="rec-line"><span class="rec-dot" aria-hidden="true"></span>Produtora audiovisual no Rio de Janeiro</p>
-      <h1 class="h-display"><span class="ln"><span>Apareça.</span></span><span class="ln"><span>Ou <span class="red" id="dust">desapareça.</span></span></span></h1>
+      <h1 class="rec-line"><span class="rec-dot" aria-hidden="true"></span>Produtora de vídeo para empresas no Rio de Janeiro</h1>
+      <p class="h-display hero-slogan"><span class="ln"><span>Apareça.</span></span><span class="ln"><span>Ou <span class="red" id="dust">desapareça.</span></span></span></p>
       <p class="lead">Empresas que aparecem faturam mais. A LND transforma vídeo em percepção, autoridade e vendas — não em mais um arquivo guardado no celular.</p>
       <div class="ctas">
         <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
@@ -1491,11 +1493,12 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
   </div>
 </section>
 
-<!-- Depoimentos (22/12): vêm da aba Site do sistema; sem nenhum marcado, a seção fica escondida -->
-<section id="depoimentos" class="sec sec--dark" hidden aria-labelledby="depo-tit">
+<!-- Depoimentos (23/12): 3 avaliações reais de 5 estrelas do Google, texto igual ao original. Se a aba Site do sistema tiver depoimentos marcados, eles entram no lugar destes -->
+<section id="depoimentos" class="sec sec--dark" aria-labelledby="depo-tit">
   <div class="wrap">
     <h2 id="depo-tit" class="h-display h2">Quem contratou <span class="red">conta.</span></h2>
-    <div class="depo-grid"></div>
+    <div class="depo-grid"><figure class="depo"><blockquote>Excelência em qualidade e profissionalismo. Contrato os serviços com frequências e sempre de ótima qualidade.</blockquote><figcaption><span><b>Thacísio</b><small>★★★★★ Avaliação no Google</small></span></figcaption></figure><figure class="depo"><blockquote>Profissional de excelência e entregas no prazo, recomendo com total confiança!!</blockquote><figcaption><span><b>Wilian</b><small>★★★★★ Avaliação no Google</small></span></figcaption></figure><figure class="depo"><blockquote>Atendeu todas as minhas expectativas, Confio e recomendo. LND produções os melhores.</blockquote><figcaption><span><b>Douglas</b><small>★★★★★ Avaliação no Google</small></span></figcaption></figure></div>
+    <p class="depo-mais"><a href="https://www.google.com/maps/place/?q=place_id:ChIJXZXBhavObGwROgryhR9yglw" target="_blank" rel="noopener">Ver todas as avaliações da LND no Google →</a></p>
   </div>
 </section>
 
@@ -1513,7 +1516,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
   <div class="wrap apply-grid">
     <div>
       <h2 class="h-display">Conta o seu projeto.<br><span class="red">A gente monta a proposta.</span></h2>
-      <p class="lead">A agenda de captação abre poucas datas novas por mês. Mande o seu pedido aqui ou no WhatsApp e a gente responde com a proposta.</p>
+      <p class="lead">A agenda de captação abre poucas datas novas por mês. Mande o seu pedido aqui ou no WhatsApp e a gente responde com a proposta em até 24h.</p>
       <div class="apply-actions">
         <a class="btn btn--red only-small" href="#formulario" id="applyBtn">Pedir proposta</a>
         <a class="btn btn--ghost" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener">Falar no WhatsApp</a>
