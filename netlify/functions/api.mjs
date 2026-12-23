@@ -3346,6 +3346,10 @@ async function prospEmailStep() {
   if (!E.pronto) { const D = await prospDominioAuto(cfg, E); if (D) return prospEmailStep(); return { r: "falta: " + E.falta.join("; ") }; }
   if (!J.aberta) return { r: J.motivo };
   const hoje = PR.spAgora().data, lim = PR.limiteEmail((cfg.em.dias || []).filter(d => d !== hoje).length, cfg.em.max);
+  // Quem saiu da fila por erro de configuração do envio (chave ou remetente, não culpa da loja) volta para a fila
+  if ((await getJ(PROSP, [])).some(y => y.em?.status === "descartado" && PR.erroConfigEnvio(y.em.erro))) {
+    await mutJ(PROSP, [], base => { for (const y of base) if (y.em?.status === "descartado" && PR.erroConfigEnvio(y.em.erro)) { y.em.status = "aguardando"; y.em.tentativas = 0; delete y.em.erro; y.em.mudou = Date.now(); } });
+  }
   const itens = await getJ(PROSP, []), X = await prospBarreiras();
   const x = itens.filter(y => y.em?.status === "aguardando").sort((a, b) => (a.em.aprovadoEm || a.criado) - (b.em.aprovadoEm || b.criado))[0];
   if (!x) return { r: "fila vazia" };
@@ -3370,12 +3374,19 @@ async function prospEmailStep() {
   if (!res || !res.ok) {
     const why = res ? (j.message || j.name || "erro " + res.status) : "falha de conexão";
     await mutJ(PROSP_DIA, prospDiaVazio(hoje), s => { if (s.d === hoje && s.em > 0) s.em--; });
+    // Erro de configuração (chave da Resend sem permissão, remetente não liberado): a loja continua na fila, sem gastar tentativa; avisa no máximo 1 vez por dia
+    if (res && [401, 403].includes(res.status) && PR.erroConfigEnvio(why)) {
+      const avisar = await mutJ(PROSP_CFG, {}, c => { c.em = c.em || {}; c.em.erroConfig = { msg: String(why).slice(0, 200), at: Date.now() }; if (c.em.erroConfigAviso === hoje) return false; c.em.erroConfigAviso = hoje; return true; });
+      if (avisar) await notify({ kind: "prospeccao", view: "prosp", title: "Prospecção: e-mail parado por configuração", text: `A Resend recusou o envio: ${why}. Nenhuma loja saiu da fila; o envio volta sozinho quando a configuração for corrigida.` });
+      return { r: "erro de configuração: " + why };
+    }
     const y = await mutItem(PROSP, x.id, y => { y.em.erro = String(why).slice(0, 200); y.em.tentativas = (y.em.tentativas || 0) + 1; if (y.em.tentativas >= 3) y.em.status = "descartado"; });
     await prospAudit("email", y, { status: y.em.status === "descartado" ? "descartado" : "erro", por: "sistema", nota: "não saiu: " + why });
     if (y.em.status === "descartado") await notify({ kind: "prospeccao", view: "prosp", title: "Prospecção: e-mail não saiu", text: `${x.nome} (${x.email}): ${why}. Tentei 3 vezes e tirei da fila.` });
     return { r: "erro: " + why };
   }
   const agora = Date.now();
+  if (cfg.em.erroConfig) await mutJ(PROSP_CFG, {}, c => { if (c.em) delete c.em.erroConfig; });
   await mutItem(PROSP, x.id, y => { y.em.status = "enviado"; y.em.enviadoEm = agora; y.em.resendId = j.id || null; delete y.em.erro; y.em.mudou = agora; });
   await mutJ(PROSP_CFG, {}, c => { c.em = c.em || {}; c.em.dias = [...new Set([...(c.em.dias || []), hoje])].slice(-60); });
   await prospAudit("email", x, { status: "enviado", por: "sistema", assunto: x.em.assunto, mensagem: mail.text, resendId: j.id || null });

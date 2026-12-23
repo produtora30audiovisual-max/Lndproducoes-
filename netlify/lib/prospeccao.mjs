@@ -43,6 +43,8 @@ export const linkPerfil = u => `https://www.instagram.com/${u}/`;
 const limpa = (v, n) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim().slice(0, n);
 
 // Alertas de conteúdo: a mensagem vem pronta de fora, então o sistema confere as regras que não mudam
+// Recusa da Resend que é problema da configuração do envio (chave ou domínio do remetente), não da loja
+export const erroConfigEnvio = m => /not authorized to send|api key is invalid|invalid api key|domain is not verified|verify a domain|restricted_api_key|missing api key/i.test(String(m || ""));
 export function alertasTexto(t, canal) {
   const x = String(t || ""), s = semAc(x), A = [];
   if (/r\$\s*\d|\d+\s*(reais|mil reais)|\bpor\s+\d+[.,]?\d*\s*(\/|por)\s*mes/i.test(x)) A.push("fala de preço (preço só do catálogo oficial, e não na 1ª mensagem)");
