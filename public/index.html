@@ -806,6 +806,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
 #reelModal.on{display:flex}
 #reelModal .rm-box{width:min(1280px,100%);aspect-ratio:16/9;max-height:calc(100vh - 96px);background:#000;position:relative}
 #reelModal iframe{width:100%;height:100%;border:0;display:block}
+#reelModal .rm-yt{position:absolute;left:0;right:0;bottom:-40px;text-align:center;color:#fff;font:600 15px/1.4 var(--body,inherit);text-decoration:underline;text-underline-offset:3px}
 #reelModal .rm-x{position:absolute;top:-52px;right:0;width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:none;color:#fff;font-size:26px;line-height:1;cursor:pointer}
 .cases{padding-top:0}
 .cases-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px;margin-bottom:28px}
@@ -1317,7 +1318,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
     <h2 id="ent-tit" class="h-display h2" style="margin-bottom:28px">A LND <span class="red">em entregas.</span></h2>
     <div class="ent-grid">
       <div class="ent"><b data-conta="481">481</b><span>vídeos entregues para a Estrela Móveis</span></div>
-      <div class="ent"><b data-conta="14">14</b><span>empresas que já confiaram na LND</span></div>
+      <div class="ent"><b data-conta="15" data-conta-clientes>15</b><span>empresas que já confiaram na LND</span></div>
       <div class="ent"><b data-conta="13">13</b><span>lojas atendidas numa única rede</span></div>
       <div class="ent"><b>5,0<em>★</em></b><span>nota no Google, com 30 avaliações</span></div>
       <div class="ent" data-preencher><b>00<em>%</em></b><span>das entregas no prazo<span class="preencher">preencher</span></span></div>
@@ -2140,14 +2141,14 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
 <script defer src="/assets/cine/cine-057ac1c44e.js"></script>
 <script defer src="/assets/motion/motion-5497a94e88.js"></script>
 <script defer src="/assets/3d/lnd3d-c36b4289f8.js"></script>
-<div id="reelModal" role="dialog" aria-modal="true" aria-label="Reel da LND Produções"><div class="rm-box"><button type="button" class="rm-x" id="reelX" aria-label="Fechar">&times;</button><div id="reelFrame" style="width:100%;height:100%"></div></div></div>
+<div id="reelModal" role="dialog" aria-modal="true" aria-label="Reel da LND Produções"><div class="rm-box"><button type="button" class="rm-x" id="reelX" aria-label="Fechar">&times;</button><div id="reelFrame" style="width:100%;height:100%"></div><a class="rm-yt" id="reelYt" href="https://youtu.be/MsWAt8giKYU" target="_blank" rel="noopener">Não abriu? Assista no YouTube</a></div></div>
 <script>(function(){var b=document.getElementById('reelBtn'),m=document.getElementById('reelModal'),f=document.getElementById('reelFrame'),x=document.getElementById('reelX');if(!b||!m)return;
-function abre(){f.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+b.getAttribute('data-yt')+'?autoplay=1&rel=0&playsinline=1" title="Reel da LND Produções" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>';m.classList.add('on');document.documentElement.style.overflow='hidden';x.focus();}
+function abre(){var yl=document.getElementById('reelYt');if(yl)yl.href='https://youtu.be/'+b.getAttribute('data-yt');f.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+b.getAttribute('data-yt')+'?autoplay=1&rel=0&playsinline=1" title="Reel da LND Produções" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>';m.classList.add('on');document.documentElement.style.overflow='hidden';x.focus();}
 function fecha(){m.classList.remove('on');f.innerHTML='';document.documentElement.style.overflow='';b.focus();}
 b.addEventListener('click',abre);x.addEventListener('click',fecha);m.addEventListener('click',function(e){if(e.target===m)fecha();});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&m.classList.contains('on'))fecha();});
 var els=document.querySelectorAll('.entregas [data-conta]');if(!els.length||!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;io.unobserve(e.target);var el=e.target,alvo=+el.getAttribute('data-conta'),t0=performance.now();(function q(t){var k=Math.min(1,(t-t0)/1400);el.textContent=Math.round(alvo*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(q);})(t0);});},{threshold:.4});
-els.forEach(function(el){el.textContent='0';io.observe(el);});})();</script>
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;io.unobserve(e.target);var el=e.target,t0=performance.now();el.textContent='0';(function q(t){var k=Math.min(1,(t-t0)/1400),alvo=+el.getAttribute('data-conta');el.textContent=Math.round(alvo*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(q);})(t0);});},{threshold:.4});
+els.forEach(function(el){io.observe(el);});})();</script>
 <script>
 /* Aba Site do sistema (22/12): o que o Léo e o Claude mudam por lá aparece aqui na hora, sem nova publicação.
    Se o sistema não responder, o site fica como está. */
@@ -2176,7 +2177,7 @@ els.forEach(function(el){el.textContent='0';io.observe(el);});})();</script>
     // faixa de clientes
     var tr=D.querySelector('.cl-trilho');
     if(tr&&S.clientes&&S.clientes.length){var li=function(c,esconde){return '<li class="cl-item"'+(esconde?' aria-hidden="true"':'')+'><img src="'+esc(u(c.logo))+'" alt="'+(esconde?'':esc(c.nome))+'" title="'+esc(c.nome)+'" width="200" height="200" loading="lazy" decoding="async"></li>';};
-      var ok=S.clientes.filter(function(c){return u(c.logo);});tr.innerHTML=ok.map(function(c){return li(c,0);}).join('')+ok.map(function(c){return li(c,1);}).join('');}
+      var ok=S.clientes.filter(function(c){return u(c.logo);});var nc=D.querySelector('[data-conta-clientes]');if(nc&&ok.length){var ant=nc.getAttribute('data-conta');nc.setAttribute('data-conta',ok.length);if(nc.textContent===ant)nc.textContent=ok.length;}tr.innerHTML=ok.map(function(c){return li(c,0);}).join('')+ok.map(function(c){return li(c,1);}).join('');}
     // cases
     var cg=D.querySelector('.cases-grid');
     if(cg&&S.cases&&S.cases.length){cg.innerHTML=S.cases.map(function(k,i){var cp=u(k.capa),lg=u(k.logo);return '<a class="cs" href="/cases/?c='+encodeURIComponent(k.slug)+'">'+(cp?'<img class="cs-bg" src="'+esc(cp)+'" alt="" loading="lazy" decoding="async">':'')+(lg?'<img class="cs-logo" src="'+esc(lg)+'" alt="" loading="lazy" decoding="async">':'')+'<span class="cs-in"><span class="cs-n">CASE '+(i<9?'0':'')+(i+1)+'</span><h3>'+esc(k.cliente)+'</h3><p>'+esc(k.titulo)+'</p><span class="cs-go">Ver o case</span></span></a>';}).join('');}
