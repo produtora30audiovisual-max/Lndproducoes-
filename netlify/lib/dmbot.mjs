@@ -222,12 +222,27 @@ export function travaResposta(cl, r, perm = null) {
   if (!/\blnd\b/i.test(cl.name || "")) return r;
   if (/\b(transporte|alimenta[cç][aã]o|uber|combust[ií]vel|mcoferta|cach[eê])\b/i.test(r.resposta))
     return bloqueia("resposta citava custo interno (bloqueada)");
-  if (/di[aá]ria/i.test(r.resposta)) {
-    const valores = (r.resposta.match(/R\$\s?[\d.]+(,\d{2})?/g) || []).map(v => v.replace(/\s/g, ""));
-    if (valores.some(v => !["R$3.500", "R$4.500", "R$3.500,00", "R$4.500,00"].includes(v)))
-      return bloqueia("valor de diária diferente de R$ 3.500 a 4.500 (bloqueado)");
-  }
+  if (diariaErrada(r.resposta)) return bloqueia("valor de diária diferente de R$ 3.500 a 4.500 (bloqueado)");
   return r;
+}
+
+// Diária: cada valor em R$ fica com o pacote citado mais perto antes dele na mesma frase/linha
+// (ou depois, se nada vem antes). Só os valores que ficam com a diária precisam ser 3.500 ou 4.500.
+// Antes olhava a mensagem inteira, e uma lista de pacotes com a diária e os planos era barrada.
+const RE_DIARIA = /di[aá]ria|dia de conte[uú]do/gi;
+const RE_OUTRO = /\bplanos?\b|\bpacotes?\b|assinatura|mensa(l|is)|por m[eê]s|\/m[eê]s|avuls[oa]s?|\bcombos?\b/gi;
+const RE_VALOR = /R\$\s?\d[\d.]*(?:,\d{1,2})?|\d[\d.]*(?:,\d{1,2})?(?=\s*reais\b)/gi;
+export function diariaErrada(t) {
+  for (const p of String(t || "").split(/\n|[;•|]|(?<!\d)[.!?](?!\d)/)) {
+    if (!/di[aá]ria|dia de conte[uú]do/i.test(p)) continue;
+    const marcas = [...[...p.matchAll(RE_DIARIA)].map(m => ({ i: m.index, d: true })), ...[...p.matchAll(RE_OUTRO)].map(m => ({ i: m.index, d: false }))].sort((a, b) => a.i - b.i);
+    for (const m of p.matchAll(RE_VALOR)) {
+      const antes = marcas.filter(x => x.i < m.index).pop(), depois = marcas.find(x => x.i > m.index);
+      const dono = antes || depois;
+      if (dono?.d && ![3500, 4500].includes(achaValores(m[0])[0])) return true;
+    }
+  }
+  return false;
 }
 
 const norm = t => String(t || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 300);

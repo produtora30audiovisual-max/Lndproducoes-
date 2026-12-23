@@ -2704,6 +2704,7 @@ export async function dmVarredura() {
       try { lista = lista.concat((await z(`/inbox/conversations?profileId=${encodeURIComponent(cl.zernioProfileId)}&platform=${rede}&sortOrder=desc&limit=50`, { ms: 15000 })).data || []); }
       catch (err) { out.push(`${cl.name}: erro na lista (${rede})`); await dmDiag({ via: "checagem", cid: cl.id, plat: rede, r: "erro lista: " + String(err.message || err).slice(0, 100) }); }
     }
+    lista = lista.filter((x, i, a) => a.findIndex(y => y.id === x.id) === i); // a mesma conversa não entra duas vezes na volta
     if (!lista.length) continue;
     const vk = `dmbot/${cl.id}/vistos`, vistos = await getJ(vk, {}), novos = {};
     console.log("dmbot lista", cl.id, lista.length, lista.slice(0, 5).map(x => `${String(x.platform || "").slice(0, 9)}:${String(x.id).slice(-6)}:${x.updatedTime || x.updatedAt || "-"}`).join(" "));
