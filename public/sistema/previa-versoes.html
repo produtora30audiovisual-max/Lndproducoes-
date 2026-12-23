@@ -525,6 +525,7 @@ label.f{display:grid;gap:4px;font-size:13px;color:var(--mut)}
 .vs-al .vs-bloqueia{color:var(--bad);font-weight:700}.vs-al .vs-aviso{color:var(--warn)}.vs-al .vs-ajuste{color:var(--mut)}
 .vs-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:16px;border-top:1px solid var(--line);position:sticky;bottom:0;background:var(--card)}
 .vs-foot .btn[disabled]{opacity:.45}
+.vs-pin{display:flex;gap:10px;align-items:center;font-size:13px}.vs-pin img{width:64px;height:96px;object-fit:cover;border-radius:6px;border:1px solid var(--line);flex:none}
 .vs-res summary{cursor:pointer;font-weight:600;margin:6px 0}.vs-ri{border-top:1px solid var(--line);padding:8px 0;font-size:14px}
 @media (prefers-reduced-motion:reduce){.vs-ov{animation:none}.vs-card{transition:none}}
 @media (max-width:600px){.vs-ov{padding:0}.vs-box{border-radius:0}.vs-grid{padding:10px;gap:10px}.vs-top{padding:12px}.vs-foot{padding:8px 10px;gap:6px}.vs-foot .mut{font-size:12px}.vs-foot .btn{height:40px;padding:0 10px;font-size:14px;flex:1 1 auto}.vs-foot .btn.red{flex-basis:100%}.vs-card textarea{height:180px}}
@@ -1000,6 +1001,18 @@ const VS_MAX={instagram:2200,tiktok:2200,youtube:4500,threads:500,facebook:5000,
 const VS_TAGS={instagram:[5,8],tiktok:[3,5],youtube:[0,5],threads:[0,1],facebook:[2,4],linkedin:[3,5],pinterest:[0,5],googlebusiness:[0,0],twitter:[0,2]};
 const VS_TIT={youtube:60,pinterest:100};
 const VS_OPC=['linkedin','googlebusiness'];
+/* Pinterest: imagem vertical 2:3 (1000×1500) com a imagem inteira, sem corte: o resto vira fundo da própria imagem desfocado e escurecido
+   (ou preto, se o navegador não desfocar). Já está em 2:3? Não gera nada. */
+function pin23(src){const w=src.naturalWidth||src.width,h=src.naturalHeight||src.height;if(!w||!h)return null;if(Math.abs(w/h-2/3)<.02)return null;
+  const c=document.createElement('canvas');c.width=1000;c.height=1500;const x=c.getContext('2d');x.fillStyle='#0b0b0b';x.fillRect(0,0,1000,1500);
+  if('filter' in x){const k=Math.max(1000/w,1500/h);x.filter='blur(36px) brightness(.4)';x.drawImage(src,(1000-w*k)/2,(1500-h*k)/2,w*k,h*k);x.filter='none'}
+  const k=Math.min(1000/w,1500/h);x.drawImage(src,(1000-w*k)/2,(1500-h*k)/2,w*k,h*k);return c}
+const pinBlob=c=>new Promise(ok=>c.toBlob(ok,'image/jpeg',.9));
+function pin23Arquivo(f){return new Promise(res=>{if(!f||!/^image\//.test(f.type)){res(null);return}const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{let c=null;try{c=pin23(i)}catch(e){}URL.revokeObjectURL(u);res(c)};i.onerror=()=>{URL.revokeObjectURL(u);res(null)};i.src=u})}
+/* sobe a imagem 2:3 do pin (só se o Pinterest sai neste post); devolve o endereço ou null */
+async function pinSobe(c,vs){if(!c||!vs?.pinterest||!vsSai(vs.pinterest,'pinterest'))return null;
+  const bl=await pinBlob(c);if(!bl)return null;const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'pin-2x3.jpg',contentType:'image/jpeg'}});
+  const up=await upPut(pre.uploadUrl,'image/jpeg',bl,()=>{});if(!up.ok)throw new Error('Falha ao enviar a imagem 2:3 do Pinterest.');return pre.publicUrl}
 /* Liga por cliente no cadastro; na LND vem ligado */
 const versoesOn=c=>{const v=c?.info?.versoes;return v==='sim'||(v!=='nao'&&/\blnd\b/i.test(c?.name||''))};
 const vsSai=(v,r)=>!!v&&!(VS_OPC.includes(r)&&v.usar===false);
@@ -1026,6 +1039,7 @@ function versoesTela(o){return new Promise(resolve=>{
      ${VS_TIT[r]?`<label class="f">Título<input data-vst="${r}" maxlength="100" value="${esc(v.titulo||'')}" ${sai?'':'disabled'}></label><div class="mut vs-n">${(v.titulo||'').length} de ${VS_TIT[r]} caracteres</div>`:''}
      <label class="f">${r==='youtube'?'Descrição':r==='pinterest'?'Descrição do pin':'Texto'}<textarea data-vsx="${r}" maxlength="${max}" ${sai?'':'disabled'}>${esc(v.texto||'')}</textarea></label>
      <div class="mut vs-n">${String(v.texto||'').length} de ${max} caracteres · ${tg} hashtag${tg===1?'':'s'} (guia: ${t0===t1?t0:t0+' a '+t1})</div>
+     ${r==='pinterest'&&o.pin23?`<div class="vs-pin"><img src="${esc(o.pin23)}" alt="Imagem do pin em 2:3"><span class="mut">Imagem do pin em 2:3 (1000×1500), com a arte inteira, sem corte.</span></div>`:''}
      ${r==='pinterest'?`<div class="mut vs-n">Link do pin: ${esc(v.link||'site')}${st.boards.length?'':v.board?' · pasta: '+esc(v.board):''}</div>${st.boards.length?`<label class="f">Pasta (tema)<select data-vsb="${r}"><option value="">Pasta padrão</option>${st.boards.map(b=>`<option ${b===v.board?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`:''}`:''}
      ${r==='googlebusiness'?`<label class="f">Botão<select data-vsbt="${r}" ${sai?'':'disabled'}><option value="site">Site</option><option value="whatsapp" ${v.botao==='whatsapp'?'selected':''}>WhatsApp</option></select></label>`:''}
      ${al&&sai?`<ul class="vs-al">${al}</ul>`:''}
@@ -1104,14 +1118,15 @@ async function upload(files){
         if(!r){toast('Envio cancelado: '+f.name);continue}
         caption=r.text;by=r.edited?'manual':'ia';
       }
-      let vs=null;
-      if(versoesOn(client())){$('toast').classList.remove('show');vs=await versoesTela({caption,kind:f.type.startsWith('video')?'video':'image',hint,label:f.name,thumb:img?.thumb||null});if(!vs){toast('Envio cancelado: '+f.name);continue}}
+      let vs=null,pin=null;
+      if(versoesOn(client())){$('toast').classList.remove('show');pin=await pin23Arquivo(f);vs=await versoesTela({caption,kind:f.type.startsWith('video')?'video':'image',hint,label:f.name,thumb:img?.thumb||null,pin23:pin?pin.toDataURL('image/jpeg',.6):null});if(!vs){toast('Envio cancelado: '+f.name);continue}}
       const lab=(f.type.startsWith('video')?'Enviando o vídeo':'Enviando a imagem')+(files.length>1?` (${i+1} de ${files.length})`:'')+'…';
       toast(lab,600000,{p:0});
       const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:f.name,contentType:f.type}});
       const up=await upPut(pre.uploadUrl,f.type,f,q=>toast(lab,600000,{p:q}));
       if(!up.ok)throw new Error('Falha ao enviar '+f.name);
-      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(vs?{versoes:vs}:{}),...(story&&f.type.startsWith('video')?{story:true,dur:img?.dur||null}:{}),...(fc?{cardId:fc.id}:{})}});
+      const pinMedia=await pinSobe(pin,vs);
+      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(vs?{versoes:vs}:{}),...(pinMedia?{pinMedia}:{}),...(story&&f.type.startsWith('video')?{story:true,dur:img?.dur||null}:{}),...(fc?{cardId:fc.id}:{})}});
       S.posts.push(j.post);ok++;if(fc){S.fromCard=null;if(j.card&&S.board){const k=S.board.find(x=>x.id===j.card.id);if(k)Object.assign(k,j.card)}}
       if(j.quota)S.quota=j.quota;
       const stw=(j.post.warnings||[]).find(w=>/Story/.test(w));
@@ -1254,14 +1269,15 @@ async function openImage(opt={}){
       try{const cv=$('giCv');$('giLeg').value=await aiCaption($('giType').value,{frames:[cv.toDataURL('image/jpeg',.78)]},($('giDesc').value||'').slice(0,300),'imagem-ia.jpg')}catch(e){$('giE').textContent=e.message}
       b.disabled=false;b.textContent='✨ Gerar outra legenda'};
     $('giGo').onclick=async()=>{if(st.busy)return;const leg=$('giLeg').value.trim();if(!leg){$('giE').textContent='Gere ou escreva a legenda antes de agendar.';return}
-      let vs=null;if(versoesOn(client())){st.busy=true;try{vs=await versoesTela({caption:leg,kind:'image',hint:($('giDesc').value||'').slice(0,300),label:'Imagem com IA'})}finally{st.busy=false}if(!vs)return}
+      let vs=null,pin=null;if(versoesOn(client())){st.busy=true;try{pin=pin23($('giCv'));vs=await versoesTela({caption:leg,kind:'image',hint:($('giDesc').value||'').slice(0,300),label:'Imagem com IA',pin23:pin?pin.toDataURL('image/jpeg',.6):null})}finally{st.busy=false}if(!vs)return}
       st.busy=true;const b=$('giGo');b.disabled=true;$('giE').textContent='';
       try{b.textContent='Enviando a imagem… 0%';bprog(b,.05);const bl=await blob();
         const pre=await api(`clients/${S.cur}/presign`,{method:'POST',body:{filename:'imagem-ia.jpg',contentType:'image/jpeg'}});
         const up=await upPut(pre.uploadUrl,'image/jpeg',bl,q=>{bprog(b,.05+.8*q);b.textContent=`Enviando a imagem… ${Math.round(q*100)}%`});if(!up.ok)throw new Error('Falha ao enviar a imagem.');
+        const pinMedia=await pinSobe(pin,vs);
         const cv=$('giCv'),th=document.createElement('canvas');th.width=th.height=160;const k=Math.max(160/cv.width,160/cv.height);th.getContext('2d').drawImage(cv,(160-cv.width*k)/2,(160-cv.height*k)/2,cv.width*k,cv.height*k);
         b.textContent='Agendando…';bprog(b,.9);
-        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('giType').value,caption:leg,captionBy:'ia',mediaUrl:pre.publicUrl,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('giNow').checked,...(vs?{versoes:vs}:{}),...(opt.card?{cardId:opt.card.id}:{})}});
+        const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:$('giType').value,caption:leg,captionBy:'ia',mediaUrl:pre.publicUrl,kind:'image',thumb:th.toDataURL('image/jpeg',.7),publishNow:$('giNow').checked,...(vs?{versoes:vs}:{}),...(pinMedia?{pinMedia}:{}),...(opt.card?{cardId:opt.card.id}:{})}});
         S.posts.push(j.post);if(j.quota)S.quota=j.quota;if(j.card&&S.board){const x=S.board.find(y=>y.id===j.card.id);if(x)Object.assign(x,j.card)}
         $('sheet').classList.remove('open');render();
         toast(j.post.status==='aprovacao'?'Enviado para aprovação do cliente.':$('giNow').checked?'Publicando agora.':`Agendado: ${br(j.post.date)} ${j.post.time}`,7000,{ok:true});
@@ -3441,7 +3457,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     else if(ds.opideiadel){if(!confirm('Apagar esta ideia?'))return;await api(`clients/${S.cur}/ideias/${ds.opideiadel}`,{method:'DELETE'});S.ideias=S.ideias.filter(y=>y.id!==ds.opideiadel);render()}
   }catch(err){b.disabled=false;toast(err.message,7000)}});
 
-boot().then(()=>setTimeout(async()=>{const v=await versoesTela({caption:PREVIA_BASE,kind:'image',label:'Post de Natal (próximo da fila)',thumb:'previa-natal.jpg',botao:'Agendar com estas versões'});toast(v?'Prévia: tudo aprovado. Na tela real, aqui o post é agendado.':'Prévia: cancelado.',6000,{ok:!!v})},400));
+boot().then(()=>setTimeout(async()=>{const im=new Image();im.src='previa-natal.jpg';await im.decode();const pc=pin23(im);const v=await versoesTela({caption:PREVIA_BASE,kind:'image',label:'Post de Natal (próximo da fila)',thumb:'previa-natal.jpg',pin23:pc?pc.toDataURL('image/jpeg',.6):null,botao:'Agendar com estas versões'});toast(v?'Prévia: tudo aprovado. Na tela real, aqui o post é agendado.':'Prévia: cancelado.',6000,{ok:!!v})},400));
 }
 
 </script>
