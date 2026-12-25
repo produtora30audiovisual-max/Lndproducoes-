@@ -2506,6 +2506,7 @@ async function recFalar(t){
   if(S.rec.estado?.voz?.provedor==='elevenlabs'){
     const limpo=recLimpa(t);recPararFala();
     try{const r=await fetch('/api/rec/voz',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({texto:limpo})});
+      const ex=r.headers.get('x-rec-voz');if(r.status!==200&&ex){const el=$('recVozInfo');if(el)el.textContent='A ElevenLabs não respondeu ('+ex+'). O REC usou a voz do aparelho.'}
       if(r.status===200){const u=URL.createObjectURL(await r.blob());const a=recPlayerGet();a.onplay=()=>recMarcaFala(true);a.onended=a.onpause=()=>{URL.revokeObjectURL(u);recMarcaFala(false)};a.src=u;await a.play();return}}catch(e){}
   }
   recFalaAgora(t);
