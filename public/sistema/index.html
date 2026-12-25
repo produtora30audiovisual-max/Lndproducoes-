@@ -505,6 +505,8 @@ async function start(silent){
   if((S.me.role==='admin'||S.me.role==='leitura')&&!q.get('conectado'))S.view='panel';
   else if(S.me.role==='cliente')S.view='portal';
   else if(S.me.role==='equipe'&&!q.get('conectado')&&!q.get('anuncios'))S.view='hoje';
+  if(S.me.role==='admin')recMontar(); // REC: só administrador
+  else{$('recFab')?.remove();$('recP')?.remove()}
   await refresh();
 }
 
@@ -2328,6 +2330,123 @@ const PR_ST={aprovar:'Para aprovar',aguardando:'Aguardando',enviado:'Enviado',re
 const PR_COR={aprovar:'var(--mut)',aguardando:'#b7791f',enviado:'#2b6cb0',respondeu:'#2f855a',lead:'#2f855a',descadastrado:'var(--red)',bounce:'var(--red)',descartado:'var(--mut)'};
 const prDT=t=>t?new Date(t).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
 const prChip=(k,canal)=>{const c=k?.status;return c?`<span style="display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid ${PR_COR[c]};color:${PR_COR[c]}">${canal} · ${PR_ST[c]||c}${k.enviadoEm&&c!=='aguardando'?' '+prDT(k.enviadoEm):''}</span>`:''};
+/* ---------- REC, o assistente da LND (só administrador): ovelhinha flutuante, chat, voz e ações com confirmação ---------- */
+const REC_LOGO=()=>document.querySelector('.logo img')?.src||'';
+// ovelhinha negra de camiseta preta com a logo da LND e detalhe vermelho (desenho próprio do sistema)
+function recOvelha(sz=64){return `<svg class="rec-ov" viewBox="0 0 120 120" width="${sz}" height="${sz}" aria-hidden="true">
+  <defs><radialGradient id="rgL" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#101010"/></radialGradient><clipPath id="rcT"><path d="M30 86c6-8 16-11 30-11s24 3 30 11l3 22H27z"/></clipPath></defs>
+  <g stroke="#f5f5f5" stroke-width="2.2">${[[34,40,16],[52,30,17],[72,31,16],[88,44,15],[26,58,14],[94,62,13],[40,72,15],[80,74,15],[60,78,16]].map(([x,y,r])=>`<circle cx="${x}" cy="${y}" r="${r}" fill="url(#rgL)"/>`).join('')}</g>
+  <g fill="url(#rgL)" stroke="none">${[[34,40,15],[52,30,16],[72,31,15],[88,44,14],[26,58,13],[94,62,12],[40,72,14],[80,74,14],[60,78,15],[60,52,26]].map(([x,y,r])=>`<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>
+  <ellipse cx="33" cy="56" rx="11" ry="6" transform="rotate(-25 33 56)" fill="#262626" stroke="#f5f5f5" stroke-width="2"/><ellipse cx="33" cy="56" rx="6" ry="2.6" transform="rotate(-25 33 56)" fill="#FB0101"/>
+  <ellipse cx="87" cy="56" rx="11" ry="6" transform="rotate(25 87 56)" fill="#262626" stroke="#f5f5f5" stroke-width="2"/><ellipse cx="87" cy="56" rx="6" ry="2.6" transform="rotate(25 87 56)" fill="#FB0101"/>
+  <ellipse cx="60" cy="60" rx="21" ry="19" fill="#1c1c1c" stroke="#f5f5f5" stroke-width="2.2"/>
+  <g class="rec-olhos"><ellipse cx="51.5" cy="57" rx="5.2" ry="6.2" fill="#fff"/><ellipse cx="68.5" cy="57" rx="5.2" ry="6.2" fill="#fff"/><circle cx="52.4" cy="58.2" r="3.1" fill="#0a0a0a"/><circle cx="67.6" cy="58.2" r="3.1" fill="#0a0a0a"/><circle cx="53.6" cy="56.6" r="1.2" fill="#fff"/><circle cx="68.8" cy="56.6" r="1.2" fill="#fff"/></g>
+  <circle cx="45" cy="66" r="3.2" fill="#FB0101" opacity=".45"/><circle cx="75" cy="66" r="3.2" fill="#FB0101" opacity=".45"/>
+  <path d="M56 67.5q4 3.2 8 0" fill="none" stroke="#f5f5f5" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M30 86c6-8 16-11 30-11s24 3 30 11l3 22H27z" fill="#0b0b0b" stroke="#f5f5f5" stroke-width="2.2"/>
+  <path d="M49 76.5q11 8 22 0" fill="none" stroke="#FB0101" stroke-width="3.2" stroke-linecap="round"/>
+  <g clip-path="url(#rcT)"><path d="M27 104h66" stroke="#FB0101" stroke-width="3"/></g>
+  ${REC_LOGO()?`<image href="${REC_LOGO()}" x="51" y="84" width="18" height="18" preserveAspectRatio="xMidYMid meet"/>`:`<text x="60" y="98" text-anchor="middle" font-size="9" font-weight="900" fill="#fff" font-family="system-ui">LND</text>`}
+</svg>`}
+const recOn=()=>S.me?.role==='admin';
+function recMontar(){
+  if(!recOn()||$('recFab'))return;
+  const st=document.createElement('style');st.textContent=`
+.rec-fab{position:fixed;left:14px;bottom:14px;z-index:20;width:72px;height:72px;border:0;background:transparent;padding:0;cursor:pointer;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35));animation:recFlut 4s ease-in-out infinite}
+.rec-fab:focus-visible{outline:3px solid #FB0101;outline-offset:3px;border-radius:50%}
+.rec-fab .rec-pt{position:absolute;top:4px;right:2px;width:16px;height:16px;border-radius:50%;background:#FB0101;border:2px solid #fff;display:none}
+.rec-fab.alerta .rec-pt{display:block;animation:recPulso 1.8s ease-in-out infinite}
+@keyframes recFlut{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes recPulso{0%{box-shadow:0 0 0 0 rgba(251,1,1,.55)}70%{box-shadow:0 0 0 12px rgba(251,1,1,0)}100%{box-shadow:0 0 0 0 rgba(251,1,1,0)}}
+@media(prefers-reduced-motion:reduce){.rec-fab,.rec-fab .rec-pt{animation:none!important}}
+.rec{position:fixed;top:0;right:0;bottom:0;z-index:60;width:min(440px,100vw);background:#0a0a0a;color:#fff;display:flex;flex-direction:column;box-shadow:-20px 0 50px rgba(0,0,0,.4);transform:translateX(105%);transition:transform .25s ease}
+.rec.open{transform:none}
+.rec-h{position:relative;display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #222}
+.rec-h b{font-size:20px;font-weight:900;letter-spacing:.04em}.rec-h .rec-rd{width:12px;height:12px;border-radius:50%;background:#FB0101;animation:recPulso 2.4s ease-in-out infinite}
+.rec-h .x{margin-left:auto;display:flex;gap:6px}.rec-h button{background:#1a1a1a;color:#fff;border:1px solid #333;border-radius:10px;min-height:38px;padding:0 10px;font-weight:700;cursor:pointer}
+.rec-moldura{position:relative;margin:12px 14px 0;padding:12px 14px}
+.rec-moldura:before,.rec-moldura:after,.rec-moldura i:before,.rec-moldura i:after{content:"";position:absolute;width:16px;height:16px;border-color:#FB0101;border-style:solid}
+.rec-moldura:before{top:0;left:0;border-width:3px 0 0 3px}.rec-moldura:after{top:0;right:0;border-width:3px 3px 0 0}.rec-moldura i:before{bottom:0;left:0;border-width:0 0 3px 3px}.rec-moldura i:after{bottom:0;right:0;border-width:0 3px 3px 0}
+.rec-res{font-size:14px;line-height:1.45;display:grid;gap:4px}.rec-res .f,.rec-msg .f{color:#9a9a9a;font-size:12px}
+.rec-al{margin:10px 14px 0;display:grid;gap:6px}.rec-al button{text-align:left;background:#1a0505;border:1px solid #5c0b0b;color:#fff;border-radius:10px;padding:8px 10px;font-size:13px;cursor:pointer}
+.rec-chat{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.rec-msg{max-width:88%;padding:10px 12px;border-radius:14px;font-size:15px;line-height:1.4;white-space:pre-wrap}
+.rec-msg.leo{align-self:flex-end;background:#FB0101;color:#fff;border-bottom-right-radius:4px}.rec-msg.rec{align-self:flex-start;background:#1a1a1a;border:1px solid #2a2a2a;border-bottom-left-radius:4px}
+.rec-acao{margin-top:8px;padding:10px;border:1px solid #FB0101;border-radius:10px;display:grid;gap:8px}.rec-acao .row{gap:8px}
+.rec-acao button{min-height:40px;border-radius:10px;font-weight:800;border:0;padding:0 14px;cursor:pointer}.rec-acao .ok{background:#FB0101;color:#fff}.rec-acao .no{background:#2a2a2a;color:#fff}
+.rec-in{display:flex;gap:8px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid #222}
+.rec-in input{flex:1;min-height:46px;border-radius:12px;border:1px solid #333;background:#141414;color:#fff;padding:0 12px;font-size:16px}
+.rec-in button{min-width:46px;min-height:46px;border-radius:12px;border:0;background:#FB0101;color:#fff;font-weight:900;font-size:16px;cursor:pointer}
+.rec-in button.mic{background:#1a1a1a;border:1px solid #333}.rec-in button.mic.on{background:#FB0101;animation:recPulso 1.4s infinite}
+.rec-dig{color:#9a9a9a;font-size:13px;padding:0 14px}
+@media(max-width:560px){.rec{width:100vw}.rec-fab{width:60px;height:60px;left:10px;bottom:10px}}
+@media print{.rec,.rec-fab{display:none!important}}`;document.head.appendChild(st);
+  const fab=document.createElement('button');fab.type='button';fab.id='recFab';fab.className='rec-fab';fab.setAttribute('aria-label','Abrir o REC, assistente da LND');fab.innerHTML=recOvelha(72)+'<span class="rec-pt"></span>';fab.onclick=()=>recAbrir();document.body.appendChild(fab);
+  const p=document.createElement('aside');p.id='recP';p.className='rec';p.setAttribute('aria-label','REC, assistente da LND');p.setAttribute('aria-hidden','true');document.body.appendChild(p);
+  recEstado();setInterval(()=>{if(!document.hidden)recEstado()},180000);
+}
+S.rec={hist:[],voz:localStorage.getItem('recVoz')!=='0'};
+async function recEstado(){try{const j=await api('rec/estado');S.rec.estado=j;$('recFab')?.classList.toggle('alerta',(j.alertas||[]).some(a=>a.nivel===1));if($('recP')?.classList.contains('open'))recRender()}catch(e){}}
+function recAbrir(){const p=$('recP');p.classList.add('open');p.setAttribute('aria-hidden','false');recRender();if(!S.rec.estado)recEstado();setTimeout(()=>$('recTxt')?.focus(),250)}
+function recFechar(){const p=$('recP');p.classList.remove('open');p.setAttribute('aria-hidden','true');recPararFala()}
+const recFonte=t=>esc(t).replace(/(Fonte: [^\n]*)/g,'<span class="f">$1</span>');
+function recRender(){
+  const E=S.rec.estado,H=S.rec.hist,sr=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+  $('recP').innerHTML=`<div class="rec-h"><span class="rec-rd"></span><b>REC</b><span style="color:#9a9a9a;font-size:13px">assistente da LND</span><div class="x"><button type="button" data-rc="voz" aria-pressed="${S.rec.voz}" title="Ligar ou desligar a fala">${S.rec.voz?'🔊':'🔇'}</button><button type="button" data-rc="cfg" title="Escolher a voz">Voz</button><a href="/rec/" target="_blank" rel="noopener" style="display:flex"><button type="button" title="Abrir a tela viva">Tela viva</button></a><button type="button" data-rc="fecha" aria-label="Fechar o REC">✕</button></div></div>
+  <div class="rec-moldura"><i></i><div class="rec-res">${E?E.resumo.map(l=>`<div>${recFonte(l)}</div>`).join(''):'<div class="f">Lendo o sistema…</div>'}</div></div>
+  ${E&&E.alertas.length?`<div class="rec-al">${E.alertas.slice(0,6).map(a=>`<button type="button" data-rc="al" data-view="${esc(a.view||'')}" data-cid="${esc(a.cid||'')}">● ${esc(a.texto)}</button>`).join('')}${E.alertas.length>6?`<div class="rec-dig">+ ${E.alertas.length-6} alertas</div>`:''}</div>`:''}
+  <div class="rec-chat" id="recChat">${H.map((m,i)=>`<div class="rec-msg ${m.de}">${m.de==='rec'?recFonte(m.texto):esc(m.texto)}${m.aviso?`<div class="f">${esc(m.aviso)}</div>`:''}${m.acao&&!m.feito?`<div class="rec-acao"><div><b>${esc(m.acao.rotulo)}</b></div><div class="f">Só acontece se você confirmar aqui.</div><div class="row"><button class="ok" type="button" data-rc="ok" data-i="${i}">Confirmar</button><button class="no" type="button" data-rc="no" data-i="${i}">Cancelar</button></div></div>`:''}${m.feito?`<div class="f">${esc(m.feito)}</div>`:''}</div>`).join('')}${S.rec.pensando?'<div class="rec-msg rec"><span class="f">Lendo o sistema…</span></div>':''}</div>
+  ${S.rec.ouvindo?`<div class="rec-dig">Ouvindo… ${esc(S.rec.parcial||'')}</div>`:''}
+  <form class="rec-in" id="recForm">${sr?`<button type="button" class="mic ${S.rec.ouvindo?'on':''}" data-rc="mic" aria-label="${S.rec.ouvindo?'Parar de ouvir':'Falar com o REC'}">🎙</button>`:''}<input id="recTxt" autocomplete="off" placeholder="Pergunte, Léo" aria-label="Pergunta para o REC" maxlength="800"><button aria-label="Enviar">➤</button></form>`;
+  $('recForm').onsubmit=e=>{e.preventDefault();const t=$('recTxt').value.trim();if(t)recPergunta(t)};
+  const c=$('recChat');c.scrollTop=c.scrollHeight;
+}
+async function recPergunta(t){
+  const H=S.rec.hist;H.push({de:'leo',texto:t});S.rec.pensando=true;recRender();
+  try{const j=await api('rec/chat',{method:'POST',body:{msg:t,hist:H.slice(-9,-1).map(m=>({de:m.de,texto:m.texto}))}});H.push({de:'rec',texto:j.texto,acao:j.acao||null,aviso:j.aviso||''});S.rec.pensando=false;recRender();recFalar(j.texto)}
+  catch(e){S.rec.pensando=false;H.push({de:'rec',texto:'Não consegui ler o sistema agora: '+e.message});recRender()}
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-rc]');if(!b)return;const a=b.dataset.rc;
+  if(a==='fecha'){recFechar();return}
+  if(a==='voz'){S.rec.voz=!S.rec.voz;localStorage.setItem('recVoz',S.rec.voz?'1':'0');if(!S.rec.voz)recPararFala();recRender();return}
+  if(a==='al'){recFechar();if(b.dataset.cid&&S.clients.find(c=>c.id===b.dataset.cid)){S.cur=b.dataset.cid;$('client').value=b.dataset.cid}if(b.dataset.view){S.view=b.dataset.view;refresh()}return}
+  if(a==='mic'){recOuvir();return}
+  if(a==='cfg'){recCfgTela();return}
+  if(a==='ok'||a==='no'){const m=S.rec.hist[+b.dataset.i];if(!m?.acao)return;if(a==='no'){m.feito='Cancelado. Nada foi feito.';recRender();return}
+    b.disabled=true;try{const {rotulo,...ac}=m.acao;const r=await api('rec/acao',{method:'POST',body:{...ac,confirmado:true}});m.feito=r.texto;recFalar(r.texto);recEstado()}catch(err){m.feito='Não foi: '+err.message}recRender();return}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('recP')?.classList.contains('open'))recFechar()});
+// Voz: ouvir pelo microfone do navegador; falar pela voz do REC (ElevenLabs, se configurada) ou pela voz do aparelho
+function recOuvir(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;
+  if(S.rec.ouvindo){S.rec.sr?.stop();return}
+  recPararFala();const r=new SR();r.lang='pt-BR';r.interimResults=true;r.maxAlternatives=1;S.rec.sr=r;S.rec.ouvindo=true;S.rec.parcial='';recRender();
+  let fim='';r.onresult=ev=>{let p='';for(const x of ev.results){if(x.isFinal)fim=x[0].transcript;else p+=x[0].transcript}S.rec.parcial=p||fim;const d=document.querySelector('.rec-dig');if(d)d.textContent='Ouvindo… '+S.rec.parcial};
+  r.onerror=ev=>{S.rec.ouvindo=false;recRender();if(ev.error==='not-allowed')toast('Libere o microfone para o site nas permissões do navegador.')};
+  r.onend=()=>{S.rec.ouvindo=false;const t=(fim||S.rec.parcial||'').trim();S.rec.parcial='';recRender();if(t)recPergunta(t)};
+  r.start();
+}
+let recAudio=null;
+function recPararFala(){try{speechSynthesis.cancel()}catch(e){}if(recAudio){recAudio.pause();recAudio=null}}
+function recVozAparelho(){const vs=speechSynthesis.getVoices().filter(v=>/^pt(-|_)BR/i.test(v.lang));return vs.find(v=>/daniel|felipe|ricardo|ant[oô]nio|humberto|reed|eddy|rocko|male|mascul/i.test(v.name))||vs.find(v=>/google/i.test(v.name))||vs[0]||null}
+async function recFalar(t){
+  if(!S.rec.voz||!t)return;recPararFala();
+  const limpo=String(t).replace(/Fonte: [^\n]*/g,'').replace(/[●•*#]/g,'').trim().slice(0,600);if(!limpo)return;
+  try{const r=await fetch('/api/rec/voz',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({texto:limpo})});
+    if(r.status===200){const u=URL.createObjectURL(await r.blob());recAudio=new Audio(u);recAudio.onended=()=>URL.revokeObjectURL(u);await recAudio.play();return}}catch(e){}
+  try{const u=new SpeechSynthesisUtterance(limpo);u.lang='pt-BR';const v=recVozAparelho();if(v)u.voice=v;u.rate=1.02;u.pitch=.82;speechSynthesis.speak(u)}catch(e){}
+}
+async function recCfgTela(){
+  const c=(await api('rec/config')).voz;
+  dialog(`<h2>Voz do REC</h2><p class="mut">A voz pode ser trocada sem mexer no resto. Sem a ElevenLabs, o REC fala com a voz do próprio aparelho.</p>
+  <label class="f">Quem fala<select name="provedor"><option value="navegador" ${c.provedor!=='elevenlabs'?'selected':''}>Voz do aparelho (grátis)</option><option value="elevenlabs" ${c.provedor==='elevenlabs'?'selected':''}>Voz própria do REC (ElevenLabs)</option></select></label>
+  <label class="f">ID da voz na ElevenLabs<input name="vozId" value="${esc(c.vozId)}" maxlength="40" placeholder="ex.: 21m00Tcm4TlvDq8ikWAM"></label>
+  <label class="f">Nome da voz<input name="nome" value="${esc(c.nome)}" maxlength="40"></label>
+  <label class="f">Chave da ElevenLabs ${c.temChave?'<span class="mut">(já tem uma guardada; deixe vazio para manter)</span>':''}<input name="chave" type="password" autocomplete="off" maxlength="120"></label>
+  <button type="button" class="btn" id="recTeste">Ouvir teste</button>`,async fd=>{await api('rec/config',{method:'PUT',body:{voz:{provedor:fd.get('provedor'),vozId:fd.get('vozId'),nome:fd.get('nome')},elevenKey:fd.get('chave')||''}});toast('Voz salva.')});
+  $('recTeste').onclick=()=>{const v=S.rec.voz;S.rec.voz=true;recFalar('Léo, aqui é o REC. A fila está em dia e eu fico de olho no resto.');S.rec.voz=v};
+}
 /* ---------- Muse (só administrador): chave da API, avisos (webhook), conteúdo para aprovar, pedidos e log de acesso ---------- */
 async function muCarregar(){S.mu=await api('muse-admin')}
 const muHora=t=>t?new Date(t).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';

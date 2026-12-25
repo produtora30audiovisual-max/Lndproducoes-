@@ -35,6 +35,7 @@ import * as PR from "../lib/prospeccao.mjs";
 import * as COM from "../lib/comentarios.mjs";
 import * as LG from "../lib/linguagem.mjs";
 import * as MU from "../lib/muse.mjs";
+import * as REC from "../lib/rec.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -4013,6 +4014,115 @@ const MUSE_ROTAS = [
   "POST /api/muse/prospectos (escrita): prospectos entram em Para aprovar",
   "POST /api/muse/aprovar (aprovar): aprova ou rejeita prospecto ou conteúdo, com registro de quem e quando",
 ];
+// ---------- REC, o assistente da LND (Bloco 5, 25/12): chat, voz e tela viva. Só administrador. ----------
+const REC_CFG = "rec-cfg", REC_CACHE = "rec-cache";
+async function recCache(nome, minutos, fn) {
+  const c = await getJ(REC_CACHE + "/" + nome, null);
+  if (c && Date.now() - c.at < minutos * 60e3) return c.v;
+  try { const v = await fn(); await setJ(REC_CACHE + "/" + nome, { at: Date.now(), v }).catch(() => {}); return v; }
+  catch (err) { if (c) return c.v; throw err; }
+}
+async function recDados(opt = {}) {
+  const now = spNow(), corte = atrasoCorte(), amanha = addDays(now.date, 1);
+  const dow = new Date(now.date + "T12:00:00Z").getUTCDay();
+  const cls = await museClientes(), nomes = Object.fromEntries(cls.map(c => [c.id, c.name]));
+  const clientes = [], postsParaAprovar = []; let hoje = 0, saiu = 0, amanhaN = 0, proxima = null;
+  for (const cl of cls) {
+    const posts = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada"), f = filaOf(posts, now);
+    const doDia = posts.filter(p => p.date === now.date && ["agendada", "aprovacao", "publicada", "ressalva", "falhou"].includes(p.status));
+    hoje += doDia.length; saiu += doDia.filter(p => ["publicada", "ressalva"].includes(p.status)).length;
+    amanhaN += posts.filter(p => p.date === amanha && ["agendada", "aprovacao"].includes(p.status)).length;
+    if (f.proxima && (!proxima || (f.proxima.date + f.proxima.time) < (proxima.date + proxima.time))) proxima = { ...f.proxima, cliente: cl.name };
+    for (const p of posts.filter(p => p.status === "aprovacao").slice(0, 10)) postsParaAprovar.push({ cid: cl.id, pid: p.id, cliente: cl.name, data: p.date, hora: p.time, legenda: String(p.caption || "").split("\n")[0].slice(0, 100) });
+    clientes.push({ id: cl.id, nome: cl.name, filaVazia: f.publica && !f.nos3dias,
+      falhas: posts.filter(p => ["falhou", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -7)).map(p => ({ id: p.id, data: p.date, hora: p.time, status: p.status })),
+      atrasadas: posts.filter(p => atrasada(p, corte) && p.date >= addDays(now.date, -7)).map(p => ({ id: p.id, data: p.date, hora: p.time, redes: allPlats(p).filter(r => !/published|fail|error/.test(r.status || "")).map(r => r.platform) })) });
+  }
+  const leadsAll = await getJ("leads", []);
+  const novos = leadsAll.filter(l => l.status === "novo" && l.at > Date.now() - 7 * 864e5).map(l => ({ id: l.id, nome: l.empresa || l.nome || "Contato", tipo: l.tipo, esperaMin: Math.round((Date.now() - l.at) / 60e3) }));
+  let direct = 0; for (const cl of cls) direct += ((await getJ("autoreply/" + cl.id, { log: [] })).log || []).filter(l => l.acao === "para você" && Date.now() - (l.at || 0) < 864e5).length;
+  const pr = await getJ(PROSP, []), aud = await getJ(PROSP_AUD, []), iniHoje = Date.parse(now.date + "T03:00:00Z");
+  const paraAprovarLista = pr.filter(x => x.ig?.status === "aprovar" || x.em?.status === "aprovar").slice(0, 30).map(x => ({ id: x.id, nome: x.nome, cidade: x.cidade || "", canais: ["ig", "em"].filter(k => x[k]?.status === "aprovar").map(k => k === "ig" ? "instagram" : "email"), alerta: ["ig", "em"].some(k => (x[k]?.alertas || []).length) }));
+  const prosp = { paraAprovar: paraAprovarLista.length, enviadosHoje: aud.filter(a => a.status === "enviado" && a.at >= iniHoje).length, respostas: pr.filter(x => x.ig?.status === "respondeu" || x.em?.status === "respondeu").length };
+  const agAll = (await getJ("agenda", [])).filter(e => e.status !== "cancelada");
+  const agenda = agAll.filter(e => e.date >= now.date && e.date <= addDays(now.date, 14) && e.status !== "realizada").sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 8).map(e => ({ id: e.id, date: e.date, time: e.time, title: e.title, cliente: e.cid ? nomes[e.cid] || "" : "", status: e.status }));
+  const agendaSemMarcar = agAll.filter(e => e.date < now.date && e.date >= addDays(now.date, -45) && e.status !== "realizada").slice(-10).map(e => ({ id: e.id, date: e.date, time: e.time, title: e.title, cliente: e.cid ? nomes[e.cid] || "" : "" }));
+  // partes que dependem da Zernio ficam guardadas por alguns minutos (a tela não espera a Zernio toda vez)
+  let tokens = [], ads = null, campanhas = [];
+  try { tokens = await recCache("saude", 20, async () => (await museSaude()).contas.flatMap(c => c.contas.filter(a => !a.pausada && (a.reconectar || !a.tokenOk || a.venceEm7Dias)).map(a => ({ cid: c.cliente.id, cliente: c.cliente.nome, rede: a.rede, reconectar: a.reconectar || !a.tokenOk })))); } catch {}
+  const lnd = cls.find(isLnd);
+  if (lnd?.zernioProfileId) {
+    // os mesmos números da aba Tráfego (últimos 30 dias), lidos pela própria rota da aba
+    try {
+      const T = await recCache("trafego-lnd", 30, async () => {
+        if (!opt.req) throw new Error("sem sessão");
+        const u = new URL("/api/clients/" + encodeURIComponent(lnd.id) + "/ads/campaigns?days=30", opt.req.url);
+        const r = await route(new Request(u, { headers: { cookie: opt.req.headers.get("cookie") || "" } }), ["clients", lnd.id, "ads", "campaigns"]);
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || "erro " + r.status);
+        const t = j.total || {};
+        return { ads: { gasto: Math.round((+t.spend || 0) * 100) / 100, resultados: +t.conversions || 0, cliques: +t.clicks || 0, campanhas: (j.campaigns || []).length, de: j.from, ate: j.to },
+          campanhas: (j.campaigns || []).filter(x => ["active", "paused"].includes(x.status)).slice(0, 20).map(x => ({ cid: lnd.id, cliente: lnd.name, id: String(x.id), nome: x.name, status: x.status, platform: x.platform, accountId: x.accountId, gasto30d: Math.round((+x.m?.spend || 0) * 100) / 100 })) };
+      });
+      ads = T.ads; campanhas = T.campanhas;
+    } catch (err) { ads = { gasto: null, erro: "a aba Tráfego não respondeu agora" }; }
+  }
+  const anuncios = (await getJ("notif", [])).filter(x => x.kind === "anuncio" && Date.now() - x.at < 3 * 864e5 && /sem pagamento|parado|saldo/i.test(x.title)).slice(-5).map(x => ({ cid: x.cid, texto: x.title }));
+  let fin = null;
+  if (opt.fin !== false) try { const F = await finance(MONTH()); fin = { mes: F.mes, recebido: F.entrou, aReceber: F.aReceber, atrasado: F.atrasado, previsto: F.previsto }; } catch {}
+  const D = { agora: { ...now, comercial: MU_comercial(now, dow) }, fila: { hoje: { total: hoje, saiu }, amanha: amanhaN, proxima }, leads: { novos, direct }, prosp, ads, agenda, clientes, tokens, anuncios, fin };
+  D.paraIa = { agora: now, fila: D.fila, clientes: clientes.map(c => ({ nome: c.nome, filaVazia: c.filaVazia, falhas7dias: c.falhas.length, atrasadas: c.atrasadas.length })), leads: { novosDoSite: novos.slice(0, 10).map(l => ({ nome: l.nome, tipo: l.tipo, esperandoMin: l.esperaMin })), directPedindoEquipe24h: direct },
+    prospeccao: { ...prosp, paraAprovarLista }, anunciosLnd30dias: ads, campanhas: campanhas.map(({ accountId, platform, ...c }) => c), contasComProblema: tokens, avisosDeAnuncio: anuncios.map(a => a.texto), financeiroDoMes: fin, agenda, agendaSemMarcar, postsParaAprovar };
+  D._campanhas = campanhas;
+  return D;
+}
+const MU_comercial = (now, dow) => REC.comercial(now.date, now.time, dow);
+async function recEstado(req) { const D = await recDados({ req }); const R = REC.resumo(D), A = REC.alertas(D); return { resumo: R, alertas: A, agora: D.agora, D }; }
+async function recCfg() { const c = await getJ(REC_CFG, {}); const v = c.voz || {}; return { voz: { provedor: v.provedor === "elevenlabs" ? "elevenlabs" : "navegador", vozId: v.vozId || env("REC_VOZ_ID") || "", nome: v.nome || "", temChave: !!(env("ELEVENLABS_API_KEY") || c.elevenKey) }, _key: env("ELEVENLABS_API_KEY") || c.elevenKey || "" }; }
+async function recAcao(me, body, req) {
+  if (body.confirmado !== true) fail(400, "Confirme na tela antes de executar.");
+  const D = await recDados({ fin: false, req }), a = REC.validaAcao(body, D);
+  if (!a) fail(409, "Essa ação não vale mais: o item mudou ou já foi resolvido. Abra a aba para conferir.");
+  const por = me.name + " pelo REC";
+  if (a.tipo === "aprovar_prospecto") { const r = await prospAprovar(a.ids, ["instagram", "email"], false, por); return { ok: true, texto: `Aprovado: ${r.ok} ${r.ok === 1 ? "envio entrou" : "envios entraram"} na fila${r.alerta ? `; ${r.alerta} com alerta ficou para você ver na aba Prospecção` : ""}${r.barrados.length ? `; barrado: ${r.barrados.join("; ")}` : ""}.` }; }
+  if (a.tipo === "rejeitar_prospecto") { let k = 0; for (const id of a.ids) { const x = (await getJ(PROSP, [])).find(y => y.id === id); for (const [canal, kk] of [["instagram", "ig"], ["email", "em"]]) if (x?.[kk]?.status === "aprovar") { await prospStatus(id, canal, "descartado", { por, motivo: "rejeitado pelo Léo no REC" }); k++; } } return { ok: true, texto: `Rejeitado: ${k} ${k === 1 ? "envio" : "envios"} fora da fila.` }; }
+  if (a.tipo === "aprovar_post") {
+    const cl = (await getJ("clients", [])).find(c => c.id === a.cid), key = "posts/" + a.cid, posts = await getJ(key, []), p = posts.find(x => x.id === a.pid);
+    if (!cl || !p || !["aprovacao", "ajuste"].includes(p.status)) fail(409, "Esse post não está mais esperando aprovação.");
+    const before = snap(p); await approveAndSchedule(cl, posts, p, por); await patchItem(key, before, p); await syncCard(cl, p);
+    return { ok: true, texto: `Aprovado: ${cl.name}, publica ${brDia(p.date)} às ${p.time}.` };
+  }
+  if (a.tipo === "pausar_campanha" || a.tipo === "retomar_campanha") {
+    const c = D._campanhas.find(x => x.id === a.campanha), cl = (await getJ("clients", [])).find(x => x.id === a.cid), st = a.tipo === "pausar_campanha" ? "paused" : "active";
+    await z(`/ads/campaigns/${encodeURIComponent(c.id)}/status`, { method: "PUT", headers: { "Idempotency-Key": `st-${c.id}-${st}-${Date.now() >> 16}` }, body: JSON.stringify({ status: st, platform: c.platform, accountId: c.accountId }) });
+    await adsLog(cl, { ...me, name: por }, st === "active" ? "ativar" : "pausar", { campaignId: c.id, name: c.nome });
+    await store().delete(REC_CACHE + "/trafego-lnd").catch(() => {});
+    return { ok: true, texto: `${st === "paused" ? "Pausada" : "Retomada"}: ${c.nome}. A plataforma pode levar alguns minutos para mostrar.` };
+  }
+  if (a.tipo === "diaria_feita") { const ev = await mutItem("agenda", a.id, x => { x.status = "realizada"; x.realizadaPor = por; }, "Diária não encontrada."); return { ok: true, texto: `Marcada como feita: ${ev.title} de ${brDia(ev.date)}.` }; }
+  fail(400, "Ação inválida.");
+}
+async function recChat(me, body, req) {
+  const msg = String(body.msg || "").trim().slice(0, 800);
+  if (!msg) fail(400, "Escreva ou fale a pergunta.");
+  const hist = (Array.isArray(body.hist) ? body.hist : []).slice(-8).map(h => ({ de: h.de === "leo" ? "leo" : "rec", texto: String(h.texto || "").slice(0, 600) }));
+  const D = await recDados({ req }), R = REC.resumo(D), A = REC.alertas(D);
+  let out = null, semIa = false;
+  try {
+    const t = await claude([{ type: "text", text: REC.prompt(D, R, A, hist, msg) }], 700, AI_MODELS()[0], 20000);
+    out = REC.leJson(t);
+    if (!out?.texto) throw new Error("formato");
+  } catch (err) { semIa = true; out = { texto: REC.semIa(msg, D, R), acao: null }; if (!/formato/.test(err.message)) await logAiError("REC: " + err.message); }
+  const acao = REC.validaAcao(out.acao, D);
+  return { texto: String(out.texto).slice(0, 1500), acao, semIa, ...(semIa ? { aviso: "A IA está fora agora; respondi só com os números do sistema." } : {}) };
+}
+async function recTela(req) {
+  const D = await recDados({ fin: false, req }), A = REC.alertas(D), now = D.agora;
+  const filaHoje = [];
+  for (const c of D.clientes) for (const p of (await getJ("posts/" + c.id, [])).filter(p => p.date === now.date && !["cancelada"].includes(p.status))) filaHoje.push({ hora: p.time, cliente: c.nome, status: atrasada(p) ? "atrasada" : p.status, redes: allPlats(p).length });
+  return { agora: now, proxima: D.fila.proxima, filaHoje: filaHoje.sort((a, b) => a.hora.localeCompare(b.hora)), leads: { novos: D.leads.novos.length, esperandoMaisDe1h: D.leads.novos.filter(l => l.esperaMin >= 60).length, direct: D.leads.direct },
+    anuncios: D.ads, agenda: D.agenda.slice(0, 5).map(g => ({ date: g.date, time: g.time, title: g.title, cliente: g.cliente })), alertas: A.map(a => ({ tipo: a.tipo, nivel: a.nivel, texto: a.texto })), prosp: D.prosp };
+}
+
 async function museVigia() {
   if (!(await museCfg()).webhook.ligado) return { webhook: false };
   const hoje = spNow().date, out = { falhas: 0, tokens: 0 };
@@ -4946,6 +5056,32 @@ async function route(req, parts) {
   }
 
   // Prospecção (só administradores da LND; nunca aparece para cliente)
+  // REC (assistente da LND): só administrador
+  if (a === "rec") {
+    needAdmin(me);
+    if (b === "estado" && m === "GET") { const E = await recEstado(req); return json({ resumo: E.resumo, alertas: E.alertas, agora: E.agora, voz: (await recCfg()).voz }); }
+    if (b === "chat" && m === "POST") return json(await recChat(me, body, req));
+    if (b === "acao" && m === "POST") return json(await recAcao(me, body, req));
+    if (b === "tela" && m === "GET") return json(await recTela(req));
+    if (b === "config" && m === "GET") return json({ voz: (await recCfg()).voz });
+    if (b === "config" && m === "PUT") {
+      const v = body.voz || {};
+      await mutJ(REC_CFG, {}, c => { c.voz = { provedor: v.provedor === "elevenlabs" ? "elevenlabs" : "navegador", vozId: String(v.vozId || "").replace(/[^\w-]/g, "").slice(0, 40), nome: String(v.nome || "").slice(0, 40) }; if (typeof body.elevenKey === "string" && body.elevenKey.trim()) c.elevenKey = body.elevenKey.trim().slice(0, 120); if (body.apagarChave === true) delete c.elevenKey; });
+      return json({ voz: (await recCfg()).voz });
+    }
+    if (b === "voz" && m === "POST") {
+      const C = await recCfg(), texto = String(body.texto || "").replace(/Fonte: [^.\n]*\.?/g, "").trim().slice(0, 600);
+      if (C.voz.provedor !== "elevenlabs" || !C._key || !C.voz.vozId || !texto) return new Response(null, { status: 204 });
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+      try {
+        const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(C.voz.vozId)}?output_format=mp3_44100_64`, { method: "POST", signal: ctl.signal, headers: { "xi-api-key": C._key, "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify({ text: texto, model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.6, similarity_boost: 0.8, style: 0.15 } }) });
+        if (!r.ok) return new Response(null, { status: 204, headers: { "x-rec-voz": "erro " + r.status } });
+        return new Response(await r.arrayBuffer(), { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
+      } catch { return new Response(null, { status: 204, headers: { "x-rec-voz": "sem resposta" } }); } finally { clearTimeout(t); }
+    }
+    fail(404, "Não encontrado.");
+  }
+
   // Painel > Muse (só administrador): chaves, webhook, conteúdo para aprovar, pedidos e log de acesso
   if (a === "muse-admin") {
     needAdmin(me);
