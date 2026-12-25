@@ -2284,6 +2284,10 @@ function vSite(){
     <p class="mut">Ocupa a largura toda, logo abaixo do menu. Use MP4 na horizontal (16:9), sem som, de até 40 MB. A capa aparece enquanto o vídeo carrega.</p>
     <div class="row">${c.topo?.video?`<video src="${esc(stUrl(c.topo.video))}" muted playsinline controls style="width:220px;border-radius:10px;background:#000"></video>`:'<span class="mut">Hoje: o vídeo original dos planos.</span>'}${c.topo?.capa?stImg(c.topo.capa,90,10):''}</div>
     <div class="row"><button class="btn red" data-st="topovideo">Trocar vídeo</button><button class="btn" data-st="topocapa">Trocar capa</button>${c.topo?.video||c.topo?.capa?'<button class="link" data-st="topoorig">Voltar ao original</button>':''}</div></div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><h2>Vídeo do botão "Assistir reel"</h2>
+    <p class="mut">Toca no próprio site, com som e controles, no celular e no computador. Use MP4 de até 40 MB (horizontal ou vertical). Sem vídeo aqui, o botão abre o YouTube.</p>
+    <div class="row">${c.reel?.video?`<video src="${esc(stUrl(c.reel.video))}" playsinline controls preload="metadata" style="width:220px;border-radius:10px;background:#000"></video>`:'<span class="mut">Hoje: o vídeo institucional da Estrela no YouTube.</span>'}${c.reel?.capa?stImg(c.reel.capa,90,10):''}</div>
+    <div class="row"><button class="btn red" data-st="reelvideo">${c.reel?.video?'Trocar vídeo':'Subir o reel'}</button><button class="btn" data-st="reelcapa">Trocar capa</button>${c.reel?.video||c.reel?.capa?'<button class="link" data-st="reelorig">Voltar ao YouTube</button>':''}</div></div></section>
   <section class="card"><div class="p16"><h2>Textos do topo</h2><p class="mut">Deixe em branco para manter o texto que já está no site.</p>
     <form id="stTx" style="display:grid;gap:10px">
       <label class="f">Frase abaixo de "Apareça. Ou desapareça."<textarea name="heroLead" maxlength="320" placeholder="Empresas que aparecem faturam mais. A LND transforma vídeo em percepção, autoridade e vendas…">${esc(tx.heroLead||'')}</textarea></label>
@@ -2348,6 +2352,9 @@ document.addEventListener('click',async e=>{
   try{
     if(a==='topovideo'){const f=await stPick('video/mp4');if(!f)return;b.disabled=true;const v=await stSobe(f,{video:true});await stSalvaCfg({topo:{video:v}});return}
     if(a==='topocapa'){const f=await stPick('image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;const v=await stSobe(f,{lado:1600});await stSalvaCfg({topo:{capa:v}});return}
+    if(a==='reelvideo'){const f=await stPick('video/mp4');if(!f)return;b.disabled=true;const v=await stSobe(f,{video:true});await stSalvaCfg({reel:{video:v}});return}
+    if(a==='reelcapa'){const f=await stPick('image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;const v=await stSobe(f,{lado:1600});await stSalvaCfg({reel:{capa:v}});return}
+    if(a==='reelorig'){if(!await segure('Tirar o vídeo do reel e voltar a abrir o YouTube?','Segure para voltar'))return;await stSalvaCfg({reel:{video:'',capa:''}});return}
     if(a==='topoorig'){if(!await segure('Voltar o topo para o vídeo e a capa originais?','Segure para voltar'))return;await stSalvaCfg({topo:{video:'',capa:''}});return}
     if(a==='svfoto'){const f=await stPick('image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;const v=await stSobe(f,{lado:1200});await stSalvaCfg({servicos:{[id]:v}});return}
     if(a==='svorig'){await stSalvaCfg({servicos:{[id]:''}});return}
