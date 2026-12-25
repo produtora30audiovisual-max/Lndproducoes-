@@ -256,7 +256,8 @@ const totpOk = (secretB32, code) => { const c = String(code || "").replace(/\D/g
 const bstore = () => getStore({ name: "lnd-backup", consistency: "strong" });
 async function makeBackup(tag) {
   const st = store(); const { blobs } = await st.list(); const data = {};
-  for (const b of blobs) { if (b.key === "secret" || b.key.startsWith("tries/") || b.key.startsWith("rescache/")) continue; try { data[b.key] = await st.get(b.key, { type: "json" }); } catch {} }
+  for (const b of blobs) { if (b.key === "secret" || b.key.startsWith("tries/") || b.key.startsWith("rescache/") || b.key.startsWith("rec-voz-cache/")) continue; try { data[b.key] = await st.get(b.key, { type: "json" }); } catch {} }
+  if (data[REC_CFG]) { data[REC_CFG] = { ...data[REC_CFG] }; delete data[REC_CFG].elevenKey; } // a chave da ElevenLabs não vai para cópia nem para o Drive
   const n = spNow(); const name = `${n.date}_${n.time.replace(":", "h")}_${tag}`;
   await bstore().setJSON(name, { at: Date.now(), keys: Object.keys(data).length, data });
   const names = (await bstore().list()).blobs.map(x => x.key).sort();
@@ -4293,7 +4294,13 @@ async function recDados(opt = {}) {
 }
 const MU_comercial = (now, dow) => REC.comercial(now.date, now.time, dow);
 async function recEstado(req) { const D = await recDados({ req }); const R = REC.resumo(D), A = REC.alertas(D); return { resumo: R, alertas: A, agora: D.agora, D }; }
-async function recCfg() { const c = await getJ(REC_CFG, {}); const v = c.voz || {}; return { voz: { provedor: v.provedor === "elevenlabs" ? "elevenlabs" : "navegador", vozId: v.vozId || env("REC_VOZ_ID") || "", nome: v.nome || "", temChave: !!(env("ELEVENLABS_API_KEY") || c.elevenKey) }, _key: env("ELEVENLABS_API_KEY") || c.elevenKey || "" }; }
+// Chave da ElevenLabs: fica só no servidor; para a tela vão só os 4 últimos caracteres. A colada no sistema vale mais que a do Netlify.
+async function recCfg() { const c = await getJ(REC_CFG, {}); const v = c.voz || {}; const k = c.elevenKey || env("ELEVENLABS_API_KEY") || ""; return { voz: { provedor: v.provedor === "elevenlabs" ? "elevenlabs" : "navegador", vozId: v.vozId || env("REC_VOZ_ID") || "", nome: v.nome || "", temChave: !!k, chaveFim: k ? k.slice(-4) : "", chaveOrigem: c.elevenKey ? "sistema" : k ? "netlify" : "", uso: c.vozUso || null }, _key: k }; }
+// Uso da chave: só mostra se a própria ElevenLabs informar (chave só de voz costuma não ter permissão para isso)
+async function recVozUso(key) {
+  if (!key) return null; const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+  try { const r = await fetch("https://api.elevenlabs.io/v1/user/subscription", { signal: ctl.signal, headers: { "xi-api-key": key } }); if (!r.ok) return null; const j = await r.json(); if (typeof j.character_count !== "number" || typeof j.character_limit !== "number") return null; return { usados: j.character_count, limite: j.character_limit, renova: j.next_character_count_reset_unix ? j.next_character_count_reset_unix * 1000 : null }; } catch { return null; } finally { clearTimeout(t); }
+}
 async function recAcao(me, body, req) {
   if (body.confirmado !== true) fail(400, "Confirme na tela antes de executar.");
   const D = await recDados({ fin: false, req }), a = REC.validaAcao(body, D);
@@ -5286,21 +5293,30 @@ async function route(req, parts) {
     if (b === "chat" && m === "POST") return json(await recChat(me, body, req));
     if (b === "acao" && m === "POST") return json(await recAcao(me, body, req));
     if (b === "tela" && m === "GET") return json(await recTela(req));
-    if (b === "config" && m === "GET") return json({ voz: (await recCfg()).voz });
+    if (b === "config" && m === "GET") { const C = await recCfg(); return json({ voz: C.voz, conta: await recVozUso(C._key) }); }
     if (b === "config" && m === "PUT") {
       const v = body.voz || {};
-      await mutJ(REC_CFG, {}, c => { c.voz = { provedor: v.provedor === "elevenlabs" ? "elevenlabs" : "navegador", vozId: String(v.vozId || "").replace(/[^\w-]/g, "").slice(0, 40), nome: String(v.nome || "").slice(0, 40) }; if (typeof body.elevenKey === "string" && body.elevenKey.trim()) c.elevenKey = body.elevenKey.trim().slice(0, 120); if (body.apagarChave === true) delete c.elevenKey; });
+      await mutJ(REC_CFG, {}, c => { c.voz = { provedor: v.provedor === "elevenlabs" ? "elevenlabs" : "navegador", vozId: String(v.vozId || "").replace(/[^\w-]/g, "").slice(0, 40), nome: String(v.nome || "").slice(0, 40) }; if (typeof body.elevenKey === "string" && body.elevenKey.trim()) c.elevenKey = body.elevenKey.trim().slice(0, 120); if (body.apagarChave === true) { delete c.elevenKey; delete c.vozUso; } });
       return json({ voz: (await recCfg()).voz });
     }
     if (b === "voz" && m === "POST") {
       const C = await recCfg(), texto = String(body.texto || "").replace(/Fonte: [^.\n]*\.?/g, "").trim().slice(0, 600);
-      if (C.voz.provedor !== "elevenlabs" || !C._key || !C.voz.vozId || !texto) return new Response(null, { status: 204 });
+      const nada = motivo => new Response(null, { status: 204, headers: motivo ? { "x-rec-voz": motivo } : {} });
+      if (C.voz.provedor !== "elevenlabs" || !texto) return nada("");
+      if (!C._key) return nada("sem-chave"); if (!C.voz.vozId) return nada("sem-voz");
+      // frases curtas repetidas (ex.: "Voz ativada, Léo.") ficam guardadas para não gastar crédito de novo
+      const curta = texto.length <= 160, ck = curta ? "rec-voz-cache/" + crypto.createHash("sha256").update(C.voz.vozId + "|" + texto).digest("hex").slice(0, 40) : "";
+      if (curta) { try { const hit = await store().get(ck, { type: "arrayBuffer" }); if (hit && hit.byteLength > 500) return new Response(hit, { headers: { "content-type": "audio/mpeg", "cache-control": "no-store", "x-rec-voz-cache": "1" } }); } catch { /* segue */ } }
       const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
       try {
         const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(C.voz.vozId)}?output_format=mp3_44100_64`, { method: "POST", signal: ctl.signal, headers: { "xi-api-key": C._key, "content-type": "application/json", accept: "audio/mpeg" }, body: JSON.stringify({ text: texto, model_id: "eleven_multilingual_v2", voice_settings: { stability: 0.6, similarity_boost: 0.8, style: 0.15 } }) });
-        if (!r.ok) return new Response(null, { status: 204, headers: { "x-rec-voz": "erro " + r.status } });
-        return new Response(await r.arrayBuffer(), { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
-      } catch { return new Response(null, { status: 204, headers: { "x-rec-voz": "sem resposta" } }); } finally { clearTimeout(t); }
+        if (!r.ok) { let st = ""; try { const j = await r.json(); st = String(j?.detail?.status || j?.detail?.code || "").replace(/[^\w-]/g, "").slice(0, 40); } catch { /* sem corpo */ } return nada(`erro-${r.status}${st ? "-" + st : ""}`); }
+        const audio = await r.arrayBuffer();
+        if (curta) { try { await store().set(ck, audio); } catch { /* segue */ } }
+        const cc = Number(r.headers.get("x-character-count") || r.headers.get("character-cost") || 0);
+        if (cc > 0) { try { await mutJ(REC_CFG, {}, c => { const u = c.vozUso || { desde: Date.now(), caracteres: 0 }; u.caracteres += cc; c.vozUso = u; }); } catch { /* segue */ } }
+        return new Response(audio, { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
+      } catch { return nada("sem-resposta"); } finally { clearTimeout(t); }
     }
     fail(404, "Não encontrado.");
   }

@@ -2500,13 +2500,25 @@ function recFalaAgora(t){
     u.onstart=()=>recMarcaFala(true);u.onend=u.onerror=()=>recMarcaFala(false);
     speechSynthesis.speak(u);recDestravado=true;if(/iP(hone|ad|od)/.test(navigator.userAgent))setTimeout(()=>{try{speechSynthesis.resume()}catch(e){}},50);return true}catch(e){return false}
 }
+// Motivo, em português simples, de a voz própria não ter saído (o servidor manda um código curto)
+function recVozMotivo(x){x=String(x||'');
+  if(x==='sem-chave')return 'Falta colar a chave da ElevenLabs na tela Voz (⚙).';
+  if(x==='sem-voz')return 'Falta escolher a voz da ElevenLabs na tela Voz (⚙).';
+  if(x==='sem-resposta')return 'A ElevenLabs demorou para responder.';
+  if(/quota|limit|credit/i.test(x)||/^erro-402/.test(x))return 'Os créditos da chave da ElevenLabs acabaram neste período.';
+  if(/unusual|free_tier|abuse/i.test(x))return 'A ElevenLabs bloqueou o uso grátis vindo do servidor do sistema. Só volta com um plano pago dela.';
+  if(/permission/i.test(x))return 'A chave da ElevenLabs não tem a permissão Text to Speech.';
+  if(/^erro-401/.test(x))return 'A ElevenLabs recusou a chave (apagada, errada ou de outra conta).';
+  if(/^erro-404|voice_not_found/i.test(x))return 'A voz escolhida não existe na conta dessa chave.';
+  if(/^erro-429/.test(x))return 'A ElevenLabs pediu uma pausa por excesso de pedidos.';
+  return 'A ElevenLabs não gerou a voz ('+x.replace(/^erro-/,'erro ')+').'}
 async function recFalar(t){
   if(!S.rec.voz||!t)return;
   // voz própria (ElevenLabs) só quando configurada; se falhar, cai na voz do aparelho
   if(S.rec.estado?.voz?.provedor==='elevenlabs'){
     const limpo=recLimpa(t);recPararFala();
     try{const r=await fetch('/api/rec/voz',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({texto:limpo})});
-      const ex=r.headers.get('x-rec-voz');if(r.status!==200&&ex){const el=$('recVozInfo');if(el)el.textContent='A ElevenLabs não respondeu ('+ex+'). O REC usou a voz do aparelho.'}
+      const ex=r.headers.get('x-rec-voz');if(r.status!==200&&ex){S.rec.vozErro=recVozMotivo(ex);const el=$('recVozInfo');if(el)el.textContent=S.rec.vozErro+' Por enquanto, a voz do aparelho responde.'}else if(r.status===200)S.rec.vozErro='';
       if(r.status===200){const u=URL.createObjectURL(await r.blob());const a=recPlayerGet();a.onplay=()=>recMarcaFala(true);a.onended=a.onpause=()=>{URL.revokeObjectURL(u);recMarcaFala(false)};a.src=u;await a.play();return}}catch(e){}
   }
   recFalaAgora(t);
@@ -2515,17 +2527,21 @@ const REC_TESTE='Léo, aqui é o REC. A fila está em dia e eu fico de olho no r
 async function recCfgSalvar(fd){await api('rec/config',{method:'PUT',body:{voz:{provedor:fd.get('provedor'),vozId:fd.get('vozId'),nome:fd.get('nome')},elevenKey:fd.get('chave')||''}});
   S.rec.estado=S.rec.estado||{};S.rec.estado.voz={...(S.rec.estado.voz||{}),provedor:fd.get('provedor')==='elevenlabs'?'elevenlabs':'navegador',nome:fd.get('nome')||''}}
 async function recCfgTela(){
-  const c=(await api('rec/config')).voz;
+  const R=await api('rec/config'),c=R.voz,u=R.conta;
   dialog(`<h2>Voz do REC</h2><p class="mut">A voz pode ser trocada sem mexer no resto. Sem a ElevenLabs, o REC fala com a voz do próprio aparelho.</p>
   <label class="f">Quem fala<select name="provedor"><option value="navegador" ${c.provedor!=='elevenlabs'?'selected':''}>Voz do aparelho (grátis)</option><option value="elevenlabs" ${c.provedor==='elevenlabs'?'selected':''}>Voz própria do REC (ElevenLabs)</option></select></label>
   <label class="f">ID da voz na ElevenLabs<input name="vozId" value="${esc(c.vozId)}" maxlength="40" placeholder="ex.: 21m00Tcm4TlvDq8ikWAM"></label>
   <label class="f">Nome da voz<input name="nome" value="${esc(c.nome)}" maxlength="40"></label>
-  <label class="f">Chave da ElevenLabs ${c.temChave?'<span class="mut">(já tem uma guardada; deixe vazio para manter)</span>':''}<input name="chave" type="password" autocomplete="off" maxlength="120"></label>
+  <label class="f">Chave ElevenLabs (voz do REC)<input name="chave" type="password" autocomplete="off" maxlength="120" placeholder="${c.temChave?'deixe vazio para manter a guardada':'cole aqui a chave'}"></label>
+  ${c.temChave?`<p class="mut">Chave guardada só no servidor, terminando em ••••${esc(c.chaveFim)}${c.chaveOrigem==='netlify'?' (vem da configuração do Netlify)':''}. Para trocar, cole a nova acima e salve.${c.chaveOrigem==='sistema'?' <button type="button" class="btn del" id="recApagaChave">Apagar chave</button>':''}</p>`:'<p class="mut">Nenhuma chave guardada.</p>'}
+  ${u?`<p class="mut">Créditos da ElevenLabs no período: ${u.usados.toLocaleString('pt-BR')} de ${u.limite.toLocaleString('pt-BR')}${u.renova?', renova em '+new Date(u.renova).toLocaleDateString('pt-BR'):''} (informado pela ElevenLabs).</p>`:c.uso?`<p class="mut">Caracteres gastos pelo REC desde ${new Date(c.uso.desde).toLocaleDateString('pt-BR')}: ${Number(c.uso.caracteres).toLocaleString('pt-BR')} (informado pela ElevenLabs em cada fala).</p>`:''}
+  ${S.rec.vozErro?`<p style="color:var(--warn)">${esc(S.rec.vozErro)}</p>`:''}
   <p class="mut">Sem caracteres na ElevenLabs no mês, o REC volta sozinho para a voz do aparelho até a conta renovar.</p>
   <button type="button" class="btn" id="recTeste">Salvar e ouvir teste</button>`,async fd=>{await recCfgSalvar(fd);toast('Voz salva.')});
-  $('sheet').classList.add('sobre-rec');document.querySelector('.toast')?.classList.add('sobre-rec');
+  $('sheet').classList.add('sobre-rec');
+  const ap=$('recApagaChave');if(ap)ap.onclick=async()=>{if(!confirm('Apagar a chave da ElevenLabs do sistema? O REC volta para a voz do aparelho.'))return;try{await api('rec/config',{method:'PUT',body:{voz:{provedor:c.provedor,vozId:c.vozId,nome:c.nome},apagarChave:true}});toast('Chave apagada.');closeSheet();recCfgTela()}catch(err){toast(err.message)}};document.querySelector('.toast')?.classList.add('sobre-rec');
   $('recTeste').onclick=async e=>{const fd=new FormData(e.target.closest('form'));recDestravarAudio();if(fd.get('provedor')!=='elevenlabs'){recFalaAgora(REC_TESTE);return}
-    try{await recCfgSalvar(fd);const v=S.rec.voz;S.rec.voz=true;await recFalar(REC_TESTE);S.rec.voz=v}catch(err){toast(err.message)}};
+    try{await recCfgSalvar(fd);const v=S.rec.voz;S.rec.voz=true;S.rec.vozErro='';await recFalar(REC_TESTE);S.rec.voz=v;if(S.rec.vozErro)toast(S.rec.vozErro)}catch(err){toast(err.message)}};
 }
 /* ---------- Muse (só administrador): chave da API, avisos (webhook), conteúdo para aprovar, pedidos e log de acesso ---------- */
 // ---------- Conversão (Bloco 7) ----------
