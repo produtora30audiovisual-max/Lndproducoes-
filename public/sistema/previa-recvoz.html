@@ -1991,10 +1991,8 @@ function accSaude(a){const h=a.saude;if(!h)return '';const nm=esc(accLabel(a)),d
   if(h.reconectar||!h.tokenOk)return `<div style="font-size:12px;color:var(--bad)"><b>${nm}: precisa conectar de novo</b>${h.problemas.length?' · '+esc(h.problemas.join(' · ')):''} <button class="link" style="min-height:0" data-conn="${esc(a.platform)}">Conectar de novo</button></div>`;
   if(h.status==='warning'||h.status==='error')return `<div style="font-size:12px;color:var(--warn)">${nm}: atenção${h.problemas.length?' · '+esc(h.problemas.join(' · ')):''}</div>`;
   return `<div class="mut" style="font-size:12px">${nm}: conexão ok · ${h.expira&&new Date(h.expira)>Date.now()?'acesso renovado sozinho, o atual vale até '+esc(dd(h.expira)):'acesso renovado sozinho a cada uso (a rede dá um acesso curto e a conexão pede outro)'}</div>`}
-// @ escrito diferente do Instagram da marca (ex.: Pinterest "lndprodues"): só avisa, quem troca é a pessoa na própria rede
-function accGrafia(a){const base=String(client()?.info?.instagram||'').replace(/^@/,'').toLowerCase().split(/[._]/)[0],u=String(a.username||'').replace(/^@/,'').toLowerCase();
-  if(!base||base.length<4||!u||/\s/.test(u)||u.replace(/[._]/g,'').startsWith(base)||['googleads','metaads','googlebusiness','linkedin'].includes(a.platform))return '';
-  return `<div style="font-size:12px;color:var(--warn)">O @ nesta rede é <b>${esc(u)}</b>, escrito diferente do Instagram (${esc(base)}). Para igualar, troque o nome de usuário na própria rede.</div>`}
+// Aviso de @ escrito diferente do Instagram tirado da tela Contas (Léo, 25/12)
+function accGrafia(){return ''}
 function vAcc(){
   const A=S.accounts;
   return `<section class="card"><div class="p16"><h1 class="t">Contas conectadas</h1><p class="mut">Conecte as redes de ${esc(client().name)}. O login é feito na própria rede, a senha nunca passa pela LND.${canOp()?' Toque numa conta para pausar ou reativar (o sistema pede confirmação).':''}</p></div>
