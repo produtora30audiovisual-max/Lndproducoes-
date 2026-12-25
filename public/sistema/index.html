@@ -2445,7 +2445,7 @@ async function recPergunta(t){
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-rc]');if(!b)return;const a=b.dataset.rc;
   if(a==='fecha'){recFechar();return}
-  if(a==='voz'){S.rec.voz=!S.rec.voz;localStorage.setItem('recVoz',S.rec.voz?'1':'0');if(S.rec.voz)recFalaAgora('Voz ativada, Léo.');else recPararFala();recRender();return}
+  if(a==='voz'){S.rec.voz=!S.rec.voz;localStorage.setItem('recVoz',S.rec.voz?'1':'0');if(S.rec.voz){if(S.rec.estado?.voz?.provedor==='elevenlabs'){recDestravarAudio();recFalar('Voz ativada, Léo.')}else recFalaAgora('Voz ativada, Léo.')}else recPararFala();recRender();return}
   if(a==='parar'){recPararFala();recRender();return}
   if(a==='al'){recFechar();if(b.dataset.cid&&S.clients.find(c=>c.id===b.dataset.cid)){S.cur=b.dataset.cid;$('client').value=b.dataset.cid}if(b.dataset.view){S.view=b.dataset.view;refresh()}return}
   if(a==='mic'){recDestravar();recOuvir();return}
@@ -2464,7 +2464,11 @@ function recOuvir(){
   r.onend=()=>{S.rec.ouvindo=false;const t=(fim||S.rec.parcial||'').trim();S.rec.parcial='';recRender();if(t)recPergunta(t)};
   r.start();
 }
-let recAudio=null,recDestravado=false;
+let recAudio=null,recDestravado=false,recPlayer=null,recPlayerOk=false;
+const REC_SIL='data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+// iPhone: um único player de áudio, destravado no toque, toca depois a voz da ElevenLabs que chega da rede
+function recPlayerGet(){if(!recPlayer){recPlayer=new Audio();recPlayer.setAttribute('playsinline','');recPlayer.preload='auto'}return recPlayer}
+function recDestravarAudio(){if(recPlayerOk)return;try{const a=recPlayerGet();a.src=REC_SIL;const pr=a.play();if(pr&&pr.then)pr.then(()=>{recPlayerOk=true}).catch(()=>{});else recPlayerOk=true}catch(e){}}
 const recTemTTS=()=>'speechSynthesis' in window&&'SpeechSynthesisUtterance' in window;
 // Voz masculina pt-BR do aparelho, da melhor para a pior; sem masculina, a melhor pt-BR que existir
 const REC_MASC=/antonio|ant[oô]nio|daniel|felipe|humberto|julio|j[uú]lio|fabio|f[aá]bio|donato|nicolau|valerio|val[eé]rio|leonardo|thiago|ricardo|eduardo|male|mascul/i,REC_NOVIDADE=/rocko|grandpa|eddy|reed|sandy|shelley|flo|grandma/i;
@@ -2485,9 +2489,9 @@ function recVozInfo(){
 }
 if(recTemTTS()){try{speechSynthesis.onvoiceschanged=()=>{const el=$('recVozInfo');if(el)el.textContent=recVozInfo()}}catch(e){}}
 // iPhone/Safari só toca som depois de um toque: uma fala vazia no próprio toque destrava as próximas
-function recDestravar(){if(recDestravado||!S.rec.voz||!recTemTTS())return;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='pt-BR';speechSynthesis.speak(u);recDestravado=true}catch(e){}}
+function recDestravar(){if(S.rec.voz)recDestravarAudio();if(recDestravado||!S.rec.voz||!recTemTTS())return;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='pt-BR';speechSynthesis.speak(u);recDestravado=true}catch(e){}}
 function recMarcaFala(on){S.rec.falando=on;const b=$('recParar');if(b)b.hidden=!on}
-function recPararFala(){try{if(recTemTTS())speechSynthesis.cancel()}catch(e){}if(recAudio){recAudio.pause();recAudio=null}if(S.rec.falando)recMarcaFala(false)}
+function recPararFala(){try{if(recTemTTS())speechSynthesis.cancel()}catch(e){}if(recAudio){recAudio.pause();recAudio=null}if(recPlayer&&!recPlayer.paused)recPlayer.pause();if(S.rec.falando)recMarcaFala(false)}
 const recLimpa=t=>String(t||'').replace(/Fonte: [^\n]*/g,'').replace(/https?:\/\/\S+/g,'').replace(/[●•*#_>]/g,'').replace(/\s+\n/g,'\n').trim().slice(0,600);
 // Fala já, sem esperar rede (precisa ser chamada dentro do toque no iPhone)
 function recFalaAgora(t){
@@ -2503,10 +2507,13 @@ async function recFalar(t){
   if(S.rec.estado?.voz?.provedor==='elevenlabs'){
     const limpo=recLimpa(t);recPararFala();
     try{const r=await fetch('/api/rec/voz',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({texto:limpo})});
-      if(r.status===200){const u=URL.createObjectURL(await r.blob());recAudio=new Audio(u);recAudio.onplay=()=>recMarcaFala(true);recAudio.onended=recAudio.onpause=()=>{URL.revokeObjectURL(u);recMarcaFala(false)};await recAudio.play();return}}catch(e){}
+      if(r.status===200){const u=URL.createObjectURL(await r.blob());const a=recPlayerGet();a.onplay=()=>recMarcaFala(true);a.onended=a.onpause=()=>{URL.revokeObjectURL(u);recMarcaFala(false)};a.src=u;await a.play();return}}catch(e){}
   }
   recFalaAgora(t);
 }
+const REC_TESTE='Léo, aqui é o REC. A fila está em dia e eu fico de olho no resto.';
+async function recCfgSalvar(fd){await api('rec/config',{method:'PUT',body:{voz:{provedor:fd.get('provedor'),vozId:fd.get('vozId'),nome:fd.get('nome')},elevenKey:fd.get('chave')||''}});
+  S.rec.estado=S.rec.estado||{};S.rec.estado.voz={...(S.rec.estado.voz||{}),provedor:fd.get('provedor')==='elevenlabs'?'elevenlabs':'navegador',nome:fd.get('nome')||''}}
 async function recCfgTela(){
   const c=(await api('rec/config')).voz;
   dialog(`<h2>Voz do REC</h2><p class="mut">A voz pode ser trocada sem mexer no resto. Sem a ElevenLabs, o REC fala com a voz do próprio aparelho.</p>
@@ -2514,8 +2521,10 @@ async function recCfgTela(){
   <label class="f">ID da voz na ElevenLabs<input name="vozId" value="${esc(c.vozId)}" maxlength="40" placeholder="ex.: 21m00Tcm4TlvDq8ikWAM"></label>
   <label class="f">Nome da voz<input name="nome" value="${esc(c.nome)}" maxlength="40"></label>
   <label class="f">Chave da ElevenLabs ${c.temChave?'<span class="mut">(já tem uma guardada; deixe vazio para manter)</span>':''}<input name="chave" type="password" autocomplete="off" maxlength="120"></label>
-  <button type="button" class="btn" id="recTeste">Ouvir teste</button>`,async fd=>{await api('rec/config',{method:'PUT',body:{voz:{provedor:fd.get('provedor'),vozId:fd.get('vozId'),nome:fd.get('nome')},elevenKey:fd.get('chave')||''}});toast('Voz salva.')});
-  $('recTeste').onclick=()=>{if(!recFalaAgora('Léo, aqui é o REC. A fila está em dia e eu fico de olho no resto.'))toast('Este navegador não tem voz.')};
+  <p class="mut">Sem caracteres na ElevenLabs no mês, o REC volta sozinho para a voz do aparelho até a conta renovar.</p>
+  <button type="button" class="btn" id="recTeste">Salvar e ouvir teste</button>`,async fd=>{await recCfgSalvar(fd);toast('Voz salva.')});
+  $('recTeste').onclick=async e=>{const fd=new FormData(e.target.closest('form'));recDestravarAudio();if(fd.get('provedor')!=='elevenlabs'){recFalaAgora(REC_TESTE);return}
+    try{await recCfgSalvar(fd);const v=S.rec.voz;S.rec.voz=true;await recFalar(REC_TESTE);S.rec.voz=v}catch(err){toast(err.message)}};
 }
 /* ---------- Muse (só administrador): chave da API, avisos (webhook), conteúdo para aprovar, pedidos e log de acesso ---------- */
 // ---------- Conversão (Bloco 7) ----------
