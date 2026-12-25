@@ -39,6 +39,7 @@ export default async (req) => {
     catch (e) { last = String(e.message || e); }
   }
   if (job.status !== "ok") { job.status = "erro"; job.error = last.slice(0, 300); }
-  job.doneAt = Date.now(); delete job.prompt; delete job.content;
+  // o pedido fica guardado quando a IA falha (ou quando a resposta pode vir fora do formato): é o que vai para o Muse no Plano B
+  job.doneAt = Date.now(); if (job.status === "ok" && !["versoes", "pautas", "carrossel"].includes(job.kind)) delete job.prompt; delete job.content;
   await store().setJSON(key, job);
 };

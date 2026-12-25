@@ -522,6 +522,7 @@ async function refresh(){
   if(S.view==='panel'&&(S.me?.role==='admin'||isLeit())){S.ov=null;render();try{const [o,r,pq,fm]=await Promise.all([api('admin/overview'),api('admin/relatorios'),isLeit()?null:api('admin/pesquisas').catch(()=>null),isLeit()?null:api('admin/financeiro').catch(()=>null)]);S.ov=o;S.rels=r;S.pesq=pq;S.finPainel=fm}catch(e){toast(e.message)}render();return}
   if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
   if(S.view==='prosp'&&S.me?.role==='admin'){S.pr=null;render();try{await prCarregar()}catch(e){toast(e.message)}render();return}
+  if(S.view==='muse'&&S.me?.role==='admin'){S.mu=null;render();try{await muCarregar()}catch(e){S.mu={escopos:{},chaves:[],error:e.message};toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}render();if(!isLeit()&&S.hoje?.clientes){const H=S.hoje;S.hojeCom={};for(const c of H.clientes)api(`clients/${c.id}/inbox/comments`).then(j=>{const n=ibGroups(j.posts||[]).filter(g=>g.items.some(ibNew)).length;if(S.hoje!==H)return;S.hojeCom[c.id]=n;if(S.view==='hoje')render()}).catch(()=>{})}return}
   if(S.view==='agenda'&&S.me?.role!=='cliente'){S.agenda=null;render();try{S.agenda=(await api('agenda')).events}catch(e){toast(e.message)}render();return}
@@ -2118,6 +2119,7 @@ const TAB_ICO={
   acc:'<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   types:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   sales:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17M16 7h6v6"/>',
+  muse:'<path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z"/>',
   prosp:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
   team:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
   entregas:'<path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/>',
@@ -2326,6 +2328,60 @@ const PR_ST={aprovar:'Para aprovar',aguardando:'Aguardando',enviado:'Enviado',re
 const PR_COR={aprovar:'var(--mut)',aguardando:'#b7791f',enviado:'#2b6cb0',respondeu:'#2f855a',lead:'#2f855a',descadastrado:'var(--red)',bounce:'var(--red)',descartado:'var(--mut)'};
 const prDT=t=>t?new Date(t).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
 const prChip=(k,canal)=>{const c=k?.status;return c?`<span style="display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid ${PR_COR[c]};color:${PR_COR[c]}">${canal} · ${PR_ST[c]||c}${k.enviadoEm&&c!=='aguardando'?' '+prDT(k.enviadoEm):''}</span>`:''};
+/* ---------- Muse (só administrador): chave da API, avisos (webhook), conteúdo para aprovar, pedidos e log de acesso ---------- */
+async function muCarregar(){S.mu=await api('muse-admin')}
+const muHora=t=>t?new Date(t).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+function vMuse(){
+  const M=S.mu;if(!M)return '<section class="card"><div class="empty">Carregando…</div></section>';
+  const E=M.escopos||{},ativas=(M.chaves||[]).filter(k=>!k.revogada),apv=(M.conteudo||[]).filter(x=>x.status==='aprovar'),ped=(M.pedidos||[]).filter(p=>p.status==='aberto');
+  const nova=S.muNova;
+  const esc1=s=>`<span class="chip" style="cursor:default">${esc(E[s]?.nome||s)}</span>`;
+  return `<section class="card"><div class="p16" style="display:grid;gap:8px"><h1 class="t">Muse</h1>
+    <p class="mut">Só a administração vê esta tela. Aqui você gera a chave que o Muse usa para ler o sistema e mandar conteúdo. A chave vai só na página segura do Muse, nunca por chat ou e-mail. Tudo que o Muse manda entra para aprovar.</p>
+    ${M.ia?.aviso?`<div class="warnbox"><b>IA interna indisponível.</b> ${esc(M.ia.aviso)}</div>`:''}</div></section>
+  ${nova?`<section class="card"><div class="p16" style="display:grid;gap:8px;border:2px solid var(--red)"><h2>${nova.tipo==='segredo'?'Segredo do webhook':'Chave nova'}: copie agora</h2><p class="mut">${esc(nova.aviso)}</p><code style="word-break:break-all;font-size:14px;padding:10px;background:var(--bg2,#f4f4f4);border-radius:8px">${esc(nova.valor)}</code><div class="row"><button class="btn red" data-mu="copiar">Copiar</button><button class="btn" data-mu="fechanova">Já guardei, esconder</button></div></div></section>`:''}
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><div class="row"><h2 style="flex:1">Chaves da API</h2><button class="btn red" data-mu="gerar">Gerar chave</button></div>
+    ${(M.chaves||[]).length?(M.chaves||[]).map(k=>`<div class="row" style="gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:8px;${k.revogada?'opacity:.55':''}"><div style="flex:1;min-width:200px"><b>${esc(k.nome)}</b> · final ${esc(k.final)}<div class="mut" style="font-size:13px">Criada ${muHora(k.criada)} por ${esc(k.por||'')}${k.uso?' · último uso '+muHora(k.uso):' · ainda não usada'}${k.revogada?' · revogada '+muHora(k.revogadaEm):''}</div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${k.escopos.map(esc1).join('')}</div></div>${k.revogada?'':`<button class="btn" data-mu="escopos" data-id="${esc(k.id)}">Escopos</button><button class="btn" data-mu="revogar" data-id="${esc(k.id)}">Revogar</button>`}</div>`).join(''):'<div class="empty">Nenhuma chave ainda.</div>'}
+    <p class="mut" style="font-size:13px">Escopos: ${Object.entries(E).map(([k,v])=>`<b>${esc(v.nome)}</b> ${esc(v.desc)}`).join(' · ')}</p></div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><h2>Avisos para o Muse (webhook)</h2>
+    <p class="mut">O sistema avisa o Muse quando acontece algo importante. Vai só o tipo, o horário e um resumo, sem telefone, e-mail ou valor de cliente. Cada aviso vai assinado (cabeçalho x-lnd-assinatura).</p>
+    <label class="fld"><span>Endereço do webhook do Muse (https)</span><input id="muUrl" value="${esc(M.webhook?.url||'')}" placeholder="https://..."></label>
+    <label class="row" style="gap:8px"><input type="checkbox" id="muLig" ${M.webhook?.ligado?'checked':''}> Webhook ligado</label>
+    <div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn red" data-mu="whsalva">Salvar</button><button class="btn" data-mu="whteste" ${M.webhook?.ligado?'':'disabled'}>Mandar teste</button><button class="btn" data-mu="whsegredo">${M.webhook?.temSegredo?'Trocar o segredo':'Gerar segredo'}</button></div>
+    <p class="mut" style="font-size:13px">Eventos: ${Object.values(M.eventos||{}).map(esc).join(' · ')}</p>
+    ${(M.webhookLog||[]).length?`<details><summary>Últimos envios</summary>${M.webhookLog.map(l=>`<div style="font-size:13px">${muHora(l.at)} · ${esc(l.tipo)} · ${l.status?'resposta '+l.status:esc(l.erro||'sem resposta')}</div>`).join('')}</details>`:''}</div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:10px"><h2>Conteúdo do Muse para aprovar ${apv.length?`<span class="chip" style="cursor:default">${apv.length}</span>`:''}</h2>
+    ${apv.length?apv.map(x=>`<div style="border-top:1px solid var(--line);padding-top:8px;display:grid;gap:6px"><div><b>${esc(x.cliente)}</b> · ${esc(x.tema||'(sem tema)')} <span class="mut" style="font-size:13px">· chegou ${muHora(x.at)}${x.data?' · pedido para '+esc(x.data.split('-').reverse().join('/'))+' '+esc(x.hora):''}${x.midias?.length?' · '+x.midias.length+' mídia(s)':' · sem mídia (vira card na Produção)'}</span></div>
+      ${x.legenda?`<div style="white-space:pre-wrap;font-size:14px;max-height:180px;overflow:auto;background:var(--bg2,#f6f6f6);padding:8px;border-radius:8px">${esc(x.legenda)}</div>`:''}
+      ${(x.slides||[]).length?`<ol style="margin:0 0 0 18px;font-size:14px">${x.slides.map(s=>`<li>${esc([s.titulo,s.texto].filter(Boolean).join(' — '))}</li>`).join('')}</ol>`:''}
+      ${Object.keys(x.versoes||{}).length?`<details><summary>Versões por rede (${Object.keys(x.versoes).length})</summary>${Object.entries(x.versoes).map(([r,v])=>`<div style="font-size:13px;margin-top:6px"><b>${esc(r)}</b>${v.titulo?' · '+esc(v.titulo):''}<div style="white-space:pre-wrap">${esc(v.texto)}</div></div>`).join('')}</details>`:''}
+      ${(x.avisos||[]).length?`<div class="warnbox" style="font-size:13px">${x.avisos.map(esc).join('<br>')}</div>`:''}
+      <div class="row" style="gap:8px"><button class="btn red" data-mu="ctaprova" data-id="${esc(x.id)}">Aprovar</button><button class="btn" data-mu="ctrejeita" data-id="${esc(x.id)}">Rejeitar</button></div></div>`).join(''):'<div class="empty">Nada esperando.</div>'}
+    ${(M.conteudo||[]).filter(x=>x.status!=='aprovar').length?`<details><summary>Decididos</summary>${M.conteudo.filter(x=>x.status!=='aprovar').slice(0,20).map(x=>`<div style="font-size:13px">${muHora(x.decidido?.at)} · ${esc(x.cliente)} · ${esc(x.tema||String(x.legenda||'').split('\n')[0].slice(0,60))} · <b>${esc({agendado:'agendado','na-producao':'na Produção',rejeitado:'rejeitado'}[x.status]||x.status)}</b> por ${esc(x.decidido?.por||'')}${x.erro?' · '+esc(x.erro):''}</div>`).join('')}</details>`:''}</div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:8px"><h2>Pedidos para o Muse ${ped.length?`<span class="chip" style="cursor:default">${ped.length}</span>`:''}</h2>
+    <p class="mut">Quando a IA interna falha numa legenda, nas versões por rede, nas pautas ou no carrossel, o pedido vem para cá e o Muse gera o conteúdo.</p>
+    ${ped.length?ped.map(p=>`<div class="row" style="border-top:1px solid var(--line);padding-top:8px;gap:8px"><div style="flex:1"><b>${esc(p.cliente)}</b> · ${esc(p.tipo)} <span class="mut" style="font-size:13px">· ${muHora(p.at)} · ${esc(p.erroDaIa||'')}</span></div><button class="btn" data-mu="pedfecha" data-id="${esc(p.id)}">Fechar</button></div>`).join(''):'<div class="empty">Nenhum pedido aberto.</div>'}</div></section>
+  <section class="card"><div class="p16" style="display:grid;gap:8px"><h2>Registro</h2>
+    <details><summary>Aprovações pelo Muse (${(M.aprovacoes||[]).length})</summary>${(M.aprovacoes||[]).map(a=>`<div style="font-size:13px">${muHora(a.at)} · ${esc(a.decisao)} ${esc(a.tipo)} (${a.ids.length}) · ${esc(a.por)}</div>`).join('')||'<div class="mut">Nada ainda.</div>'}</details>
+    <details><summary>Acessos da chave (últimos ${(M.log||[]).length})</summary>${(M.log||[]).map(l=>`<div style="font-size:13px">${muHora(l.at)} · ${esc(l.nome||'sem chave')} · ${esc(l.metodo)} ${esc(l.rota)} · <b style="color:${l.status===200?'#2f855a':'var(--red)'}">${l.status}</b></div>`).join('')||'<div class="mut">Nenhum acesso ainda.</div>'}</details>
+    <details><summary>Rotas da API</summary>${(M.rotas||[]).map(r=>`<div style="font-size:13px">${esc(r)}</div>`).join('')}<p class="mut" style="font-size:13px">Endereço: https://producoeslnd.com.br/api/muse/… com o cabeçalho Authorization: Bearer &lt;chave&gt;. Documentação completa em docs/api-muse.md no repositório.</p></details></div></section>`;
+}
+function muEscoposForm(atuais){const E=S.mu.escopos||{};return Object.entries(E).map(([k,v])=>`<label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" name="esc" value="${k}" ${atuais.includes(k)?'checked':''}><span><b>${esc(v.nome)}</b><br><span class="mut" style="font-size:13px">${esc(v.desc)}</span></span></label>`).join('')}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-mu]');if(!b||S.view!=='muse')return;e.preventDefault();
+  const a=b.dataset.mu,id=b.dataset.id;
+  try{
+    if(a==='copiar'){try{await navigator.clipboard.writeText(S.muNova.valor);toast('Copiado')}catch(x){prompt('Copie:',S.muNova.valor)}return}
+    if(a==='fechanova'){S.muNova=null;render();return}
+    if(a==='gerar'){dialog(`<h2>Gerar chave do Muse</h2><label class="fld"><span>Nome (para saber de quem é)</span><input name="nome" value="Muse" maxlength="40"></label><p class="mut">Marque só o que o Muse precisa.</p>${muEscoposForm(['leitura','escrita'])}`,async fd=>{const r=await api('muse-admin/chaves',{method:'POST',body:{nome:fd.get('nome'),escopos:fd.getAll('esc')}});S.muNova={tipo:'chave',valor:r.chave,aviso:r.aviso};await muCarregar()});return}
+    if(a==='escopos'){const k=S.mu.chaves.find(x=>x.id===id);dialog(`<h2>Escopos de ${esc(k.nome)}</h2>${muEscoposForm(k.escopos)}`,async fd=>{await api('muse-admin/chaves/'+id,{method:'PUT',body:{escopos:fd.getAll('esc')}});await muCarregar()});return}
+    if(a==='revogar'){if(!await segure('Revogar esta chave? O Muse para de acessar na hora e não dá para desfazer (gere outra se precisar).','Segure para revogar'))return;b.disabled=true;await api('muse-admin/chaves/'+id+'/revogar',{method:'POST',body:{}});await muCarregar();render();toast('Chave revogada.');return}
+    if(a==='whsalva'||a==='whsegredo'){b.disabled=true;const r=await api('muse-admin/webhook',{method:'PUT',body:{url:$('muUrl').value.trim(),ligado:$('muLig').checked,novoSegredo:a==='whsegredo'}});if(r.segredo)S.muNova={tipo:'segredo',valor:r.segredo,aviso:r.aviso};await muCarregar();render();toast('Salvo.');return}
+    if(a==='whteste'){b.disabled=true;const r=await api('muse-admin/webhook/teste',{method:'POST',body:{}});await muCarregar();render();const u=r.ultimo;toast(u?.status&&u.status<300?'Teste entregue (resposta '+u.status+').':'O teste não chegou: '+(u?.status?'resposta '+u.status:u?.erro||'sem resposta')+'.');return}
+    if(a==='ctaprova'||a==='ctrejeita'){if(a==='ctrejeita'&&!await segure('Rejeitar este conteúdo do Muse?','Segure para rejeitar'))return;b.disabled=true;const r=await api('muse-admin/conteudo/'+id+'/'+(a==='ctaprova'?'aprovar':'rejeitar'),{method:'POST',body:{}});await muCarregar();render();toast(r.item.status==='agendado'?'Aprovado e agendado no Calendário.':r.item.status==='na-producao'?'Aprovado: virou card na Produção'+(r.item.erro?' ('+r.item.erro+')':'')+'.':'Rejeitado.');return}
+    if(a==='pedfecha'){b.disabled=true;await api('muse-admin/pedidos/'+id+'/fechar',{method:'POST',body:{}});await muCarregar();render();return}
+  }catch(err){b.disabled=false;toast(err.message)}
+});
 async function prCarregar(){S.pr=await api('prospeccao')}
 function prAlertas(A){return (A||[]).length?`<div class="warnbox" style="margin-top:6px;font-size:13px">⚠️ ${A.map(esc).join('<br>⚠️ ')}</div>`:''}
 function vProsp(){
@@ -2423,7 +2479,7 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message);b.disabled=false}
 });
 
-const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','sales','prosp','contratos','avulsos','fin']],['Configurações',['team','site','acc','types','tut']]];
+const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','sales','prosp','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
@@ -2432,17 +2488,17 @@ function render(){
   if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]),['entregas','Entregas']);T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(isLeit()){T.unshift(['panel','Painel']);const i=T.findIndex(t=>t[0]==='inbox');if(i>=0)T.splice(i,1)}
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['prosp','Prospecção'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['sales','Vendas'],['prosp','Prospecção'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
   if(S.me?.site)T.push(['site','Site']);
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','prosp','team','contratos','clients','agenda','avulsos','entregas','site','tut'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','sales','prosp','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0]));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=S.me?.role==='cliente'?['portal','cal','res','inbox']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
   const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
-  if(!S.cur&&!['panel','hoje','fin','sales','prosp','team','contratos','clients','agenda','avulsos','entregas','site','tut'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{fin:vFin,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','sales','prosp','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{fin:vFin,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
   grafSobe();
 }

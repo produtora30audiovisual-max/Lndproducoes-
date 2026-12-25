@@ -34,6 +34,7 @@ import * as DM from "../lib/dmbot.mjs";
 import * as PR from "../lib/prospeccao.mjs";
 import * as COM from "../lib/comentarios.mjs";
 import * as LG from "../lib/linguagem.mjs";
+import * as MU from "../lib/muse.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -178,9 +179,10 @@ async function notify(n) {
   const item = { id: uid(8), at: Date.now(), kind: n.kind || "info", title: String(n.title || "").slice(0, 120), text: String(n.text || "").slice(0, 600), cid: n.cid || null, view: n.view || null };
   try { await mutJ("notif", [], arr => { arr.push(item); if (arr.length > 300) arr.splice(0, arr.length - 300); }); } catch (err) { console.error("notif", err); }
   if (!n.noEmail) try { await emailTeam(item); } catch (err) { console.error("emailTeam", err); }
+  await museDeAviso(n); // webhook do Muse (só o tipo, o horário e um resumo sem dado sensível)
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao"].includes(n.kind));
 async function emailTeam(item) {
   if (!emailOn()) return;
   const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && isEmail(u.info?.email));
@@ -1582,7 +1584,7 @@ function endClean(t) {
 }
 async function iaResult(cl, job, jobId) {
   if (job.status === "pendente" || job.status === "rodando") return Date.now() - job.at > 4 * 60e3 ? { status: "erro", error: "A IA não respondeu. Tente de novo." } : { status: "aguardando", jobId };
-  if (job.status === "erro") { await logAiError((job.kind || "IA") + ": " + job.error); return { status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }; }
+  if (job.status === "erro") { await logAiError((job.kind || "IA") + ": " + job.error); const pb = await museFallback(cl, job, jobId, job.error).catch(() => null); return { status: "erro", ...(pb || job.museId ? { muse: true } : {}), error: (/credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + ").") + (pb || job.museId ? MUSE_PB : " Tente de novo.") }; }
   const text = String(job.text || "").trim();
   if (job.kind === "feedback") {
     const fb = { text: endClean(text), to: job.to, from: job.from, at: job.doneAt || Date.now(), by: job.by };
@@ -1611,13 +1613,13 @@ async function iaResult(cl, job, jobId) {
   }
   if (job.kind === "versoes") {
     const lidas = LG.ler(text, job.redes || []);
-    if (!lidas || !Object.keys(lidas).length) return { status: "erro", error: "A IA respondeu num formato inesperado. Tente de novo." };
+    if (!lidas || !Object.keys(lidas).length) { const pb = await museFallback(cl, job, jobId, "formato inesperado").catch(() => null); return { status: "erro", error: "A IA respondeu num formato inesperado." + (pb || job.museId ? MUSE_PB : " Tente de novo.") }; }
     const vs = LG.travarTudo(lidas, lgCtx(cl, job.precos || []));
     return { status: "ok", versoes: vs, redes: job.redes, fora: job.fora || [], conectadas: job.conectadas || [], boards: job.boards || [] };
   }
   if (job.kind === "pautas") {
     const m0 = text.match(/\[[\s\S]*\]/);
-    try { return { status: "ok", ideas: JSON.parse(m0 ? m0[0] : text).slice(0, job.n || 6) }; } catch { return { status: "erro", error: "A IA respondeu num formato inesperado. Tente de novo." }; }
+    try { return { status: "ok", ideas: JSON.parse(m0 ? m0[0] : text).slice(0, job.n || 6) }; } catch { const pb = await museFallback(cl, job, jobId, "formato inesperado").catch(() => null); return { status: "erro", error: "A IA respondeu num formato inesperado." + (pb || job.museId ? MUSE_PB : " Tente de novo.") }; }
   }
   return { status: "ok", text };
 }
@@ -2699,6 +2701,8 @@ async function adsWatchStep() {
         const j = await z(`/ads/accounts?accountId=${encodeURIComponent(a.id)}&inScopeOnly=true`);
         for (const x of j.accounts || []) {
           const nome = x.name || x.id;
+          const saldo = [x.balance, x.availableBalance, x.prepaidBalance].map(Number).find(v => Number.isFinite(v));
+          if (saldo != null && saldo < 50) issues.push({ key: "saldo-" + x.id, title: `Saldo de anúncio baixo: ${nome}`, text: `A conta de anúncios de ${cl.name} está com menos de R$ 50 de saldo. Os anúncios param quando o saldo acaba.` });
           if (x.billingStatus === "missing") issues.push({ key: "conta-pag-" + x.id, title: `Conta de anúncios sem pagamento: ${nome}`, text: `A conta de anúncios de ${cl.name} está sem forma de pagamento. Os anúncios não rodam até alguém cadastrar ou recarregar no Gerenciador de Anúncios.` });
           else if (x.selectable === false || x.unusableReason) issues.push({ key: "conta-off-" + x.id, title: `Conta de anúncios indisponível: ${nome}`, text: `A conta de anúncios de ${cl.name} está indisponível${x.unusableReason ? " (" + String(x.unusableReason).slice(0, 160) + ")" : ""}. Confira no Gerenciador de Anúncios.` });
         }
@@ -3673,6 +3677,379 @@ async function prospPlanilha(por) {
   return { linhas: linhas.length, novas: novas.length, ...res };
 }
 
+// ---------- API do Muse (Bloco 4, 25/12) ----------
+// Chave Bearer (Painel > Muse), só o hash fica gravado, revogável, escopos separados e log de cada acesso.
+// Leitura: resumo, contas, prospecção, tráfego, agenda, histórico, relatório, saúde, memória do cliente e resumo para a Siri.
+// Escrita: conteúdo e prospectos entram "para aprovar". Aprovação pelo Muse só com o escopo "aprovar", registrada com quem e quando.
+const MUSE_CH = "muse-chaves", MUSE_LOG = "muse-log", MUSE_CFG = "muse-cfg", MUSE_EV = "muse-eventos", MUSE_CT = "muse-conteudo", MUSE_PED = "muse-pedidos", MUSE_APV = "muse-aprovacoes";
+const museCfg = async () => { const c = await getJ(MUSE_CFG, {}); return { webhook: { url: "", ligado: false, segredo: "", ...(c.webhook || {}) } }; };
+async function museEvento(tipo, resumo, extra = {}) {
+  if (!MU.EVENTOS[tipo]) return null;
+  const ev = { id: "ev" + uid(10), tipo, at: new Date().toISOString(), resumo: MU.limpa(resumo), ...extra };
+  try { await addItem(MUSE_EV, ev, 500); } catch (err) { console.error("museEvento", err); }
+  const w = (await museCfg().catch(() => ({ webhook: {} }))).webhook;
+  if (w.ligado && /^https:\/\//.test(w.url || "") && w.segredo) {
+    const corpo = JSON.stringify(ev), ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+    let st = 0, erro = "";
+    try { const r = await fetch(w.url, { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-lnd-evento": tipo, "x-lnd-assinatura": MU.assina(w.segredo, corpo), "user-agent": "SistemaLND-Webhook/1" }, body: corpo }); st = r.status; }
+    catch (err) { erro = err.name === "AbortError" ? "demorou mais de 4 s" : "sem conexão"; }
+    finally { clearTimeout(t); }
+    await addItem("muse-webhook-log", { at: Date.now(), ev: ev.id, tipo, status: st, erro }, 300).catch(() => {});
+  }
+  return ev;
+}
+const museDeAviso = async item => { const e = MU.eventoDeAviso(item); if (e) await museEvento(e.tipo, e.resumo, item.cid ? { cliente: item.cid } : {}).catch(() => {}); };
+const museTemChave = async esc => (await getJ(MUSE_CH, [])).some(x => !x.revogada && x.escopos.includes(esc));
+async function museAuth(req, escopo, rota) {
+  const k = MU.chaveDoPedido(req);
+  const log = (status, ch) => addItem(MUSE_LOG, { at: Date.now(), chave: ch?.id || null, nome: ch?.nome || "", metodo: req.method, rota: String(rota).slice(0, 80), escopo, status }, 3000).catch(() => {});
+  if (!k.startsWith(MU.PREFIXO)) { await log(401); fail(401, "Chave do Muse ausente ou inválida. Use o cabeçalho Authorization: Bearer <chave>."); }
+  const h = MU.hashChave(k), lista = await getJ(MUSE_CH, []);
+  const ch = lista.find(x => x.hash && crypto.timingSafeEqual(Buffer.from(x.hash), Buffer.from(h)));
+  if (!ch || ch.revogada) { await log(401, ch); fail(401, ch?.revogada ? "Esta chave foi revogada no painel do sistema." : "Chave do Muse inválida."); }
+  if (!ch.escopos.includes(escopo)) { await log(403, ch); fail(403, `Esta chave não tem o escopo "${escopo}". Um administrador libera em Painel > Muse.`); }
+  const recentes = (await getJ(MUSE_LOG, [])).filter(x => x.chave === ch.id && x.at > Date.now() - 60e3).length;
+  if (recentes > 120) { await log(429, ch); fail(429, "Muitas chamadas no último minuto. Espere um pouco."); }
+  await log(200, ch);
+  if (!ch.uso || Date.now() - ch.uso > 5 * 60e3) await mutItem(MUSE_CH, ch.id, x => { x.uso = Date.now(); }).catch(() => {});
+  return ch;
+}
+const museClientes = async () => (await getJ("clients", [])).filter(c => ["ativo", "teste"].includes(c.status || "ativo"));
+const museCli = async id => { const L = await getJ("clients", []); const cl = id ? L.find(c => c.id === id || semAcento(c.name).toLowerCase() === semAcento(id).toLowerCase()) : L.find(isLnd); if (!cl) fail(404, "Cliente não encontrado."); return cl; };
+const museRedes = p => allPlats(p).map(x => ({ rede: x.platform, status: x.status || "pending", ...(platBad(x) && x.error ? { erro: String(x.error).slice(0, 160) } : {}) }));
+async function museIa() {
+  const last = await getJ("ai-last-error", null), recente = last && Date.now() - last.at < 2 * 3600e3;
+  const grave = recente && /credit|balance|billing|cr[eé]dito|chave|401|formato|sobrecarreg|limite/i.test(last.msg || "");
+  return { disponivel: !!env("ANTHROPIC_API_KEY") && !grave, ultimoErro: recente ? { msg: String(last.msg).slice(0, 200), at: new Date(last.at).toISOString() } : null,
+    aviso: !env("ANTHROPIC_API_KEY") || grave ? "IA interna indisponível agora: o conteúdo pode ser mandado pelo Muse (POST /api/muse/conteudo)." : null };
+}
+async function museResumo() {
+  const now = spNow(), cls = await museClientes(), corte = atrasoCorte();
+  const clientes = await Promise.all(cls.map(async cl => {
+    const posts = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada"), f = filaOf(posts, now);
+    const hoje = posts.filter(p => p.date === now.date).sort((a, b) => a.time.localeCompare(b.time)).map(p => ({ id: p.id, hora: p.time, status: atrasada(p, corte) ? "atrasada" : p.status, redes: museRedes(p), legenda: String(p.caption || "").slice(0, 140) }));
+    const falhas = posts.filter(p => ["falhou", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -7)).map(p => ({ id: p.id, data: p.date, hora: p.time, status: p.status, redes: museRedes(p).filter(r => /fail|error/.test(r.status)) }));
+    const atrasadas = posts.filter(p => atrasada(p, corte) && p.date >= addDays(now.date, -7)).map(p => ({ id: p.id, data: p.date, hora: p.time, redesPendentes: museRedes(p).filter(r => !/published|fail|error/.test(r.status)).map(r => r.rede) }));
+    return { id: cl.id, nome: cl.name, hoje, fila: { proxima: f.proxima, nosProximos3Dias: f.nos3dias, ultimaPublicada: f.ultima, vazia: f.publica && !f.nos3dias }, falhas, atrasadas, aguardandoAprovacaoDoCliente: posts.filter(p => p.status === "aprovacao").length };
+  }));
+  const pr = await getJ(PROSP, []), ct = await getJ(MUSE_CT, []);
+  return { data: now.date, hora: now.time, fonte: "Sistema LND (posts, fila e status da Zernio gravados no sistema)", clientes,
+    prospeccaoParaAprovar: pr.filter(x => x.ig?.status === "aprovar" || x.em?.status === "aprovar").length,
+    conteudoDoMuseParaAprovar: ct.filter(x => x.status === "aprovar").length, ia: await museIa() };
+}
+async function museSaude() {
+  const out = [];
+  for (const cl of await museClientes()) {
+    if (!cl.zernioProfileId) continue;
+    let accs = [], saude = {}, erro = null;
+    try { accs = await activeAccounts(cl); } catch (err) { erro = err.message; }
+    try { const h = await z("/accounts/health?profileId=" + encodeURIComponent(cl.zernioProfileId), { ms: 6000 }); saude = Object.fromEntries((h.accounts || []).map(x => [x.accountId, x])); } catch (err) { erro = erro || "saúde das contas não respondeu: " + err.message; }
+    const em7 = Date.now() + 7 * 864e5;
+    out.push({ cliente: { id: cl.id, nome: cl.name }, erro, contas: accs.map(a => { const s = saude[a.id] || {}, exp = s.tokenExpiresAt ? Date.parse(s.tokenExpiresAt) : null;
+      return { id: a.id, rede: a.platform, usuario: a.username || a.displayName || "", pausada: (cl.paused || []).includes(a.id), status: s.status || null, tokenOk: s.tokenValid !== false, reconectar: !!s.needsReconnect,
+        expira: s.tokenExpiresAt || null, renovaSozinho: !!(exp && exp - Date.now() < 2 * 864e5 && s.tokenValid !== false && !s.needsReconnect), venceEm7Dias: !!(exp && exp > Date.now() + 2 * 864e5 && exp < em7), problemas: (s.issues || []).slice(0, 3).map(t => String(t).slice(0, 160)) }; }) });
+  }
+  return { fonte: "Zernio /accounts/health", contas: out, obs: "Token com validade de horas ou de 1 a 2 dias é o acesso curto que a Zernio renova sozinha; o que importa é reconectar=false e tokenOk=true." };
+}
+async function museProsp() {
+  const it = await getJ(PROSP, []), leads = await getJ("leads", []), d14 = Date.now() - 14 * 864e5;
+  const cont = {}; for (const x of it) for (const [c, k] of [["instagram", "ig"], ["email", "em"]]) if (x[k]) { cont[c] ||= {}; cont[c][x[k].status] = (cont[c][x[k].status] || 0) + 1; }
+  const linha = (x, k) => ({ id: x.id, nome: x.nome, canal: k === "ig" ? "instagram" : "email", status: x[k].status, quando: new Date(x[k].mudou || x.criado || Date.now()).toISOString() });
+  const pick = st => it.flatMap(x => ["ig", "em"].filter(k => x[k] && st.includes(x[k].status)).map(k => linha(x, k)));
+  return { fonte: "Aba Prospecção do sistema", contagem: cont,
+    paraAprovar: it.filter(x => x.ig?.status === "aprovar" || x.em?.status === "aprovar").map(x => ({ id: x.id, nome: x.nome, cidade: x.cidade || "", canais: ["ig", "em"].filter(k => x[k]?.status === "aprovar").map(k => k === "ig" ? "instagram" : "email"), criado: new Date(x.criado || Date.now()).toISOString() })),
+    naFila: pick(["aguardando"]), enviados: pick(["enviado"]).filter(x => Date.parse(x.quando) > d14), respostas: pick(["respondeu"]), leads: pick(["lead"]),
+    leadsDoSite: leads.filter(l => l.status === "novo" && l.at > Date.now() - 30 * 864e5).map(l => ({ id: l.id, tipo: l.tipo, nome: l.nome, empresa: l.empresa || "", status: l.status, quando: new Date(l.at).toISOString() })) };
+}
+async function museTrafego() {
+  const out = [];
+  for (const cl of (await museClientes()).filter(c => c.zernioProfileId)) {
+    let cons = []; try { cons = await adsConnections(cl); } catch {}
+    if (!cons.length) continue;
+    let r = null, erro = null; try { r = await adsMonthSummary(cl); } catch (err) { erro = err.message; }
+    out.push({ cliente: { id: cl.id, nome: cl.name }, contasDeAnuncio: cons.map(a => ({ id: a.id, tipo: a.kind, nome: a.name || a.username || "" })), verbaMensal: cl.info?.verba || null, ultimos30Dias: r, erro,
+      saldo: null, obsSaldo: "A Zernio não informa o saldo pré-pago da conta de anúncios; o aviso de conta sem pagamento ou anúncio parado chega como evento." });
+  }
+  return { fonte: "Zernio (campanhas) e Meta ao vivo, como na aba Tráfego", clientes: out };
+}
+async function museFinanceiro(mes) {
+  const F = await finance(mes);
+  return { fonte: "Aba Financeiro do sistema", mes: F.mes, recebido: F.entrou, saiu: F.saiu, sobrou: F.sobrou, aReceber: F.aReceber, atrasado: F.atrasado, previsto: F.previsto, recorrenteMensal: F.mrr, contratosAtivos: F.contratosAtivos, assinaturas: F.assinaturas,
+    pendentes: (F.pendentes || []).slice(0, 20).map(x => ({ quem: x.cliente || x.nome || "", valor: x.valor, vence: x.venc || null, atrasado: !!x.atrasado })) };
+}
+async function museAgenda() {
+  const now = spNow(), ate = addDays(now.date, 14), cls = await getJ("clients", []), nome = id => cls.find(c => c.id === id)?.name || "interna";
+  const ev = (await getJ("agenda", [])).filter(e => e.status !== "cancelada" && e.date >= now.date && e.date <= ate).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+    .map(e => ({ id: e.id, data: e.date, hora: e.time, titulo: e.title, cliente: e.cid ? nome(e.cid) : "interna", local: e.local || "", status: e.status }));
+  const h = await hojeDe({ id: "muse", name: "Muse", role: "admin", clients: [] });
+  return { fonte: "Agenda e tela Hoje do sistema", gravacoes: ev, pendencias: h.clientes.flatMap(c => c.itens.map(i => ({ cliente: c.name, texto: i.texto }))), prazos: h.prazos.map(p => ({ cliente: p.cliente, titulo: p.title, etapa: p.stage, prazo: p.due, situacao: p.sit })), diariasSemMarcar: h.semMarcar };
+}
+async function museHistorico(id) {
+  if (/^ld/.test(id)) {
+    const l = (await getJ("leads", [])).find(x => x.id === id); if (!l) fail(404, "Lead não encontrado.");
+    return { tipo: "lead", id, nome: l.nome, empresa: l.empresa || "", origem: l.origem || l.tipo, status: l.status, nota: l.nota || "", mensagem: String(l.mensagem || "").slice(0, 300), quando: new Date(l.at).toISOString(),
+      proximoPasso: l.status === "novo" ? "Ninguém respondeu ainda: a equipe chama no WhatsApp." : l.status === "contatado" ? "Já foi chamado: acompanhar a resposta." : l.status === "fechado" ? "Fechou: seguir com contrato." : "Sem próximo passo." };
+  }
+  const x = (await getJ(PROSP, [])).find(y => y.id === id); if (!x) fail(404, "Prospecto não encontrado.");
+  const aud = (await getJ(PROSP_AUD, [])).filter(a => a.pid === id).map(a => ({ quando: new Date(a.at).toISOString(), canal: a.canal, status: a.status, por: a.por || "", assunto: a.assunto || "", mensagem: String(a.mensagem || "").slice(0, 1500), nota: a.nota || "" }));
+  const st = [x.ig?.status, x.em?.status].filter(Boolean);
+  const proximo = st.includes("respondeu") ? "Respondeu: a equipe (Gabi) assume a conversa e marca reunião." : st.includes("lead") ? "Virou lead: mandar proposta com contrato." : st.includes("aprovar") ? "Esperando o Léo aprovar." : st.includes("aguardando") ? "Aprovado e na fila de envio." : st.includes("enviado") ? "Mensagem enviada: aguardando resposta." : "Sem próximo passo.";
+  return { tipo: "prospecto", id, nome: x.nome, cidade: x.cidade || "", instagram: x.username || "", email: x.email || "", canais: { instagram: x.ig?.status || null, email: x.em?.status || null }, historico: aud, proximoPasso: proximo };
+}
+async function museRelatorio(de, ate, comFin) {
+  const now = spNow();
+  ate = /^\d{4}-\d\d-\d\d$/.test(ate || "") ? ate : now.date; de = /^\d{4}-\d\d-\d\d$/.test(de || "") ? de : addDays(ate, -6);
+  if (de > ate) fail(400, "A data inicial vem depois da final.");
+  if (addDays(de, 92) < ate) fail(400, "Período máximo de 92 dias.");
+  const dentro = d => d >= de && d <= ate, ms = d => Date.parse(d + "T03:00:00Z");
+  const pubs = [];
+  for (const cl of await museClientes()) {
+    const ps = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada" && dentro(p.date));
+    const porStatus = {}, porRede = {}; for (const p of ps) { porStatus[p.status] = (porStatus[p.status] || 0) + 1; for (const r of allPlats(p)) if (r.status === "published") porRede[r.platform] = (porRede[r.platform] || 0) + 1; }
+    pubs.push({ cliente: cl.name, total: ps.length, porStatus, publicadosPorRede: porRede });
+  }
+  const leads = (await getJ("leads", [])).filter(l => l.at >= ms(de) && l.at < ms(addDays(ate, 1)));
+  const aud = (await getJ(PROSP_AUD, [])).filter(a => a.at >= ms(de) && a.at < ms(addDays(ate, 1)));
+  const out = { periodo: { de, ate }, publicacoes: pubs, leadsDoSite: { total: leads.length, porTipo: leads.reduce((m, l) => (m[l.tipo] = (m[l.tipo] || 0) + 1, m), {}) },
+    prospeccao: { enviados: aud.filter(a => a.status === "enviado").length, respostas: aud.filter(a => a.status === "respondeu").length, aprovados: aud.filter(a => a.status === "aprovado").length },
+    anuncios: (await museTrafego()).clientes.map(c => ({ cliente: c.cliente.nome, ultimos30Dias: c.ultimos30Dias })), obsAnuncios: "Anúncios: os últimos 30 dias (a Zernio entrega por janela de 30 dias)." };
+  if (comFin) { const meses = [...new Set([de.slice(0, 7), ate.slice(0, 7)])]; let rec = 0; for (const mes of meses) { const F = await finance(mes); rec += (F.entradas || []).filter(x => dentro(String(x.data || "").slice(0, 10))).reduce((n, x) => n + (Number(x.valor) || 0), 0); } out.financeiro = { recebidoNoPeriodo: Math.round(rec * 100) / 100 }; }
+  return out;
+}
+async function museMemoria(id) {
+  const cl = await museCli(id), i = cl.info || {}, now = spNow();
+  const posts = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada").sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const cards = await getJ("board/" + cl.id, []);
+  const agenda = (await getJ("agenda", [])).filter(e => e.cid === cl.id && e.status !== "cancelada" && e.date >= now.date).slice(0, 5).map(e => ({ data: e.date, hora: e.time, titulo: e.title, local: e.local || "" }));
+  return { cliente: { id: cl.id, nome: cl.name, status: cl.status || "ativo", segmento: i.segmento || "", cidade: i.cidade || "", plano: i.plano || "", instagram: i.instagram || "", site: i.site || "" },
+    preferencias: { tom: i.tom || "", chamada: i.cta || "", hashtags: i.hashtags || "", evitar: i.evitar || "", estilo: String(i.estilo || "").slice(0, 900), obs: i.obs || "", grafiaDeNomes: glossOf(cl).slice(0, 20), aprovacaoDoCliente: i.aprovacao === "sim", guiaDeLinguagemProprio: !!String(i.linguagem || "").trim() },
+    historico: posts.slice(0, 10).map(p => ({ data: p.date, hora: p.time, status: p.status, legenda: String(p.caption || "").slice(0, 160) })),
+    pendencias: { aguardandoAprovacao: posts.filter(p => p.status === "aprovacao").length, pedidosDeAjuste: posts.filter(p => p.status === "ajuste").map(p => ({ data: p.date, pedido: String(p.approval?.note || "").slice(0, 300) })),
+      producao: cards.filter(c => !["publicado", "agendado"].includes(c.stage)).map(c => ({ titulo: c.title, etapa: c.stage, prazo: c.due || null, responsavel: c.owner || "" })), proximasGravacoes: agenda } };
+}
+async function museVoz() {
+  const r = await museResumo(), p = await museProsp(), now = spNow();
+  let hoje = 0, prox = null;
+  for (const c of r.clientes) { hoje += c.hoje.filter(x => ["agendada", "aprovacao"].includes(x.status)).length; const f = c.fila.proxima; if (f && (!prox || (f.date + f.time) < (prox.date + prox.time))) prox = f; }
+  const proxTxt = prox ? (prox.date === now.date ? "hoje às " : prox.date === addDays(now.date, 1) ? "amanhã às " : "dia " + brDia(prox.date) + " às ") + prox.time.replace(":", " e ").replace(/ e 00$/, " horas") : null;
+  let anuncios = "";
+  try { const lnd = (await getJ("clients", [])).find(isLnd); const a = lnd ? await adsMonthSummary(lnd) : null; if (a) anuncios = `Anúncios: ${Math.round(a.gasto)} reais nos últimos 30 dias e ${a.resultados} ${a.resultados === 1 ? "resultado" : "resultados"}`; } catch {}
+  return MU.textoVoz({ fila: { hoje, proxima: proxTxt }, falhas: r.clientes.reduce((n, c) => n + c.falhas.length, 0), leads: p.leadsDoSite.length + p.respostas.length, paraAprovar: r.prospeccaoParaAprovar + r.conteudoDoMuseParaAprovar, anuncios });
+}
+// Aprovar prospecto: a mesma regra da tela (barreiras de novo na hora)
+async function prospAprovar(idsIn, canais, comAlerta, por) {
+  const ids = new Set([].concat(idsIn || []).map(String)), X = await prospBarreiras(), agora = Date.now();
+  const r = await mutJ(PROSP, [], base => {
+    let ok = 0, alerta = 0; const barrados = [];
+    for (const x of base) {
+      if (!ids.has(x.id)) continue;
+      for (const [canal, k] of [["instagram", "ig"], ["email", "em"]]) {
+        if (!canais.includes(canal) || x[k]?.status !== "aprovar") continue;
+        if ((x[k].alertas || []).length && !comAlerta) { alerta++; continue; }
+        const mot = prospMotivo(canal, x, X, base, x.id);
+        if (mot) { x[k].status = "descartado"; x[k].motivo = mot; barrados.push(`${x.nome}: ${mot}`); continue; }
+        x[k].status = "aguardando"; x[k].aprovadoEm = agora; x[k].aprovadoPor = por; ok++;
+      }
+    }
+    return { ok, alerta, barrados };
+  });
+  for (const x of (await getJ(PROSP, [])).filter(y => ids.has(y.id))) for (const [canal, k] of [["instagram", "ig"], ["email", "em"]]) if (x[k]?.aprovadoEm === agora) await prospAudit(canal, x, { status: "aprovado", por });
+  return r;
+}
+// Conteúdo do Muse aprovado: com mídia vira post agendado (passa pelas mesmas travas); sem mídia vira card na Produção.
+async function museConteudoDecide(id, decisao, por) {
+  const it = (await getJ(MUSE_CT, [])).find(x => x.id === id); if (!it) fail(404, "Conteúdo do Muse não encontrado.");
+  if (it.status !== "aprovar") fail(409, "Este conteúdo já foi decidido (" + it.status + ").");
+  if (decisao === "rejeitar") return mutItem(MUSE_CT, id, x => { x.status = "rejeitado"; x.decidido = { por, at: Date.now() }; });
+  const cl = await museCli(it.cid);
+  let res = null, erro = null;
+  if (it.midias.length) {
+    const vs = Object.fromEntries(Object.entries(it.versoes || {}).map(([r, v]) => [r, { ...v, ok: true }]));
+    const type = cl.types.find(t => t.id === it.tipo || semAcento(t.name).toLowerCase() === semAcento(it.tipo).toLowerCase()) || cl.types[0];
+    try { res = await postCriar(cl, { name: por, role: "admin" }, { type: type?.id, caption: it.legenda || vs.instagram?.texto || "", ...(it.kind === "carousel" ? { mediaUrls: it.midias } : { mediaUrl: it.midias[0] }), kind: it.kind, versoes: Object.keys(vs).length ? vs : undefined, quando: it.data && it.hora ? { date: it.data, time: it.hora } : null, captionBy: "manual" }); }
+    catch (err) { erro = err.message; }
+  }
+  if (!res) {
+    const notas = [it.slides.length ? "Slides:\n" + it.slides.map((s, n) => `${n + 1}. ${[s.titulo, s.texto].filter(Boolean).join(" — ")}`).join("\n") : "", Object.keys(it.versoes || {}).length ? "Versões por rede vieram do Muse (ver Conteúdo do Muse)." : "", it.data ? `Horário pedido: ${brDia(it.data)} ${it.hora}` : "", erro ? "Não agendou direto: " + erro : ""].filter(Boolean).join("\n");
+    const cd = cleanCard({ title: it.tema || String(it.legenda).split("\n")[0], stage: it.midias.length ? "aprovacao" : "edicao", notes: notas, caption: it.legenda });
+    await addItem("board/" + cl.id, cd);
+    res = { card: cd };
+  }
+  return mutItem(MUSE_CT, id, x => { x.status = res.post ? "agendado" : "na-producao"; x.decidido = { por, at: Date.now() }; if (res.post) x.postId = res.post.id; if (res.card) x.cardId = res.card.id; if (erro) x.erro = erro; });
+}
+// Plano B: a IA interna falhou num pedido de legenda, versões, pautas ou carrossel -> o pedido vai para o Muse gerar
+const MUSE_PB = " O pedido foi para o Muse, que gera o conteúdo; ele volta em Painel > Muse para aprovar.";
+async function museFallback(cl, job, jobId, erro) {
+  if (job.museId || !["legenda", "versoes", "pautas", "carrossel", "legenda-card", "roteiro"].includes(job.kind) || !(await museTemChave("escrita"))) return null;
+  // vai o mesmo pedido que a IA interna recebeu (instruções, guia de linguagem e regras do cliente); imagens do vídeo não vão
+  const p = { id: "pd" + uid(8), at: Date.now(), cid: cl.id, cliente: cl.name, tipo: job.kind, entrada: { instrucoes: String(job.prompt || "").slice(0, 8000), redes: job.redes || [], cardId: job.cardId || null, quantas: job.n || null }, erroDaIa: String(erro || "").slice(0, 200), status: "aberto" };
+  await addItem(MUSE_PED, p, 200);
+  job.museId = p.id; await setJ("iajob/" + jobId, job).catch(() => {});
+  await museEvento("pedido_conteudo", `${cl.name}: a IA interna falhou (${job.kind}); pedido para o Muse gerar`, { pedidoId: p.id, cliente: cl.id });
+  return p;
+}
+
+
+// Vigia do Muse (de hora em hora): post que falhou e acesso de rede vencendo em até 7 dias. Só roda com o webhook ligado.
+// Agenda um post (tela do Calendário e conteúdo do Muse aprovado). Mesmas travas para os dois caminhos.
+async function postCriar(cl, me, body) {
+  const key = "posts/" + cl.id;
+  let posts = await getJ(key, []);
+  const type = cl.types.find(t => t.id === body.type) || null;
+  if (!type) fail(400, "Tipo de conteúdo inválido.");
+  const media = Array.isArray(body.mediaUrls) ? body.mediaUrls.map(String).filter(u => /^https:\/\//.test(u)).slice(0, 10) : [];
+  if (Array.isArray(body.mediaUrls) && media.length < 2) fail(400, "O carrossel precisa de pelo menos 2 imagens.");
+  if (media.length) body.mediaUrl = media[0];
+  if (!/^https:\/\//.test(String(body.mediaUrl || ""))) fail(400, "Mídia não enviada.");
+  const nowQ = spNow(), q = body.quando && /^\d{4}-\d\d-\d\d$/.test(body.quando.date || "") && /^\d\d:\d\d$/.test(body.quando.time || "") && (body.quando.date + body.quando.time) > (nowQ.date + nowQ.time) ? { date: body.quando.date, time: body.quando.time } : null;
+  const slot = body.publishNow ? spNow() : q || nextSlot(posts, type); // horário pedido (conteúdo do Muse aprovado) ou o próximo livre
+  if (!slot) fail(409, "Sem horário livre nos próximos 180 dias para este tipo.");
+  const id = uid(12);
+  let caption = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
+  const captionBy = body.captionBy === "ia" ? "ia" : "manual";
+  if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
+  if (looksLikeFile(caption)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda ou deixe a IA gerar.");
+  let versoes = null;
+  if (versoesOn(cl) || body.versoes) {
+    versoes = await lgConferir(cl, body.versoes, caption, { exigir: true });
+    if (versoes.instagram?.texto) caption = versoes.instagram.texto.slice(0, 2200); // a legenda principal do post é a do Instagram
+  }
+  // Pinterest: imagem 2:3 feita no navegador (só para foto; a mídia principal continua a mesma nas outras redes)
+  const pinMedia = !media.length && body.kind !== "video" && /^https:\/\//.test(String(body.pinMedia || "")) ? String(body.pinMedia).slice(0, 600) : null;
+  const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), ...(pinMedia ? { pinMedia } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
+  if (body.story === true && p.kind === "video") { p.stories = true; const dur = Number(body.dur); if (dur > 0 && dur < 36000) p.dur = Math.round(dur * 10) / 10; }
+  if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
+    const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
+    if (cd0) { p.cardTitle = String(cd0.title || "").slice(0, 120); if (String(cd0.script || "").trim()) p.script = String(cd0.script).slice(0, 6000); } else p.cardId = null;
+  }
+  const needApproval = cl.info?.aprovacao === "sim" && !body.publishNow && !body.skipApproval;
+  if (needApproval) {
+    const token = crypto.randomBytes(18).toString("base64url");
+    p.status = "aprovacao"; p.approval = { token, createdAt: Date.now() };
+    await setJ("approval/" + token, { cid: cl.id, pid: id });
+  } else {
+    await zPublish(cl, p, !!body.publishNow);
+  }
+  posts = await addItem(key, p);
+  const card = await syncCard(cl, p, { caption: true }); // o card anda sozinho: Aprovação, Agendado ou Publicado
+  const quota = quotaOf(cl, posts);
+  if (quota.limite && quota.usados / quota.limite >= 0.8) await quotaAlert(cl, quota);
+  return { post: p, quota, card };
+}
+const museMarcaFalha = async (cl, p) => { let novo = false; await mutJ("muse-avisados", {}, mp => { const k = "pf-" + p.id + "-" + p.status; novo = !mp[k]; if (novo) mp[k] = spNow().date; }).catch(() => {}); if (novo) await museEvento("post_falhou", `${cl.name}: post de ${brDia(p.date)} às ${p.time} ${p.status === "falhou" ? "falhou" : "saiu com falha em parte das redes"}`, { cliente: cl.id, postId: p.id }); };
+// /api/muse/* — tudo com a chave do Muse (Authorization: Bearer lnd_muse_...)
+async function museRota(req, m, body, [x, y, z3]) {
+  const url = new URL(req.url), q = k => url.searchParams.get(k) || "";
+  const rota = "/api/muse/" + [x, y, z3].filter(Boolean).join("/");
+  if (m === "OPTIONS") return new Response(null, { status: 204 });
+  if (m === "GET") {
+    const ch = await museAuth(req, x === "financeiro" ? "financeiro" : x === "clientes" ? "clientes" : "leitura", rota);
+    if (x === "resumo" && !y) return json(await museResumo());
+    if (x === "contas" && (!y || y === "saude")) return json(await museSaude());
+    if (x === "prospeccao" && !y) return json(await museProsp());
+    if (x === "trafego" && !y) return json(await museTrafego());
+    if (x === "financeiro" && !y) return json(await museFinanceiro(q("mes")));
+    if (x === "agenda" && !y) return json(await museAgenda());
+    if (x === "historico" && y) return json(await museHistorico(y));
+    if (x === "relatorio" && !y) return json(await museRelatorio(q("de"), q("ate"), ch.escopos.includes("financeiro")));
+    if (x === "clientes" && y && z3 === "memoria") return json(await museMemoria(decodeURIComponent(y)));
+    if (x === "resumo-voz" && !y) return new Response(await museVoz(), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+    if (x === "pedidos" && !y) return json({ pedidos: (await getJ(MUSE_PED, [])).filter(p => p.status === "aberto").slice(-30) });
+    if (x === "eventos" && !y) { const desde = Date.parse(q("desde") || 0) || 0; return json({ eventos: (await getJ(MUSE_EV, [])).filter(e => Date.parse(e.at) > desde).slice(-100) }); }
+    if (x === "ia" && !y) return json(await museIa());
+    if (!x || x === "ajuda") return json({ doc: "docs/api-muse.md", rotas: MUSE_ROTAS });
+    fail(404, "Rota do Muse não encontrada. GET /api/muse/ajuda lista as rotas.");
+  }
+  if (m === "POST" && x === "conteudo" && !y) {
+    const ch = await museAuth(req, "escrita", rota);
+    let it; try { it = MU.leConteudo(body); } catch (err) { fail(400, err.message); }
+    const cl = await museCli(it.cliente);
+    const novo = { id: "mc" + uid(8), at: Date.now(), por: ch.nome, cid: cl.id, cliente: cl.name, status: "aprovar", ...it };
+    // trava de linguagem: os avisos aparecem na tela de aprovação (o bloqueio vale na hora de agendar)
+    try { if (Object.keys(it.versoes).length) novo.avisos = Object.entries(LG.travarTudo(it.versoes, lgCtx(cl, []))).flatMap(([r, v]) => (v.alertas || []).map(a => `${r}: ${a.msg}`)).slice(0, 20); } catch {}
+    await addItem(MUSE_CT, novo, 300);
+    if (it.pedidoId) await mutItem(MUSE_PED, it.pedidoId, p => { p.status = "respondido"; p.conteudoId = novo.id; }).catch(() => {});
+    await notify({ kind: "muse", view: "muse", noEmail: true, title: `Muse: conteúdo para aprovar (${cl.name})`, text: (it.tema || it.legenda).split("\n")[0].slice(0, 140) });
+    await museEvento("conteudo_para_aprovar", `${cl.name}: conteúdo do Muse esperando aprovação`, { conteudoId: novo.id, cliente: cl.id });
+    return json({ ok: true, id: novo.id, status: "aprovar", avisos: novo.avisos || [] }, 201);
+  }
+  if (m === "POST" && x === "prospectos" && !y) {
+    await museAuth(req, "escrita", rota);
+    return json(await prospImportar(body, "Muse", "muse"), 201); // tudo entra em "Para aprovar" na aba Prospecção
+  }
+  if (m === "POST" && x === "aprovar" && !y) {
+    const ch = await museAuth(req, "aprovar", rota);
+    const por = `${String(body.por || "Leonardo").slice(0, 40)} pelo Muse (chave ${ch.nome})`, dec = body.decisao === "rejeitar" ? "rejeitar" : "aprovar";
+    const tipo = body.tipo === "conteudo" ? "conteudo" : body.tipo === "prospecto" ? "prospecto" : fail(400, 'Diga o tipo: "prospecto" ou "conteudo".');
+    const ids = [].concat(body.ids || body.id || []).map(String).slice(0, 50);
+    if (!ids.length) fail(400, "Mande o id (ou a lista ids) do que vai aprovar.");
+    let res;
+    if (tipo === "prospecto") {
+      const canais = [].concat(body.canais || ["instagram", "email"]);
+      if (dec === "aprovar") res = await prospAprovar(ids, canais, false, por);
+      else { res = { rejeitados: 0 }; for (const id of ids) for (const canal of canais) { const p0 = (await getJ(PROSP, [])).find(p => p.id === id); const k = canal === "email" ? "em" : "ig"; if (p0?.[k]?.status === "aprovar") { await prospStatus(id, canal, "descartado", { por, motivo: "rejeitado pelo Leonardo no Muse" }); res.rejeitados++; } } }
+    } else {
+      res = []; for (const id of ids) { try { const it = await museConteudoDecide(id, dec, por); res.push({ id, status: it.status, postId: it.postId || null, cardId: it.cardId || null, erro: it.erro || null }); } catch (err) { res.push({ id, erro: err.message }); } }
+    }
+    await addItem(MUSE_APV, { at: Date.now(), por, chave: ch.id, tipo, decisao: dec, ids, res: JSON.stringify(res).slice(0, 600) }, 1000);
+    return json({ ok: true, decisao: dec, tipo, resultado: res, registradoPor: por, quando: new Date().toISOString() });
+  }
+  fail(404, "Rota do Muse não encontrada. GET /api/muse/ajuda lista as rotas.");
+}
+const MUSE_ROTAS = [
+  "GET /api/muse/resumo (leitura): o dia de cada cliente, fila, falhas, atrasadas e aviso de IA indisponível",
+  "GET /api/muse/contas/saude (leitura): contas conectadas, validade e reconexão",
+  "GET /api/muse/prospeccao (leitura): para aprovar, fila, enviados, respostas e leads",
+  "GET /api/muse/trafego (leitura): anúncios dos últimos 30 dias por cliente",
+  "GET /api/muse/financeiro?mes=AAAA-MM (financeiro): entrou, saiu, a receber, atrasados",
+  "GET /api/muse/agenda (leitura): gravações dos próximos 14 dias, pendências e prazos",
+  "GET /api/muse/historico/<id> (leitura): histórico de um prospecto ou lead e o próximo passo",
+  "GET /api/muse/relatorio?de=AAAA-MM-DD&ate=AAAA-MM-DD (leitura): posts, leads, prospecção e anúncios do período",
+  "GET /api/muse/clientes/<id ou nome>/memoria (clientes): preferências, tom, histórico e pendências do cliente",
+  "GET /api/muse/resumo-voz (leitura): texto curto para a Siri, sem dado sensível",
+  "GET /api/muse/pedidos (leitura): pedidos que a IA interna não conseguiu e passou para o Muse",
+  "GET /api/muse/eventos?desde=ISO (leitura): os mesmos eventos do webhook",
+  "POST /api/muse/conteudo (escrita): conteúdo pronto entra para aprovar",
+  "POST /api/muse/prospectos (escrita): prospectos entram em Para aprovar",
+  "POST /api/muse/aprovar (aprovar): aprova ou rejeita prospecto ou conteúdo, com registro de quem e quando",
+];
+async function museVigia() {
+  if (!(await museCfg()).webhook.ligado) return { webhook: false };
+  const hoje = spNow().date, out = { falhas: 0, tokens: 0 };
+  const ja = await getJ("muse-avisados", {}), marca = async k => { let novo = false; await mutJ("muse-avisados", {}, mp => { novo = !mp[k]; if (novo) mp[k] = hoje; for (const [kk, d] of Object.entries(mp)) if (d < addDays(hoje, -20)) delete mp[kk]; }); return novo; };
+  for (const cl of await museClientes()) {
+    const r = await postsSync(cl, 8).catch(() => null);
+    for (const p of r?.virou || []) { out.falhas++; await museMarcaFalha(cl, p); }
+  }
+  try { for (const c of (await museSaude()).contas) for (const a of c.contas) if ((a.reconectar || !a.tokenOk || a.venceEm7Dias) && !a.pausada && !ja["tk-" + a.id + "-" + hoje] && await marca("tk-" + a.id + "-" + hoje)) { out.tokens++; await museEvento("token_vencendo", `${c.cliente.nome}: ${a.rede} ${a.reconectar || !a.tokenOk ? "precisa reconectar" : "vence em até 7 dias"}`, { cliente: c.cliente.id }); } } catch (err) { out.erroSaude = err.message; }
+  return out;
+}
+// Confere na Zernio os posts que já passaram do horário (o mesmo que o Calendário faz ao abrir) e diz quais viraram falha.
+async function postsSync(cl, limite = 15) {
+  const key = "posts/" + cl.id;
+  let posts = await getJ(key, []);
+  const now = spNow(), orig = snap(posts), t0 = Date.now(); let changed = false, n = 0;
+  for (const p of posts) {
+    if (n >= limite || Date.now() - t0 > 15000) break; // não estoura os 30 s da função
+    const due = (p.date + " " + p.time) <= (now.date + " " + now.time);
+    const fresh = Date.now() - new Date(`${p.date}T${p.time}:00-03:00`).getTime() < 6 * 36e5; // recém-publicado: confere a cada 1 min
+    const stale = !p.checked || Date.now() - p.checked > (fresh ? 60000 : 4 * 60000);
+    if (p.zernioPostId && due && stale && (p.status === "agendada" || (p.status === "ressalva" && Date.now() - p.checked < 864e5))) {
+      n++;
+      try { await syncZ(p); } catch { /* tenta na próxima */ }
+      p.checked = Date.now(); changed = true;
+    }
+  }
+  const virou = [];
+  if (changed) {
+    await patchList(key, orig, posts); // só o que veio da Zernio, sem apagar o que outra pessoa salvou
+    const was = new Map(orig.map(x => [x.id, x.status]));
+    for (const p of posts) if (p.cardId && was.get(p.id) !== p.status) await syncCard(cl, p); // publicou: o card vai para Publicado
+    for (const p of posts) if (was.get(p.id) !== p.status && ["falhou", "ressalva"].includes(p.status)) virou.push(p);
+  }
+  return { posts, now, virou };
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -4147,6 +4524,10 @@ async function route(req, parts) {
   if (a === "prospeccao" && b === "descadastro" && (m === "GET" || m === "POST")) return prospDescadastro(req, body);
   if (a === "prospeccao" && b === "rotina" && m === "POST") return prospRotina(req, body);
 
+  // API do Muse: chave Bearer gerada no Painel > Muse (não usa sessão)
+  if (a === "muse") return museRota(req, m, body, parts.slice(1));
+  if (a === "internal" && b === "muse-vigia" && m === "POST") { if (!(await cronOk(req, "cron-muse-vigia"))) fail(403, "Proibido."); return json(await museVigia()); }
+
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
@@ -4565,6 +4946,55 @@ async function route(req, parts) {
   }
 
   // Prospecção (só administradores da LND; nunca aparece para cliente)
+  // Painel > Muse (só administrador): chaves, webhook, conteúdo para aprovar, pedidos e log de acesso
+  if (a === "muse-admin") {
+    needAdmin(me);
+    if (!b && m === "GET") {
+      const [ch, cfg, ct, ped, log, wl, apv] = await Promise.all([getJ(MUSE_CH, []), museCfg(), getJ(MUSE_CT, []), getJ(MUSE_PED, []), getJ(MUSE_LOG, []), getJ("muse-webhook-log", []), getJ(MUSE_APV, [])]);
+      return json({ chaves: ch.map(({ hash, ...k }) => k).reverse(), escopos: MU.ESCOPOS, eventos: MU.EVENTOS,
+        webhook: { url: cfg.webhook.url, ligado: cfg.webhook.ligado, temSegredo: !!cfg.webhook.segredo }, conteudo: ct.slice(-60).reverse(), pedidos: ped.slice(-40).reverse(),
+        log: log.slice(-80).reverse(), webhookLog: wl.slice(-20).reverse(), aprovacoes: apv.slice(-30).reverse(), ia: await museIa(), rotas: MUSE_ROTAS });
+    }
+    if (b === "chaves" && !c && m === "POST") {
+      const nome = String(body.nome || "").trim().slice(0, 40) || "Muse";
+      const escopos = MU.limpaEscopos(body.escopos);
+      if (!escopos.length) fail(400, "Marque pelo menos um escopo.");
+      const chave = MU.geraChave();
+      await addItem(MUSE_CH, { id: "mk" + uid(8), nome, escopos, hash: MU.hashChave(chave), final: chave.slice(-4), criada: Date.now(), por: me.name, revogada: false }, 50);
+      return json({ chave, aviso: "Copie agora: esta chave não aparece de novo. Cole só na página segura do Muse." }, 201);
+    }
+    if (b === "chaves" && c && d === "revogar" && m === "POST") {
+      const k = await mutItem(MUSE_CH, c, x => { x.revogada = true; x.revogadaEm = Date.now(); x.revogadaPor = me.name; }, "Chave não encontrada.");
+      const { hash, ...pub } = k; return json({ chave: pub });
+    }
+    if (b === "chaves" && c && !d && m === "PUT") {
+      const escopos = MU.limpaEscopos(body.escopos); if (!escopos.length) fail(400, "Marque pelo menos um escopo.");
+      const k = await mutItem(MUSE_CH, c, x => { if (x.revogada) throw new HttpError(400, "Chave revogada não muda: gere outra."); x.escopos = escopos; }, "Chave não encontrada.");
+      const { hash, ...pub } = k; return json({ chave: pub });
+    }
+    if (b === "webhook" && !c && m === "PUT") {
+      const urlW = String(body.url || "").trim().slice(0, 300);
+      if (urlW && !/^https:\/\/[^\s/]+\.[^\s]+$/.test(urlW)) fail(400, "O endereço do webhook precisa começar com https://");
+      let segredo = null;
+      const out = await mutJ(MUSE_CFG, {}, cfg => { cfg.webhook = { url: "", ligado: false, segredo: "", ...(cfg.webhook || {}) }; cfg.webhook.url = urlW; if (body.novoSegredo === true || !cfg.webhook.segredo) { segredo = "whsec_" + crypto.randomBytes(24).toString("base64url"); cfg.webhook.segredo = segredo; } cfg.webhook.ligado = body.ligado === true && !!urlW; return cfg.webhook; });
+      return json({ webhook: { url: out.url, ligado: out.ligado, temSegredo: !!out.segredo }, ...(segredo ? { segredo, aviso: "Copie agora: o segredo não aparece de novo. Ele assina cada aviso (cabeçalho x-lnd-assinatura)." } : {}) });
+    }
+    if (b === "webhook" && c === "teste" && m === "POST") {
+      const w = (await museCfg()).webhook;
+      if (!w.url || !w.segredo) fail(400, "Salve o endereço do webhook primeiro.");
+      if (!w.ligado) fail(400, "Ligue o webhook para testar.");
+      await museEvento("fila_vazia", "Teste do webhook do Sistema LND (pode ignorar)", { teste: true });
+      return json({ ultimo: (await getJ("muse-webhook-log", [])).slice(-1)[0] || null });
+    }
+    if (b === "conteudo" && c && (d === "aprovar" || d === "rejeitar") && m === "POST") {
+      const it = await museConteudoDecide(c, d, me.name);
+      await addItem(MUSE_APV, { at: Date.now(), por: me.name + " no sistema", chave: null, tipo: "conteudo", decisao: d, ids: [c], res: it.status }, 1000);
+      return json({ item: it });
+    }
+    if (b === "pedidos" && c && d === "fechar" && m === "POST") return json({ pedido: await mutItem(MUSE_PED, c, p => { p.status = "fechado"; p.fechadoPor = me.name; }, "Pedido não encontrado.") });
+    fail(404, "Não encontrado.");
+  }
+
   if (a === "prospeccao") {
     needAdmin(me);
     const id = b && !["importar", "aprovar", "config", "supressao", "auditoria", "dominio", "conferir-direct", "planilha"].includes(b) ? b : null;
@@ -4583,25 +5013,8 @@ async function route(req, parts) {
     if (b === "importar" && m === "POST") return json(await prospImportar(body, me.name, "tela"));
     if (b === "planilha" && m === "POST") return json(await prospPlanilha(me.name));
     if (b === "aprovar" && m === "POST") {
-      const ids = new Set([].concat(body.ids || []).map(String)), comAlerta = body.comAlerta === true && ids.size === 1;
-      const canais = [].concat(body.canais || ["instagram", "email"]);
-      const X = await prospBarreiras(), agora = Date.now();
-      const r = await mutJ(PROSP, [], base => {
-        let ok = 0, alerta = 0; const barrados = [];
-        for (const x of base) {
-          if (!ids.has(x.id)) continue;
-          for (const [canal, k] of [["instagram", "ig"], ["email", "em"]]) {
-            if (!canais.includes(canal) || x[k]?.status !== "aprovar") continue;
-            if ((x[k].alertas || []).length && !comAlerta) { alerta++; continue; }
-            const mot = prospMotivo(canal, x, X, base, x.id);
-            if (mot) { x[k].status = "descartado"; x[k].motivo = mot; barrados.push(`${x.nome}: ${mot}`); continue; }
-            x[k].status = "aguardando"; x[k].aprovadoEm = agora; x[k].aprovadoPor = me.name; ok++;
-          }
-        }
-        return { ok, alerta, barrados };
-      });
-      for (const x of (await getJ(PROSP, [])).filter(y => ids.has(y.id))) for (const [canal, k] of [["instagram", "ig"], ["email", "em"]]) if (x[k]?.aprovadoEm === agora) await prospAudit(canal, x, { status: "aprovado", por: me.name });
-      return json(r);
+      const ids = [].concat(body.ids || []).map(String);
+      return json(await prospAprovar(ids, [].concat(body.canais || ["instagram", "email"]), body.comAlerta === true && new Set(ids).size === 1, me.name));
     }
     if (b === "config" && m === "PUT") {
       const cfg0 = await prospCfg();
@@ -5156,7 +5569,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       const job = await getJ("iajob/" + d, null);
       if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
       if (job.status === "pendente" || job.status === "rodando") return json({ status: Date.now() - job.at > 5 * 60e3 ? "erro" : "aguardando", error: "A IA não respondeu. Tente de novo." });
-      if (job.status === "erro") { await logAiError("Carrossel: " + job.error); return json({ status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }); }
+      if (job.status === "erro") { await logAiError("Carrossel: " + job.error); const pb = await museFallback(cl, job, d, job.error).catch(() => null); return json({ status: "erro", ...(pb || job.museId ? { muse: true } : {}), error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + ")."  + (pb || job.museId ? MUSE_PB : " Tente de novo.") }); }
       let j; try { const out = job.text || ""; j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)); } catch { return json({ status: "erro", error: "A IA devolveu um texto fora do formato. Tente de novo." }); }
       const slides = (Array.isArray(j.slides) ? j.slides : []).slice(0, 10).map(x => ({ titulo: String(x.titulo || "").slice(0, 90), texto: String(x.texto || "").slice(0, 240) })).filter(x => x.titulo || x.texto);
       if (slides.length < 2) return json({ status: "erro", error: "A IA não montou as lâminas. Tente de novo." });
@@ -5798,7 +6211,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       const job = await getJ("iajob/" + d, null);
       if (!job || job.clientId !== cl.id) fail(404, "Pedido não encontrado.");
       if (job.status === "pendente" || job.status === "rodando") return json({ status: Date.now() - job.at > 4 * 60e3 ? "erro" : "aguardando", error: "A IA não respondeu. Tente de novo." });
-      if (job.status === "erro") { await logAiError("Legenda: " + job.error); return json({ status: "erro", error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + "). Tente de novo." }); }
+      if (job.status === "erro") { await logAiError("Legenda: " + job.error); const pb = await museFallback(cl, job, d, job.error).catch(() => null); return json({ status: "erro", ...(pb || job.museId ? { muse: true } : {}), error: /credit|balance|billing/i.test(job.error || "") ? "A conta da IA está sem créditos." : "A IA não conseguiu gerar agora (" + String(job.error || "").slice(0, 120) + ")."  + (pb || job.museId ? MUSE_PB : " Tente de novo.") }); }
       return json({ status: "ok", caption: fixNames(capOut(job.text), glossOf(cl)) });
     }
 
@@ -5830,68 +6243,15 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       const key = "posts/" + cl.id;
       let posts = await getJ(key, []);
       if (!d && m === "GET") {
-        const now = spNow(), orig = snap(posts), t0 = Date.now(); let changed = false, n = 0;
-        for (const p of posts) {
-          if (n >= 15 || Date.now() - t0 > 15000) break; // não estoura os 30 s da função
-          const due = (p.date + " " + p.time) <= (now.date + " " + now.time);
-          const fresh = Date.now() - new Date(`${p.date}T${p.time}:00-03:00`).getTime() < 6 * 36e5; // recém-publicado: confere a cada 1 min
-          const stale = !p.checked || Date.now() - p.checked > (fresh ? 60000 : 4 * 60000);
-          if (p.zernioPostId && due && stale && (p.status === "agendada" || (p.status === "ressalva" && Date.now() - p.checked < 864e5))) {
-            n++;
-            try { await syncZ(p); } catch { /* tenta na próxima */ }
-            p.checked = Date.now(); changed = true;
-          }
-        }
-        if (changed) {
-          await patchList(key, orig, posts); // só o que veio da Zernio, sem apagar o que outra pessoa salvou
-          const was = new Map(orig.map(x => [x.id, x.status]));
-          for (const p of posts) if (p.cardId && was.get(p.id) !== p.status) await syncCard(cl, p); // publicou: o card vai para Publicado
-        }
+        const sy = await postsSync(cl); posts = sy.posts; const now = sy.now;
+        for (const p of sy.virou) await museMarcaFalha(cl, p);
         const month = new URL(req.url).searchParams.get("month");
         const out = posts.filter(p => p.status !== "cancelada" && (!month || p.date.startsWith(month) || month === "all"));
         return json({ posts: out, now, quota: quotaOf(cl, posts) });
       }
       if (!d && m === "POST") {
         needOperate(me, cl, "agendar ou publicar posts");
-        const type = cl.types.find(t => t.id === body.type) || null;
-        if (!type) fail(400, "Tipo de conteúdo inválido.");
-        const media = Array.isArray(body.mediaUrls) ? body.mediaUrls.map(String).filter(u => /^https:\/\//.test(u)).slice(0, 10) : [];
-        if (Array.isArray(body.mediaUrls) && media.length < 2) fail(400, "O carrossel precisa de pelo menos 2 imagens.");
-        if (media.length) body.mediaUrl = media[0];
-        if (!/^https:\/\//.test(String(body.mediaUrl || ""))) fail(400, "Mídia não enviada.");
-        const slot = body.publishNow ? spNow() : nextSlot(posts, type);
-        if (!slot) fail(409, "Sem horário livre nos próximos 180 dias para este tipo.");
-        const id = uid(12);
-        let caption = fixNames(String(body.caption || "").trim(), glossOf(cl)).slice(0, 2200);
-        const captionBy = body.captionBy === "ia" ? "ia" : "manual";
-        if (!caption) fail(400, "A legenda está vazia. Escreva uma ou deixe a IA gerar.");
-        if (looksLikeFile(caption)) fail(400, "A legenda parece o nome do arquivo. Escreva a legenda ou deixe a IA gerar.");
-        let versoes = null;
-        if (versoesOn(cl) || body.versoes) {
-          versoes = await lgConferir(cl, body.versoes, caption, { exigir: true });
-          if (versoes.instagram?.texto) caption = versoes.instagram.texto.slice(0, 2200); // a legenda principal do post é a do Instagram
-        }
-        // Pinterest: imagem 2:3 feita no navegador (só para foto; a mídia principal continua a mesma nas outras redes)
-        const pinMedia = !media.length && body.kind !== "video" && /^https:\/\//.test(String(body.pinMedia || "")) ? String(body.pinMedia).slice(0, 600) : null;
-        const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), ...(pinMedia ? { pinMedia } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
-        if (body.story === true && p.kind === "video") { p.stories = true; const dur = Number(body.dur); if (dur > 0 && dur < 36000) p.dur = Math.round(dur * 10) / 10; }
-        if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
-          const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
-          if (cd0) { p.cardTitle = String(cd0.title || "").slice(0, 120); if (String(cd0.script || "").trim()) p.script = String(cd0.script).slice(0, 6000); } else p.cardId = null;
-        }
-        const needApproval = cl.info?.aprovacao === "sim" && !body.publishNow && !body.skipApproval;
-        if (needApproval) {
-          const token = crypto.randomBytes(18).toString("base64url");
-          p.status = "aprovacao"; p.approval = { token, createdAt: Date.now() };
-          await setJ("approval/" + token, { cid: cl.id, pid: id });
-        } else {
-          await zPublish(cl, p, !!body.publishNow);
-        }
-        posts = await addItem(key, p);
-        const card = await syncCard(cl, p, { caption: true }); // o card anda sozinho: Aprovação, Agendado ou Publicado
-        const quota = quotaOf(cl, posts);
-        if (quota.limite && quota.usados / quota.limite >= 0.8) await quotaAlert(cl, quota);
-        return json({ post: p, quota, card });
+        return json(await postCriar(cl, me, body));
       }
       const p = posts.find(x => x.id === d);
       if (!p) fail(404, "Publicação não encontrada.");
