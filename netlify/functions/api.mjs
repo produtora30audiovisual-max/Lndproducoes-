@@ -4079,7 +4079,8 @@ async function prospAprovar(idsIn, canais, comAlerta, por) {
 }
 const museMidiasCard = it => (it.midiasInfo || it.midias.map(url => ({ url }))).map(m => ({ url: m.url, tipo: m.tipo || "", nome: m.nome || "" }));
 function museCorpoPost(cl, it, card) {
-  const vs = Object.fromEntries(Object.entries(it.versoes || {}).map(([r, v]) => [r, { ...v, ok: true }]));
+  // versões aprovadas no card (tela lado a lado) valem; sem elas, as do Muse entram como aprovadas junto com o conteúdo
+  const vs = card?.versoes && Object.keys(card.versoes).length ? card.versoes : Object.fromEntries(Object.entries(it.versoes || {}).map(([r, v]) => [r, { ...v, ok: true }]));
   const type = cl.types.find(t => t.id === it.tipo || semAcento(t.name).toLowerCase() === semAcento(it.tipo).toLowerCase()) || cl.types[0];
   return { type: type?.id, caption: String(card?.caption || "").trim() || it.legenda || vs.instagram?.texto || "", ...(it.kind === "carousel" ? { mediaUrls: it.midias } : { mediaUrl: it.midias[0] }), kind: it.kind, versoes: Object.keys(vs).length ? vs : undefined, quando: it.data && it.hora ? { date: it.data, time: it.hora } : null, captionBy: "manual", origem: "muse", ...(card ? { cardId: card.id } : {}) };
 }
@@ -4098,10 +4099,10 @@ async function museConteudoDecide(id, decisao, por, destino) {
   if (!res) {
     const notas = [it.slides.length ? "Slides:\n" + it.slides.map((s, n) => `${n + 1}. ${[s.titulo, s.texto].filter(Boolean).join(" — ")}`).join("\n") : "", Object.keys(it.versoes || {}).length ? "Versões por rede vieram do Muse (ver Conteúdo do Muse)." : "", it.data ? `Horário pedido: ${brDia(it.data)} ${it.hora}` : "", erro ? "Não agendou direto: " + erro : ""].filter(Boolean).join("\n");
     const cd = cleanCard({ title: it.tema || String(it.legenda).split("\n")[0], stage: it.midias.length ? "aprovacao" : "edicao", notes: notas, caption: it.legenda });
-    if (it.midias.length) { cd.midias = museMidiasCard(it); cd.museId = it.id; } // as mídias vão junto: agenda do card sem subir arquivo de novo
+    if (it.midias.length) { cd.midias = museMidiasCard(it); cd.museId = it.id; cd.versoesMuse = Object.keys(it.versoes || {}).length; } // as mídias vão junto: agenda do card sem subir arquivo de novo
     await addItem("board/" + cl.id, cd);
     res = { card: cd };
-  } else if (res.card?.id) await mutItem("board/" + cl.id, res.card.id, x => { x.midias = museMidiasCard(it); x.museId = it.id; }).catch(() => {});
+  } else if (res.card?.id) await mutItem("board/" + cl.id, res.card.id, x => { x.midias = museMidiasCard(it); x.museId = it.id; x.versoesMuse = Object.keys(it.versoes || {}).length; }).catch(() => {});
   return mutItem(MUSE_CT, id, x => { x.status = res.post ? "agendado" : "na-producao"; x.decidido = { por, at: Date.now() }; if (res.post) x.postId = res.post.id; if (res.card) x.cardId = res.card.id; if (erro) x.erro = erro; });
 }
 // Plano B: a IA interna falhou num pedido de legenda, versões, pautas ou carrossel -> o pedido vai para o Muse gerar
@@ -4226,7 +4227,7 @@ async function museRota(req, m, body, [x, y, z3]) {
     if (it.pedidoId) await mutItem(MUSE_PED, it.pedidoId, p => { p.status = "respondido"; p.conteudoId = novo.id; }).catch(() => {});
     await notify({ kind: "muse", view: "muse", noEmail: true, title: `Muse: conteúdo para aprovar (${cl.name})`, text: (it.tema || it.legenda).split("\n")[0].slice(0, 140) });
     await museEvento("conteudo_para_aprovar", `${cl.name}: conteúdo do Muse esperando aprovação`, { conteudoId: novo.id, cliente: cl.id });
-    return json({ ok: true, id: novo.id, status: "aprovar", midiasRecebidas: ent.length, midiasSalvas: salvas.length, midias: salvas.map(({ url, ...x }) => ({ ...x, url })), avisos: avisosMidia.concat(novo.avisos || []) }, 201);
+    return json({ ok: true, id: novo.id, status: "aprovar", midiasRecebidas: ent.length, midiasSalvas: salvas.length, midias: salvas.map(({ url, ...x }) => ({ ...x, url })), versoesSalvas: it.versoesSalvas, versoesIgnoradas: it.versoesIgnoradas, avisos: avisosMidia.concat(it.versoesIgnoradas.map(v => `Versão "${v.rede}" não foi salva: ${v.motivo}.`), novo.avisos || []) }, 201);
   }
   if (m === "POST" && x === "midias" && !y) { // arquivo grande (vídeo até 100 MB): o Muse pede o endereço e manda o arquivo direto, sem passar pelo limite de 6 MB da chamada
     await museAuth(req, "escrita", rota);
@@ -4268,7 +4269,8 @@ const MUSE_MIDIAS_AJUDA = {
   tipos: Object.keys(MU.MIDIA_TIPOS), limites: { arquivos: MU.MIDIA_LIM.arquivos, imagemMB: 8, videoMB: 100, chamadaMB: 6 },
   regras: ["O tipo é conferido pelo arquivo de verdade, não só pelo declarado.", "Fora da regra: erro 400 dizendo qual mídia e por quê; nada é salvo.", "Falha ao salvar uma mídia: o conteúdo entra com as outras e o campo avisos diz qual e por quê.", "Carrossel é só de imagens; vídeo vai sozinho.", "Arquivo grande (vídeo, ou mais de uns 4 MB no total): POST /api/muse/midias, PUT do arquivo no uploadUrl e o link em midias."],
   exemplo: { cliente: "lnd", tema: "Carrossel de Natal", legenda: "Texto principal", versoes: { instagram: { texto: "..." } }, midias: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }, { nome: "slide-2.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }], data: "2027-01-05", hora: "18:00" },
-  resposta: { ok: true, id: "mc...", status: "aprovar", midiasRecebidas: 2, midiasSalvas: 2, midias: [{ n: 1, nome: "slide-1.jpg", tipo: "image/jpeg", bytes: 182344, url: "https://..." }], avisos: [] },
+  resposta: { ok: true, id: "mc...", status: "aprovar", midiasRecebidas: 2, midiasSalvas: 2, midias: [{ n: 1, nome: "slide-1.jpg", tipo: "image/jpeg", bytes: 182344, url: "https://..." }], versoesSalvas: ["instagram"], versoesIgnoradas: [], avisos: [] },
+  versoes: { campo: 'versoes: objeto por rede. Chaves aceitas: instagram, tiktok, youtube (ou "youtube shorts"), threads, facebook, linkedin, pinterest, google (ou googlebusiness, "google meu negocio"), x (ou twitter). Valor: o texto direto ou { "texto", "titulo" (YouTube e Pinterest) }. Também aceita lista [{ "rede", "texto" }].', resposta: "versoesSalvas (redes gravadas) e versoesIgnoradas (rede e motivo); as ignoradas também vão em avisos.", exemplo: { instagram: { texto: "..." }, x: "texto do X", google: { texto: "..." }, youtube: { titulo: "...", texto: "..." } } },
   envioGrande: { pedido: "POST /api/muse/midias { nome, tipo, tamanho }", resposta: "{ uploadUrl, metodo: PUT, cabecalhos, url }", depois: 'midias: [{ "url": "<url>", "tipo": "video/mp4" }]' },
 };
 const MUSE_ROTAS = [
@@ -6434,11 +6436,23 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!d && m === "POST") { const cd = cleanCard(body); await ktChecaEscala(cd.owner); await addItem(k, cd); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
       if (e === "script" && m === "POST") return json(await aiQueue(req, cl, "roteiro", scriptPrompt(cl, cards[i]), 1800, { cardId: cards[i].id }));
+      if (e === "muse" && m === "GET") { // versões que o Muse mandou para este card (para revisar e aprovar na tela lado a lado)
+        const cd = cards[i]; if (!cd.museId) fail(400, "Este card não veio do Muse.");
+        const it = (await getJ(MUSE_CT, [])).find(x => x.id === cd.museId);
+        return json({ versoesMuse: it?.versoes || {}, aprovadas: cd.versoes || null, kind: it?.kind || ((cd.midias || []).length > 1 ? "carousel" : "image"), exige: versoesOn(cl) });
+      }
+      if (e === "versoes" && m === "POST") { // versões aprovadas na tela lado a lado ficam no card; o agendamento é outro toque
+        needOperate(me, cl, "aprovar versões"); const cd0 = cards[i]; if (cd0.postId) fail(409, "Este card já virou post. Edite as versões no post.");
+        const vs = await lgConferir(cl, body.versoes, String(cd0.caption || ""), { exigir: true });
+        const cd = await mutItem("board/" + cl.id, cd0.id, x => { x.versoes = vs; x.versoesAt = Date.now(); x.versoesBy = me.name; });
+        return json({ card: cd });
+      }
       if (e === "agendar-muse" && m === "POST") { // card que veio do Muse com as mídias: agenda sem subir arquivo de novo (mesmas travas do Calendário)
         needOperate(me, cl, "enviar conteúdo");
         const cd = cards[i]; if (!cd.museId || !(cd.midias || []).length) fail(400, "Este card não tem mídias do Muse.");
         if (cd.postId) fail(409, "Este card já virou post.");
         const it = (await getJ(MUSE_CT, [])).find(x => x.id === cd.museId); if (!it) fail(404, "O conteúdo do Muse deste card não existe mais.");
+        if (versoesOn(cl) && !Object.keys(cd.versoes || {}).length) fail(400, 'Faltam as versões por rede. Toque em "Gerar versões por rede" aqui no card, aprove e depois agende.');
         const r = await postCriar(cl, me, museCorpoPost(cl, { ...it, midias: cd.midias.map(x => x.url) }, cd));
         await mutItem(MUSE_CT, it.id, x => { x.status = "agendado"; x.postId = r.post.id; delete x.erro; }).catch(() => {});
         return json(r);

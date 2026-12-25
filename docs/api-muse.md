@@ -55,7 +55,7 @@ Respostas em JSON (a rota `resumo-voz` devolve texto). Erros: 401 chave ausente,
   "tema": "Carrossel de Natal",
   "slides": [{ "titulo": "Capa", "texto": "..." }],
   "legenda": "Texto principal (Instagram)",
-  "versoes": { "instagram": { "texto": "..." }, "facebook": { "texto": "..." }, "linkedin": { "texto": "..." } },
+  "versoes": { "instagram": { "texto": "..." }, "facebook": { "texto": "..." }, "x": "texto do X", "google": { "texto": "..." } },
   "midias": [
     { "nome": "slide-1.jpg", "tipo": "image/jpeg", "base64": "/9j/4AAQSkZJRgABAQ..." },
     { "nome": "slide-2.jpg", "tipo": "image/jpeg", "base64": "data:image/jpeg;base64,/9j/4AAQ..." },
@@ -72,8 +72,26 @@ Resposta (201):
 ```json
 { "ok": true, "id": "mc...", "status": "aprovar", "midiasRecebidas": 4, "midiasSalvas": 4,
   "midias": [{ "n": 1, "nome": "slide-1.jpg", "tipo": "image/jpeg", "bytes": 182344, "url": "https://..." }],
+  "versoesSalvas": ["instagram", "facebook", "twitter", "googlebusiness"], "versoesIgnoradas": [],
   "avisos": [] }
 ```
+
+### Versões por rede
+
+- Campo `versoes`: um objeto por rede. Chaves aceitas: `instagram`, `tiktok`, `youtube` (ou "youtube shorts"), `threads`, `facebook`, `linkedin`, `pinterest`, `google` (ou `googlebusiness`, "google meu negocio") e `x` (ou `twitter`).
+- Valor: o texto direto (`"x": "texto"`) ou `{ "texto": "...", "titulo": "..." }` (título no YouTube e no Pinterest). Também aceita uma lista `[{ "rede": "instagram", "texto": "..." }]`.
+- A resposta diz `versoesSalvas` (as redes gravadas) e `versoesIgnoradas` (rede e motivo: rede desconhecida, sem texto ou repetida). As ignoradas também aparecem em `avisos`. Nada some em silêncio.
+
+```json
+"versoes": {
+  "instagram": { "texto": "..." },
+  "x": "texto do X",
+  "google": { "texto": "..." },
+  "youtube": { "titulo": "...", "texto": "..." }
+}
+```
+
+As versões chegam marcadas como vindas do Muse. No card da Produção, **Gerar versões por rede** abre a tela lado a lado (já com as versões do Muse, se vieram) para editar e aprovar rede por rede. **Agendar com estas mídias** só libera depois dessa aprovação. Sem versões do Muse, o botão gera as versões das 9 redes com a IA.
 
 ### Mídias
 
@@ -108,7 +126,7 @@ curl -X POST https://producoeslnd.com.br/api/muse/conteudo \
 Aparece em **Muse > Conteúdo do Muse para aprovar**, com as miniaturas na ordem. Com mídia há dois botões:
 
 - **Aprovar e agendar:** vira post no horário pedido (ou no próximo livre), passando pelas mesmas travas de linguagem do Calendário. O card na Produção leva as mídias.
-- **Aprovar para a Produção:** vira card na Produção com as mídias, sem agendar. No card, **Agendar com estas mídias** agenda sem subir arquivo de novo.
+- **Aprovar para a Produção:** vira card na Produção com as mídias, sem agendar. No card, aprove as versões por rede (**Gerar versões por rede**) e toque em **Agendar com estas mídias**: agenda sem subir arquivo de novo.
 
 Se alguma trava barrar o agendamento, vira card na Produção com as mídias e o motivo. Sem mídia, vira card na Produção.
 

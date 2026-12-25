@@ -1332,7 +1332,7 @@ function cardDialog(cd){
    ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdAI">✨ ${v.script?'Reescrever':'Gerar'} roteiro com IA</button><button type="button" class="link del" id="cdDel">Excluir pauta</button></div>`:''}
    <label class="f">Legenda do post<textarea name="caption" maxlength="2200" style="height:140px" placeholder="Gere a partir do roteiro ou escreva aqui">${esc(v.caption||'')}</textarea></label>
    ${cd?`<div id="opBrBox">${opBrutos(v)}</div>`:''}
-   ${cd&&(v.midias||[]).length?`<div class="f"><span>Mídias do Muse (${v.midias.length})</span>${muMidias(v.midias)}${edit&&v.museId&&!v.postId?'<div class="row" style="margin-top:6px"><button type="button" class="btn red" id="cdMuse">📅 Agendar com estas mídias</button></div><div class="aerr" id="cdMuseErr"></div>':''}</div>`:''}
+   ${cd&&(v.midias||[]).length?`<div class="f"><span>Mídias do Muse (${v.midias.length})</span>${muMidias(v.midias)}${edit&&v.museId&&!v.postId?`${versoesOn(client())?`<div id="cdVsInfo" style="margin-top:6px">${cdVsInfo(v)}</div><div class="row" style="margin-top:6px"><button type="button" class="btn${v.versoes?'':' red'}" id="cdVs">📝 ${v.versoes?'Editar versões por rede':'Gerar versões por rede'}</button></div>`:''}<div class="row" style="margin-top:6px"><button type="button" class="btn${!versoesOn(client())||v.versoes?' red':''}" id="cdMuse" ${versoesOn(client())&&!v.versoes?'disabled':''}>📅 Agendar com estas mídias</button></div><div class="aerr" id="cdMuseErr"></div>`:''}</div>`:''}
    ${cd?cardPostBox(v):''}
    ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdCap">✨ ${v.caption?'Reescrever':'Gerar'} legenda do roteiro</button>${v.postId?'':'<button type="button" class="btn red" id="cdPost">📤 Virar post</button><button type="button" class="btn" id="cdImg">🖼️ Capa com o ChatGPT</button>'}<button type="button" class="btn" id="cdVid">🎬 Revisar vídeo (Gemini)</button></div><div class="aerr" id="cdErr"></div>`:''}`,
   async fd=>{if(!edit)return;const body=Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(fd.get(k)||'')]));
@@ -1340,6 +1340,16 @@ function cardDialog(cd){
   if(!edit)$('dlg').querySelector('.red').hidden=true;
   if(edit)nomesChips('owner','um');
   if(cd)opBrutosLiga(cd);
+  if(cd&&$('cdVs'))$('cdVs').onclick=async()=>{const b=$('cdVs'),f=$('dlg'),er=$('cdMuseErr');b.disabled=true;er.textContent='';try{
+      const j0=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body:Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]))});Object.assign(cd,j0.card);
+      const mu=await api(`clients/${S.cur}/board/${cd.id}/muse`);
+      const doMuse=Object.keys(mu.versoesMuse||{}).length?Object.fromEntries(Object.entries(mu.versoesMuse).map(([r,x])=>[r,{...x,ok:false}])):null;
+      const vs=await versoesTela({caption:cd.caption||'',kind:mu.kind,label:cd.title+(mu.aprovadas?'':doMuse?' · versões vindas do Muse':''),inicial:mu.aprovadas||doMuse,thumb:cd.midias?.[0]?.url||null,botao:'Aprovar versões'});
+      if(!vs){b.disabled=false;return}
+      const j=await api(`clients/${S.cur}/board/${cd.id}/versoes`,{method:'POST',body:{versoes:vs}});Object.assign(cd,j.card);
+      $('cdVsInfo').innerHTML=cdVsInfo(cd);b.textContent='📝 Editar versões por rede';b.classList.remove('red');const ag=$('cdMuse');if(ag){ag.disabled=false;ag.classList.add('red')}
+      toast('Versões aprovadas. Agora toque em "Agendar com estas mídias".',7000,{ok:true})}
+    catch(e){er.textContent=e.message}b.disabled=false};
   if(cd&&$('cdMuse'))$('cdMuse').onclick=async()=>{const b=$('cdMuse'),f=$('dlg');b.disabled=true;$('cdMuseErr').textContent='';try{
       const j0=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body:Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]))});Object.assign(cd,j0.card);
       b.textContent='Agendando…';const j=await api(`clients/${S.cur}/board/${cd.id}/agendar-muse`,{method:'POST',body:{}});
@@ -2683,6 +2693,10 @@ function vMuse(){
     <details><summary>Acessos da chave (últimos ${(M.log||[]).length})</summary>${(M.log||[]).map(l=>`<div style="font-size:13px">${muHora(l.at)} · ${esc(l.nome||'sem chave')} · ${esc(l.metodo)} ${esc(l.rota)} · <b style="color:${l.status===200?'#2f855a':'var(--red)'}">${l.status}</b></div>`).join('')||'<div class="mut">Nenhum acesso ainda.</div>'}</details>
     <details><summary>Rotas da API</summary>${(M.rotas||[]).map(r=>`<div style="font-size:13px">${esc(r)}</div>`).join('')}<p class="mut" style="font-size:13px">Endereço: https://producoeslnd.com.br/api/muse/… com o cabeçalho Authorization: Bearer &lt;chave&gt;. Documentação completa em docs/api-muse.md no repositório.</p></details></div></section>`;
 }
+// card do Muse: situação das versões por rede (o agendamento só libera com elas aprovadas aqui)
+function cdVsInfo(v){const n=v.versoes?VS_ORDEM.filter(r=>vsSai(v.versoes[r],r)).length:0;
+  return v.versoes?`<div class="qbar">Versões por rede aprovadas: ${n} ${n===1?'rede':'redes'}${v.versoesBy?' · por '+esc(v.versoesBy):''}. Já pode agendar.</div>`
+   :`<div class="warnbox">${v.versoesMuse?`O Muse mandou ${v.versoesMuse} ${v.versoesMuse===1?'versão':'versões'} por rede. Confira e aprove antes de agendar.`:'Faltam as versões por rede. Gere e aprove antes de agendar.'}</div>`}
 // miniaturas das mídias do Muse, na ordem (slide 1, 2, 3...)
 function muMidias(L){if(!(L||[]).length)return '';return `<div style="display:flex;gap:6px;flex-wrap:wrap">${L.map((m,i)=>{const v=/^video\//.test(m.tipo||'')||/\.mp4(\?|$)/i.test(m.url||'');return `<a href="${esc(m.url)}" target="_blank" rel="noopener" title="${esc((i+1)+'. '+(m.nome||''))}" style="position:relative;display:block;width:84px;height:84px;border-radius:8px;overflow:hidden;background:var(--line);flex:none">${v?`<video src="${esc(m.url)}#t=0.5" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;right:4px;bottom:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:6px">▶</span>`:`<img src="${esc(m.url)}" alt="Mídia ${i+1}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`}<span style="position:absolute;left:4px;top:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:6px">${i+1}</span></a>`}).join('')}</div>`}
 function muEscoposForm(atuais){const E=S.mu.escopos||{};return Object.entries(E).map(([k,v])=>`<label class="chk" style="align-items:flex-start"><input type="checkbox" name="esc" value="${k}" ${atuais.includes(k)?'checked':''}><span><b>${esc(v.nome)}</b><br><span class="mut" style="font-size:13px">${esc(v.desc)}</span></span></label>`).join('')}

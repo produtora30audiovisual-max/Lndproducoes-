@@ -54,19 +54,43 @@ export const assina = (segredo, corpo) => "sha256=" + crypto.createHmac("sha256"
 // Conteúdo pronto do Muse (tema, slides/textos, legenda, versões por rede, horário)
 const txt = (v, n) => String(v ?? "").replace(/\r/g, "").trim().slice(0, n);
 const okUrl = u => /^https:\/\/[^\s]+$/i.test(String(u || "")) ? String(u) : "";
+// Versões por rede do Muse (25/12): aceita o nome da rede como o Muse escrever (x, google, youtube shorts...),
+// o texto direto ("instagram": "texto") ou em objeto ({ texto | legenda | conteudo, titulo }), e também uma lista
+// ([{ rede, texto }]). Diz quais foram salvas e quais não, e por quê. Nada some em silêncio.
+const REDE_NOME = { instagram: "instagram", ig: "instagram", insta: "instagram", tiktok: "tiktok", tik_tok: "tiktok",
+  youtube: "youtube", yt: "youtube", youtubeshorts: "youtube", youtube_shorts: "youtube", shorts: "youtube",
+  threads: "threads", facebook: "facebook", fb: "facebook", linkedin: "linkedin", pinterest: "pinterest",
+  googlebusiness: "googlebusiness", google: "googlebusiness", gmn: "googlebusiness", googlemeunegocio: "googlebusiness", google_meu_negocio: "googlebusiness", meunegocio: "googlebusiness", gbp: "googlebusiness", googlemybusiness: "googlebusiness",
+  twitter: "twitter", x: "twitter" };
+export const redeDoMuse = r => REDE_NOME[String(r || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[\s.-]+/g, "_").replace(/^_|_$/g, "")] || REDE_NOME[String(r || "").toLowerCase().replace(/[^a-z]/g, "")] || "";
+export function leVersoes(b) {
+  let src = b?.versoes ?? b?.versoesPorRede ?? b?.versions ?? null;
+  const versoes = {}, versoesSalvas = [], versoesIgnoradas = [];
+  if (src == null) return { versoes, versoesSalvas, versoesIgnoradas };
+  if (Array.isArray(src)) src = Object.fromEntries(src.map((v, i) => [v?.rede ?? v?.redeSocial ?? v?.plataforma ?? v?.platform ?? ("item " + (i + 1)), v]));
+  if (typeof src !== "object") { versoesIgnoradas.push({ rede: "versoes", motivo: 'o campo "versoes" precisa ser um objeto por rede, ex.: { "instagram": { "texto": "..." } }' }); return { versoes, versoesSalvas, versoesIgnoradas }; }
+  for (const [r0, v] of Object.entries(src).slice(0, 20)) {
+    const r = redeDoMuse(r0);
+    if (!r) { versoesIgnoradas.push({ rede: String(r0).slice(0, 30), motivo: "rede não reconhecida (use instagram, tiktok, youtube, threads, facebook, linkedin, pinterest, google ou x)" }); continue; }
+    const o = typeof v === "string" ? { texto: v } : v && typeof v === "object" ? v : null;
+    const texto = o ? txt(o.texto ?? o.legenda ?? o.conteudo ?? o.content ?? o.text ?? o.caption ?? o.descricao, 5000) : "";
+    if (!texto) { versoesIgnoradas.push({ rede: String(r0).slice(0, 30), motivo: 'sem texto (mande o texto direto ou em "texto")' }); continue; }
+    if (versoes[r]) { versoesIgnoradas.push({ rede: String(r0).slice(0, 30), motivo: "repetida: já veio uma versão para " + r }); continue; }
+    const tit = o.titulo ?? o.title;
+    versoes[r] = { texto, ...(tit ? { titulo: txt(tit, 100) } : {}), ...(o.board || o.pasta ? { board: txt(o.board || o.pasta, 80) } : {}), ...(o.usar === false ? { usar: false } : {}), ...(o.botao ? { botao: o.botao === "whatsapp" ? "whatsapp" : "site" } : {}), doMuse: true };
+    versoesSalvas.push(r);
+  }
+  return { versoes, versoesSalvas, versoesIgnoradas };
+}
 export function leConteudo(b) {
   const tema = txt(b?.tema, 200), legenda = txt(b?.legenda, 2200);
   if (!tema && !legenda) throw new Error("Mande pelo menos o tema ou a legenda.");
   const slides = (Array.isArray(b?.slides) ? b.slides : []).slice(0, 10).map(s => typeof s === "string" ? { texto: txt(s, 600) } : { titulo: txt(s?.titulo, 160), texto: txt(s?.texto, 600) }).filter(s => s.texto || s.titulo);
-  const versoes = {};
-  if (b?.versoes && typeof b.versoes === "object") for (const [r, v] of Object.entries(b.versoes).slice(0, 12)) {
-    if (!v || typeof v !== "object") continue;
-    versoes[String(r).slice(0, 20)] = { texto: txt(v.texto ?? v.legenda, 5000), ...(v.titulo ? { titulo: txt(v.titulo, 100) } : {}), ...(v.board ? { board: txt(v.board, 80) } : {}), ...(v.usar === false ? { usar: false } : {}), ...(v.botao ? { botao: v.botao === "whatsapp" ? "whatsapp" : "site" } : {}) };
-  }
+  const { versoes, versoesSalvas, versoesIgnoradas } = leVersoes(b);
   const data = /^\d{4}-\d\d-\d\d$/.test(b?.data || "") ? b.data : "", hora = /^\d\d:\d\d$/.test(b?.hora || "") ? b.hora : "";
   // as mídias são lidas e conferidas à parte (leMidias, confereLink e kindDe), antes de salvar
   const midias = [], kind = "image";
-  return { tema, slides, legenda, versoes, data, hora, midias, kind, tipo: txt(b?.tipo, 40), cliente: txt(b?.cliente, 40), pedidoId: txt(b?.pedidoId, 40), obs: txt(b?.obs, 600) };
+  return { tema, slides, legenda, versoes, versoesSalvas, versoesIgnoradas, data, hora, midias, kind, tipo: txt(b?.tipo, 40), cliente: txt(b?.cliente, 40), pedidoId: txt(b?.pedidoId, 40), obs: txt(b?.obs, 600) };
 }
 
 // ---------- Mídias do conteúdo do Muse (25/12): imagem e vídeo junto com tema e legenda ----------
