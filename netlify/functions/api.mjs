@@ -32,6 +32,7 @@ import * as OP from "../lib/operacao.mjs";
 import * as SITE from "../lib/site.mjs";
 import * as DM from "../lib/dmbot.mjs";
 import * as PR from "../lib/prospeccao.mjs";
+import * as CV from "../lib/conversao.mjs";
 import * as COM from "../lib/comentarios.mjs";
 import * as LG from "../lib/linguagem.mjs";
 import * as MU from "../lib/muse.mjs";
@@ -3297,6 +3298,7 @@ async function rotinaDiaria() {
   if (conf.cobranca) await passo("cobranca", cobrancaStep);
   if (conf.lembreteDiaria) await passo("lembretes", lembreteDiariaStep);
   if (conf.pesquisa) await passo("pesquisa", pesquisaStep);
+  await passo("avaliacaoGoogle", convAvaliacaoStep);
   await setJ("rotina-ultima", { at: Date.now(), ...out }).catch(() => {});
   return out;
 }
@@ -3623,7 +3625,14 @@ export async function prospResendWebhook(raw, h) {
     if (!permanente) return "bounce temporário";
     const nossos = tos.map(achaEmail).filter(Boolean);
     for (const e of tos) await prospSuprime("email", e, bounce ? "bounce permanente" : "marcou como spam");
-    if (!nossos.length) return "fora da prospecção";
+    if (!nossos.length) {
+      const base = await getJ(CONV_BASE, []), dela = base.filter(c => c.email && tos.includes(PR.normEmail(c.email)));
+      if (!dela.length) return "fora da prospecção";
+      for (const c of dela) await mutItem(CONV_BASE, c.id, y => { y.reativ = { ...(y.reativ || {}), status: bounce ? "bounce" : "descadastrado" }; }).catch(() => {});
+      await mutJ(CONV_CFG, {}, x => { x.reativ = { ...(x.reativ || {}), pausada: true }; });
+      await notify({ kind: "venda", view: "conv", title: "Reativação pausada", text: `${dela.map(c => c.email).join(", ")}: ${bounce ? "bounce permanente" : "marcou como spam"}. Entrou na supressão e nunca mais recebe. A campanha ficou pausada para proteger o e-mail da LND; retome em Conversão.` });
+      return "reativação pausada";
+    }
     for (const x of nossos) await prospStatus(x.id, "email", bounce ? "bounce" : "descadastrado", { por: "Resend", motivo: bounce ? "bounce permanente" : "marcou como spam" });
     // proteção do domínio (regra do Léo: nunca queimar o e-mail da LND): spam ou bounce pausam na hora
     let pausou = "";
@@ -3649,6 +3658,149 @@ export async function prospResendWebhook(raw, h) {
   }
   return "ignorado";
 }
+// ---------- Bloco 7: camada de conversão (tudo começa desligado) ----------
+// Nenhum lead perdido: aviso à equipe quando um pedido espera, com a mensagem da Gabi pronta para mandar no WhatsApp com um toque.
+// Ligação perdida: a equipe registra pelo atalho no celular e o WhatsApp abre com a mensagem. O sistema não manda WhatsApp sozinho.
+// Avaliação no Google: pedido por e-mail depois da entrega; resposta a avaliação nova só vai para o Google com o toque do administrador.
+// Reativação da base: campanha de até 3 e-mails em 2 a 3 semanas, com descadastro, limite por dia e horário comercial.
+const CONV_CFG = "conv-cfg", CONV_BASE = "conv-base", CONV_DIA = "conv-dia", CONV_LOG = "conv-log", CONV_REV = "conv-rev";
+const CONV_DEF = () => ({ espera: { ligado: false, minutos: 30 }, avaliacao: { ligado: false }, reviews: { ligado: false }, reativ: { ligado: false, pausada: false, limite: CV.LIM.diaPadrao, segmento: "", meses: 6, passos: CV.PASSOS_PADRAO, iniciadaEm: null } });
+async function convCfg() { const c = await getJ(CONV_CFG, {}), d = CONV_DEF(); return { espera: { ...d.espera, ...(c.espera || {}) }, avaliacao: { ...d.avaliacao, ...(c.avaliacao || {}) }, reviews: { ...d.reviews, ...(c.reviews || {}) }, reativ: { ...d.reativ, ...(c.reativ || {}) } }; }
+const convLog = (tipo, extra) => addItem(CONV_LOG, { id: uid(8), at: Date.now(), tipo, ...extra }, 3000).catch(err => console.error("convLog", err));
+// O e-mail da reativação sai do mesmo subdomínio da prospecção (nunca do domínio principal)
+const convEmailPronto = () => { const f = []; if (!env("RESEND_API_KEY")) f.push("falta a chave da Resend"); if (!env("PROSPECCAO_FROM")) f.push("falta o remetente do subdomínio (PROSPECCAO_FROM)"); if (!env("PROSPECCAO_REPLY_TO")) f.push("falta o endereço que recebe as respostas (PROSPECCAO_REPLY_TO)"); return f; };
+const convWaLead = l => l.whatsapp ? CV.waLink(l.whatsapp, CV.msgGabi(l.tipo === "contato" ? "contato" : l.tipo === "ligacao" ? "ligacao" : "teste", l.nome)) : "";
+
+// Lead esperando: 1 aviso por pedido, quando passa do tempo sem ninguém mudar o status
+async function convEspera(cfg) {
+  if (!cfg.espera.ligado) return { avisos: 0, motivo: "desligado" };
+  const lim = Date.now() - Math.max(5, Number(cfg.espera.minutos) || 30) * 60e3, dia = Date.now() - 864e5;
+  const espera = (await getJ("leads", [])).filter(l => l.status === "novo" && !l.arquivado && !l.esperaAviso && l.at <= lim && l.at >= dia);
+  let avisos = 0;
+  for (const l of espera.slice(0, 10)) {
+    let novo = false;
+    await mutItem("leads", l.id, x => { novo = !x.esperaAviso; if (novo) x.esperaAviso = Date.now(); }).catch(() => {});
+    if (!novo) continue;
+    const min = Math.round((Date.now() - l.at) / 60e3), wa = convWaLead(l);
+    await notify({ kind: "lead", view: "sales", title: `Pedido esperando há ${min < 120 ? min + " min" : Math.round(min / 60) + " h"}: ${l.nome}`, text: `${l.nome}${l.empresa ? " · " + l.empresa : ""} ainda está como Novo em Vendas.${wa ? " A mensagem da Gabi está pronta no botão Chamar no WhatsApp: " + wa : " Sem WhatsApp no pedido; responda pelo e-mail."}` });
+    await convLog("espera", { lead: l.id, min }); avisos++;
+  }
+  return { avisos };
+}
+// Pedido de avaliação no Google por e-mail, de 3 a 10 dias depois da entrega. Com a pesquisa de satisfação ligada, fica com a pesquisa (só quem dá 9 ou 10 vê o botão do Google).
+async function convAvaliacaoStep(hoje) {
+  const cfg = await convCfg(), conf = await autoConf();
+  if (!cfg.avaliacao.ligado) return { enviados: 0, motivo: "desligado" };
+  if (!conf.googleReview) return { enviados: 0, motivo: "falta o link de avaliação do Google" };
+  if (conf.pesquisa) return { enviados: 0, motivo: "a pesquisa de satisfação já leva quem dá 9 ou 10 para o Google" };
+  if (!emailOn()) return { enviados: 0, motivo: "e-mail desligado" };
+  const cls = await getJ("clients", []), tres = Date.now() - 3 * 864e5, dez = Date.now() - 10 * 864e5; let enviados = 0;
+  for (const e of (await getJ(ENT, [])).filter(x => x.cid && x.ativo !== false && !x.avaliacaoEm && x.principal && x.criado <= tres && x.criado >= dez).slice(0, 10)) {
+    const cl = cls.find(c => c.id === e.cid && !["encerrado", "pausado"].includes(c.status));
+    if (!cl || !isEmail(cl.info?.email)) continue;
+    const msg = AV.avaliacaoGoogle({ contato: cl.info?.responsavel, empresa: cl.name, titulo: e.titulo, link: conf.googleReview, logo: logoUrl() });
+    const r = await sendEmail({ to: cl.info.email, subject: msg.subject, text: msg.text, html: msg.html, idem: "aval-" + e.id });
+    if (!r.ok) { await emailFail("avaliacao", "Pedido de avaliação no Google não saiu", `${cl.name}: ${r.why}`); continue; }
+    await mutItem(ENT, e.id, x => { x.avaliacaoEm = hoje; }).catch(() => {});
+    await convLog("avaliacao", { cid: cl.id, ent: e.id }); enviados++;
+  }
+  return { enviados };
+}
+// Avaliações do Google da LND pela Zernio (complemento Inbox). Só lê; responder é outra rota, com o toque do administrador.
+async function convReviewsLer(semResposta) {
+  const lnd = (await getJ("clients", [])).find(c => isLnd(c) && c.zernioProfileId);
+  if (!lnd) return { erro: "O cliente LND não está ligado à Zernio.", itens: [] };
+  try {
+    const j = await z(`/inbox/reviews?profileId=${encodeURIComponent(lnd.zernioProfileId)}&platform=googlebusiness&limit=50${semResposta ? "&hasReply=false" : ""}`, { ms: 25000 });
+    const itens = (j.data || []).map(r => ({ id: r.id, accountId: r.accountId, autor: r.reviewer?.name || "", nota: r.rating ?? null, texto: String(r.text || "").slice(0, 1500), quando: r.created, temResposta: !!r.hasReply, resposta: r.reply?.text || "", link: /^https:\/\//.test(r.reviewUrl || "") ? r.reviewUrl : "", sugestao: r.hasReply ? "" : CV.sugereResposta(r) }));
+    return { itens, media: j.summary?.averageRating ?? null, total: j.summary?.totalReviews ?? itens.length };
+  } catch (err) {
+    const t = String(zLast?.text || err.message || "");
+    if (/INBOX_REQUIRED/.test(t)) return { erro: "A Zernio só libera as avaliações com o complemento Inbox. Sem ele, responda as avaliações no próprio Google Meu Negócio.", itens: [] };
+    return { erro: "Não consegui ler as avaliações agora: " + String(err.message || err).slice(0, 160), itens: [] };
+  }
+}
+// Avaliação nova sem resposta: avisa a equipe com a resposta sugerida (1 aviso por avaliação)
+async function convReviewsVigia(cfg) {
+  if (!cfg.reviews.ligado) return { novas: 0, motivo: "desligado" };
+  const st = await getJ(CONV_REV, { vistas: {}, at: 0 });
+  if (Date.now() - (st.at || 0) < 55 * 60e3) return { novas: 0, motivo: "conferido há menos de 1 hora" };
+  const R = await convReviewsLer(true);
+  await mutJ(CONV_REV, { vistas: {}, at: 0 }, x => { x.at = Date.now(); x.erro = R.erro || ""; });
+  if (R.erro) return { novas: 0, erro: R.erro };
+  let novas = 0;
+  for (const r of R.itens) {
+    let nova = false;
+    await mutJ(CONV_REV, { vistas: {}, at: 0 }, x => { x.vistas = x.vistas || {}; nova = !x.vistas[r.id]; if (nova) x.vistas[r.id] = Date.now(); const ks = Object.keys(x.vistas); if (ks.length > 1500) for (const k of ks.slice(0, ks.length - 1500)) delete x.vistas[k]; });
+    if (!nova || novas >= 3) continue; // na primeira conferida não manda uma enxurrada de avisos
+    await notify({ kind: "pesquisa", view: "conv", title: `Avaliação nova no Google${r.nota ? " (" + r.nota + " estrelas)" : ""}: ${r.autor || "sem nome"}`, text: `${r.texto ? "“" + r.texto.slice(0, 200) + "” " : ""}A resposta sugerida está em Conversão > Avaliações no Google e só vai para o Google quando um administrador aprovar.` });
+    novas++;
+  }
+  return { novas };
+}
+// Reativação: no máximo 1 e-mail por rodada (a cada 10 min), no horário comercial, dentro do limite do dia
+async function convReativPasso(cfg) {
+  const R = cfg.reativ;
+  if (!R.ligado || R.pausada || !R.iniciadaEm) return { r: "desligada ou pausada" };
+  const falta = convEmailPronto(); if (falta.length) return { r: "falta: " + falta.join("; ") };
+  const J = PR.janela(); if (!J.aberta) return { r: J.motivo };
+  const hoje = PR.spAgora().data, sup = await getJ(PROSP_SUP, { emails: {}, usuarios: {} }), base = await getJ(CONV_BASE, []);
+  const agora = Date.now(), cand = [];
+  for (const c of base) {
+    if (!c.camp) continue;
+    if (c.email && sup.emails?.[PR.normEmail(c.email)] && c.reativ?.status !== "descadastrado") { await mutItem(CONV_BASE, c.id, y => { y.reativ = { ...(y.reativ || {}), status: "descadastrado" }; }).catch(() => {}); continue; }
+    const p = CV.proximoEmail(c, R.passos, R.iniciadaEm); if (p && p.quando <= agora) cand.push([c, p]);
+  }
+  if (!cand.length) return { r: "nada para enviar agora" };
+  const vez = await mutJ(CONV_DIA, { d: hoje, n: 0 }, s => {
+    if (s.d !== hoje) { s.d = hoje; s.n = 0; s.prox = 0; }
+    if (s.n >= Math.min(CV.LIM.diaMax, Math.max(1, Number(R.limite) || CV.LIM.diaPadrao))) return "limite do dia";
+    if (s.prox && Date.now() < s.prox) return "intervalo";
+    s.n++; s.prox = Date.now() + (CV.LIM.intervaloMin + Math.floor(Math.random() * 6)) * 60e3; return "ok";
+  });
+  if (vez !== "ok") return { r: vez };
+  cand.sort((a, b) => a[1].passo - b[1].passo || a[1].quando - b[1].quando);
+  const [c, p] = cand[0], passo = R.passos[p.passo];
+  const descad = PR.linkDescad(env("URL") || SITE_LND, c.email, await secret());
+  const mail = CV.montaReativ({ assunto: passo.assunto, msg: passo.msg, contato: c, descad });
+  let res, j = {};
+  try {
+    res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + env("RESEND_API_KEY"), "content-type": "application/json", "Idempotency-Key": `reativ-${c.id}-${p.passo}-${R.iniciadaEm}` },
+      body: JSON.stringify({ from: env("PROSPECCAO_FROM"), to: [c.email], reply_to: env("PROSPECCAO_REPLY_TO"), subject: mail.subject, text: mail.text, html: mail.html, headers: mail.headers, tags: [{ name: "origem", value: "reativacao" }, { name: "cid", value: c.id }] }) });
+    j = await res.json().catch(() => ({}));
+  } catch { res = null; }
+  if (!res || !res.ok) {
+    const why = res ? (j.message || j.name || "erro " + res.status) : "falha de conexão";
+    await mutJ(CONV_DIA, { d: hoje, n: 0 }, s => { if (s.d === hoje && s.n > 0) s.n--; });
+    if (res && [401, 403].includes(res.status)) { await mutJ(CONV_CFG, {}, x => { x.reativ = { ...(x.reativ || {}), pausada: true }; }); await notify({ kind: "venda", view: "conv", title: "Reativação pausada: o e-mail não saiu", text: `A Resend recusou o envio: ${why}. Pausei a campanha; nada mais sai até alguém retomar em Conversão.` }); return { r: "pausada: " + why }; }
+    await mutItem(CONV_BASE, c.id, y => { y.reativ = { ...(y.reativ || {}), tentativas: (y.reativ?.tentativas || 0) + 1, erro: String(why).slice(0, 200) }; if (y.reativ.tentativas >= 3) y.reativ.status = "erro"; }).catch(() => {});
+    return { r: "erro: " + why };
+  }
+  await mutItem(CONV_BASE, c.id, y => { y.reativ = { ...(y.reativ || {}), status: "enviado", enviados: [...(y.reativ?.enviados || []), Date.now()], ultimoId: j.id || null }; delete y.reativ.erro; }).catch(() => {});
+  await convLog("reativ", { contato: c.id, passo: p.passo, resendId: j.id || null });
+  return { r: "enviado", contato: c.id, passo: p.passo };
+}
+async function convPasso() {
+  const cfg = await convCfg(), out = {};
+  const passo = async (nome, fn) => { try { out[nome] = await fn(cfg); } catch (err) { console.error("conv", nome, err); out[nome] = { erro: err.message }; } };
+  await passo("espera", convEspera); await passo("reviews", convReviewsVigia); await passo("reativ", convReativPasso);
+  return out;
+}
+// Relatório da conversão (últimos 30 dias)
+async function convRelatorio() {
+  const d30 = Date.now() - 30 * 864e5, [leads, log, base, cfg, dia] = await Promise.all([getJ("leads", []), getJ(CONV_LOG, []), getJ(CONV_BASE, []), convCfg(), getJ(CONV_DIA, {})]);
+  const L = leads.filter(l => l.at >= d30), resp = L.filter(l => l.contatadoEm).map(l => (l.contatadoEm - l.at) / 60e3).sort((a, b) => a - b);
+  const origem = {}; for (const l of L) { const k = l.tipo === "ligacao" ? "Ligação perdida" : l.origem === "reativação" ? "Reativação" : l.tipo === "contato" ? "Site" : "Teste grátis"; origem[k] = (origem[k] || 0) + 1; }
+  const lg = log.filter(x => x.at >= d30), cnt = t => lg.filter(x => x.tipo === t).length;
+  const camp = base.filter(c => c.camp), st = k => camp.filter(c => c.reativ?.status === k).length;
+  return {
+    leads: { total: L.length, origem, semResposta: L.filter(l => l.status === "novo" && !l.arquivado).length, respostaMediana: resp.length ? Math.round(resp[Math.floor(resp.length / 2)]) : null, avisosEspera: cnt("espera") },
+    ligacoes: L.filter(l => l.tipo === "ligacao").length,
+    avaliacao: { pedidos: cnt("avaliacao"), respondidas: cnt("resposta-google") },
+    reativ: { base: base.length, naCampanha: camp.length, emails: cnt("reativ"), hoje: dia.d === PR.spAgora().data ? dia.n || 0 : 0, respondeu: st("respondeu"), descadastrados: st("descadastrado") + st("bounce"), whatsapp: camp.filter(c => c.wa?.enviadoEm).length, leads: camp.filter(c => c.virouLead).length, iniciadaEm: cfg.reativ.iniciadaEm },
+  };
+}
+
 // Descadastro pelo link do e-mail (página simples, sem login)
 const paginaProsp = (titulo, corpo, form = "") => new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${titulo} · LND Produções</title></head><body style="font-family:Arial,Helvetica,sans-serif;background:#f5f5f5;margin:0;padding:40px 16px;color:#1a1a1a"><main style="max-width:460px;margin:auto;background:#fff;border-radius:14px;padding:28px"><p style="font-weight:700;letter-spacing:.04em;color:#c8102e;margin:0 0 14px">LND Produções</p><h1 style="font-size:20px;margin:0 0 10px">${titulo}</h1><p style="line-height:1.5">${corpo}</p>${form}</main></body></html>`, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer", "x-frame-options": "DENY" } });
 async function prospDescadastro(req, body) {
@@ -3657,6 +3809,8 @@ async function prospDescadastro(req, body) {
   if (!email) return paginaProsp("Link inválido", "Este link de descadastro não vale. Se quiser parar de receber, responda o e-mail pedindo para sair que a gente tira na hora.");
   if (req.method === "POST") {
     await prospSuprime("email", email, "descadastro pelo link");
+    const bc = (await getJ(CONV_BASE, [])).find(y => y.email === PR.normEmail(email));
+    if (bc && bc.reativ?.status !== "descadastrado") await mutItem(CONV_BASE, bc.id, y => { y.reativ = { ...(y.reativ || {}), status: "descadastrado" }; }).catch(() => {});
     const x = (await getJ(PROSP, [])).find(y => y.em && y.email === email);
     if (x && x.em.status !== "descadastrado") { await prospStatus(x.id, "email", "descadastrado", { por: "link", motivo: "descadastro pelo link" }); await notify({ kind: "prospeccao", view: "prosp", noEmail: true, title: `Prospecção: ${x.nome} se descadastrou`, text: `${email} saiu pelo link do e-mail e nunca mais recebe.` }); }
     return paginaProsp("Pronto, você foi descadastrado", `O endereço <b>${htmlEsc(email)}</b> não vai mais receber e-mails da LND Produções.`);
@@ -4699,6 +4853,7 @@ async function route(req, parts) {
   // API do Muse: chave Bearer gerada no Painel > Muse (não usa sessão)
   if (a === "muse") return museRota(req, m, body, parts.slice(1));
   if (a === "internal" && b === "relatorios-semana" && m === "POST") { if (!(await cronOk(req, "cron-relatorios-semana"))) fail(403, "Proibido."); return json(await relSemanaPasso(req)); }
+  if (a === "internal" && b === "conversao" && m === "POST") { if (!(await cronOk(req, "cron-conversao"))) fail(403, "Proibido."); return json(await convPasso()); }
   if (a === "internal" && b === "muse-vigia" && m === "POST") { if (!(await cronOk(req, "cron-muse-vigia"))) fail(403, "Proibido."); return json(await museVigia()); }
 
   // daqui em diante, só com sessão
@@ -5285,9 +5440,108 @@ async function route(req, parts) {
   }
   if (a === "admin" && b === "leads") {
     needAdmin(me);
-    if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse() });
-    if (c && m === "PUT") { let out; await mutJ("leads", [], arr => { const l = arr.find(x => x.id === c); if (!l) throw new HttpError(404, "Pedido não encontrado."); if (["novo", "contatado", "ativado", "fechado", "descartado"].includes(body.status)) l.status = body.status; if (body.nota !== undefined) l.nota = String(body.nota).slice(0, 500); out = l; }); return json({ lead: out }); }
+    if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse().map(l => ({ ...l, wa: convWaLead(l) })) });
+    if (c && m === "PUT") { let out; await mutJ("leads", [], arr => { const l = arr.find(x => x.id === c); if (!l) throw new HttpError(404, "Pedido não encontrado."); if (["novo", "contatado", "ativado", "fechado", "descartado"].includes(body.status)) { if (l.status === "novo" && body.status !== "novo" && !l.contatadoEm) l.contatadoEm = Date.now(); l.status = body.status; } if (body.nota !== undefined) l.nota = String(body.nota).slice(0, 500); out = l; }); return json({ lead: out }); }
     if (c && m === "DELETE") { await delItem("leads", c); return json({ ok: true }); }
+  }
+
+  // Conversão (Bloco 7): só administrador vê e liga; a equipe registra ligação perdida
+  if (a === "conversao" && b === "ligacao" && m === "POST") {
+    if (!isTime(me)) fail(403, "Só a equipe da LND registra ligação.");
+    const num = CV.waNum(body.numero), nome = String(body.nome || "").trim().slice(0, 80);
+    if (!num) fail(400, "Digite o número com DDD, por exemplo 21 99999-9999.");
+    const lead = await mutJ("leads", [], arr => {
+      const dup = arr.find(x => x.tipo === "ligacao" && CV.waNum(x.whatsapp) === num && x.at > Date.now() - 6 * 3600e3);
+      if (dup) return { ...dup, repetido: true };
+      const l = { id: "ld" + uid(8), at: Date.now(), tipo: "ligacao", nome: nome || "Ligação perdida", empresa: "", whatsapp: num, email: "", mensagem: "", status: "novo", origem: "ligação perdida", por: me.name };
+      arr.push(l); if (arr.length > 500) arr.splice(0, arr.length - 500); return l;
+    });
+    if (!lead.repetido) await convLog("ligacao", { lead: lead.id, por: me.name });
+    return json({ lead, wa: CV.waLink(num, CV.msgGabi("ligacao", nome)), repetido: !!lead.repetido });
+  }
+  if (a === "conversao") {
+    needAdmin(me);
+    if (!b && m === "GET") {
+      const [cfg, base, conf, rev] = await Promise.all([convCfg(), getJ(CONV_BASE, []), autoConf(), getJ(CONV_REV, {})]);
+      return json({ cfg, relatorio: await convRelatorio(), emailFalta: convEmailPronto(), googleReview: !!conf.googleReview, pesquisa: !!conf.pesquisa, reviewsErro: rev.erro || "", reviewsAt: rev.at || null,
+        base: base.slice(-400).reverse().map(c => ({ ...c, wa: c.whatsapp ? CV.waLink(c.whatsapp, CV.msgGabi("reativ", c.nome)) : "", proximo: cfg.reativ.iniciadaEm && c.camp ? CV.proximoEmail(c, cfg.reativ.passos, cfg.reativ.iniciadaEm) : null })), baseTotal: base.length,
+        segmentos: [...new Set(base.map(c => c.segmento).filter(Boolean))].sort().slice(0, 50), avisos: cfg.reativ.passos.map(p => CV.confereTexto(p.assunto + "\n" + p.msg)) });
+    }
+    if (b === "cfg" && m === "PUT") {
+      const cur = await convCfg(), x = body || {};
+      if (x.reativ?.passos) {
+        const ps = x.reativ.passos; if (!Array.isArray(ps) || !ps.length || ps.length > 3) fail(400, "A campanha tem de 1 a 3 e-mails.");
+        x.reativ.passos = ps.map((p, i) => ({ dia: Math.max(0, Math.min(21, Math.round(Number(p.dia) || 0))), assunto: String(p.assunto || "").trim().slice(0, 150), msg: String(p.msg || "").trim().slice(0, 3000) }));
+        x.reativ.passos.forEach((p, i) => { if (!p.assunto || p.msg.length < 20) fail(400, `E-mail ${i + 1}: escreva o assunto e a mensagem.`); const pr = CV.confereTexto(p.assunto + "\n" + p.msg); if (pr.length) fail(400, `E-mail ${i + 1}: ${pr.join("; ")}.`); if (i && p.dia <= x.reativ.passos[i - 1].dia) fail(400, `E-mail ${i + 1}: o dia precisa ser depois do e-mail anterior.`); });
+      }
+      await mutJ(CONV_CFG, {}, c => {
+        if (x.espera) c.espera = { ...(c.espera || {}), ...(typeof x.espera.ligado === "boolean" ? { ligado: x.espera.ligado } : {}), ...(x.espera.minutos !== undefined ? { minutos: Math.max(5, Math.min(240, Math.round(Number(x.espera.minutos) || 30))) } : {}) };
+        if (x.avaliacao && typeof x.avaliacao.ligado === "boolean") c.avaliacao = { ligado: x.avaliacao.ligado };
+        if (x.reviews && typeof x.reviews.ligado === "boolean") c.reviews = { ligado: x.reviews.ligado };
+        if (x.reativ) { const r = c.reativ || {}; if (x.reativ.passos) r.passos = x.reativ.passos; if (x.reativ.limite !== undefined) r.limite = Math.max(1, Math.min(CV.LIM.diaMax, Math.round(Number(x.reativ.limite) || CV.LIM.diaPadrao))); if (x.reativ.segmento !== undefined) r.segmento = String(x.reativ.segmento || "").slice(0, 60); if (x.reativ.meses !== undefined) r.meses = Math.max(0, Math.min(60, Math.round(Number(x.reativ.meses) || 0))); c.reativ = r; }
+      });
+      await convLog("cfg", { por: me.name, mudou: Object.keys(x).join(",") });
+      return json({ cfg: await convCfg(), antes: cur });
+    }
+    if (b === "base" && c === "importar" && m === "POST") {
+      const txt = String(body.csv || ""); if (txt.length > 600000) fail(400, "Planilha grande demais. Cole até 3.000 linhas por vez.");
+      const { contatos, erros } = CV.leBase(CV.csv(txt)); if (!contatos.length) fail(400, erros[0] || "Nenhum contato com e-mail ou WhatsApp.");
+      const sup = await getJ(PROSP_SUP, { emails: {}, usuarios: {} }); let novos = 0, repetidos = 0, suprimidos = 0;
+      await mutJ(CONV_BASE, [], arr => {
+        for (const k of contatos) {
+          if (arr.length >= CV.LIM.base) break;
+          const dup = arr.find(y => (k.email && y.email === k.email) || (k.whatsapp && y.whatsapp === k.whatsapp));
+          if (dup) { repetidos++; for (const f of ["nome", "empresa", "segmento", "ultimo", "email", "whatsapp"]) if (!dup[f] && k[f]) dup[f] = k[f]; continue; }
+          const des = k.email && sup.emails?.[PR.normEmail(k.email)];
+          if (des) suprimidos++;
+          arr.push({ id: "bc" + uid(8), ...k, criado: Date.now(), por: me.name, ...(des ? { reativ: { status: "descadastrado" } } : {}) }); novos++;
+        }
+      });
+      await convLog("importar", { por: me.name, novos, repetidos });
+      return json({ novos, repetidos, suprimidos, erros, limite: CV.LIM.base });
+    }
+    if (b === "base" && c && m === "POST") {
+      const ac = String(body.acao || "");
+      if (ac === "remover") { await delItem(CONV_BASE, c); return json({ ok: true }); }
+      const it = await mutItem(CONV_BASE, c, y => {
+        if (ac === "respondeu") y.reativ = { ...(y.reativ || {}), status: "respondeu", respondeuEm: Date.now() };
+        else if (ac === "parar") y.reativ = { ...(y.reativ || {}), status: "parou" };
+        else if (ac === "whatsapp") y.wa = { enviadoEm: Date.now(), por: me.name };
+        else if (ac === "lead") y.virouLead = Date.now();
+        else throw new HttpError(400, "Ação inválida.");
+      }, "Contato não encontrado.");
+      if (ac === "lead") await mutJ("leads", [], arr => { if (!arr.some(x => x.reativ === c)) arr.push({ id: "ld" + uid(8), at: Date.now(), tipo: "contato", nome: it.nome || it.empresa || "Contato da base", empresa: it.empresa || "", whatsapp: it.whatsapp || "", email: it.email || "", mensagem: "Respondeu a reativação da base.", status: "contatado", contatadoEm: Date.now(), origem: "reativação", reativ: c }); });
+      return json({ item: it });
+    }
+    if (b === "reativ" && c === "comecar" && m === "POST") {
+      if (body.confirmo !== true) fail(400, "Confirme para começar a campanha.");
+      const falta = convEmailPronto(); if (falta.length) fail(400, "O e-mail da campanha ainda não pode sair: " + falta.join("; ") + ".");
+      const cfg = await convCfg(), hoje = spNow().date;
+      const prob = cfg.reativ.passos.flatMap((p, i) => CV.confereTexto(p.assunto + "\n" + p.msg).map(x => `e-mail ${i + 1}: ${x}`)); if (prob.length) fail(400, prob.join("; "));
+      let n = 0;
+      await mutJ(CONV_BASE, [], arr => { for (const y of arr) { const ok = y.email && !["descadastrado", "bounce"].includes(y.reativ?.status) && CV.noSegmento(y, cfg.reativ.segmento, cfg.reativ.meses, hoje); if (ok && !y.camp) { y.camp = Date.now(); n++; } } });
+      if (!n && !(await getJ(CONV_BASE, [])).some(y => y.camp)) fail(400, "Nenhum contato com e-mail entra nesse segmento. Mude o segmento ou os meses.");
+      await mutJ(CONV_CFG, {}, x => { x.reativ = { ...(x.reativ || {}), ligado: true, pausada: false, iniciadaEm: x.reativ?.iniciadaEm || Date.now(), por: me.name }; });
+      await convLog("reativ-comecar", { por: me.name, entraram: n });
+      return json({ entraram: n, cfg: await convCfg() });
+    }
+    if (b === "reativ" && c === "pausar" && m === "POST") {
+      const p = body.pausar !== false;
+      await mutJ(CONV_CFG, {}, x => { x.reativ = { ...(x.reativ || {}), pausada: p }; });
+      await convLog(p ? "reativ-pausar" : "reativ-retomar", { por: me.name });
+      return json({ cfg: await convCfg() });
+    }
+    if (b === "avaliacoes" && !c && m === "GET") return json(await convReviewsLer(false));
+    if (b === "avaliacoes" && c === "responder" && m === "POST") {
+      const id = String(body.id || ""), acc = String(body.accountId || ""), texto = String(body.texto || "").trim();
+      if (!id || !acc) fail(400, "Avaliação não encontrada.");
+      if (texto.length < 5) fail(400, "Escreva a resposta.");
+      if (Buffer.byteLength(texto, "utf8") > 4000) fail(400, "Resposta longa demais para o Google.");
+      const pr = CV.confereTexto(texto); if (pr.length) fail(400, "A resposta " + pr.join("; ") + ".");
+      const j = await z(`/inbox/reviews/${encodeURIComponent(id)}/reply`, { method: "POST", ms: 25000, headers: { "Idempotency-Key": "resp-" + crypto.createHash("sha256").update(id + texto).digest("hex").slice(0, 40) }, body: JSON.stringify({ accountId: acc, message: texto }) });
+      await convLog("resposta-google", { review: id, por: me.name });
+      return json({ ok: true, reply: j.reply || null });
+    }
   }
 
   if (a === "pin" && m === "POST") {

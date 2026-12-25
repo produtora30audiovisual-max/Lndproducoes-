@@ -69,6 +69,13 @@ export function pesquisa(d) {
   return { subject: `Como foi com a LND? · ${d.empresa || "LND Produções"}`, ...layout({ ola, paragrafos, botao: "Dar minha nota", link: d.link, rodapeAviso: "", logo: d.logo }) };
 }
 
+// Pedido de avaliação no Google depois de uma entrega (Bloco 7). { contato, empresa, titulo, link (do Google), logo }
+export function avaliacaoGoogle(d) {
+  const ola = d.contato ? `Olá, ${PRIMEIRO(d.contato)}!` : "Olá!";
+  const paragrafos = [`Esperamos que tenha gostado ${d.titulo ? `de "${d.titulo}"` : "do trabalho com a LND"}.`, "Se puder, conte como foi numa avaliação no Google. Leva um minuto e ajuda outras empresas a conhecer a LND."];
+  return { subject: `Como foi com a LND?${d.empresa ? " · " + d.empresa : ""}`, ...layout({ ola, paragrafos, botao: "Avaliar a LND no Google", link: d.link, rodapeAviso: "", logo: d.logo }) };
+}
+
 // Lembrete de pagamento. { contato, empresa, servico, valor, venc (AAAA-MM-DD), atrasado (bool), pix, link (WhatsApp da LND), logo }
 export function cobranca(d) {
   const ola = d.contato ? `Olá, ${PRIMEIRO(d.contato)}!` : "Olá!";
