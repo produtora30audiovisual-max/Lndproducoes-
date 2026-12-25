@@ -1064,7 +1064,7 @@ async function excluirCliente(me, cl, { zernio = false, encerrar = true } = {}) 
   // 1) posts agendados: cancela na Zernio antes de tudo (para nada sair nas redes depois)
   const posts = await getJ(key, []); let cancelados = 0; const falhas = [];
   for (const p of posts.filter(agendadoZ)) {
-    try { await zDel("/posts/" + p.zernioPostId); if (p.story?.zid) await zDel("/posts/" + p.story.zid).catch(() => {}); cancelados++; await mutItem(key, p.id, x => { x.status = "cancelada"; }).catch(() => {}); }
+    try { await zDel("/posts/" + p.zernioPostId); if (p.story?.zid) await zDel("/posts/" + p.story.zid).catch(() => {}); if (p.pin2?.zid) await zDel("/posts/" + p.pin2.zid).catch(() => {}); cancelados++; await mutItem(key, p.id, x => { x.status = "cancelada"; }).catch(() => {}); }
     catch (e) { falhas.push(p.date.split("-").reverse().join("/") + " " + p.time); }
   }
   if (falhas.length) fail(502, `Não consegui cancelar na Zernio ${falhas.length > 1 ? "as publicações de " : "a publicação de "}${falhas.slice(0, 5).join(", ")}. O cliente não foi excluído. Tente de novo em alguns minutos.`);
@@ -2208,6 +2208,11 @@ async function pinBoardNome(accountId, nome) {
   let boards = []; try { boards = (await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { ms: 6000 })).boards || []; } catch { return null; }
   return boards.find(b => b && b.id && n(b.name) === n(nome)) || null;
 }
+// Guia da LND: o pin vai para a pasta do tema e também fica salvo na pasta do Instagram ("Instagram | LND Produções").
+async function pinBoardInstagram(accountId) {
+  let boards = []; try { boards = (await z(`/accounts/${encodeURIComponent(accountId)}/pinterest-boards`, { ms: 6000 })).boards || []; } catch { return null; }
+  return boards.find(b => b && b.id && /instagram/i.test(b.name || "") && !/secret|protected/i.test(b.privacy || "")) || null;
+}
 // Pinterest: todo pin precisa de um link de destino no domínio principal, em https e sem encurtador.
 // Sem link, a Zernio/Pinterest usa outro endereço (ex.: o do arquivo, num subdomínio) e o pin volta com
 // "Este site não permite salvar Pins". Então o sistema manda sempre um link escolhido aqui, nesta ordem:
@@ -2280,6 +2285,20 @@ async function zPublish(cl, p, now) {
     .concat(naoUsa.length ? ["Fora deste post por escolha na aprovação: " + naoUsa.map(r => LG.NOME[r] || r).join(", ") + "."] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
   if (accs.some(x => x.platform === "pinterest")) p.pinLink = pinLink;
+  // Versões por rede: o mesmo pin também é salvo na pasta do Instagram, quando ela existe e não é a pasta do tema
+  if (VS && LG.sai(VS, "pinterest") && !p.pin2?.zid) for (const x of accs.filter(a => a.platform === "pinterest")) {
+    const b2 = await pinBoardInstagram(x.id);
+    if (!b2 || b2.id === pins[x.id]?.boardId) continue;
+    try {
+      const media = p.kind === "image" && p.pinMedia && nMedia === 1 ? [{ url: p.pinMedia, type: "image" }] : payload.mediaItems.slice(0, 1);
+      const j2 = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + "-pin2" }, body: JSON.stringify({
+        title: payload.title, content: VS.pinterest.texto || p.caption, mediaItems: media,
+        platforms: [{ platform: "pinterest", accountId: x.id, customContent: VS.pinterest.texto || p.caption, platformSpecificData: { boardId: b2.id, link: pinLink, title: (VS.pinterest.titulo || pinTitle(p.caption)).slice(0, 100) } }],
+        timezone: TZ, externalId: cl.id + ":" + p.id + ":pin2", ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }) }) });
+      p.pin2 = { zid: (j2.post || j2)._id || null, board: b2.name || "" };
+    } catch (e) { p.warnings.push(`O pin não foi salvo também na pasta "${b2.name}" do Pinterest: ${e.message || e}. O pin da pasta do tema sai normal.`); }
+    break;
+  }
   // Também nos Stories: só vídeo, com Instagram conectado e até 60 s
   if (p.stories && !p.story?.zid) {
     const ig = accs.find(x => x.platform === "instagram");
@@ -2429,7 +2448,8 @@ function ideasPrompt(cl, n) {
   const i = cl.info || {};
   const prompt = `${oabRules(cl)}${guiaRule(cl)}Você é o estrategista de conteúdo da LND Produções. Sugira ${n} pautas de vídeos curtos (Reels/TikTok) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}${i.cidade ? ", em " + i.cidade : ""}.
 ${i.tom ? "Tom da marca: " + i.tom + "\n" : ""}${i.obs ? "Sobre o cliente: " + i.obs + "\n" : ""}Misture: quebra de crença, bastidores, prova/resultado, produto/serviço em destaque e conteúdo que gera comentário.
-Responda SOMENTE com JSON válido, uma lista de objetos {"title": "título curto da pauta", "hook": "frase de gancho dos 3 primeiros segundos", "why": "por que funciona, 1 frase"}. Sem texto fora do JSON.`;
+Busca social local: cada pauta nasce com o termo que o cliente digitaria para achar ${cl.name} + o bairro ou a cidade${i.cidade ? " (" + i.cidade + ")" : ""} (ex.: "loja de móveis planejados no Rio"). O termo e o lugar são falados nos primeiros segundos e aparecem escritos na tela.
+Responda SOMENTE com JSON válido, uma lista de objetos {"title": "título curto da pauta", "busca": "termo de busca + bairro/cidade", "hook": "frase de gancho dos 3 primeiros segundos, já com o termo e o lugar", "why": "por que funciona, 1 frase"}. Sem texto fora do JSON.`;
   return prompt;
 }
 function scriptPrompt(cl, card) {
@@ -2437,7 +2457,8 @@ function scriptPrompt(cl, card) {
   const prompt = `${oabRules(cl)}${guiaRule(cl)}Você é o roteirista da LND Produções. Escreva o roteiro de um vídeo curto (30 a 60 segundos) para ${cl.name}${i.segmento ? " (" + i.segmento + ")" : ""}.
 Pauta: ${card.title}${card.notes ? "\nObservações: " + card.notes : ""}${i.tom ? "\nTom da marca: " + i.tom : ""}${i.cta ? "\nChamada para ação: " + i.cta : ""}
 Estrutura em takes: TAKE 1 gancho (3 s) · TAKE 2 problema · TAKE 3 consequência · TAKE 4 nova perspectiva · TAKE 5 solução/autoridade · TAKE 6 CTA.
-Para cada take: fala (o que dizer), imagem (o que gravar/B-roll) e texto na tela. Linguagem falada, extrovertida e profissional. Não invente preços ou números. Português do Brasil, sem markdown pesado.`;
+Para cada take: fala (o que dizer), imagem (o que gravar/B-roll) e texto na tela. Linguagem falada, extrovertida e profissional. Não invente preços ou números. Português do Brasil, sem markdown pesado.
+Busca social local: no TAKE 1 a fala diz o termo que o cliente pesquisaria + o bairro ou a cidade${i.cidade ? " (" + i.cidade + ")" : ""}, e o texto na tela mostra o mesmo termo (ex.: "loja de móveis planejados no Rio"). No fim, sugira em 1 linha a frase de busca para a legenda.`;
   return prompt;
 }
 // Legenda do post escrita a partir do roteiro do card (o card vira post já com roteiro e legenda)
@@ -5913,6 +5934,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         if (p.status !== "agendada" || allPlats(p).some(x => x.status === "published")) fail(400, "Só dá para remover publicações que ainda não saíram em nenhuma rede.");
         if (p.zernioPostId) await z("/posts/" + p.zernioPostId, { method: "DELETE" });
         if (p.story?.zid) await z("/posts/" + p.story.zid, { method: "DELETE" }).catch(() => {}); // Story separado na Zernio
+        if (p.pin2?.zid) await z("/posts/" + p.pin2.zid, { method: "DELETE" }).catch(() => {}); // pin extra na pasta do Instagram
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada.");
         await syncCard(cl, { ...p, status: "cancelada" });
         return json({ ok: true });

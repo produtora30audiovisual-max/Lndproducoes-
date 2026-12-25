@@ -113,6 +113,24 @@ Documento oficial de tom, formato e regras de texto da LND Produções em cada r
 - Avaliações: responder todas, agradecendo pelo nome, sem discutir em público. Problema se resolve no WhatsApp oficial.
 - Evitar: horário desatualizado, telefone diferente do oficial, texto de rede social copiado.
 
+## 9. X (antigo Twitter) — @lndproducoes
+
+- Papel: opinião rápida e conversa com quem acompanha mercado, marketing e empreendedorismo.
+- Tom: frase curta e opinativa, a ovelha negra falando sem rodeio. Uma ideia só por post.
+- Formato: até 280 caracteres. Gancho na primeira linha. Pode acompanhar a imagem ou o vídeo do dia.
+- Hashtags: no máximo 2, ou nenhuma. Link só quando o post pede ação (site ou WhatsApp oficial).
+- Evitar: copiar a legenda do Instagram (nem a primeira linha), thread longa, texto institucional.
+
+---
+
+## Busca social local (vale para todas as redes)
+
+As pessoas pesquisam no Instagram, no TikTok, no YouTube e no Google como num buscador. Todo conteúdo nasce com um termo de busca e um lugar:
+
+- Pauta: cada pauta tem o termo que o cliente digitaria + bairro ou cidade (ex.: "loja de móveis planejados no Rio", "produtora de vídeo em Madureira").
+- Vídeo: o termo e o lugar são falados nos primeiros segundos e aparecem escritos na tela.
+- Legenda: o termo e o lugar entram no texto de forma natural, para a legenda ser encontrada na busca (Instagram, TikTok, YouTube, Pinterest e Google Meu Negócio). Nada de lista de palavras-chave solta.
+
 ---
 
 ## Regra de adaptação (vale para o sistema)
@@ -126,8 +144,9 @@ Um conteúdo nasce uma vez (vídeo, carrossel ou foto) e é adaptado, nunca copi
 5. LinkedIn recebe a versão profissional quando o tema é gestão/autoridade/vaga.
 6. Pinterest recebe a imagem vertical com título de busca e link para o site.
 7. Google Meu Negócio recebe post curto quando há novidade, serviço ou data especial.
+8. X recebe a opinião rápida, até 280 caracteres, uma ideia, gancho na primeira linha, nunca cópia do Instagram.
 
-Em todas: identidade ovelha negra, REC 3.0, WhatsApp oficial (21) 97013-1471, site producoeslnd.com.br, nenhum preço fora do catálogo, nenhuma promessa de resultado.`;
+Em todas: termo de busca + bairro/cidade no texto, identidade ovelha negra, REC 3.0, WhatsApp oficial (21) 97013-1471, site producoeslnd.com.br, nenhum preço fora do catálogo, nenhuma promessa de resultado.`;
 
 // Guia de formato para clientes que ainda não têm guia próprio. O tom, a chamada, as hashtags e o que evitar vêm do cadastro.
 export const GUIA_PADRAO = `# Linguagem por rede (padrão LND para clientes)
@@ -142,6 +161,8 @@ Regra de adaptação: um conteúdo nasce uma vez e é adaptado, nunca copiado ig
 - LinkedIn: só quando o tema for gestão, autoridade, bastidor de empresa ou vaga. Tom profissional, sem gíria, no máximo 1 emoji, gancho de opinião, tópicos curtos, fecha com reflexão ou pergunta. 3 a 5 hashtags profissionais.
 - Pinterest: título com palavra-chave do que a pessoa pesquisa, descrição de 2 a 3 frases com palavra-chave. O link do pin é colocado pelo sistema.
 - Google Meu Negócio: só quando houver novidade, serviço ou data especial. Post curto, claro e confiável, informação primeiro, sem hashtags, com botão para o site ou o WhatsApp.
+- X: opinião rápida, até 280 caracteres, uma ideia só, gancho na primeira linha, no máximo 2 hashtags. Nunca a legenda do Instagram copiada (nem a primeira linha).
+- Busca social local: todo conteúdo tem um termo de busca + bairro ou cidade do cliente (ex.: "loja de móveis planejados no Rio"), falado nos primeiros segundos do vídeo, escrito na tela e presente na legenda de forma natural.
 
 Em todas: nunca inventar preço, prazo, resultado ou fato; nunca prometer venda ou resultado; nunca criticar concorrente pelo nome; telefone só o do cadastro.`;
 
@@ -151,6 +172,17 @@ const soDig = s => String(s || "").replace(/\D/g, "");
 export function foneDig(v) { let d = soDig(v); if (d.length >= 12 && d.startsWith("55")) d = d.slice(2); return d.length === 10 || d.length === 11 ? d : ""; }
 export function foneFmt(d) { return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : ""; }
 const hostOf = u => { try { return new URL(/^https?:\/\//i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+
+// Busca social local: termos de lugar que contam como "bairro/cidade" no texto
+export const LOCAIS_LND = ["Madureira", "Rio de Janeiro", "Rio", "RJ", "Zona Norte", "carioca"];
+export function locaisDe(cidade) {
+  const partes = String(cidade || "").split(/[,;/|–—-]+|\s+e\s+/).map(t => t.trim()).filter(t => t.length >= 2 && t.length <= 40);
+  const out = new Set(partes);
+  if (partes.some(t => /^rio de janeiro$|^rio$|\bRJ\b/i.test(t))) ["Rio de Janeiro", "Rio", "RJ", "carioca"].forEach(t => out.add(t));
+  return [...out];
+}
+const temLocal = (txt, locais) => { const t = norm(txt); return locais.some(l => new RegExp("(^|[^a-z0-9])" + norm(l).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^a-z0-9]|$)").test(t)); };
+const BUSCA_LOCAL = ["instagram", "tiktok", "youtube", "pinterest", "googlebusiness"];
 
 // Contexto do cliente para o guia e as travas. lnd: é a própria LND (guia oficial e regras fixas).
 // precos: valores do catálogo oficial (R$) que podem aparecer no texto.
@@ -165,6 +197,7 @@ export function contexto(cl, { lnd, precos = [], siteLnd = "https://" + SITE_LND
     instagram: lnd ? "lndproducoes.rj" : ig, hosts, precos: precos.map(Number).filter(n => n > 0),
     guia: lnd ? (String(i.linguagem || "").trim() || GUIA_LND) : (String(i.linguagem || "").trim() || GUIA_PADRAO),
     guiaProprio: !!String(i.linguagem || "").trim(),
+    locais: locaisDe(lnd ? LOCAIS_LND.join(", ") : i.cidade),
   };
 }
 
@@ -190,7 +223,7 @@ const SPEC = {
   linkedin: '{"usar": true ou false, "motivo": "por que sai ou não sai no LinkedIn", "texto": "versão profissional"}',
   pinterest: '{"titulo": "título com palavra-chave de busca", "texto": "descrição de 2 a 3 frases com palavra-chave", "board": "nome exato de uma das pastas listadas, a do tema"}',
   googlebusiness: '{"usar": true ou false, "motivo": "por que sai ou não sai (só novidade, serviço ou data especial)", "texto": "post curto, sem hashtags", "botao": "site" ou "whatsapp"}',
-  twitter: '{"texto": "até 280 caracteres"}',
+  twitter: '{"texto": "opinião rápida, 1 ideia, gancho na 1ª linha, até 280 caracteres, no máximo 2 hashtags, nunca cópia do Instagram"}',
 };
 
 // Prompt único: a IA devolve JSON com uma versão por rede.
@@ -225,7 +258,8 @@ ${String(caption || "").slice(0, 2200)}
 ${hint ? "Assunto/orientação: " + hint + "\n" : ""}${redes.includes("pinterest") && boards.length ? "Pastas do Pinterest que existem hoje: " + boards.join(" | ") + "\n" : ""}
 TAREFA
 Escreva uma versão para cada uma destas redes: ${redes.join(", ")}.
-Cada versão tem que ser escrita para a rede, nunca a mesma frase copiada em duas redes. O Instagram recebe a versão completa.
+Cada versão tem que ser escrita para a rede, nunca a mesma frase copiada em duas redes. O Instagram recebe a versão completa.${redes.includes("twitter") ? "\nO X recebe uma opinião rápida de até 280 caracteres, com gancho próprio: não pode repetir a primeira linha nem trechos da legenda do Instagram." : ""}
+${ctx.locais?.length ? `Busca social local: no Instagram, TikTok, YouTube, Pinterest e Google Meu Negócio, o texto traz de forma natural o termo que o cliente pesquisaria + o lugar (${ctx.locais.slice(0, 5).join(", ")}). Ex.: "loja de móveis planejados no Rio". Nada de lista de palavras-chave solta.` : ""}
 Respeite o número de hashtags de cada rede: ${redes.map(r => `${NOME[r]} ${REDES[r].tags[0] === REDES[r].tags[1] ? REDES[r].tags[0] : REDES[r].tags[0] + " a " + REDES[r].tags[1]}`).join("; ")}.
 
 FORMATO DA RESPOSTA
@@ -359,6 +393,7 @@ export function travar(r, v0, ctx) {
     if ((v.texto.match(EMOJI) || []).length > 1) add("aviso", "Mais de 1 emoji; no LinkedIn o guia pede no máximo 1.");
   }
   if (r === "googlebusiness") v.botao = v.botao === "whatsapp" ? "whatsapp" : "site";
+  if (BUSCA_LOCAL.includes(r) && ctx.locais?.length && v.texto && !temLocal(campos(), ctx.locais)) add("aviso", `Busca local: falta o bairro ou a cidade no texto (ex.: ${ctx.locais.slice(0, 3).join(", ")}).`);
   if (v.texto.length > R.max) { v.texto = cortaEm(v.texto, R.max); add("ajuste", `Encurtei para ${R.max} caracteres (limite do ${NOME[r]}).`); }
   if (!v.texto) add("bloqueia", "Texto vazio.");
   return { v, alertas: A };
@@ -378,6 +413,15 @@ export function travarTudo(versoes, ctx) {
       else if (k) vistos.set(k, r);
     }
     out[r] = { ...v, alertas, ok: !!versoes[r].ok && !alertas.some(a => a.nivel === "bloqueia") };
+  }
+  // X: nunca cópia do Instagram (nem a primeira linha, nem um trecho inteiro)
+  const tw = out.twitter, ig = out.instagram;
+  if (tw?.texto && ig?.texto) {
+    const l1 = t => chave(String(t).split("\n").find(x => x.trim()) || "");
+    const kt = chave(tw.texto), ki = chave(ig.texto);
+    const li = l1(ig.texto), frases = String(tw.texto).split(/[.!?…\n]+/).map(chave).filter(f => f.length >= 30);
+    const copia = (li && l1(tw.texto) === li) || (li.length >= 20 && kt.startsWith(li)) || (kt.length >= 40 && ki.includes(kt)) || frases.some(f => ki.includes(f));
+    if (copia && !tw.alertas.some(a => /Instagram/.test(a.msg) && a.nivel === "bloqueia")) { tw.alertas.push({ nivel: "bloqueia", msg: "O X está copiando o Instagram. Escreva uma opinião rápida com gancho próprio." }); tw.ok = false; }
   }
   return out;
 }

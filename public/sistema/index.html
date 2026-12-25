@@ -1346,8 +1346,8 @@ async function ideasDialog(){
   toast('A IA está pensando nas pautas…',30000);
   let ideas;try{toast('A IA está pensando nas pautas…',60000);ideas=(await iaWait(await api(`clients/${S.cur}/board/ideas`,{method:'POST',body:{n:6}}))).ideas;$('toast').classList.remove('show')}catch(e){toast(e.message,8000);return}
   $('toast').classList.remove('show');
-  dialog(`<h2>Pautas sugeridas pela IA</h2><p class="mut">Marque as que quer colocar na esteira.</p>${ideas.map((x,i)=>`<label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="i" value="${i}" checked><span><b>${esc(x.title)}</b><br><span class="mut">Gancho: ${esc(x.hook||'')}<br>${esc(x.why||'')}</span></span></label>`).join('')}`,
-  async fd=>{for(const i of fd.getAll('i')){const x=ideas[+i];const j=await api(`clients/${S.cur}/board`,{method:'POST',body:{title:x.title,notes:'Gancho: '+(x.hook||'')+'\n'+(x.why||''),stage:'pauta'}});S.board.push(j.card)}toast('Pautas adicionadas')});
+  dialog(`<h2>Pautas sugeridas pela IA</h2><p class="mut">Marque as que quer colocar na esteira.</p>${ideas.map((x,i)=>`<label class="chk" style="padding:0;align-items:flex-start"><input type="checkbox" name="i" value="${i}" checked><span><b>${esc(x.title)}</b><br><span class="mut">${x.busca?'Busca: '+esc(x.busca)+'<br>':''}Gancho: ${esc(x.hook||'')}<br>${esc(x.why||'')}</span></span></label>`).join('')}`,
+  async fd=>{for(const i of fd.getAll('i')){const x=ideas[+i];const j=await api(`clients/${S.cur}/board`,{method:'POST',body:{title:x.title,notes:(x.busca?'Busca: '+x.busca+'\n':'')+'Gancho: '+(x.hook||'')+'\n'+(x.why||''),stage:'pauta'}});S.board.push(j.card)}toast('Pautas adicionadas')});
   $('dlg').querySelector('.red').textContent='Adicionar à esteira';
 }
 /* Hoje: o que precisa da equipe hoje, de todos os clientes que a pessoa acessa */

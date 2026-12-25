@@ -85,6 +85,24 @@ Documento oficial de tom, formato e regras de texto da LND Produções em cada r
 - Avaliações: responder todas, agradecendo pelo nome, sem discutir em público. Problema se resolve no WhatsApp oficial.
 - Evitar: horário desatualizado, telefone diferente do oficial, texto de rede social copiado.
 
+## 9. X (antigo Twitter) — @lndproducoes
+
+- Papel: opinião rápida e conversa com quem acompanha mercado, marketing e empreendedorismo.
+- Tom: frase curta e opinativa, a ovelha negra falando sem rodeio. Uma ideia só por post.
+- Formato: até 280 caracteres. Gancho na primeira linha. Pode acompanhar a imagem ou o vídeo do dia.
+- Hashtags: no máximo 2, ou nenhuma. Link só quando o post pede ação (site ou WhatsApp oficial).
+- Evitar: copiar a legenda do Instagram (nem a primeira linha), thread longa, texto institucional.
+
+---
+
+## Busca social local (vale para todas as redes)
+
+As pessoas pesquisam no Instagram, no TikTok, no YouTube e no Google como num buscador. Todo conteúdo nasce com um termo de busca e um lugar:
+
+- Pauta: cada pauta tem o termo que o cliente digitaria + bairro ou cidade (ex.: "loja de móveis planejados no Rio", "produtora de vídeo em Madureira").
+- Vídeo: o termo e o lugar são falados nos primeiros segundos e aparecem escritos na tela.
+- Legenda: o termo e o lugar entram no texto de forma natural, para a legenda ser encontrada na busca (Instagram, TikTok, YouTube, Pinterest e Google Meu Negócio). Nada de lista de palavras-chave solta.
+
 ---
 
 ## Regra de adaptação (vale para o sistema)
@@ -98,5 +116,6 @@ Um conteúdo nasce uma vez (vídeo, carrossel ou foto) e é adaptado, nunca copi
 5. LinkedIn recebe a versão profissional quando o tema é gestão/autoridade/vaga.
 6. Pinterest recebe a imagem vertical com título de busca e link para o site.
 7. Google Meu Negócio recebe post curto quando há novidade, serviço ou data especial.
+8. X recebe a opinião rápida, até 280 caracteres, uma ideia, gancho na primeira linha, nunca cópia do Instagram.
 
-Em todas: identidade ovelha negra, REC 3.0, WhatsApp oficial (21) 97013-1471, site producoeslnd.com.br, nenhum preço fora do catálogo, nenhuma promessa de resultado.
+Em todas: termo de busca + bairro/cidade no texto, identidade ovelha negra, REC 3.0, WhatsApp oficial (21) 97013-1471, site producoeslnd.com.br, nenhum preço fora do catálogo, nenhuma promessa de resultado.
