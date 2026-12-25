@@ -2484,18 +2484,32 @@ function recVozInfo(){
   return 'Voz: '+x.v.name.replace(/\s*\(.*\)$/,'')+(x.masc?' (masculina, pt-BR)':' (o aparelho não tem voz masculina em português; usando a melhor pt-BR)');
 }
 if(recTemTTS()){try{speechSynthesis.onvoiceschanged=()=>{const el=$('recVozInfo');if(el)el.textContent=recVozInfo()}}catch(e){}}
-// iPhone/Safari só toca som depois de um toque: uma fala vazia no próprio toque destrava as próximas
-function recDestravar(){if(recDestravado||!S.rec.voz||!recTemTTS())return;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='pt-BR';speechSynthesis.speak(u);recDestravado=true}catch(e){}}
+// iPhone/Safari: a 1ª fala precisa sair dentro do toque. Não chamar cancel() colado no speak() (o iOS engole a fala),
+// guardar a fala numa variável (senão o Safari a descarta no meio) e destravar pausa com resume().
+let recFalaAtual=null,recVigia=null;
+const recOcupado=()=>{try{return speechSynthesis.speaking||speechSynthesis.pending}catch(e){return false}};
+function recDestravar(){if(recDestravado||!S.rec.voz||!recTemTTS())return;try{const u=new SpeechSynthesisUtterance('');recFalaAtual=u;speechSynthesis.speak(u);recDestravado=true}catch(e){}}
 function recMarcaFala(on){S.rec.falando=on;const b=$('recParar');if(b)b.hidden=!on}
-function recPararFala(){try{if(recTemTTS())speechSynthesis.cancel()}catch(e){}if(recAudio){recAudio.pause();recAudio=null}if(S.rec.falando)recMarcaFala(false)}
+function recAvisoVoz(t){const el=$('recVozInfo');if(el)el.textContent=t}
+function recPararFala(){clearTimeout(recVigia);try{if(recTemTTS()&&recOcupado())speechSynthesis.cancel()}catch(e){}if(recAudio){recAudio.pause();recAudio=null}if(S.rec.falando)recMarcaFala(false)}
 const recLimpa=t=>String(t||'').replace(/Fonte: [^\n]*/g,'').replace(/https?:\/\/\S+/g,'').replace(/[●•*#_>]/g,'').replace(/\s+\n/g,'\n').trim().slice(0,600);
-// Fala já, sem esperar rede (precisa ser chamada dentro do toque no iPhone)
+// Fala já, sem esperar rede (chamar dentro do toque quando for a 1ª fala)
 function recFalaAgora(t){
   if(!recTemTTS())return false;const txt=recLimpa(t);if(!txt)return false;
-  try{speechSynthesis.cancel();if(recAudio){recAudio.pause();recAudio=null}
-    const u=new SpeechSynthesisUtterance(txt);u.lang='pt-BR';const x=recVozAparelho();if(x){u.voice=x.v;u.lang=x.v.lang}u.rate=1;u.pitch=x?.masc?.95:.85;
-    u.onstart=()=>recMarcaFala(true);u.onend=u.onerror=()=>recMarcaFala(false);
-    speechSynthesis.speak(u);recDestravado=true;if(/iP(hone|ad|od)/.test(navigator.userAgent))setTimeout(()=>{try{speechSynthesis.resume()}catch(e){}},50);return true}catch(e){return false}
+  try{if(recAudio){recAudio.pause();recAudio=null}
+    const u=new SpeechSynthesisUtterance(txt);u.lang='pt-BR';const x=recVozAparelho();if(x){u.voice=x.v;u.lang=x.v.lang}u.rate=1;u.pitch=x?.masc?.95:1;u.volume=1;
+    let comecou=false;
+    u.onstart=()=>{comecou=true;clearTimeout(recVigia);recMarcaFala(true)};
+    u.onend=()=>{if(recFalaAtual===u)recFalaAtual=null;recMarcaFala(false)};
+    u.onerror=ev=>{recMarcaFala(false);const e=ev&&ev.error;if(e&&e!=='interrupted'&&e!=='canceled')recAvisoVoz('A voz não saiu ('+e+'). Toque em Voz de novo; se continuar, confira se o iPhone não está no silencioso.')};
+    const antes=recFalaAtual;recFalaAtual=u;
+    const fala=()=>{try{if(speechSynthesis.paused)speechSynthesis.resume()}catch(e){}speechSynthesis.speak(u)};
+    // só corta uma fala de verdade em andamento; a fala vazia que destrava fica na fila e a nova sai logo atrás, ainda no toque
+    if(recOcupado()&&antes&&antes.text){speechSynthesis.cancel();setTimeout(fala,250)}else fala();
+    recDestravado=true;
+    clearTimeout(recVigia);recVigia=setTimeout(()=>{if(!comecou&&recFalaAtual===u){try{speechSynthesis.resume()}catch(e){}
+      setTimeout(()=>{if(!comecou&&recFalaAtual===u)recAvisoVoz('O aparelho não soltou a voz. Toque em Voz de novo; se continuar, confira se o iPhone não está no silencioso e o volume está alto.')},1200)}},1500);
+    return true}catch(e){return false}
 }
 async function recFalar(t){
   if(!S.rec.voz||!t)return;
