@@ -64,10 +64,106 @@ export function leConteudo(b) {
     versoes[String(r).slice(0, 20)] = { texto: txt(v.texto ?? v.legenda, 5000), ...(v.titulo ? { titulo: txt(v.titulo, 100) } : {}), ...(v.board ? { board: txt(v.board, 80) } : {}), ...(v.usar === false ? { usar: false } : {}), ...(v.botao ? { botao: v.botao === "whatsapp" ? "whatsapp" : "site" } : {}) };
   }
   const data = /^\d{4}-\d\d-\d\d$/.test(b?.data || "") ? b.data : "", hora = /^\d\d:\d\d$/.test(b?.hora || "") ? b.hora : "";
-  const midias = [].concat(b?.midias || b?.mediaUrls || (b?.mediaUrl ? [b.mediaUrl] : [])).map(okUrl).filter(Boolean).slice(0, 10);
-  const kind = ["video", "image", "carousel"].includes(b?.formato) ? b.formato : midias.length > 1 ? "carousel" : /\.(mp4|mov|webm)(\?|$)/i.test(midias[0] || "") ? "video" : "image";
+  // as mídias são lidas e conferidas à parte (leMidias, confereLink e kindDe), antes de salvar
+  const midias = [], kind = "image";
   return { tema, slides, legenda, versoes, data, hora, midias, kind, tipo: txt(b?.tipo, 40), cliente: txt(b?.cliente, 40), pedidoId: txt(b?.pedidoId, 40), obs: txt(b?.obs, 600) };
 }
+
+// ---------- Mídias do conteúdo do Muse (25/12): imagem e vídeo junto com tema e legenda ----------
+// Aceita, em "midias" (ou "imagens"), na ordem dos slides:
+//   { "nome": "slide-1.jpg", "tipo": "image/jpeg", "base64": "..." }  (também data:image/jpeg;base64,...)
+//   { "url": "https://...", "tipo": "video/mp4" }  ou só "https://..."  (arquivo já enviado, por exemplo pelo POST /api/muse/midias)
+// Nada é descartado em silêncio: mídia fora da regra devolve erro dizendo qual e por quê.
+export const MIDIA_LIM = { arquivos: 10, imagem: 8 * 1024 * 1024, video: 100 * 1024 * 1024 };
+export const MIDIA_TIPOS = { "image/jpeg": "JPG", "image/png": "PNG", "video/mp4": "MP4" };
+const MB = n => (n / 1024 / 1024).toFixed(1).replace(".", ",") + " MB";
+const extDe = t => ({ "image/jpeg": "jpg", "image/png": "png", "video/mp4": "mp4" })[t] || "bin";
+const normTipo = t => { const x = String(t || "").trim().toLowerCase().split(";")[0]; return x === "image/jpg" || x === "jpg" || x === "jpeg" ? "image/jpeg" : x === "png" ? "image/png" : x === "mp4" ? "video/mp4" : x; };
+// Tipo de verdade, pelos primeiros bytes do arquivo (não pelo nome nem pelo tipo declarado)
+export function tipoReal(buf) {
+  if (!buf || buf.length < 4) return null;
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return "image/jpeg";
+  if (buf.length >= 8 && [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A].every((v, i) => buf[i] === v)) return "image/png";
+  if (buf.length >= 12 && buf.toString("latin1", 4, 8) === "ftyp") return buf.toString("latin1", 8, 12) === "qt  " ? "video/quicktime" : "video/mp4";
+  if (buf.length >= 12 && buf.toString("latin1", 0, 4) === "RIFF" && buf.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  if (buf.toString("latin1", 0, 3) === "GIF") return "image/gif";
+  return null;
+}
+const nomeTipo = t => MIDIA_TIPOS[t] || t || "formato desconhecido";
+// Confere tipo real, tipo declarado e tamanho. Devolve a mensagem de erro (ou "").
+export function confereArquivo({ n, nome, tipoDeclarado }, real, bytes) {
+  const q = `Mídia ${n} (${nome})`;
+  if (!real || !MIDIA_TIPOS[real]) return `${q}: o arquivo não é JPG, PNG nem MP4 de verdade${real ? ` (é ${nomeTipo(real)})` : ""}. Aceito: image/jpeg, image/png e video/mp4.`;
+  if (tipoDeclarado && tipoDeclarado !== real) return `${q}: veio declarada como ${tipoDeclarado}, mas o arquivo é ${real}. Corrija o "tipo" ou o arquivo.`;
+  const lim = real.startsWith("video/") ? MIDIA_LIM.video : MIDIA_LIM.imagem;
+  if (bytes != null && bytes > lim) return `${q}: tem ${MB(bytes)} e o limite é ${real.startsWith("video/") ? "100 MB por vídeo" : "8 MB por imagem"}.`;
+  if (bytes === 0) return `${q}: o arquivo está vazio.`;
+  return "";
+}
+export function leMidias(b) {
+  const lista = [b?.midias, b?.imagens, b?.mediaUrls].find(x => Array.isArray(x) && x.length) || (b?.mediaUrl ? [b.mediaUrl] : []);
+  if (lista.length > MIDIA_LIM.arquivos) throw new Error(`Vieram ${lista.length} mídias e o limite é ${MIDIA_LIM.arquivos} por conteúdo. Nada foi salvo.`);
+  const itens = [], vistos = new Map();
+  lista.forEach((m, i) => {
+    const n = i + 1;
+    let url = "", b64 = "", nome = "", tipo = "";
+    if (typeof m === "string") { if (/^https:\/\//i.test(m)) url = m; else b64 = m; }
+    else if (m && typeof m === "object") {
+      url = String(m.url || m.link || "");
+      b64 = String(m.base64 || m.dados || m.conteudo || m.content || m.data || m.arquivo || "");
+      nome = String(m.nome || m.name || m.filename || m.arquivoNome || "");
+      tipo = String(m.tipo || m.type || m.mime || m.mimeType || m.contentType || "");
+    } else throw new Error(`Mídia ${n}: formato não reconhecido. Mande { "nome", "tipo", "base64" } ou { "url" }. Nada foi salvo.`);
+    const du = /^data:([^;,]+);base64,/i.exec(b64);
+    if (du) { if (!tipo) tipo = du[1]; b64 = b64.slice(du[0].length); }
+    const tipoDeclarado = tipo ? normTipo(tipo) : "";
+    nome = (nome.replace(/[^\w.\- ]+/g, "").trim().slice(0, 80)) || `midia-${n}.${extDe(tipoDeclarado)}`;
+    const q = `Mídia ${n} (${nome})`;
+    if (url) {
+      if (!/^https:\/\/[^\s<>"]+$/i.test(url)) throw new Error(`${q}: o link precisa começar com https:// e não pode ter espaço. Nada foi salvo.`);
+      itens.push({ n, nome, tipoDeclarado, url: url.slice(0, 1000) }); return;
+    }
+    const limpo = b64.replace(/\s+/g, "");
+    if (!limpo) throw new Error(`${q}: sem conteúdo. Mande o arquivo em "base64" ou o link em "url". Nada foi salvo.`);
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(limpo)) throw new Error(`${q}: o base64 está quebrado (tem caractere que não é de base64). Nada foi salvo.`);
+    const buf = Buffer.from(limpo.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+    const real = tipoReal(buf), erro = confereArquivo({ n, nome, tipoDeclarado }, real, buf.length);
+    if (erro) throw new Error(erro + " Nada foi salvo.");
+    const h = crypto.createHash("sha256").update(buf).digest("hex");
+    if (vistos.has(h)) throw new Error(`${q}: é o mesmo arquivo da mídia ${vistos.get(h)}. Mande cada slide uma vez. Nada foi salvo.`);
+    vistos.set(h, n);
+    if (nome.startsWith("midia-") && !tipoDeclarado) nome = `midia-${n}.${extDe(real)}`;
+    itens.push({ n, nome, tipo: real, bytes: buf.length, buf });
+  });
+  return itens;
+}
+// Link de arquivo já enviado: lê só o começo (Range) para conferir o tipo real e o tamanho
+export async function confereLink(m, fetchFn, ms = 8000) {
+  const q = `Mídia ${m.n} (${m.nome})`;
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms);
+  let r, buf;
+  try {
+    r = await fetchFn(m.url, { headers: { Range: "bytes=0-63" }, signal: ctl.signal, redirect: "follow" });
+    if (!r.ok) throw new Error(`o link respondeu ${r.status}`);
+    const rd = r.body?.getReader ? r.body.getReader() : null;
+    if (rd) { const { value } = await rd.read(); buf = Buffer.from(value || []); try { await rd.cancel(); } catch {} }
+    else buf = Buffer.from(await r.arrayBuffer()).subarray(0, 64);
+  } catch (err) { throw new Error(`${q}: não consegui abrir o link (${ctl.signal.aborted ? "demorou demais" : err.message}). Nada foi salvo.`); }
+  finally { clearTimeout(tm); }
+  const cr = /\/(\d+)\s*$/.exec(r.headers.get("content-range") || ""), cl = Number(r.headers.get("content-length"));
+  const bytes = cr ? Number(cr[1]) : r.status === 200 && cl > 0 ? cl : null;
+  const real = tipoReal(buf), erro = confereArquivo(m, real, bytes);
+  if (erro) throw new Error(erro + " Nada foi salvo.");
+  return { tipo: real, bytes, aviso: bytes == null ? `${q}: o link não informou o tamanho, então não deu para conferir o limite.` : "" };
+}
+// Formato do post pelas mídias conferidas
+export function kindDe(itens) {
+  if (!itens.length) return "image";
+  const vid = itens.filter(m => m.tipo === "video/mp4").length;
+  if (vid && itens.length > 1) throw new Error("Carrossel com vídeo não é aceito: o carrossel é só de imagens (JPG ou PNG). Mande o vídeo num conteúdo separado. Nada foi salvo.");
+  return vid ? "video" : itens.length > 1 ? "carousel" : "image";
+}
+export const extDaMidia = extDe;
 
 // Texto curto para o Atalho da Siri (lido em voz alta): sem nome de cliente, sem valor de cliente
 export function textoVoz(d) {
