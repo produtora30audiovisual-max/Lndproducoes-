@@ -8,10 +8,10 @@
 const F=window.fetch;window.fetch=async(u,o={})=>{u=String(u);if(!u.startsWith('/api/'))return F(u,o);const p=u.slice(5).split('?')[0],m=o.method||'GET';LOG.push(m+' '+p);
  await new Promise(r=>setTimeout(r,p.includes('inbox')?1500:p==='admin/overview'?900:200));
  const J=(x,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{'content-type':'application/json'}});
+ if(p==='rec/config')return J({voz:{provedor:'navegador',vozId:'',nome:'',temChave:false}});
  if(m!=='GET'){if(p==='admin/arquivar'){const b=JSON.parse(o.body||'{}');const ids=b.ids||[b.id];T['admin/revisao'].dados=T['admin/revisao'].dados.filter(d=>!ids.includes(d.id));if(b.tipo==='venda')T['admin/sales'].orders.forEach(x=>{if(ids.includes(x.id)){if(b.desfazer)delete x.arquivado;else x.arquivado={at:Date.now()}}});if(b.tipo==='lead')T['admin/leads'].leads.forEach(x=>{if(ids.includes(x.id)){if(b.desfazer)delete x.arquivado;else x.arquivado={at:Date.now()}}});return J({ok:true})}
   if(p==='admin/settings')return J({error:'Ative primeiro a sua verificação em 2 etapas (toque no seu nome no topo). Assim ninguém fica trancado do lado de fora.'},400);
   if(p==='2fa/setup')return J({secret:'ABCD EFGH IJKL MNOP',uri:'otpauth://totp/LND%20Produ%C3%A7%C3%B5es:L%C3%A9o?secret=ABCDEFGHIJKLMNOP&issuer=LND'});
-  if(p==='rec/config')return J({voz:{provedor:'navegador',vozId:'',nome:'',temChave:false}});
   if(p==='rec/voz')return new Response(null,{status:204});
   if(p==='rec/chat')return J({texto:'Léo, a fila de hoje tem 2 publicações e nenhum post falhou. Fonte: Calendário.'});
   if(p==='conversao/ligacao')return J({lead:{id:'x'},wa:'https://wa.me/5521900000099?text=Oi',repetido:false});
