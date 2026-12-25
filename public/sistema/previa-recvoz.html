@@ -2404,6 +2404,7 @@ const recOn=()=>S.me?.role==='admin';
 function recMontar(){
   if(!recOn()||$('recFab'))return;
   const st=document.createElement('style');st.textContent=`
+.sheet.sobre-rec{z-index:70}.toast.sobre-rec{z-index:71}
 .rec-fab{position:fixed;left:14px;bottom:14px;z-index:20;width:72px;height:72px;border:0;background:transparent;padding:0;cursor:pointer;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35));animation:recFlut 4s ease-in-out infinite}
 .rec-fab:focus-visible{outline:3px solid #FB0101;outline-offset:3px;border-radius:50%}
 .rec-fab .rec-pt{position:absolute;top:4px;right:2px;width:16px;height:16px;border-radius:50%;background:#FB0101;border:2px solid #fff;display:none}
@@ -2540,6 +2541,7 @@ async function recCfgTela(){
   <label class="f">Chave da ElevenLabs ${c.temChave?'<span class="mut">(já tem uma guardada; deixe vazio para manter)</span>':''}<input name="chave" type="password" autocomplete="off" maxlength="120"></label>
   <p class="mut">Sem caracteres na ElevenLabs no mês, o REC volta sozinho para a voz do aparelho até a conta renovar.</p>
   <button type="button" class="btn" id="recTeste">Salvar e ouvir teste</button>`,async fd=>{await recCfgSalvar(fd);toast('Voz salva.')});
+  $('sheet').classList.add('sobre-rec');document.querySelector('.toast')?.classList.add('sobre-rec');
   $('recTeste').onclick=async e=>{const fd=new FormData(e.target.closest('form'));recDestravarAudio();if(fd.get('provedor')!=='elevenlabs'){recFalaAgora(REC_TESTE);return}
     try{await recCfgSalvar(fd);const v=S.rec.voz;S.rec.voz=true;await recFalar(REC_TESTE);S.rec.voz=v}catch(err){toast(err.message)}};
 }
