@@ -1260,7 +1260,7 @@ function vRes(){
   const R=S.res,c=client();
   const head=`<div class="p16"><h1 class="t">Resultados</h1><p class="mut">Desempenho das postagens de ${esc(c.name)} em todas as redes conectadas.</p>
    <div class="chips" style="margin-top:10px">${[7,30,90].map(d=>`<button class="chip" data-days="${d}" aria-pressed="${S.days===d}">Últimos ${d} dias</button>`).join('')}</div></div>`;
-  if(!R)return `<section class="card">${head}<div class="empty">Buscando os números nas redes…</div></section>`;
+  if(!R)return `<section class="card">${head}<div class="skel tl" aria-busy="true" aria-label="Buscando os números nas redes"><i></i><i></i><i></i><i></i></div></section>`;
   if(R.error)return `<section class="card">${head}<div class="card warnbox">${esc(R.error)}</div></section>`;
   const r=R.results,t=r.total,max=Math.max(1,...r.nets.map(n=>n.m.views||n.m.impressions||n.m.reach));
   const card=p=>`<article class="post"><div class="ptop">${thumbEl((p.thumb?`<img src="${esc(p.thumb)}" alt="">`:esc((p.networks[0]||'').slice(0,8).toUpperCase()))+(p.video?'<span class="play">▶</span>':''),{url:p.video,kind:'video',cap:p.caption})}<div>
