@@ -2267,12 +2267,13 @@ async function pinFix(accountId) { // escolhe a pasta e deixa ela como padrão n
 const pinTitle = c => (String(c || "").split("\n").map(t => t.trim()).find(Boolean) || "LND Produções").slice(0, 100);
 async function zPublish(cl, p, now) {
   const VS = p.versoes && typeof p.versoes === "object" ? p.versoes : null, semVersao = [], naoUsa = [];
-  const nMedia = Array.isArray(p.media) ? p.media.length : 1, puladas = [];
+  const nMedia = Array.isArray(p.media) ? p.media.length : 1, puladas = [], primeira = [];
+  const umaSo = p.origem === "muse" && nMedia > 1; // carrossel do Muse: onde a rede não aceita carrossel, vai só a 1ª imagem (com aviso)
   // Google Meu Negócio só entra com versão aprovada marcada para sair, e só com foto (a API do Google não aceita vídeo nem carrossel)
-  let accs = (await activeAccounts(cl)).filter(x => (PLATFORMS.includes(x.platform) || (x.platform === "googlebusiness" && VS && LG.sai(VS, "googlebusiness") && p.kind === "image" && nMedia === 1)) && !(cl.paused || []).includes(x.id));
+  let accs = (await activeAccounts(cl)).filter(x => (PLATFORMS.includes(x.platform) || (x.platform === "googlebusiness" && VS && LG.sai(VS, "googlebusiness") && ((p.kind === "image" && nMedia === 1) || umaSo))) && !(cl.paused || []).includes(x.id));
   if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
   if (nMedia > 1) { // carrossel: só redes que aceitam várias imagens no mesmo post
-    accs = accs.filter(x => { const ok = ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok) puladas.push(x.platform); return ok; });
+    accs = accs.filter(x => { const ok = ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok && umaSo && x.platform !== "youtube") { primeira.push(x.platform); return true; } if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita carrossel. Conecte Instagram, Facebook, Threads ou LinkedIn.");
   } else if (p.kind !== "video") { // foto: o YouTube só aceita vídeo
     accs = accs.filter(x => { const ok = x.platform !== "youtube"; if (!ok) puladas.push(x.platform); return ok; });
@@ -2290,7 +2291,7 @@ async function zPublish(cl, p, now) {
   const thAviso = !VS && thCut && accs.some(x => x.platform === "threads");
   const pins = {}, pinLink = VS?.pinterest?.link || pinLinks(cl)[0];
   for (const x of accs) if (x.platform === "pinterest") { const b = (VS?.pinterest?.board && await pinBoardNome(x.id, VS.pinterest.board)) || await pinBoard(x.id); pins[x.id] = { ...(b ? { boardId: b.id } : {}), link: pinLink, title: (VS?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) }; }
-  const extra = x => { // texto e campos próprios de cada rede (versões aprovadas)
+  const extra0 = x => { // texto e campos próprios de cada rede (versões aprovadas)
     if (!VS) return x.platform === "threads" && thCut ? { customContent: thTxt } : {};
     const v = VS[x.platform] || {}, o = { customContent: v.texto };
     if (x.platform === "youtube" && v.titulo) o.platformSpecificData = { title: v.titulo.slice(0, 100) };
@@ -2298,6 +2299,7 @@ async function zPublish(cl, p, now) {
     if (x.platform === "googlebusiness") o.platformSpecificData = { topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: v.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } };
     return o;
   };
+  const extra = x => primeira.includes(x.platform) ? { ...extra0(x), customMedia: [{ url: p.media[0], type: "image" }] } : extra0(x);
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
     mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
@@ -2308,6 +2310,7 @@ async function zPublish(cl, p, now) {
   const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") + "-" + accs.map(x => x.platform.slice(0, 2)).join("") }, body: JSON.stringify(payload) });
   const zp = j.post || j;
   p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : [])
+    .concat(primeira.length ? ["Carrossel: " + [...new Set(primeira)].map(r => PLN_NOME[r] || r).join(", ") + " recebe só a 1ª imagem (essa rede não aceita carrossel)."] : [])
     .concat(semVersao.length ? ["Sem versão aprovada, não sai em: " + semVersao.map(r => PLN_NOME[r] || r).join(", ") + "."] : [])
     .concat(naoUsa.length ? ["Fora deste post por escolha na aprovação: " + naoUsa.map(r => LG.NOME[r] || r).join(", ") + "."] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
@@ -4074,25 +4077,31 @@ async function prospAprovar(idsIn, canais, comAlerta, por) {
   for (const x of (await getJ(PROSP, [])).filter(y => ids.has(y.id))) for (const [canal, k] of [["instagram", "ig"], ["email", "em"]]) if (x[k]?.aprovadoEm === agora) await prospAudit(canal, x, { status: "aprovado", por });
   return r;
 }
+const museMidiasCard = it => (it.midiasInfo || it.midias.map(url => ({ url }))).map(m => ({ url: m.url, tipo: m.tipo || "", nome: m.nome || "" }));
+function museCorpoPost(cl, it, card) {
+  const vs = Object.fromEntries(Object.entries(it.versoes || {}).map(([r, v]) => [r, { ...v, ok: true }]));
+  const type = cl.types.find(t => t.id === it.tipo || semAcento(t.name).toLowerCase() === semAcento(it.tipo).toLowerCase()) || cl.types[0];
+  return { type: type?.id, caption: String(card?.caption || "").trim() || it.legenda || vs.instagram?.texto || "", ...(it.kind === "carousel" ? { mediaUrls: it.midias } : { mediaUrl: it.midias[0] }), kind: it.kind, versoes: Object.keys(vs).length ? vs : undefined, quando: it.data && it.hora ? { date: it.data, time: it.hora } : null, captionBy: "manual", origem: "muse", ...(card ? { cardId: card.id } : {}) };
+}
 // Conteúdo do Muse aprovado: com mídia vira post agendado (passa pelas mesmas travas); sem mídia vira card na Produção.
-async function museConteudoDecide(id, decisao, por) {
+async function museConteudoDecide(id, decisao, por, destino) {
   const it = (await getJ(MUSE_CT, [])).find(x => x.id === id); if (!it) fail(404, "Conteúdo do Muse não encontrado.");
   if (it.status !== "aprovar") fail(409, "Este conteúdo já foi decidido (" + it.status + ").");
   if (decisao === "rejeitar") return mutItem(MUSE_CT, id, x => { x.status = "rejeitado"; x.decidido = { por, at: Date.now() }; });
   const cl = await museCli(it.cid);
   let res = null, erro = null;
-  if (it.midias.length) {
-    const vs = Object.fromEntries(Object.entries(it.versoes || {}).map(([r, v]) => [r, { ...v, ok: true }]));
-    const type = cl.types.find(t => t.id === it.tipo || semAcento(t.name).toLowerCase() === semAcento(it.tipo).toLowerCase()) || cl.types[0];
-    try { res = await postCriar(cl, { name: por, role: "admin" }, { type: type?.id, caption: it.legenda || vs.instagram?.texto || "", ...(it.kind === "carousel" ? { mediaUrls: it.midias } : { mediaUrl: it.midias[0] }), kind: it.kind, versoes: Object.keys(vs).length ? vs : undefined, quando: it.data && it.hora ? { date: it.data, time: it.hora } : null, captionBy: "manual" }); }
+  const soProducao = destino === "producao"; // aprovado só para a Produção: vira card com as mídias, sem agendar
+  if (it.midias.length && !soProducao) {
+    try { res = await postCriar(cl, { name: por, role: "admin" }, museCorpoPost(cl, it, null)); }
     catch (err) { erro = err.message; }
   }
   if (!res) {
     const notas = [it.slides.length ? "Slides:\n" + it.slides.map((s, n) => `${n + 1}. ${[s.titulo, s.texto].filter(Boolean).join(" — ")}`).join("\n") : "", Object.keys(it.versoes || {}).length ? "Versões por rede vieram do Muse (ver Conteúdo do Muse)." : "", it.data ? `Horário pedido: ${brDia(it.data)} ${it.hora}` : "", erro ? "Não agendou direto: " + erro : ""].filter(Boolean).join("\n");
     const cd = cleanCard({ title: it.tema || String(it.legenda).split("\n")[0], stage: it.midias.length ? "aprovacao" : "edicao", notes: notas, caption: it.legenda });
+    if (it.midias.length) { cd.midias = museMidiasCard(it); cd.museId = it.id; } // as mídias vão junto: agenda do card sem subir arquivo de novo
     await addItem("board/" + cl.id, cd);
     res = { card: cd };
-  }
+  } else if (res.card?.id) await mutItem("board/" + cl.id, res.card.id, x => { x.midias = museMidiasCard(it); x.museId = it.id; }).catch(() => {});
   return mutItem(MUSE_CT, id, x => { x.status = res.post ? "agendado" : "na-producao"; x.decidido = { por, at: Date.now() }; if (res.post) x.postId = res.post.id; if (res.card) x.cardId = res.card.id; if (erro) x.erro = erro; });
 }
 // Plano B: a IA interna falhou num pedido de legenda, versões, pautas ou carrossel -> o pedido vai para o Muse gerar
@@ -4134,7 +4143,7 @@ async function postCriar(cl, me, body) {
   }
   // Pinterest: imagem 2:3 feita no navegador (só para foto; a mídia principal continua a mesma nas outras redes)
   const pinMedia = !media.length && body.kind !== "video" && /^https:\/\//.test(String(body.pinMedia || "")) ? String(body.pinMedia).slice(0, 600) : null;
-  const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), ...(pinMedia ? { pinMedia } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null };
+  const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), ...(pinMedia ? { pinMedia } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null, ...(body.origem === "muse" ? { origem: "muse" } : {}) };
   if (body.story === true && p.kind === "video") { p.stories = true; const dur = Number(body.dur); if (dur > 0 && dur < 36000) p.dur = Math.round(dur * 10) / 10; }
   if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
     const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
@@ -4155,6 +4164,23 @@ async function postCriar(cl, me, body) {
   return { post: p, quota, card };
 }
 const museMarcaFalha = async (cl, p) => { let novo = false; await mutJ("muse-avisados", {}, mp => { const k = "pf-" + p.id + "-" + p.status; novo = !mp[k]; if (novo) mp[k] = spNow().date; }).catch(() => {}); if (novo) await museEvento("post_falhou", `${cl.name}: post de ${brDia(p.date)} às ${p.time} ${p.status === "falhou" ? "falhou" : "saiu com falha em parte das redes"}`, { cliente: cl.id, postId: p.id }); };
+// Mídia do Muse vai para o mesmo armazenamento da mídia dos posts (Zernio /media/presign), na ordem enviada
+async function museSobe(m) {
+  const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: m.nome, contentType: m.tipo }) });
+  if (!j.uploadUrl || !j.publicUrl) throw new Error("o armazenamento não devolveu o endereço de envio");
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+  try { const r = await fetch(j.uploadUrl, { method: "PUT", headers: { "content-type": m.tipo }, body: m.buf, signal: ctl.signal }); if (!r.ok) throw new Error("o armazenamento recusou o arquivo (" + r.status + ")"); }
+  catch (err) { throw new Error(ctl.signal.aborted ? "o envio demorou demais" : err.message); }
+  finally { clearTimeout(tm); }
+  if (m.tipo.startsWith("video/")) await setJ(presKey(j.publicUrl), { at: Date.now(), cid: "muse" }).catch(() => {});
+  return j.publicUrl;
+}
+// Corpo grande demais ou que não é JSON: erro claro em vez de "mande o tema"
+function museCorpo(req, body) {
+  const len = Number(req.headers.get("content-length") || 0);
+  if (len > 6 * 1024 * 1024) fail(413, "A chamada passou de 6 MB (limite do servidor). Para arquivos maiores, peça o endereço em POST /api/muse/midias, envie o arquivo direto e mande só o link em \"midias\".");
+  if (!body || typeof body !== "object" || !Object.keys(body).length) fail(400, "O corpo veio vazio, cortado ou não é um JSON válido. Nada foi salvo.");
+}
 // /api/muse/* — tudo com a chave do Muse (Authorization: Bearer lnd_muse_...)
 async function museRota(req, m, body, [x, y, z3]) {
   const url = new URL(req.url), q = k => url.searchParams.get(k) || "";
@@ -4175,13 +4201,24 @@ async function museRota(req, m, body, [x, y, z3]) {
     if (x === "pedidos" && !y) return json({ pedidos: (await getJ(MUSE_PED, [])).filter(p => p.status === "aberto").slice(-30) });
     if (x === "eventos" && !y) { const desde = Date.parse(q("desde") || 0) || 0; return json({ eventos: (await getJ(MUSE_EV, [])).filter(e => Date.parse(e.at) > desde).slice(-100) }); }
     if (x === "ia" && !y) return json(await museIa());
-    if (!x || x === "ajuda") return json({ doc: "docs/api-muse.md", rotas: MUSE_ROTAS });
+    if (!x || x === "ajuda") return json({ doc: "docs/api-muse.md", rotas: MUSE_ROTAS, midias: MUSE_MIDIAS_AJUDA });
     fail(404, "Rota do Muse não encontrada. GET /api/muse/ajuda lista as rotas.");
   }
   if (m === "POST" && x === "conteudo" && !y) {
     const ch = await museAuth(req, "escrita", rota);
-    let it; try { it = MU.leConteudo(body); } catch (err) { fail(400, err.message); }
+    museCorpo(req, body);
+    let it, ent; try { it = MU.leConteudo(body); ent = MU.leMidias(body); } catch (err) { fail(400, err.message); }
     const cl = await museCli(it.cliente);
+    // mídias: confere tudo antes de salvar qualquer coisa (tipo real, tamanho, ordem); depois salva no mesmo armazenamento da mídia dos posts
+    const avisosMidia = [];
+    for (const m of ent) if (m.url) { try { const r = await MU.confereLink(m, fetch); m.tipo = r.tipo; m.bytes = r.bytes; if (/^midia-\d+\.bin$/.test(m.nome)) m.nome = `midia-${m.n}.${MU.extDaMidia(r.tipo)}`; if (r.aviso) avisosMidia.push(r.aviso); } catch (err) { fail(400, err.message); } }
+    let kind; try { kind = MU.kindDe(ent); } catch (err) { fail(400, err.message); }
+    const sub = await Promise.all(ent.map(m => m.url ? { url: m.url } : museSobe(m).then(url => ({ url })).catch(err => ({ erro: err.message || String(err) }))));
+    const salvas = [];
+    sub.forEach((r, i) => { const m = ent[i]; if (r.url) salvas.push({ n: m.n, nome: m.nome, tipo: m.tipo, bytes: m.bytes ?? null, url: r.url }); else avisosMidia.push(`Mídia ${m.n} (${m.nome}) não foi salva: ${String(r.erro).slice(0, 160)}`); });
+    if (ent.length && !salvas.length) fail(502, "Nenhuma mídia foi salva, então o conteúdo não entrou. " + avisosMidia.join(" ") + " Tente de novo.");
+    it.midias = salvas.map(x => x.url); it.midiasInfo = salvas; it.kind = salvas.length === ent.length ? kind : MU.kindDe(salvas);
+    if (avisosMidia.length) it.avisosMidia = avisosMidia;
     const novo = { id: "mc" + uid(8), at: Date.now(), por: ch.nome, cid: cl.id, cliente: cl.name, status: "aprovar", ...it };
     // trava de linguagem: os avisos aparecem na tela de aprovação (o bloqueio vale na hora de agendar)
     try { if (Object.keys(it.versoes).length) novo.avisos = Object.entries(LG.travarTudo(it.versoes, lgCtx(cl, []))).flatMap(([r, v]) => (v.alertas || []).map(a => `${r}: ${a.msg}`)).slice(0, 20); } catch {}
@@ -4189,7 +4226,18 @@ async function museRota(req, m, body, [x, y, z3]) {
     if (it.pedidoId) await mutItem(MUSE_PED, it.pedidoId, p => { p.status = "respondido"; p.conteudoId = novo.id; }).catch(() => {});
     await notify({ kind: "muse", view: "muse", noEmail: true, title: `Muse: conteúdo para aprovar (${cl.name})`, text: (it.tema || it.legenda).split("\n")[0].slice(0, 140) });
     await museEvento("conteudo_para_aprovar", `${cl.name}: conteúdo do Muse esperando aprovação`, { conteudoId: novo.id, cliente: cl.id });
-    return json({ ok: true, id: novo.id, status: "aprovar", avisos: novo.avisos || [] }, 201);
+    return json({ ok: true, id: novo.id, status: "aprovar", midiasRecebidas: ent.length, midiasSalvas: salvas.length, midias: salvas.map(({ url, ...x }) => ({ ...x, url })), avisos: avisosMidia.concat(novo.avisos || []) }, 201);
+  }
+  if (m === "POST" && x === "midias" && !y) { // arquivo grande (vídeo até 100 MB): o Muse pede o endereço e manda o arquivo direto, sem passar pelo limite de 6 MB da chamada
+    await museAuth(req, "escrita", rota);
+    const tipo = String(body.tipo || body.contentType || "").trim().toLowerCase().replace("image/jpg", "image/jpeg"), nome = String(body.nome || "midia").replace(/[^\w.\- ]+/g, "").slice(0, 80) || "midia", tam = Number(body.tamanho);
+    if (!MU.MIDIA_TIPOS[tipo]) fail(400, `Tipo "${tipo || "vazio"}" não aceito. Use image/jpeg, image/png ou video/mp4.`);
+    if (!(tam > 0)) fail(400, 'Mande o "tamanho" do arquivo em bytes.');
+    const er = MU.confereArquivo({ n: 1, nome, tipoDeclarado: tipo }, tipo, tam); if (er) fail(400, er.replace(/^Mídia 1 /, "O arquivo "));
+    const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: nome, contentType: tipo }) });
+    if (!j.uploadUrl || !j.publicUrl) fail(502, "O armazenamento de mídia não devolveu o endereço de envio. Tente de novo.");
+    if (tipo.startsWith("video/")) await setJ(presKey(j.publicUrl), { at: Date.now(), cid: "muse" });
+    return json({ ok: true, uploadUrl: j.uploadUrl, metodo: "PUT", cabecalhos: { "Content-Type": tipo }, url: j.publicUrl, proximo: 'Envie o arquivo com PUT no uploadUrl e depois mande { "url": "<url>", "tipo": "' + tipo + '" } na lista "midias" do POST /api/muse/conteudo.' }, 201);
   }
   if (m === "POST" && x === "prospectos" && !y) {
     await museAuth(req, "escrita", rota);
@@ -4207,13 +4255,22 @@ async function museRota(req, m, body, [x, y, z3]) {
       if (dec === "aprovar") res = await prospAprovar(ids, canais, false, por);
       else { res = { rejeitados: 0 }; for (const id of ids) for (const canal of canais) { const p0 = (await getJ(PROSP, [])).find(p => p.id === id); const k = canal === "email" ? "em" : "ig"; if (p0?.[k]?.status === "aprovar") { await prospStatus(id, canal, "descartado", { por, motivo: "rejeitado pelo Leonardo no Muse" }); res.rejeitados++; } } }
     } else {
-      res = []; for (const id of ids) { try { const it = await museConteudoDecide(id, dec, por); res.push({ id, status: it.status, postId: it.postId || null, cardId: it.cardId || null, erro: it.erro || null }); } catch (err) { res.push({ id, erro: err.message }); } }
+      res = []; for (const id of ids) { try { const it = await museConteudoDecide(id, dec, por, body.destino === "producao" ? "producao" : ""); res.push({ id, status: it.status, postId: it.postId || null, cardId: it.cardId || null, erro: it.erro || null }); } catch (err) { res.push({ id, erro: err.message }); } }
     }
     await addItem(MUSE_APV, { at: Date.now(), por, chave: ch.id, tipo, decisao: dec, ids, res: JSON.stringify(res).slice(0, 600) }, 1000);
     return json({ ok: true, decisao: dec, tipo, resultado: res, registradoPor: por, quando: new Date().toISOString() });
   }
   fail(404, "Rota do Muse não encontrada. GET /api/muse/ajuda lista as rotas.");
 }
+const MUSE_MIDIAS_AJUDA = {
+  campo: "midias (também lê imagens, se midias não vier). A ordem da lista é a ordem dos slides.",
+  item: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "<arquivo em base64, pode ter o prefixo data:image/jpeg;base64,>" }, { url: "https://... (arquivo já enviado)", tipo: "video/mp4" }],
+  tipos: Object.keys(MU.MIDIA_TIPOS), limites: { arquivos: MU.MIDIA_LIM.arquivos, imagemMB: 8, videoMB: 100, chamadaMB: 6 },
+  regras: ["O tipo é conferido pelo arquivo de verdade, não só pelo declarado.", "Fora da regra: erro 400 dizendo qual mídia e por quê; nada é salvo.", "Falha ao salvar uma mídia: o conteúdo entra com as outras e o campo avisos diz qual e por quê.", "Carrossel é só de imagens; vídeo vai sozinho.", "Arquivo grande (vídeo, ou mais de uns 4 MB no total): POST /api/muse/midias, PUT do arquivo no uploadUrl e o link em midias."],
+  exemplo: { cliente: "lnd", tema: "Carrossel de Natal", legenda: "Texto principal", versoes: { instagram: { texto: "..." } }, midias: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }, { nome: "slide-2.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }], data: "2027-01-05", hora: "18:00" },
+  resposta: { ok: true, id: "mc...", status: "aprovar", midiasRecebidas: 2, midiasSalvas: 2, midias: [{ n: 1, nome: "slide-1.jpg", tipo: "image/jpeg", bytes: 182344, url: "https://..." }], avisos: [] },
+  envioGrande: { pedido: "POST /api/muse/midias { nome, tipo, tamanho }", resposta: "{ uploadUrl, metodo: PUT, cabecalhos, url }", depois: 'midias: [{ "url": "<url>", "tipo": "video/mp4" }]' },
+};
 const MUSE_ROTAS = [
   "GET /api/muse/resumo (leitura): o dia de cada cliente, fila, falhas, atrasadas e aviso de IA indisponível",
   "GET /api/muse/contas/saude (leitura): contas conectadas, validade e reconexão",
@@ -4227,9 +4284,10 @@ const MUSE_ROTAS = [
   "GET /api/muse/resumo-voz (leitura): texto curto para a Siri, sem dado sensível",
   "GET /api/muse/pedidos (leitura): pedidos que a IA interna não conseguiu e passou para o Muse",
   "GET /api/muse/eventos?desde=ISO (leitura): os mesmos eventos do webhook",
-  "POST /api/muse/conteudo (escrita): conteúdo pronto entra para aprovar",
+  "POST /api/muse/conteudo (escrita): conteúdo pronto entra para aprovar, com as mídias em \"midias\" (JPG, PNG ou MP4 em base64 ou link https; até 10, imagem até 8 MB, vídeo até 100 MB)",
+  "POST /api/muse/midias (escrita): endereço para enviar arquivo grande direto (vídeo até 100 MB); depois mande o link em \"midias\"",
   "POST /api/muse/prospectos (escrita): prospectos entram em Para aprovar",
-  "POST /api/muse/aprovar (aprovar): aprova ou rejeita prospecto ou conteúdo, com registro de quem e quando",
+  "POST /api/muse/aprovar (aprovar): aprova ou rejeita prospecto ou conteúdo, com registro de quem e quando (conteúdo: \"destino\": \"producao\" vira só card na Produção, sem agendar)",
 ];
 // ---------- REC, o assistente da LND (Bloco 5, 25/12): chat, voz e tela viva. Só administrador. ----------
 const REC_CFG = "rec-cfg", REC_CACHE = "rec-cache";
@@ -5362,9 +5420,17 @@ async function route(req, parts) {
       return json({ ultimo: (await getJ("muse-webhook-log", [])).slice(-1)[0] || null });
     }
     if (b === "conteudo" && c && (d === "aprovar" || d === "rejeitar") && m === "POST") {
-      const it = await museConteudoDecide(c, d, me.name);
+      const it = await museConteudoDecide(c, d, me.name, body.destino === "producao" ? "producao" : "");
       await addItem(MUSE_APV, { at: Date.now(), por: me.name + " no sistema", chave: null, tipo: "conteudo", decisao: d, ids: [c], res: it.status }, 1000);
       return json({ item: it });
+    }
+    if (b === "conteudo" && c && !d && m === "DELETE") { // apagar um conteúdo do Muse (e o card dele na Produção, se ainda não virou post)
+      const it = (await getJ(MUSE_CT, [])).find(x => x.id === c); if (!it) fail(404, "Conteúdo do Muse não encontrado.");
+      if (it.status === "agendado" || it.postId) fail(409, "Este conteúdo já virou post agendado. Apague o post no Calendário antes.");
+      let card = false;
+      if (it.cardId) { const k = "board/" + it.cid, cd = (await getJ(k, [])).find(x => x.id === it.cardId); if (cd && !cd.postId) { await delItem(k, cd.id); card = true; } }
+      await delItem(MUSE_CT, c);
+      return json({ ok: true, cardApagado: card });
     }
     if (b === "pedidos" && c && d === "fechar" && m === "POST") return json({ pedido: await mutItem(MUSE_PED, c, p => { p.status = "fechado"; p.fechadoPor = me.name; }, "Pedido não encontrado.") });
     fail(404, "Não encontrado.");
@@ -6368,6 +6434,15 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (!d && m === "POST") { const cd = cleanCard(body); await ktChecaEscala(cd.owner); await addItem(k, cd); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
       if (e === "script" && m === "POST") return json(await aiQueue(req, cl, "roteiro", scriptPrompt(cl, cards[i]), 1800, { cardId: cards[i].id }));
+      if (e === "agendar-muse" && m === "POST") { // card que veio do Muse com as mídias: agenda sem subir arquivo de novo (mesmas travas do Calendário)
+        needOperate(me, cl, "enviar conteúdo");
+        const cd = cards[i]; if (!cd.museId || !(cd.midias || []).length) fail(400, "Este card não tem mídias do Muse.");
+        if (cd.postId) fail(409, "Este card já virou post.");
+        const it = (await getJ(MUSE_CT, [])).find(x => x.id === cd.museId); if (!it) fail(404, "O conteúdo do Muse deste card não existe mais.");
+        const r = await postCriar(cl, me, museCorpoPost(cl, { ...it, midias: cd.midias.map(x => x.url) }, cd));
+        await mutItem(MUSE_CT, it.id, x => { x.status = "agendado"; x.postId = r.post.id; delete x.erro; }).catch(() => {});
+        return json(r);
+      }
       // Brutos da gravação: quem captou cola o link do Drive (pasta ou arquivo) no card, e a edição começa dali. Sem armazenamento pago.
       if (e === "brutos" && m === "POST") {
         const url = String(body.url || "").trim().slice(0, 600), nome = String(body.nome || "").trim().slice(0, 80);

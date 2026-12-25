@@ -25,7 +25,98 @@ Respostas em JSON (a rota `resumo-voz` devolve texto). Erros: 401 chave ausente,
 | Escopo | Libera |
 |---|---|
 | leitura | resumo, contas, prospecção, tráfego, agenda, histórico, relatório, resumo-voz, pedidos, eventos |
-| escrita | `POST conteudo` e `POST prospectos` (entram para aprovar) |
+| escrita | `POST conteudo`, `POST midias` e `POST prospectos` (entram para aprovar) |
+| aprovar | `POST aprovar` (registra a decisão que o Léo deu no chat do Muse) |
+| financeiro | `GET financeiro` e o valor recebido no relatório |
+| clientes | `GET clientes/<id>/memoria` |
+
+## Leitura
+
+- `GET resumo`: por cliente, posts de hoje e status por rede, fila (próxima, próximos 3 dias, vazia), falhas e atrasadas dos últimos 7 dias, posts esperando aprovação do cliente, prospecção e conteúdo do Muse para aprovar, e `ia` (se a IA interna está disponível; quando não está, vem o aviso para o Muse mandar o conteúdo).
+- `GET contas/saude`: contas conectadas de cada cliente, se o acesso está bom, se precisa reconectar e a validade. Acesso curto (horas ou 1 a 2 dias) a Zernio renova sozinha.
+- `GET prospeccao`: contagem por canal e status, para aprovar, fila, enviados (14 dias), respostas, leads e contatos do site (30 dias).
+- `GET trafego`: anúncios dos últimos 30 dias por cliente. A Zernio não informa o saldo pré-pago; conta sem pagamento ou anúncio parado chega como evento.
+- `GET financeiro?mes=AAAA-MM` (escopo financeiro): recebido, saiu, sobrou, a receber, atrasado, previsto, recorrente e pendências.
+- `GET agenda`: gravações dos próximos 14 dias, pendências do dia e prazos de edição.
+- `GET historico/<id>`: prospecto (id `pr…`) ou lead (id `ld…`): o que aconteceu e o próximo passo.
+- `GET relatorio?de=AAAA-MM-DD&ate=AAAA-MM-DD`: posts por status e por rede, leads, prospecção e anúncios. Sem datas: últimos 7 dias. Máximo 92 dias.
+- `GET clientes/<id ou nome>/memoria` (escopo clientes): tom, chamada, hashtags, o que evitar, grafia de nomes, últimos posts, ajustes pedidos, produção e gravações.
+- `GET resumo-voz`: uma frase para o Atalho da Siri ler (fila de hoje, próxima publicação, falhas, leads, itens para aprovar). Sem nome de cliente, telefone ou e-mail.
+- `GET pedidos`: pedidos que a IA interna não conseguiu e passou para o Muse (vem `entrada.instrucoes` com o mesmo pedido que a IA recebeu).
+- `GET eventos?desde=<ISO>`: os mesmos eventos do webhook, para quem prefere consultar.
+
+## Escrita (tudo entra para aprovar)
+
+`POST conteudo`
+
+```json
+{
+  "cliente": "lnd",
+  "tema": "Carrossel de Natal",
+  "slides": [{ "titulo": "Capa", "texto": "..." }],
+  "legenda": "Texto principal (Instagram)",
+  "versoes": { "instagram": { "texto": "..." }, "facebook": { "texto": "..." }, "linkedin": { "texto": "..." } },
+  "midias": [
+    { "nome": "slide-1.jpg", "tipo": "image/jpeg", "base64": "/9j/4AAQSkZJRgABAQ..." },
+    { "nome": "slide-2.jpg", "tipo": "image/jpeg", "base64": "data:image/jpeg;base64,/9j/4AAQ..." },
+    { "nome": "slide-3.png", "tipo": "image/png", "base64": "iVBORw0KGgo..." },
+    { "url": "https://.../slide-4.jpg", "tipo": "image/jpeg" }
+  ],
+  "data": "2027-01-05", "hora": "18:00",
+  "pedidoId": "pd... (quando responde a um pedido)"
+}
+```
+
+Resposta (201):
+
+```json
+{ "ok": true, "id": "mc...", "status": "aprovar", "midiasRecebidas": 4, "midiasSalvas": 4,
+  "midias": [{ "n": 1, "nome": "slide-1.jpg", "tipo": "image/jpeg", "bytes": 182344, "url": "https://..." }],
+  "avisos": [] }
+```
+
+### Mídias
+
+- Campo `midias` (também lê `imagens`, se `midias` não vier). A ordem da lista é a ordem dos slides: 1, 2, 3...
+- Cada item: `{ "nome", "tipo", "base64" }` (o base64 pode vir com o prefixo `data:image/jpeg;base64,`) ou `{ "url", "tipo" }` para arquivo já enviado. Um texto `"https://..."` sozinho também vale.
+- Tipos aceitos: `image/jpeg`, `image/png`, `video/mp4`. O sistema confere o tipo **de verdade** pelos primeiros bytes do arquivo (no link, lê só o começo). Tipo declarado diferente do arquivo é recusado.
+- Limites: até **10** mídias por conteúdo, imagem até **8 MB**, vídeo até **100 MB**. Carrossel é só de imagens; vídeo vai num conteúdo sozinho.
+- Fora da regra (tipo, tamanho, quantidade, base64 quebrado, link que não abre, slide repetido): erro **400** em português dizendo qual mídia e por quê, e **nada é salvo**.
+- As mídias vão para o mesmo armazenamento da mídia dos posts. Se alguma falhar na hora de salvar, o conteúdo entra com as outras e o campo `avisos` diz qual não foi salva e por quê (`midiasSalvas` menor que `midiasRecebidas`). Se nenhuma for salva, erro **502** e o conteúdo não entra.
+- **Tamanho da chamada:** o servidor aceita no máximo **6 MB** por chamada (o base64 aumenta o arquivo em cerca de 1/3). Na prática, até uns **4 MB de arquivos** no total cabem em base64. Passou disso (todo vídeo e carrossel pesado), use o envio direto:
+
+`POST midias` (escrita): pede o endereço para enviar um arquivo grande.
+
+```json
+{ "nome": "reel-natal.mp4", "tipo": "video/mp4", "tamanho": 48211234 }
+```
+
+Resposta: `{ "ok": true, "uploadUrl": "https://...", "metodo": "PUT", "cabecalhos": { "Content-Type": "video/mp4" }, "url": "https://..." }`. Envie o arquivo com `PUT` no `uploadUrl` (com o cabeçalho `Content-Type`) e depois mande `{ "url": "<url>", "tipo": "video/mp4" }` em `midias` no `POST conteudo`. O sistema confere o tipo real e o tamanho no link antes de aceitar.
+
+Exemplo completo com 2 imagens (curl):
+
+```
+curl -X POST https://producoeslnd.com.br/api/muse/conteudo \
+  -H "Authorization: Bearer $CHAVE_MUSE" -H "Content-Type: application/json" \
+  -d '{"cliente":"lnd","tema":"Teste","legenda":"Texto","midias":[
+        {"nome":"s1.jpg","tipo":"image/jpeg","base64":"'"$(base64 -w0 s1.jpg)"'"},
+        {"nome":"s2.jpg","tipo":"image/jpeg","base64":"'"$(base64 -w0 s2.jpg)"'"}]}'
+```
+
+### Na tela e ao aprovar
+
+Aparece em **Muse > Conteúdo do Muse para aprovar**, com as miniaturas na ordem. Com mídia há dois botões:
+
+- **Aprovar e agendar:** vira post no horário pedido (ou no próximo livre), passando pelas mesmas travas de linguagem do Calendário. O card na Produção leva as mídias.
+- **Aprovar para a Produção:** vira card na Produção com as mídias, sem agendar. No card, **Agendar com estas mídias** agenda sem subir arquivo de novo.
+
+Se alguma trava barrar o agendamento, vira card na Produção com as mídias e o motivo. Sem mídia, vira card na Produção.
+
+Carrossel: sai como carrossel no Instagram, Facebook, Threads, LinkedIn e X (até 4 imagens). Nas outras redes vai só a 1ª imagem, e o post registra o aviso. O YouTube só recebe vídeo.
+
+Pelo `POST aprovar`, `"destino": "producao"` faz o mesmo que **Aprovar para a Produção**.
+
+`POST prospectos` (entram para aprovar) |
 | aprovar | `POST aprovar` (registra a decisão que o Léo deu no chat do Muse) |
 | financeiro | `GET financeiro` e o valor recebido no relatório |
 | clientes | `GET clientes/<id>/memoria` |
@@ -71,6 +162,7 @@ Aparece em **Muse > Conteúdo para aprovar**. Ao aprovar: com mídia, vira post 
 ```json
 { "tipo": "prospecto", "ids": ["pr..."], "decisao": "aprovar", "canais": ["email"], "por": "Leonardo" }
 { "tipo": "conteudo", "ids": ["mc..."], "decisao": "rejeitar" }
+{ "tipo": "conteudo", "ids": ["mc..."], "decisao": "aprovar", "destino": "producao" }
 ```
 
 Prospecto aprovado passa pelas mesmas barreiras da tela (descadastro, bounce, repetido) e vai para a fila de envio, que respeita o limite de 3 por dia. Fica registrado quem aprovou e quando.
