@@ -1,6 +1,7 @@
 // Financeiro da LND: o que entra, o que sai, o que sobra (por mês e por cliente) e o que a LND deve a cada pessoa da equipe.
 // Funções puras: recebem as listas já lidas do Netlify Blobs e devolvem os números. Só administrador vê isto.
 import * as ORC from "./orcamento.mjs";
+import * as PC from "./parceiros.mjs";
 
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 const txt = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").trim().slice(0, n);
@@ -19,7 +20,7 @@ const dayOf = ts => { if (!ts) return ""; const d = new Date(Number(ts) - 3 * 36
 /* ---------- despesas ---------- */
 export const CATS = { equipe: "Equipe e freelas", ferramentas: "Ferramentas e assinaturas", anuncios: "Anúncios", transporte: "Transporte", alimentacao: "Alimentação",
   equipamento: "Equipamento", impostos: "Impostos e taxas", escritorio: "Aluguel e escritório", outros: "Outros" };
-export const CAT_AUTO = { equipe_pag: "Pagamentos da equipe", logistica: "Transporte e alimentação dos avulsos" };
+export const CAT_AUTO = { equipe_pag: "Pagamentos da equipe", logistica: "Transporte e alimentação dos avulsos", parceiro_pag: "Pagamentos a parceiros (por entrega)" };
 export function cleanDespesa(b, old = {}, hoje) {
   const inicio = isDate(b.inicio) ? b.inicio : (old.inicio || hoje);
   return { id: old.id, created: old.created, desc: txt(b.desc ?? old.desc, 100) || "Despesa", cat: CATS[b.cat] ? b.cat : (old.cat || "outros"),
@@ -99,7 +100,7 @@ export function avulsoFin(o) {
 
 /* ---------- resumo do mês ---------- */
 export function caixa(mes, D) {
-  const { hoje, contracts = [], orders = [], clients = [], avulsos = [], despesas = [], pagEquipe = [], users = [], agenda = [], boards = {} } = D;
+  const { hoje, contracts = [], orders = [], clients = [], avulsos = [], despesas = [], pagEquipe = [], users = [], agenda = [], boards = {}, parceiros = [], parcEntregas = [] } = D;
   const cliNome = Object.fromEntries(clients.map(c => [c.id, c.name]));
   const nameOf = c => c.cliente || cliNome[c.cid] || "Cliente";
   const telOf = c => c.telefone || clients.find(x => x.id === c.cid)?.info?.telefone || "";
@@ -119,6 +120,7 @@ export function caixa(mes, D) {
     for (const a of aprov) for (const r of a.recebidos) if (r.data.startsWith(k)) ent.push({ origem: "avulso", ref: `avulso:${a.id}:${r.id}`, fonte: "avulso:" + a.id, data: r.data, valor: r.valor, cid: a.cid, cliente: a.contratante || a.projeto, desc: a.projeto + (r.parte ? " · " + r.parte : "") });
     for (const d of despesas) { const pg = d.pagamentos?.[k]; if (pg && venceEm(d, k)) sai.push({ origem: "despesa", id: d.id, cat: d.cat, data: pg.data, valor: Number(pg.valor) || 0, cid: d.cid || "", cliente: d.cliente || cliNome[d.cid] || "", desc: d.desc }); }
     for (const p of pagEquipe) if (p.mes === k) sai.push({ origem: "equipe", id: p.id, cat: "equipe_pag", data: p.data, valor: p.valor, cid: "", cliente: "", desc: "Pagamento a " + p.nome });
+    for (const x of PC.paraFinanceiro(parcEntregas, parceiros, k, clients).sai) sai.push(x); // Rede de Parceiros: custo interno por entrega
     for (const a of aprov) if (a.mes === k && a.logistica > 0) sai.push({ origem: "logistica", id: a.id, cat: "logistica", data: a.dataGravacao || "", valor: a.logistica, cid: a.cid, cliente: a.contratante || a.projeto, desc: "Transporte e alimentação · " + a.projeto + (a.custoReal == null ? " (estimado)" : "") });
     const e = r2(ent.reduce((s, x) => s + x.valor, 0)), s = r2(sai.reduce((n, x) => n + x.valor, 0));
     return det ? { ent, sai, e, s } : { e, s };
@@ -140,6 +142,7 @@ export function caixa(mes, D) {
   const fichas = equipe.map(u => fichaDe(u, mes, { agenda, boards, pagEquipe, clients, hoje }));
   const aPagarDesp = despMes.filter(d => !d.pagoMes).map(d => ({ id: d.id, desc: d.desc, cat: d.cat, valor: d.valor, venc: d.venc, atrasado: d.venc < hoje }));
   const aPagarEq = fichas.filter(f => f.falta > 0).map(f => ({ id: f.id, nome: f.name, valor: f.falta, devido: f.devido, pago: f.pago, pay: f.pay }));
+  const aPagarParc = PC.paraFinanceiro(parcEntregas, parceiros, mes, clients).aPagar;
 
   // saídas por categoria
   const porCat = {};
@@ -157,7 +160,7 @@ export function caixa(mes, D) {
   const porCliente = Object.values(pc).map(x => ({ ...x, receita: r2(x.receita), custo: r2(x.custo), lucro: r2(x.receita - x.custo), semCusto: x.custo <= 0 && x.receita > 0 })).sort((a, b) => b.receita - a.receita || a.cliente.localeCompare(b.cliente));
 
   const aReceber = r2(pend.reduce((n, x) => n + x.valor, 0) + avReceber.reduce((n, x) => n + x.falta, 0));
-  const aPagar = r2(aPagarDesp.reduce((n, x) => n + x.valor, 0) + aPagarEq.reduce((n, x) => n + x.valor, 0));
+  const aPagar = r2(aPagarDesp.reduce((n, x) => n + x.valor, 0) + aPagarEq.reduce((n, x) => n + x.valor, 0) + aPagarParc.reduce((n, x) => n + x.valor, 0));
   const subs = orders.filter(o => o.mode === "assinatura" && o.subStatus === "authorized");
   const in30 = (() => { const d = new Date(hoje + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 30); return d.toISOString().slice(0, 10); })();
   return {
@@ -167,7 +170,7 @@ export function caixa(mes, D) {
     historico: meses.map(k => { const x = k === mes ? M : mov(k); return { mes: k, entrou: x.e, saiu: x.s, valor: x.e }; }),
     porCliente, equipeSemCliente: r2(equipeSemCliente),
     despesas: despMes.sort((a, b) => a.venc.localeCompare(b.venc)), todasDespesas: despesas.length,
-    aPagarDesp, aPagarEq, avulsos: aprov.sort((a, b) => (b.falta > 0) - (a.falta > 0) || b.mes.localeCompare(a.mes)).slice(0, 40), avReceber: avReceber.length,
+    aPagarDesp, aPagarEq, aPagarParc, avulsos: aprov.sort((a, b) => (b.falta > 0) - (a.falta > 0) || b.mes.localeCompare(a.mes)).slice(0, 40), avReceber: avReceber.length,
     // campos que a tela já usava
     mrr: activeMonthly.reduce((n, c) => n + c.valor, 0) + subs.reduce((n, o) => n + Number(o.amount || 0), 0),
     recebidoMes: M.e, atrasado: r2(pend.filter(x => x.atrasado).reduce((n, x) => n + x.valor, 0)),

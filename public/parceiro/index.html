@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Rede de Parceiros · LND Produções</title>
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f3f1;--card:#fff;--ink:#111;--mut:#686868;--line:#e2e2de;--red:#e10600;--ok:#178a4a;--warn:#a15c00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+[hidden]{display:none!important}
+header{background:#0b0b0b;color:#fff;display:flex;align-items:center;gap:10px;padding:12px 16px}
+header img{width:36px;height:36px;border-radius:50%}
+header b{font-size:15px}
+main{max-width:620px;margin:0 auto;padding:16px 14px 60px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:12px}
+h1{font-size:26px;line-height:1.1;margin:0}
+h2{font-size:18px;margin:4px 0 0}
+.mut{color:var(--mut);font-size:14px;margin:0}
+.tag{display:inline-block;font-size:12px;font-weight:800;border-radius:6px;padding:2px 8px;border:1px solid currentColor}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.facts div{background:#f7f7f5;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.facts span{display:block;font-size:12px;color:var(--mut);font-weight:600}
+.facts b{font-size:16px}
+@media(max-width:520px){.facts{grid-template-columns:1fr}}
+.pauta{white-space:pre-wrap;background:#f7f7f5;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:15px}
+ul{margin:0;padding-left:20px}
+label{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:600}
+input,textarea{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;background:#fff;width:100%}
+textarea{min-height:90px;resize:vertical}
+button{font:800 16px Archivo,sans-serif;min-height:54px;border-radius:14px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer}
+button.sec{background:#fff;color:var(--ink);border-color:var(--line);min-height:44px;font-size:14px}
+button:disabled{opacity:.6;cursor:wait}
+.err{color:#c0141b;font-weight:600;min-height:20px}
+.aviso{border:1px solid var(--warn);color:var(--warn);border-radius:12px;padding:12px;font-size:15px}
+.ok{border:1px solid var(--ok);color:var(--ok);border-radius:12px;padding:12px;font-size:15px}
+a{color:inherit}
+</style>
+</head>
+<body>
+<header><img src="/assets/home/imagem-47ec16c45a.png" alt="LND Produções" width="36" height="36"><b>LND Produções · Rede de Parceiros</b></header>
+<main id="m"><div class="card"><p class="mut">Carregando…</p></div></main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// o código do link vem depois do # (não vai para o servidor no endereço nem para outros sites)
+const t=new URLSearchParams(location.hash.slice(1)).get('t')||'';
+const brD=d=>d?d.split('-').reverse().join('/'):'';
+const brl=n=>'R$ '+Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const WA='https://wa.me/5521970131471';
+const call=async(m,b)=>{const r=await fetch('/api/parceiro/'+encodeURIComponent(t),{method:m,headers:b?{'content-type':'application/json'}:{},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu certo. Tente de novo.');return j};
+function invalido(msg){$('m').innerHTML=`<div class="card"><h1>Link não vale mais</h1><p class="mut">${esc(msg||'Fale com a LND no WhatsApp (21) 97013-1471.')}</p><p><a href="${WA}" target="_blank" rel="noopener">Chamar a LND no WhatsApp</a></p></div>`}
+function tela(d){
+  if(d.cancelada){$('m').innerHTML=`<div class="card"><h1>Entrega cancelada</h1><p class="mut">Esta entrega foi cancelada pela LND. Dúvidas: <a href="${WA}" target="_blank" rel="noopener">WhatsApp (21) 97013-1471</a>.</p></div>`;return}
+  const st={atribuida:['Aguardando o seu material','var(--warn)'],entregue:['Material recebido, em revisão','var(--ink)'],ajuste:['A LND pediu ajuste','var(--red)'],aprovada:['Aprovada','var(--ok)']}[d.status]||[d.statusNome,'var(--ink)'];
+  const pode=['atribuida','ajuste','entregue'].includes(d.status);
+  $('m').innerHTML=`<div class="card"><p class="mut">${esc(d.tipo)}${d.parceiro?' · olá, '+esc(d.parceiro):''}</p><h1>${esc(d.titulo)}</h1><span><span class="tag" style="color:${st[1]}">${esc(st[0])}</span></span>
+   <div class="facts">${d.data?`<div><span>Data</span><b>${esc(brD(d.data))}</b></div>`:''}${d.hora?`<div><span>Horário</span><b>${esc(d.hora)}${d.fim?' até '+esc(d.fim):''}</b></div>`:''}${d.local?`<div style="grid-column:1/-1"><span>Local</span><b>${esc(d.local)}</b></div>`:''}${d.prazo?`<div><span>Prazo para entregar</span><b>${esc(brD(d.prazo))}</b></div>`:''}<div><span>Valor combinado</span><b>${esc(brl(d.valor))}</b></div></div></div>
+  ${d.ajuste?`<div class="card"><h2>O que ajustar</h2>${d.ajuste.itens.length?`<ul>${d.ajuste.itens.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${d.ajuste.comentario?`<p class="pauta">${esc(d.ajuste.comentario)}</p>`:''}<p class="mut">Ajuste e mande o link novo aqui embaixo.</p></div>`:''}
+  <div class="card"><h2>Pauta</h2><div class="pauta">${esc(d.pauta)}</div></div>
+  <div class="card"><h2>Padrão de qualidade REC 3.0</h2><p class="mut">A LND confere cada entrega nestes pontos antes de aprovar:</p><ul>${d.checklist.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+  ${d.materiais.length?`<div class="card"><h2>Material enviado</h2>${d.materiais.map((x,i)=>`<p class="mut"><a href="${esc(x.url)}" target="_blank" rel="noopener">Link ${i+1}</a> · ${new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</p>`).join('')}</div>`:''}
+  ${pode?`<form class="card" id="f"><h2>${d.materiais.length?'Mandar mais material':'Entregar o material'}</h2><p class="mut">Suba os arquivos no Google Drive, WeTransfer ou Dropbox, libere para "qualquer pessoa com o link" e cole o link aqui.</p>
+   <div id="links"><label>Link do material<input name="l" type="url" required inputmode="url" placeholder="https://" maxlength="600"></label></div>
+   <button type="button" class="sec" id="mais">+ Outro link</button>
+   <label>Recado para a LND (opcional)<textarea name="nota" maxlength="600" placeholder="Ex.: o take 3 é o melhor"></textarea></label>
+   <button id="go">Enviar para a LND</button><div class="err" id="err"></div></form>`:d.status==='aprovada'?`<div class="card ok">Entrega aprovada. Obrigado pelo capricho!</div>`:''}
+  <p class="mut" style="text-align:center">Dúvidas: <a href="${WA}" target="_blank" rel="noopener">WhatsApp da LND (21) 97013-1471</a></p>`;
+  if(!pode)return;
+  $('mais').onclick=()=>{const n=$('links').querySelectorAll('input').length;if(n>=10)return;const l=document.createElement('label');l.innerHTML='Outro link<input name="l" type="url" inputmode="url" placeholder="https://" maxlength="600">';$('links').appendChild(l);l.querySelector('input').focus()};
+  $('f').onsubmit=async e=>{e.preventDefault();const b=$('go');b.disabled=true;$('err').textContent='';
+    try{const links=[...$('f').querySelectorAll('input[name=l]')].map(x=>x.value.trim()).filter(Boolean);const j=await call('POST',{links,nota:$('f').elements.nota.value});tela(j);scrollTo({top:0,behavior:'smooth'})}catch(x){$('err').textContent=x.message;b.disabled=false}};
+}
+if(!t)invalido('Abra pelo link que a LND mandou.');else call('GET').then(tela).catch(e=>invalido(e.message));
+}
+</script>
+</body>
+</html>

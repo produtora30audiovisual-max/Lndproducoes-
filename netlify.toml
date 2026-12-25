@@ -34,6 +34,15 @@
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-store"
 
+# Rede de Parceiros: página da pauta pelo link do parceiro (o código fica depois do #)
+[[headers]]
+  for = "/parceiro/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
 # Acesso ao sistema pelo link do contrato da equipe: mesmo cuidado da página de cadastro
 [[headers]]
   for = "/acesso/*"

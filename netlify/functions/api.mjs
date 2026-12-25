@@ -37,6 +37,7 @@ import * as COM from "../lib/comentarios.mjs";
 import * as LG from "../lib/linguagem.mjs";
 import * as MU from "../lib/muse.mjs";
 import * as REC from "../lib/rec.mjs";
+import * as PC from "../lib/parceiros.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -184,7 +185,7 @@ async function notify(n) {
   await museDeAviso(n); // webhook do Muse (só o tipo, o horário e um resumo sem dado sensível)
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao", "parceiro"].includes(n.kind));
 // Perfil "Só leitura": a ficha do cliente sai só com o que identifica a marca (sem telefone, e-mail, CNPJ, endereço, valor ou plano)
 const INFO_LEITOR = ["cidade", "segmento", "instagram", "site"];
 const infoPara = (me, info) => isLeitor(me) ? Object.fromEntries(INFO_LEITOR.filter(k => info?.[k]).map(k => [k, info[k]])) : (info || {});
@@ -317,8 +318,8 @@ async function caixaDados() {
   const boards = Object.fromEntries(await Promise.all(clients.map(async c => { // cada card leva a data do post ligado (cards antigos não guardaram o dia da entrega)
     const [cards, posts] = await Promise.all([getJ("board/" + c.id, []), getJ("posts/" + c.id, [])]); const dt = new Map(posts.map(p => [p.id, p.date]));
     return [c.id, cards.map(cd => cd.postId && dt.get(cd.postId) ? { ...cd, post: { date: dt.get(cd.postId) } } : cd)]; })));
-  const [contracts, orders, avulsos, despesas, pagEquipe, users, agenda] = await Promise.all(["contracts", "orders", "avulsos", "despesas", "equipe-pag", "users", "agenda"].map(k => getJ(k, [])));
-  return { hoje: spNow().date, contracts, orders, clients, avulsos, despesas, pagEquipe, users, agenda, boards };
+  const [contracts, orders, avulsos, despesas, pagEquipe, users, agenda, parceiros, parcEntregas] = await Promise.all(["contracts", "orders", "avulsos", "despesas", "equipe-pag", "users", "agenda", PARC, PARC_ENT].map(k => getJ(k, [])));
+  return { hoje: spNow().date, contracts, orders, clients, avulsos, despesas, pagEquipe, users, agenda, boards, parceiros, parcEntregas };
 }
 // ---------- contador do site (clientes atendidos e projetos entregues desde 2027) ----------
 // Lê clientes (ativos e excluídos), contratos, pedidos, avulsos, quadros e posts. As contas ficam em ../lib/contador.mjs.
@@ -4450,6 +4451,160 @@ async function postsSync(cl, limite = 15) {
   return { posts, now, virou };
 }
 
+// ---------- Rede de Parceiros (só administrador; parceiro entra só pelo link da pauta) ----------
+// Listas próprias, fora de tudo o que o cliente lê: cadastro, entregas, tabela e aviso. O Financeiro lê as entregas
+// aprovadas como custo interno (CX.caixa). O cliente nunca recebe nada daqui; o parceiro só recebe PC.paraParceiro.
+const PARC = "parceiros", PARC_ENT = "parceiros-entregas", PARC_CFG = "parceiros-config";
+const WHATS_LND = "(21) 97013-1471";
+const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: c.avisoEmail === true }; };
+const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/#t=" + tk;
+const parcEntPub = (e, P) => { const p = P.find(x => x.id === e.pid); return { ...e, parceiro: p ? { id: p.id, nome: p.nome, whatsapp: p.whatsapp, email: p.email, situacao: p.situacao } : null, link: e.tk ? parcLink(e.tk) : "", tk: undefined }; };
+const parcMsg = (e, p) => { const texto = PC.mensagem(e, p, parcLink(e.tk)), w = PC.telOk(p.whatsapp); return { texto, wa: w ? `https://wa.me/${w}?text=${encodeURIComponent(texto)}` : "" }; };
+async function parcOrigem(me, q) {
+  const cid = String(q.get("cid") || ""), card = String(q.get("card") || ""), ev = String(q.get("ev") || "");
+  const clients = await getJ("clients", []);
+  if (ev) {
+    const e = (await getJ("agenda", [])).find(x => x.id === ev); if (!e) fail(404, "Diária não encontrada.");
+    const cl = clients.find(c => c.id === e.cid), cards = e.cid && (e.cards || []).length ? (await getJ("board/" + e.cid, [])).filter(c => e.cards.includes(c.id)) : [];
+    const pauta = [`${e.title}${cl ? " · " + cl.name : ""}`, e.levar ? "O que levar:\n" + e.levar : "", cards.length ? "Pautas para gravar:\n" + cards.map(c => "- " + c.title).join("\n") : ""].filter(Boolean).join("\n\n");
+    return { tipo: "captacao", ev: e.id, cid: e.cid || "", titulo: e.title, data: e.date, hora: e.time, fim: e.end || "", local: e.local || "", regiao: PC.regiaoDoLocal(e.local), pauta, origem: "Diária da Agenda" };
+  }
+  if (cid && card) {
+    const cl = clients.find(c => c.id === cid); if (!cl) fail(404, "Cliente não encontrado.");
+    const cd = (await getJ("board/" + cid, [])).find(x => x.id === card); if (!cd) fail(404, "Pauta não encontrada.");
+    const pauta = [`${cd.title} · ${cl.name}`, cd.script ? "Roteiro:\n" + cd.script : ""].filter(Boolean).join("\n\n");
+    return { tipo: ["pauta", "roteiro", "captacao"].includes(cd.stage) ? "captacao" : "edicao", cid, card: cd.id, titulo: cd.title, prazo: cd.due || "", data: "", local: "", regiao: PC.regiaoDoLocal(cl.info?.cidade || ""), pauta, origem: "Pauta da Produção" };
+  }
+  return {};
+}
+async function parcAvisaEmail(e, p) { // desligado por padrão: só sai com o aviso por e-mail ligado na Rede de Parceiros
+  if (!(await parcCfg()).avisoEmail || !isEmail(p.email)) return { enviado: false };
+  const r = await sendEmail({ to: p.email.trim(), subject: `[LND] Nova entrega: ${e.titulo}`, text: PC.mensagem(e, p, parcLink(e.tk)), idem: "parceiro-" + e.id + "-" + (e.tk || "").slice(0, 6) });
+  return { enviado: !!r.ok, why: r.ok ? "" : r.why };
+}
+async function parcRota(req, me, m, body, b, c, d) {
+  needAdmin(me);
+  const q = new URL(req.url).searchParams;
+  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
+  if (!b && m === "GET") {
+    const cfg = await parcCfg(), clients = await getJ("clients", []), nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name]));
+    return json({ parceiros: P.map(p => PC.resumo(p, E)).sort((x, y) => x.nome.localeCompare(y.nome)), entregas: E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300).map(e => ({ ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "" })), cfg, padrao: PC.TABELA_PADRAO,
+      opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS }, whatsLnd: WHATS_LND });
+  }
+  if (b === "config" && m === "PUT") {
+    const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; cfg.por = me.name; cfg.at = Date.now(); });
+    return json({ cfg: { tabela: PC.cleanTabela(out.tabela || {}), avisoEmail: out.avisoEmail === true } });
+  }
+  if (b === "vinculos" && m === "GET") { // para a Produção e a Agenda mostrarem (só ao admin) quem foi chamado
+    const card = {}, ev = {};
+    for (const e of E) { if (e.status === "cancelada") continue; const p = P.find(x => x.id === e.pid), it = { id: e.id, nome: p?.nome || "Parceiro", status: e.status, statusNome: PC.ENT_STATUS[e.status], tipo: PC.ENT_TIPOS[e.tipo] };
+      if (e.card && e.cid) (card[e.cid + ":" + e.card] ||= []).push(it); if (e.ev) (ev[e.ev] ||= []).push(it); }
+    return json({ card, ev });
+  }
+  if (b === "origem" && m === "GET") return json(await parcOrigem(me, q));
+  if (b === "sugestao" && m === "GET") return json({ sugestoes: PC.sugerir(P, E, { tipo: q.get("tipo") || "captacao", regiao: q.get("regiao") || "", data: q.get("data") || "", drone: q.get("drone") === "1" }) });
+  if (b === "valor" && m === "POST") {
+    const p = P.find(x => x.id === body.pid); if (!p) fail(404, "Parceiro não encontrado.");
+    const { tabela } = await parcCfg(), desc = body.semDesconto || body.tipo === "teste" ? 0 : PC.descontoTestePendente(E, p.id);
+    return json(PC.valorSugerido({ tipo: body.tipo, horasExtras: body.horasExtras, drone: body.drone, motion: body.motion, recorrente: body.recorrente }, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data), desconto: desc }));
+  }
+  if (b === "da-candidatura" && m === "POST") {
+    const cand = (await getJ("candidaturas", [])).find(x => x.id === body.cand); if (!cand) fail(404, "Candidatura não encontrada.");
+    if (!["videomaker", "editor"].includes(cand.vaga)) fail(400, "Só candidatura de Videomaker ou Editor entra na Rede de Parceiros.");
+    if (P.some(x => x.cand === cand.id)) fail(409, "Esta candidatura já está na Rede de Parceiros.");
+    let p; try { p = PC.cleanParceiro({ nome: cand.nome, whatsapp: cand.whatsapp, email: cand.email, tipo: cand.vaga, portfolio: cand.portfolio, bairros: cand.cidade, regioes: [PC.regiaoDoLocal(cand.cidade)].filter(Boolean), cand: cand.id }); } catch (err) { fail(400, err.message); }
+    p.id = "pc" + uid(8); p.criado = Date.now(); p.por = me.name;
+    await addItem(PARC, p, 2000);
+    return json({ parceiro: PC.resumo(p, E) });
+  }
+  if (b === "entregas") {
+    if (!c && m === "POST") { // atribuir: o admin escolheu e confirmou (nada é atribuído sozinho)
+      if (body.confirmado !== true) fail(400, "Confira o parceiro, o prazo e o valor e toque em Confirmar.");
+      const p = P.find(x => x.id === body.pid); if (!p) fail(404, "Parceiro não encontrado.");
+      let e; try { e = PC.cleanEntrega(body, {}, { parceiro: p, tabela: (await parcCfg()).tabela, entregas: E }); } catch (err) { fail(400, err.message); }
+      if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
+      e.id = "pe" + uid(8); e.tk = crypto.randomBytes(18).toString("base64url"); e.por = me.name;
+      await addItem(PARC_ENT, e, 5000);
+      const aviso = await parcAvisaEmail(e, p);
+      return json({ entrega: parcEntPub(e, P), mensagem: parcMsg(e, p), aviso });
+    }
+    const e0 = E.find(x => x.id === c); if (!e0) fail(404, "Entrega não encontrada.");
+    const p0 = P.find(x => x.id === e0.pid);
+    if (!d && m === "PUT") {
+      if (!PC.aberta(e0)) fail(409, "Entrega aprovada ou cancelada não muda mais. Para corrigir o valor, use o pagamento.");
+      let nx; try { nx = PC.cleanEntrega(body, e0, { parceiro: p0, tabela: (await parcCfg()).tabela, entregas: E }); } catch (err) { fail(400, err.message); }
+      const e = await mutItem(PARC_ENT, c, x => { const keep = { status: x.status, materiais: x.materiais, revisoes: x.revisoes, tk: x.tk }; Object.assign(x, nx, keep); }, "Entrega não encontrada.");
+      return json({ entrega: parcEntPub(e, P) });
+    }
+    if (d === "mensagem" && m === "GET") { if (!p0) fail(404, "Parceiro não encontrado."); return json({ mensagem: parcMsg(e0, p0) }); }
+    if (d === "revisar" && m === "POST") {
+      let rev, ativou = false;
+      const e = await mutItem(PARC_ENT, c, x => { rev = PC.revisar(x, { decisao: body.decisao, check: body.check, comentario: body.comentario, por: me.name }); }, "Entrega não encontrada.").catch(err => fail(err.status || 400, err.message));
+      if (e.tipo === "teste" && e.status === "aprovada" && p0 && p0.situacao === "teste") { // teste de entrada aprovado: parceiro vira ativo
+        await mutItem(PARC, p0.id, x => { x.situacao = "ativo"; x.testeAprovado = { entrega: e.id, at: Date.now(), por: me.name }; x.atualizado = Date.now(); }); ativou = true;
+      }
+      return json({ entrega: parcEntPub(e, P), revisao: rev, ativou });
+    }
+    if (d === "pagamento" && m === "POST") {
+      if (e0.status !== "aprovada") fail(409, "Só entrega aprovada entra no Financeiro.");
+      const pago = body.situacao === "pago", data = /^\d{4}-\d{2}-\d{2}$/.test(body.data || "") ? body.data : spNow().date;
+      const e = await mutItem(PARC_ENT, c, x => { x.pagamento = pago ? { situacao: "pago", data, por: me.name, at: Date.now() } : { situacao: "a_pagar" }; if (body.valor !== undefined && body.valor !== "" && !pago) x.valor = PC.money(body.valor); x.atualizado = Date.now(); });
+      return json({ entrega: parcEntPub(e, P) });
+    }
+    if (d === "cancelar" && m === "POST") {
+      if (e0.status === "aprovada") fail(409, "Entrega aprovada não pode ser cancelada.");
+      const e = await mutItem(PARC_ENT, c, x => { x.status = "cancelada"; x.canceladaPor = me.name; x.atualizado = Date.now(); });
+      return json({ entrega: parcEntPub(e, P) });
+    }
+    if (d === "novo-link" && m === "POST") {
+      const e = await mutItem(PARC_ENT, c, x => { x.tk = crypto.randomBytes(18).toString("base64url"); x.atualizado = Date.now(); });
+      return json({ entrega: parcEntPub(e, P), mensagem: p0 ? parcMsg(e, p0) : null });
+    }
+  }
+  if (!b && m === "POST") {
+    let p; try { p = PC.cleanParceiro(body, {}); } catch (err) { fail(400, err.message); }
+    if (P.some(x => PC.telOk(x.whatsapp) === PC.telOk(p.whatsapp) && x.situacao !== "fora")) fail(409, "Já existe um parceiro com este WhatsApp.");
+    p.id = "pc" + uid(8); p.criado = Date.now(); p.por = me.name;
+    await addItem(PARC, p, 2000);
+    return json({ parceiro: PC.resumo(p, E) });
+  }
+  if (b && !c && m === "PUT") {
+    let nx; const old = P.find(x => x.id === b); if (!old) fail(404, "Parceiro não encontrado.");
+    try { nx = PC.cleanParceiro(body, old); } catch (err) { fail(400, err.message); }
+    const p = await mutItem(PARC, b, x => { Object.assign(x, nx, { id: x.id, criado: x.criado, testeAprovado: x.testeAprovado || null }); }, "Parceiro não encontrado.");
+    return json({ parceiro: PC.resumo(p, E) });
+  }
+  if (b && !c && m === "DELETE") {
+    if (E.some(x => x.pid === b)) fail(409, "Este parceiro já tem entregas no histórico. Mude a situação para Fora da rede.");
+    await delItem(PARC, b); return json({ ok: true });
+  }
+  fail(404, "Rota não encontrada.");
+}
+// Página do parceiro (sem login): abre pelo link da pauta. Mostra só PC.paraParceiro e recebe o link do material.
+async function parcPublico(req, m, body, tk) {
+  if (!/^[\w-]{20,40}$/.test(tk || "")) fail(404, "Link inválido.");
+  const E = await getJ(PARC_ENT, []), e = E.find(x => x.tk && x.tk.length === tk.length && crypto.timingSafeEqual(Buffer.from(x.tk), Buffer.from(tk)));
+  if (!e) fail(404, "Este link não vale mais. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+  if (e.status === "cancelada") return json({ cancelada: true, whatsLnd: WHATS_LND });
+  const p = (await getJ(PARC, [])).find(x => x.id === e.pid);
+  if (!p || p.situacao === "fora") fail(404, "Este link não vale mais. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+  if (m === "GET") return json(PC.paraParceiro(e, p, { whatsLnd: WHATS_LND }));
+  if (m === "POST") {
+    if (!["atribuida", "ajuste", "entregue"].includes(e.status)) fail(409, "Esta entrega já foi aprovada. Obrigado!");
+    let mt; try { mt = PC.cleanMaterial(body); } catch (err) { fail(400, err.message); }
+    let primeiro = false;
+    const nx = await mutItem(PARC_ENT, e.id, x => {
+      const ult = (x.materiais || []).slice(-1)[0]; if (x.status === "entregue" && ult && Date.now() - ult.at < 20e3) throw new HttpError(429, "Recebemos agora há pouco. Espere alguns segundos.");
+      x.materiais = [...(x.materiais || []), ...mt.links.map(url => ({ id: "mt" + uid(6), url, nome: "", at: Date.now() }))].slice(-30);
+      if (mt.nota) x.notaParceiro = mt.nota;
+      primeiro = x.status !== "entregue"; x.status = "entregue"; x.entregueEm = Date.now(); x.atualizado = Date.now();
+    });
+    if (primeiro) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Material entregue: ${nx.titulo}`, text: `${p.nome} entregou pela Rede de Parceiros. Revise com o checklist REC 3.0.` });
+    return json(PC.paraParceiro(nx, p, { whatsLnd: WHATS_LND }));
+  }
+  fail(405, "Método não permitido.");
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -4672,6 +4827,9 @@ async function route(req, parts) {
     if (!lead.repetido) await notify({ kind: "lead", view: "sales", title: "Novo contato pelo site", text: `${nome}${empresa ? " · " + empresa : ""}${whatsapp ? " · WhatsApp " + whatsapp : ""}${mensagem ? " · " + mensagem.slice(0, 120) : ""}` });
     return json({ ok: true });
   }
+
+  // Rede de Parceiros: página do parceiro pelo link da pauta (sem login)
+  if (a === "parceiro" && b && !c && (m === "GET" || m === "POST")) return parcPublico(req, m, body, b);
 
   // Página "Trabalhe Conosco" (segue a Ficha de Candidato da LND): a candidatura entra no sistema (Equipe → Candidaturas)
   // e chega por e-mail ao administrador
@@ -4947,6 +5105,7 @@ async function route(req, parts) {
     return json({ error: "Ative a verificação em 2 etapas para continuar: é obrigatória para administradores.", exigir2fa: true }, 403);
 
   if (a === "site") return siteRota(req, me, m, body, b, c, d);
+  if (a === "parceiros") return parcRota(req, me, m, body, b, c, d);
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);

@@ -7,5 +7,6 @@ Disallow: /contrato/
 Disallow: /acesso/
 Disallow: /api/
 Disallow: /rec/
+Disallow: /parceiro/
 
 Sitemap: https://producoeslnd.com.br/sitemap.xml
