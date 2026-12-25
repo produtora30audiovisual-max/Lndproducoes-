@@ -105,9 +105,10 @@ export function midiasDe(x) {
 
 export function limpaConfig(b, velho = {}) {
   const o = JSON.parse(JSON.stringify(velho || {}));
-  if (b.topo) {
-    o.topo ||= {};
-    for (const k of ["video", "capa"]) if (k in b.topo) { const v = b.topo[k]; o.topo[k] = v ? (isMid(v) ? v : o.topo[k]) : ""; if (!o.topo[k]) delete o.topo[k]; }
+  for (const g of ["topo", "reel"]) if (b[g]) { // reel (25/12): vídeo do botão "Assistir reel", tocado pelo próprio site
+    o[g] ||= {};
+    for (const k of ["video", "capa"]) if (k in b[g]) { const v = b[g][k]; o[g][k] = v ? (isMid(v) ? v : o[g][k]) : ""; if (!o[g][k]) delete o[g][k]; }
+    if (!Object.keys(o[g]).length) delete o[g];
   }
   if (b.textos) { o.textos ||= {}; for (const [k, n] of Object.entries(TEXTOS)) if (k in b.textos) { const v = txt(b.textos[k], n); if (v) o.textos[k] = v; else delete o.textos[k]; } }
   if (b.servicos) {
@@ -116,7 +117,7 @@ export function limpaConfig(b, velho = {}) {
   }
   return o;
 }
-export function midiasConfig(c) { const r = []; for (const v of [c?.topo?.video, c?.topo?.capa, ...Object.values(c?.servicos || {})]) if (isMid(v)) r.push(v); return r; }
+export function midiasConfig(c) { const r = []; for (const v of [c?.topo?.video, c?.topo?.capa, c?.reel?.video, c?.reel?.capa, ...Object.values(c?.servicos || {})]) if (isMid(v)) r.push(v); return r; }
 
 // ---------- o que vai para o site público (só o que está marcado para aparecer) ----------
 export function publico(cfg, L) {
@@ -124,6 +125,7 @@ export function publico(cfg, L) {
   const u = midUrl;
   return {
     topo: { video: u(cfg?.topo?.video), capa: u(cfg?.topo?.capa) },
+    reel: { video: u(cfg?.reel?.video), capa: u(cfg?.reel?.capa) },
     textos: cfg?.textos || {},
     servicos: Object.fromEntries(Object.entries(cfg?.servicos || {}).map(([k, v]) => [k, u(v)]).filter(([, v]) => v)),
     clientes: at(L.clientes).map(x => ({ nome: x.nome, logo: u(x.logo) })).filter(x => x.logo),

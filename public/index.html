@@ -102,6 +102,13 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   @media (min-width:860px){.mnav{display:none;}}
   @media (min-width:860px){.mnav-box{display:none;}}
   @media (max-width:859px){html{scroll-padding-top:124px;}}
+  /* menu do celular (25/12): todos os itens visíveis, sem rolar de lado e sem a seta */
+  .mnav{flex-wrap:wrap;justify-content:center;overflow:visible;row-gap:6px;padding-bottom:8px;}
+  .mnav.mnav-mais{-webkit-mask-image:none;mask-image:none;}
+  .mnav-box .mnav-seta,.mnav-box.mnav-mais .mnav-seta{display:none;}
+  .mnav a{min-height:36px;display:inline-flex;align-items:center;}
+  @media (max-width:480px){.mnav a{padding:6px 11px;font-size:.78rem;min-height:34px;}}
+  @media (max-width:859px){html{scroll-padding-top:150px;}}
   .sys-band{margin-top:clamp(28px,4vw,48px);display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;padding:clamp(20px,3vw,32px);border-radius:18px;background:#0b0b0b;color:#fff;}
   .sys-band div{flex:1 1 320px;}
   .sys-band h3{margin:0 0 6px;font-size:clamp(1.3rem,2.4vw,1.7rem);}
@@ -809,6 +816,8 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
 #reelModal.on{display:flex}
 #reelModal .rm-box{width:min(1280px,100%);aspect-ratio:16/9;max-height:calc(100vh - 96px);background:#000;position:relative}
 #reelModal iframe{width:100%;height:100%;border:0;display:block}
+#reelModal video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+#reelModal.rm-v .rm-box{aspect-ratio:auto;height:calc(100vh - 96px)}
 #reelModal .rm-yt{position:absolute;left:0;right:0;bottom:-40px;text-align:center;color:#fff;font:600 15px/1.4 var(--body,inherit);text-decoration:underline;text-underline-offset:3px}
 #reelModal .rm-x{position:absolute;top:-52px;right:0;width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:none;color:#fff;font-size:26px;line-height:1;cursor:pointer}
 .cases{padding-top:0}
@@ -940,7 +949,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
     </ul>
     <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Falar agora</a>
   </div>
-  <div class="mnav-box"><nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#planos">Preços</a><a href="#trabalhos">Trabalhos</a><a href="#contato">Contato</a><a href="#sobre">Quem somos</a></nav><button type="button" class="mnav-seta" aria-label="Ver mais itens do menu">›</button></div>
+  <div class="mnav-box"><nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#planos">Preços</a><a href="#trabalhos">Trabalhos</a><a href="#contato">Contato</a><a href="#sobre">Quem somos</a><a href="/trabalhe-conosco/">Trabalhe conosco</a></nav><button type="button" class="mnav-seta" aria-label="Ver mais itens do menu">›</button></div>
 <div class="progress" aria-hidden="true"><i></i></div>
 </header>
 
@@ -2226,7 +2235,10 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
 <script defer src="/assets/3d/lnd3d-c36b4289f8.js"></script>
 <div id="reelModal" role="dialog" aria-modal="true" aria-label="Reel da LND Produções"><div class="rm-box"><button type="button" class="rm-x" id="reelX" aria-label="Fechar">&times;</button><div id="reelFrame" style="width:100%;height:100%"></div><a class="rm-yt" id="reelYt" href="https://youtu.be/MsWAt8giKYU" target="_blank" rel="noopener">Não abriu? Assista no YouTube</a></div></div>
 <script>(function(){var b=document.getElementById('reelBtn'),m=document.getElementById('reelModal'),f=document.getElementById('reelFrame'),x=document.getElementById('reelX');if(!b||!m)return;
-function abre(){var yl=document.getElementById('reelYt');if(yl)yl.href='https://youtu.be/'+b.getAttribute('data-yt');f.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+b.getAttribute('data-yt')+'?autoplay=1&rel=0&playsinline=1" title="Reel da LND Produções" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>';m.classList.add('on');document.documentElement.style.overflow='hidden';x.focus();}
+function abre(){var yl=document.getElementById('reelYt'),R=window.__lndReel;
+/* reel hospedado no próprio site (aba Site): toca com o player do navegador, sem depender do YouTube */
+if(R&&R.video){if(yl)yl.hidden=true;m.classList.add('rm-v');f.innerHTML='<video controls autoplay playsinline preload="auto"'+(R.capa?' poster="'+R.capa+'"':'')+' src="'+R.video+'" aria-label="Reel da LND Produções"></video>';m.classList.add('on');document.documentElement.style.overflow='hidden';x.focus();var v=f.querySelector('video');if(v&&v.play)v.play().catch(function(){});return;}
+if(yl){yl.hidden=false;yl.href='https://youtu.be/'+b.getAttribute('data-yt');}m.classList.remove('rm-v');f.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+b.getAttribute('data-yt')+'?autoplay=1&rel=0&playsinline=1" title="Reel da LND Produções" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>';m.classList.add('on');document.documentElement.style.overflow='hidden';x.focus();}
 function fecha(){m.classList.remove('on');f.innerHTML='';document.documentElement.style.overflow='';b.focus();}
 b.addEventListener('click',abre);x.addEventListener('click',fecha);m.addEventListener('click',function(e){if(e.target===m)fecha();});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&m.classList.contains('on'))fecha();});
 var els=document.querySelectorAll('.entregas [data-conta]');if(!els.length||!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -2242,6 +2254,8 @@ els.forEach(function(el){io.observe(el);});})();</script>
   function u(x){return typeof x==='string'&&/^\/(api\/site\/midia\/m[\w-]{11}|assets\/[\w\/.-]+)$/.test(x)?x:'';}
   function slug(t){return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,50);}
   fetch('/api/site',{credentials:'omit'}).then(function(r){if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json();}).then(function(S){
+    // reel do botão "Assistir reel" (aba Site): quando tem, o botão toca o vídeo do próprio site
+    if(S.reel&&u(S.reel.video)){window.__lndReel={video:u(S.reel.video),capa:u(S.reel.capa)};var rr=D.querySelector('#reelBtn .rasc');if(rr)rr.remove();}
     // vídeo e capa do topo
     var hv=D.getElementById('heroVideo');
     if(hv&&S.topo){ if(u(S.topo.capa))hv.poster=S.topo.capa; if(u(S.topo.video)){var so=hv.querySelector('source');if(so&&so.getAttribute('src')!==S.topo.video){var tocando=!hv.paused;so.src=S.topo.video;hv.load();if(tocando)hv.play().catch(function(){});}} }
