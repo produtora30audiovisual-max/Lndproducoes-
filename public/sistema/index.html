@@ -2422,18 +2422,19 @@ function recMontar(){
 }
 S.rec={hist:[],voz:localStorage.getItem('recVoz')!=='0'};
 async function recEstado(){try{const j=await api('rec/estado');S.rec.estado=j;$('recFab')?.classList.toggle('alerta',(j.alertas||[]).some(a=>a.nivel===1));if($('recP')?.classList.contains('open'))recRender()}catch(e){}}
-function recAbrir(){const p=$('recP');p.classList.add('open');p.setAttribute('aria-hidden','false');recRender();if(!S.rec.estado)recEstado();setTimeout(()=>$('recTxt')?.focus(),250)}
+function recAbrir(){recDestravar();const p=$('recP');p.classList.add('open');p.setAttribute('aria-hidden','false');recRender();if(!S.rec.estado)recEstado();setTimeout(()=>$('recTxt')?.focus(),250)}
 function recFechar(){const p=$('recP');p.classList.remove('open');p.setAttribute('aria-hidden','true');recPararFala()}
 const recFonte=t=>esc(t).replace(/(Fonte: [^\n]*)/g,'<span class="f">$1</span>');
 function recRender(){
   const E=S.rec.estado,H=S.rec.hist,sr=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
-  $('recP').innerHTML=`<div class="rec-h"><span class="rec-rd"></span><b>REC</b><span style="color:#9a9a9a;font-size:13px;line-height:1.1">assistente<br>da LND</span><div class="x"><button type="button" data-rc="voz" aria-pressed="${S.rec.voz}" title="Ligar ou desligar a fala">${S.rec.voz?'🔊':'🔇'}</button><button type="button" data-rc="cfg" title="Escolher a voz">Voz</button><a href="/rec/" target="_blank" rel="noopener" style="display:flex"><button type="button" title="Abrir a tela viva">Tela viva</button></a><button type="button" data-rc="fecha" aria-label="Fechar o REC">✕</button></div></div>
+  $('recP').innerHTML=`<div class="rec-h"><span class="rec-rd"></span><b>REC</b><span style="color:#9a9a9a;font-size:13px;line-height:1.1">assistente<br>da LND</span><div class="x"><button type="button" id="recParar" data-rc="parar" style="background:#FB0101;border-color:#FB0101" aria-label="Parar de falar" ${S.rec.falando?'':'hidden'}>■ Parar</button><button type="button" data-rc="voz" aria-pressed="${S.rec.voz}" aria-label="${S.rec.voz?'Voz ligada. Toque para desligar':'Voz desligada. Toque para ligar'}" style="${S.rec.voz?'border-color:#FB0101':''}">${S.rec.voz?'🔊 Voz ligada':'🔇 Voz desligada'}</button><button type="button" data-rc="cfg" aria-label="Escolher a voz do REC">⚙</button><a href="/rec/" target="_blank" rel="noopener" style="display:flex"><button type="button" title="Abrir a tela viva">Tela viva</button></a><button type="button" data-rc="fecha" aria-label="Fechar o REC">✕</button></div></div>
+  ${S.rec.voz?`<div class="rec-dig" id="recVozInfo" style="padding-top:8px">${esc(recVozInfo())}</div>`:''}
   <div class="rec-moldura"><i></i><div class="rec-res">${E?E.resumo.map(l=>`<div>${recFonte(l)}</div>`).join(''):'<div class="f">Lendo o sistema…</div>'}</div></div>
   ${E&&E.alertas.length?`<div class="rec-al">${E.alertas.slice(0,6).map(a=>`<button type="button" data-rc="al" data-view="${esc(a.view||'')}" data-cid="${esc(a.cid||'')}">● ${esc(a.texto)}</button>`).join('')}${E.alertas.length>6?`<div class="rec-dig">+ ${E.alertas.length-6} alertas</div>`:''}</div>`:''}
   <div class="rec-chat" id="recChat">${H.map((m,i)=>`<div class="rec-msg m-${m.de}">${m.de==='rec'?recFonte(m.texto):esc(m.texto)}${m.aviso?`<div class="f">${esc(m.aviso)}</div>`:''}${m.acao&&!m.feito?`<div class="rec-acao"><div><b>${esc(m.acao.rotulo)}</b></div><div class="f">Só acontece se você confirmar aqui.</div><div class="row"><button class="ok" type="button" data-rc="ok" data-i="${i}">Confirmar</button><button class="no" type="button" data-rc="no" data-i="${i}">Cancelar</button></div></div>`:''}${m.feito?`<div class="f">${esc(m.feito)}</div>`:''}</div>`).join('')}${S.rec.pensando?'<div class="rec-msg m-rec"><span class="f">Lendo o sistema…</span></div>':''}</div>
   ${S.rec.ouvindo?`<div class="rec-dig">Ouvindo… ${esc(S.rec.parcial||'')}</div>`:''}
   <form class="rec-in" id="recForm">${sr?`<button type="button" class="mic ${S.rec.ouvindo?'on':''}" data-rc="mic" aria-label="${S.rec.ouvindo?'Parar de ouvir':'Falar com o REC'}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>`:''}<input id="recTxt" autocomplete="off" placeholder="Pergunte, Léo" aria-label="Pergunta para o REC" maxlength="800"><button aria-label="Enviar">➤</button></form>`;
-  $('recForm').onsubmit=e=>{e.preventDefault();const t=$('recTxt').value.trim();if(t)recPergunta(t)};
+  $('recForm').onsubmit=e=>{e.preventDefault();recDestravar();const t=$('recTxt').value.trim();if(t)recPergunta(t)};
   const c=$('recChat');c.scrollTop=c.scrollHeight;
 }
 async function recPergunta(t){
@@ -2444,9 +2445,10 @@ async function recPergunta(t){
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-rc]');if(!b)return;const a=b.dataset.rc;
   if(a==='fecha'){recFechar();return}
-  if(a==='voz'){S.rec.voz=!S.rec.voz;localStorage.setItem('recVoz',S.rec.voz?'1':'0');if(!S.rec.voz)recPararFala();recRender();return}
+  if(a==='voz'){S.rec.voz=!S.rec.voz;localStorage.setItem('recVoz',S.rec.voz?'1':'0');if(S.rec.voz)recFalaAgora('Voz ativada, Léo.');else recPararFala();recRender();return}
+  if(a==='parar'){recPararFala();recRender();return}
   if(a==='al'){recFechar();if(b.dataset.cid&&S.clients.find(c=>c.id===b.dataset.cid)){S.cur=b.dataset.cid;$('client').value=b.dataset.cid}if(b.dataset.view){S.view=b.dataset.view;refresh()}return}
-  if(a==='mic'){recOuvir();return}
+  if(a==='mic'){recDestravar();recOuvir();return}
   if(a==='cfg'){recCfgTela();return}
   if(a==='ok'||a==='no'){const m=S.rec.hist[+b.dataset.i];if(!m?.acao)return;if(a==='no'){m.feito='Cancelado. Nada foi feito.';recRender();return}
     b.disabled=true;try{const {rotulo,...ac}=m.acao;const r=await api('rec/acao',{method:'POST',body:{...ac,confirmado:true}});m.feito=r.texto;recFalar(r.texto);recEstado()}catch(err){m.feito='Não foi: '+err.message}recRender();return}
@@ -2462,15 +2464,48 @@ function recOuvir(){
   r.onend=()=>{S.rec.ouvindo=false;const t=(fim||S.rec.parcial||'').trim();S.rec.parcial='';recRender();if(t)recPergunta(t)};
   r.start();
 }
-let recAudio=null;
-function recPararFala(){try{speechSynthesis.cancel()}catch(e){}if(recAudio){recAudio.pause();recAudio=null}}
-function recVozAparelho(){const vs=speechSynthesis.getVoices().filter(v=>/^pt(-|_)BR/i.test(v.lang));return vs.find(v=>/daniel|felipe|ricardo|ant[oô]nio|humberto|reed|eddy|rocko|male|mascul/i.test(v.name))||vs.find(v=>/google/i.test(v.name))||vs[0]||null}
+let recAudio=null,recDestravado=false;
+const recTemTTS=()=>'speechSynthesis' in window&&'SpeechSynthesisUtterance' in window;
+// Voz masculina pt-BR do aparelho, da melhor para a pior; sem masculina, a melhor pt-BR que existir
+const REC_MASC=/antonio|ant[oô]nio|daniel|felipe|humberto|julio|j[uú]lio|fabio|f[aá]bio|donato|nicolau|valerio|val[eé]rio|leonardo|thiago|ricardo|eduardo|male|mascul/i,REC_NOVIDADE=/rocko|grandpa|eddy|reed|sandy|shelley|flo|grandma/i;
+function recVozes(){return recTemTTS()?speechSynthesis.getVoices().filter(v=>/^pt[-_]BR/i.test(v.lang)):[]}
+function recVozAparelho(){
+  const vs=recVozes(),nota=v=>(/natural|neural|online|premium|enhanced|aprimorad/i.test(v.name)?2:0)+(v.localService?0:1);
+  const m=vs.filter(v=>REC_MASC.test(v.name)&&!REC_NOVIDADE.test(v.name)).sort((a,b)=>nota(b)-nota(a));
+  if(m.length)return {v:m[0],masc:true};
+  const f=vs.filter(v=>!REC_NOVIDADE.test(v.name)).sort((a,b)=>nota(b)-nota(a));
+  if(f.length)return {v:f[0],masc:false};
+  return vs[0]?{v:vs[0],masc:false}:null;
+}
+function recVozInfo(){
+  if(S.rec.estado?.voz?.provedor==='elevenlabs')return 'Voz: '+(S.rec.estado.voz.nome||'voz própria do REC')+' (ElevenLabs)';
+  if(!recTemTTS())return 'Este navegador não tem voz. O REC responde só por escrito.';
+  const x=recVozAparelho();if(!x)return 'Procurando a voz em português do aparelho…';
+  return 'Voz: '+x.v.name.replace(/\s*\(.*\)$/,'')+(x.masc?' (masculina, pt-BR)':' (o aparelho não tem voz masculina em português; usando a melhor pt-BR)');
+}
+if(recTemTTS()){try{speechSynthesis.onvoiceschanged=()=>{const el=$('recVozInfo');if(el)el.textContent=recVozInfo()}}catch(e){}}
+// iPhone/Safari só toca som depois de um toque: uma fala vazia no próprio toque destrava as próximas
+function recDestravar(){if(recDestravado||!S.rec.voz||!recTemTTS())return;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;u.lang='pt-BR';speechSynthesis.speak(u);recDestravado=true}catch(e){}}
+function recMarcaFala(on){S.rec.falando=on;const b=$('recParar');if(b)b.hidden=!on}
+function recPararFala(){try{if(recTemTTS())speechSynthesis.cancel()}catch(e){}if(recAudio){recAudio.pause();recAudio=null}if(S.rec.falando)recMarcaFala(false)}
+const recLimpa=t=>String(t||'').replace(/Fonte: [^\n]*/g,'').replace(/https?:\/\/\S+/g,'').replace(/[●•*#_>]/g,'').replace(/\s+\n/g,'\n').trim().slice(0,600);
+// Fala já, sem esperar rede (precisa ser chamada dentro do toque no iPhone)
+function recFalaAgora(t){
+  if(!recTemTTS())return false;const txt=recLimpa(t);if(!txt)return false;
+  try{speechSynthesis.cancel();if(recAudio){recAudio.pause();recAudio=null}
+    const u=new SpeechSynthesisUtterance(txt);u.lang='pt-BR';const x=recVozAparelho();if(x){u.voice=x.v;u.lang=x.v.lang}u.rate=1;u.pitch=x?.masc?.95:.85;
+    u.onstart=()=>recMarcaFala(true);u.onend=u.onerror=()=>recMarcaFala(false);
+    speechSynthesis.speak(u);recDestravado=true;if(/iP(hone|ad|od)/.test(navigator.userAgent))setTimeout(()=>{try{speechSynthesis.resume()}catch(e){}},50);return true}catch(e){return false}
+}
 async function recFalar(t){
-  if(!S.rec.voz||!t)return;recPararFala();
-  const limpo=String(t).replace(/Fonte: [^\n]*/g,'').replace(/[●•*#]/g,'').trim().slice(0,600);if(!limpo)return;
-  try{const r=await fetch('/api/rec/voz',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({texto:limpo})});
-    if(r.status===200){const u=URL.createObjectURL(await r.blob());recAudio=new Audio(u);recAudio.onended=()=>URL.revokeObjectURL(u);await recAudio.play();return}}catch(e){}
-  try{const u=new SpeechSynthesisUtterance(limpo);u.lang='pt-BR';const v=recVozAparelho();if(v)u.voice=v;u.rate=1.02;u.pitch=.82;speechSynthesis.speak(u)}catch(e){}
+  if(!S.rec.voz||!t)return;
+  // voz própria (ElevenLabs) só quando configurada; se falhar, cai na voz do aparelho
+  if(S.rec.estado?.voz?.provedor==='elevenlabs'){
+    const limpo=recLimpa(t);recPararFala();
+    try{const r=await fetch('/api/rec/voz',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({texto:limpo})});
+      if(r.status===200){const u=URL.createObjectURL(await r.blob());recAudio=new Audio(u);recAudio.onplay=()=>recMarcaFala(true);recAudio.onended=recAudio.onpause=()=>{URL.revokeObjectURL(u);recMarcaFala(false)};await recAudio.play();return}}catch(e){}
+  }
+  recFalaAgora(t);
 }
 async function recCfgTela(){
   const c=(await api('rec/config')).voz;
@@ -2480,7 +2515,7 @@ async function recCfgTela(){
   <label class="f">Nome da voz<input name="nome" value="${esc(c.nome)}" maxlength="40"></label>
   <label class="f">Chave da ElevenLabs ${c.temChave?'<span class="mut">(já tem uma guardada; deixe vazio para manter)</span>':''}<input name="chave" type="password" autocomplete="off" maxlength="120"></label>
   <button type="button" class="btn" id="recTeste">Ouvir teste</button>`,async fd=>{await api('rec/config',{method:'PUT',body:{voz:{provedor:fd.get('provedor'),vozId:fd.get('vozId'),nome:fd.get('nome')},elevenKey:fd.get('chave')||''}});toast('Voz salva.')});
-  $('recTeste').onclick=()=>{const v=S.rec.voz;S.rec.voz=true;recFalar('Léo, aqui é o REC. A fila está em dia e eu fico de olho no resto.');S.rec.voz=v};
+  $('recTeste').onclick=()=>{if(!recFalaAgora('Léo, aqui é o REC. A fila está em dia e eu fico de olho no resto.'))toast('Este navegador não tem voz.')};
 }
 /* ---------- Muse (só administrador): chave da API, avisos (webhook), conteúdo para aprovar, pedidos e log de acesso ---------- */
 // ---------- Conversão (Bloco 7) ----------
