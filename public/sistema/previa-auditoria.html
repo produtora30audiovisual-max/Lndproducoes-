@@ -502,7 +502,7 @@ $('aEsq').addEventListener('click',async()=>{const name=$('aUser').value.trim();
   $('aEsq').disabled=true;try{const j=await api('pin-esqueci',{method:'POST',body:{name},auth:true});$('aErr').textContent=j.msg}catch(err){$('aErr').textContent=err.message}$('aEsq').disabled=false});
 async function boot(){
   if(novoPinTok){showAuth();return}
-  try{await start(true)}catch(e){
+  try{await start(true)}catch(e){window.onerror(String(e&&e.stack||e),"",0,0);
     try{const b=await api('bootstrap',{auth:true});setupMode=b.setupNeeded;
       if(b.setupNeeded&&!b.setupEnabled){showAuth('O primeiro acesso ainda não foi liberado no servidor.');return}}catch(e2){}
     showAuth();
