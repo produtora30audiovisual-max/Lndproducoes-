@@ -1,0 +1,231 @@
+// Rede de Parceiros da LND (modelo plataforma): videomakers e editores parceiros, pagos por entrega.
+// O sistema distribui, controla a qualidade (checklist REC 3.0) e lança o pagamento como custo interno.
+// Só administrador vê isto. O cliente nunca vê parceiro, cachê, diária nem observação interna; o parceiro nunca vê
+// preço do cliente, plano, contrato nem Financeiro (a página dele sai de paraParceiro, que só leva o que está listado lá).
+// Funções puras: recebem as listas já lidas do Netlify Blobs e devolvem dados limpos.
+
+const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+const txt = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").trim().slice(0, n);
+const area = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "").replace(/\r/g, "").trim().slice(0, n);
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
+const isTime = s => /^\d\d:\d\d$/.test(s || "");
+export const num = v => { if (typeof v === "number") return v; const s = String(v ?? "").replace(/[^\d,.-]/g, ""); if (!s) return 0; const n = s.includes(",") ? Number(s.replace(/\./g, "").replace(",", ".")) : Number(s); return Number.isFinite(n) ? n : 0; };
+export const money = v => Math.max(0, r2(num(v)));
+const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/* ---------- cadastro do parceiro ---------- */
+export const TIPOS = { videomaker: "Videomaker", editor: "Editor", ambos: "Videomaker e editor" };
+export const SITUACOES = { teste: "Em teste", ativo: "Ativo", pausado: "Pausado", fora: "Fora da rede" };
+export const EQUIP = { camera: "Câmera", drone: "Drone", luz: "Luz", audio: "Áudio" };
+export const REGIOES = { centro: "Centro", "zona-sul": "Zona Sul", "zona-norte": "Zona Norte", "zona-oeste": "Zona Oeste", barra: "Barra e Recreio", niteroi: "Niterói", baixada: "Baixada Fluminense", todo: "Rio todo" };
+// bairros mais comuns de cada região, para adivinhar a região pelo local da diária (o admin sempre pode trocar)
+const BAIRROS = {
+  centro: ["centro", "lapa", "santa teresa", "gloria", "catete", "saude", "gamboa", "santo cristo", "cidade nova", "rio comprido", "estacio"],
+  "zona-sul": ["copacabana", "ipanema", "leblon", "botafogo", "flamengo", "laranjeiras", "urca", "leme", "gavea", "jardim botanico", "lagoa", "humaita", "cosme velho", "sao conrado", "vidigal", "rocinha"],
+  "zona-norte": ["tijuca", "vila isabel", "grajau", "andarai", "maracana", "meier", "madureira", "penha", "ilha do governador", "meier", "engenho", "pilares", "irajá", "iraja", "olaria", "ramos", "bonsucesso", "praca da bandeira", "sao cristovao", "cascadura", "vista alegre", "vila da penha", "pavuna", "inhauma", "todos os santos", "lins"],
+  "zona-oeste": ["campo grande", "bangu", "realengo", "santa cruz", "jacarepagua", "taquara", "freguesia", "pechincha", "anil", "tanque", "praca seca", "vila valqueire", "sepetiba", "guaratiba", "padre miguel", "senador camara", "cosmos", "paciencia", "curicica"],
+  barra: ["barra da tijuca", "barra", "recreio", "itanhanga", "joa", "vargem grande", "vargem pequena", "camorim", "grumari"],
+  niteroi: ["niteroi", "icarai", "sao francisco", "santa rosa", "inga", "piratininga", "itaipu", "sao goncalo", "marica"],
+  baixada: ["duque de caxias", "caxias", "nova iguacu", "sao joao de meriti", "nilopolis", "belford roxo", "queimados", "mesquita", "mage", "japeri", "itaguai", "seropedica"],
+};
+export function regiaoDoLocal(local) {
+  const t = " " + semAcento(local).replace(/[^a-z0-9]+/g, " ") + " ";
+  let melhor = "", tam = 0;
+  for (const [r, L] of Object.entries(BAIRROS)) for (const b of L) { const k = " " + semAcento(b) + " "; if (t.includes(k) && b.length > tam) { melhor = r; tam = b.length; } }
+  return melhor;
+}
+const lista = (v, ok) => [...new Set((Array.isArray(v) ? v : String(v || "").split(/[,;\s]+/)).map(x => String(x)).filter(x => Object.hasOwn(ok, x)))];
+const url = v => { let u = txt(v, 300); if (!u) return ""; if (!/^https?:\/\//i.test(u)) u = "https://" + u; try { const x = new URL(u); return /^https?:$/.test(x.protocol) && x.hostname.includes(".") ? x.href : ""; } catch { return ""; } };
+export const telOk = w => { let d = String(w || "").replace(/\D/g, ""); if (d.length === 10 || d.length === 11) d = "55" + d; return d.length >= 12 && d.length <= 13 ? d : ""; };
+export function cleanParceiro(b, old = {}) {
+  const nome = txt(b.nome ?? old.nome, 80);
+  if (nome.length < 2) throw new Error("Informe o nome do parceiro.");
+  const whatsapp = txt(b.whatsapp ?? old.whatsapp, 30);
+  if (!telOk(whatsapp)) throw new Error("Informe o WhatsApp com DDD.");
+  const email = txt(b.email ?? old.email, 120).toLowerCase();
+  if (email && !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(email)) throw new Error("E-mail inválido.");
+  const tipo = Object.hasOwn(TIPOS, b.tipo) ? b.tipo : (old.tipo || "videomaker");
+  // situação nova: sempre "em teste". Só vira ativo pela entrega teste aprovada (ou o admin troca depois que ele já passou)
+  let situacao = Object.hasOwn(SITUACOES, b.situacao) ? b.situacao : (old.situacao || "teste");
+  if (!old.id) situacao = "teste";
+  if (situacao === "ativo" && old.situacao !== "ativo" && !old.testeAprovado) throw new Error("Parceiro novo só fica ativo depois de 1 entrega teste aprovada no checklist.");
+  return { id: old.id, criado: old.criado, nome, whatsapp, email, tipo,
+    regioes: lista(b.regioes ?? old.regioes, REGIOES), bairros: txt(b.bairros ?? old.bairros, 200),
+    equipamento: lista(b.equipamento ?? old.equipamento, EQUIP), equipObs: txt(b.equipObs ?? old.equipObs, 200),
+    portfolio: b.portfolio !== undefined ? url(b.portfolio) : (old.portfolio || ""), situacao,
+    obs: area(b.obs ?? old.obs, 1000), // observação interna: só admin
+    cand: txt(b.cand ?? old.cand, 24), testeAprovado: old.testeAprovado || null, atualizado: Date.now() };
+}
+export const fazCaptacao = p => p.tipo === "videomaker" || p.tipo === "ambos";
+export const fazEdicao = p => p.tipo === "editor" || p.tipo === "ambos";
+
+/* ---------- tabela interna de pagamento por entrega (padrão, editável pelo admin) ---------- */
+export const TABELA_PADRAO = { diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, teste: 50 };
+export const TABELA_ROTULOS = { diaria: "Captação diária (R$)", diariaHoras: "Horas da diária", horaExtra: "Hora extra (R$/h)", drone: "Drone próprio (+R$)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)", teste: "Teste de entrada (R$)" };
+export function cleanTabela(b, old = TABELA_PADRAO) {
+  const o = {};
+  for (const k of Object.keys(TABELA_PADRAO)) {
+    const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? TABELA_PADRAO[k]);
+    o[k] = k === "diariaHoras" || k === "recorrenteMin" ? Math.min(24, Math.max(1, Math.round(v) || TABELA_PADRAO[k])) : Math.min(100000, money(v));
+  }
+  return o;
+}
+
+/* ---------- entregas ---------- */
+export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada" };
+export const ENT_STATUS = { atribuida: "Aguardando material", entregue: "Material entregue, falta revisar", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada" };
+const ABERTA = ["atribuida", "entregue", "ajuste"];
+export const aberta = e => ABERTA.includes(e.status);
+const mins = t => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
+export const horasExtrasDe = (ini, fim, horasDiaria = 4) => isTime(ini) && isTime(fim) && mins(fim) > mins(ini) ? Math.max(0, Math.ceil((mins(fim) - mins(ini)) / 60 - horasDiaria)) : 0;
+const semanaDe = d => { const x = new Date((isDate(d) ? d : "2000-01-03") + "T12:00:00Z"); const dia = (x.getUTCDay() + 6) % 7; x.setUTCDate(x.getUTCDate() - dia); return x.toISOString().slice(0, 10); };
+// quantas edições o parceiro já tem na semana do prazo (sem contar canceladas nem esta)
+export function edicoesNaSemana(entregas, pid, data, menosId = "") {
+  const s = semanaDe(data);
+  return entregas.filter(e => e.pid === pid && e.tipo === "edicao" && e.status !== "cancelada" && e.id !== menosId && semanaDe(e.prazo || e.data) === s).length;
+}
+// desconto do teste de entrada: R$ do teste aprovado sai da 1ª entrega real (uma vez só)
+export function descontoTestePendente(entregas, pid) {
+  const teste = entregas.find(e => e.pid === pid && e.tipo === "teste" && e.status === "aprovada" && e.valor > 0);
+  if (!teste) return 0;
+  const usado = entregas.some(e => e.pid === pid && e.tipo !== "teste" && e.status !== "cancelada" && e.descontoTeste > 0);
+  return usado ? 0 : teste.valor;
+}
+// Valor que vem preenchido da tabela. O admin pode ajustar antes de confirmar.
+export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0 } = {}) {
+  const t = cleanTabela(tab0 || {}), L = [];
+  if (o.tipo === "teste") L.push(["Teste de entrada", t.teste]);
+  else if (o.tipo === "captacao") {
+    L.push([`Captação diária ${t.diariaHoras}h`, t.diaria]);
+    const he = Math.max(0, Math.round(num(o.horasExtras)));
+    if (he) L.push([`Hora extra × ${he}`, r2(he * t.horaExtra)]);
+    if (o.drone) L.push(["Drone próprio", t.drone]);
+  } else if (o.tipo === "edicao") {
+    const rec = o.recorrente ?? edicoesSemana + 1 >= t.recorrenteMin;
+    L.push([rec ? `Edição recorrente (${t.recorrenteMin}+ por semana)` : "Edição vídeo padrão", rec ? t.recorrente : t.edicao]);
+    if (o.motion) L.push(["Motion / legenda animada", t.motion]);
+  }
+  const bruto = r2(L.reduce((n, x) => n + x[1], 0));
+  const desc = o.tipo !== "teste" && desconto > 0 ? Math.min(bruto, desconto) : 0;
+  if (desc) L.push(["Desconto do teste de entrada", -desc]);
+  return { total: r2(bruto - desc), linhas: L, desconto: desc };
+}
+export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoje } = {}) {
+  const tipo = Object.hasOwn(ENT_TIPOS, b.tipo) ? b.tipo : (old.tipo || "captacao");
+  if (!parceiro) throw new Error("Escolha o parceiro.");
+  if (!old.id) {
+    if (tipo === "teste" && parceiro.situacao !== "teste") throw new Error("Entrega teste é só para parceiro em teste.");
+    if (tipo !== "teste" && parceiro.situacao !== "ativo") throw new Error(parceiro.situacao === "teste" ? "Este parceiro ainda está em teste: primeiro atribua a entrega teste e aprove no checklist." : "Só parceiro ativo recebe entrega. Este está " + SITUACOES[parceiro.situacao].toLowerCase() + ".");
+    if (tipo === "teste" && entregas.some(e => e.pid === parceiro.id && e.tipo === "teste" && e.status !== "cancelada")) throw new Error("Este parceiro já tem uma entrega teste. Revise a que está aberta, ou cancele para mandar outra.");
+    if (tipo === "captacao" && !fazCaptacao(parceiro)) throw new Error("Este parceiro não faz captação.");
+    if (tipo === "edicao" && !fazEdicao(parceiro)) throw new Error("Este parceiro não faz edição.");
+  }
+  const data = isDate(b.data) ? b.data : (b.data === "" ? "" : (old.data || ""));
+  const prazo = isDate(b.prazo) ? b.prazo : (b.prazo === "" ? "" : (old.prazo || ""));
+  if (!data && !prazo) throw new Error("Informe a data da captação ou o prazo da entrega.");
+  const opcoes = { tipo, horasExtras: Math.max(0, Math.min(16, Math.round(num(b.horasExtras ?? old.opcoes?.horasExtras)))), drone: !!(b.drone ?? old.opcoes?.drone), motion: !!(b.motion ?? old.opcoes?.motion),
+    recorrente: b.recorrente === undefined ? old.opcoes?.recorrente : !!b.recorrente };
+  const desconto = old.id ? (old.descontoTeste || 0) : (b.semDesconto ? 0 : descontoTestePendente(entregas, parceiro.id));
+  const sug = valorSugerido(opcoes, tabela, { edicoesSemana: edicoesNaSemana(entregas, parceiro.id, prazo || data, old.id), desconto });
+  const valor = b.valor !== undefined && b.valor !== "" ? money(b.valor) : (old.id ? old.valor : sug.total);
+  const pauta = area(b.pauta ?? old.pauta, 4000);
+  if (pauta.length < 5) throw new Error("Escreva a pauta para o parceiro (o que gravar ou editar).");
+  return { ...old, id: old.id, pid: parceiro.id, tipo, opcoes, valor, valorTabela: sug.total, linhas: sug.linhas, descontoTeste: sug.desconto,
+    data, hora: isTime(b.hora) ? b.hora : (b.hora === "" ? "" : (old.hora || "")), fim: isTime(b.fim) ? b.fim : (b.fim === "" ? "" : (old.fim || "")),
+    local: txt(b.local ?? old.local, 200), regiao: Object.hasOwn(REGIOES, b.regiao) ? b.regiao : (old.regiao || ""), prazo,
+    titulo: txt(b.titulo ?? old.titulo, 120) || ENT_TIPOS[tipo], pauta,
+    // de onde veio: pauta da Produção (cid + card) ou diária da Agenda (ev). Só para o admin ligar as pontas.
+    cid: txt(b.cid ?? old.cid, 40), card: txt(b.card ?? old.card, 40).replace(/[^\w-]/g, ""), ev: txt(b.ev ?? old.ev, 40).replace(/[^\w-]/g, ""),
+    obs: area(b.obs ?? old.obs, 1000), // observação interna: nunca vai para o parceiro nem para o cliente
+    status: old.status || "atribuida", criado: old.criado || Date.now(), atualizado: Date.now() };
+}
+
+/* ---------- checklist REC 3.0 e nota ---------- */
+export const CHECK = [["logo", "Logo original"], ["legenda", "Legenda sem cobrir rosto e tronco"], ["audio", "Áudio limpo"], ["formato", "Formato certo"]];
+export function cleanCheck(c) { const o = {}; for (const [k] of CHECK) o[k] = ["ok", "falha", "na"].includes(c?.[k]) ? c[k] : ""; return o; }
+// nota de uma revisão: itens ok / itens que valem para esta entrega, de 0 a 10
+export function notaDe(check) {
+  const vale = CHECK.filter(([k]) => check[k] === "ok" || check[k] === "falha");
+  return vale.length ? Math.round(vale.filter(([k]) => check[k] === "ok").length / vale.length * 100) / 10 : null;
+}
+export function revisar(e, { decisao, check, comentario, por, agora = Date.now() }) {
+  if (!["entregue", "ajuste"].includes(e.status)) throw new Error(e.status === "atribuida" ? "O parceiro ainda não entregou o material." : "Esta entrega já foi " + ENT_STATUS[e.status].toLowerCase() + ".");
+  const c = cleanCheck(check);
+  if (CHECK.some(([k]) => !c[k])) throw new Error("Marque os 4 itens do checklist (ok, falhou ou não se aplica).");
+  if (!CHECK.some(([k]) => c[k] !== "na")) throw new Error("Pelo menos 1 item do checklist precisa valer para esta entrega.");
+  const falhas = CHECK.filter(([k]) => c[k] === "falha");
+  if (decisao === "aprovar" && falhas.length) throw new Error("Para aprovar, todos os itens que valem precisam estar ok. Peça ajuste do que falhou.");
+  if (decisao === "ajuste" && !falhas.length && !txt(comentario, 600)) throw new Error("Diga o que ajustar: marque o item que falhou ou escreva o comentário.");
+  if (!["aprovar", "ajuste"].includes(decisao)) throw new Error("Escolha aprovar ou pedir ajuste.");
+  const rev = { at: agora, por, decisao, check: c, nota: notaDe(c), comentario: area(comentario, 600) };
+  e.revisoes = [...(e.revisoes || []), rev].slice(-10);
+  e.status = decisao === "aprovar" ? "aprovada" : "ajuste";
+  if (decisao === "aprovar") { e.aprovadaEm = agora; e.pagamento = e.pagamento?.situacao === "pago" ? e.pagamento : { situacao: "a_pagar" }; }
+  e.atualizado = agora;
+  return rev;
+}
+export function notaMedia(pid, entregas) {
+  const N = entregas.filter(e => e.pid === pid).flatMap(e => (e.revisoes || []).map(r => r.nota)).filter(n => n != null);
+  return N.length ? Math.round(N.reduce((a, b) => a + b, 0) / N.length * 10) / 10 : null;
+}
+export function resumo(p, entregas) {
+  const E = entregas.filter(e => e.pid === p.id);
+  return { ...p, nota: notaMedia(p.id, entregas), entregas: E.length, aprovadas: E.filter(e => e.status === "aprovada").length,
+    abertas: E.filter(aberta).length, ajustes: E.reduce((n, e) => n + (e.revisoes || []).filter(r => r.decisao === "ajuste").length, 0),
+    aPagar: r2(E.filter(e => e.status === "aprovada" && e.pagamento?.situacao !== "pago").reduce((n, e) => n + e.valor, 0)) };
+}
+
+/* ---------- sugestão automática (o admin sempre confirma) ---------- */
+// ativos (ou em teste, para a entrega teste) que fazem o tipo pedido; mesma região primeiro, depois livres na data, nota e menos entregas abertas
+export function sugerir(parceiros, entregas, { tipo, regiao, data, drone, menosId = "" }) {
+  const quer = tipo === "teste" ? "teste" : "ativo";
+  return parceiros.filter(p => p.situacao === quer && (tipo === "captacao" ? fazCaptacao(p) : tipo === "edicao" ? fazEdicao(p) : true)).map(p => {
+    const E = entregas.filter(e => e.pid === p.id && e.id !== menosId && aberta(e));
+    const ocupado = !!data && E.some(e => e.tipo !== "edicao" && e.data === data);
+    const mesmaRegiao = !regiao || (p.regioes || []).includes(regiao) || (p.regioes || []).includes("todo");
+    const nota = notaMedia(p.id, entregas), temDrone = (p.equipamento || []).includes("drone");
+    const motivo = [mesmaRegiao ? (regiao ? "atende " + REGIOES[regiao] : "") : "fora da região", ocupado ? "já tem captação neste dia" : data ? "livre neste dia" : "", nota != null ? "nota " + nota.toLocaleString("pt-BR") : "sem nota ainda", E.length ? E.length + (E.length === 1 ? " entrega aberta" : " entregas abertas") : "sem entrega aberta", drone && !temDrone ? "sem drone" : ""].filter(Boolean);
+    return { id: p.id, nome: p.nome, tipo: p.tipo, situacao: p.situacao, regioes: p.regioes, mesmaRegiao, ocupado, nota, abertas: E.length, temDrone, motivo: motivo.join(" · ") };
+  }).sort((a, b) => (b.mesmaRegiao - a.mesmaRegiao) || (a.ocupado - b.ocupado) || ((drone ? b.temDrone - a.temDrone : 0)) || ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.nome.localeCompare(b.nome));
+}
+
+/* ---------- o que o parceiro vê (página do link da pauta) ---------- */
+// Lista fechada: data, hora, local, pauta, prazo, o valor combinado DELE e a situação. Nada de cliente pagante, plano, contrato ou Financeiro.
+export function paraParceiro(e, p, { whatsLnd }) {
+  const ult = (e.revisoes || []).slice(-1)[0];
+  return { tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, data: e.data, hora: e.hora, fim: e.fim, local: e.local, prazo: e.prazo, pauta: e.pauta,
+    valor: e.valor, status: e.status, statusNome: ENT_STATUS[e.status], parceiro: p?.nome?.split(" ")[0] || "",
+    materiais: (e.materiais || []).map(m => ({ url: m.url, nome: m.nome, at: m.at })), nota: e.notaParceiro || "",
+    ajuste: e.status === "ajuste" && ult ? { itens: CHECK.filter(([k]) => ult.check[k] === "falha").map(([, l]) => l), comentario: ult.comentario } : null,
+    checklist: CHECK.map(([, l]) => l), whatsLnd };
+}
+export function cleanMaterial(b) {
+  const L = (Array.isArray(b.links) ? b.links : [b.url]).map(x => String(x || "").trim()).filter(Boolean).slice(0, 10);
+  if (!L.length) throw new Error("Cole o link do material (Drive, WeTransfer, Dropbox...).");
+  for (const u of L) if (!/^https:\/\/[^\s<>"]+$/i.test(u) || u.length > 600) throw new Error("Cada link precisa começar com https://.");
+  return { links: L, nota: area(b.nota, 600) };
+}
+
+/* ---------- mensagem pronta para o WhatsApp do parceiro (o admin manda; nada sai sozinho) ---------- */
+const brData = d => d ? d.split("-").reverse().join("/") : "";
+export function mensagem(e, p, link) {
+  const quando = e.data ? `${brData(e.data)}${e.hora ? " às " + e.hora : ""}${e.fim ? " até " + e.fim : ""}` : "";
+  return [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Tem uma entrega para você na Rede de Parceiros:`, "",
+    `${ENT_TIPOS[e.tipo]}: ${e.titulo}`, quando ? "Quando: " + quando : null, e.local ? "Local: " + e.local : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null, "",
+    `A pauta completa e o lugar para subir o material estão neste link: ${link}`, "", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471."].filter(x => x !== null).join("\n");
+}
+
+/* ---------- Financeiro: custo interno (nunca aparece para o cliente) ---------- */
+// pago no mês = saída; aprovada sem pagamento até o mês = a pagar
+export function paraFinanceiro(entregas, parceiros, mes, clientes = []) {
+  const nome = id => parceiros.find(p => p.id === id)?.nome || "Parceiro";
+  const cli = id => clientes.find(c => c.id === id)?.name || "";
+  const sai = [], aPagar = [];
+  for (const e of entregas) {
+    if (e.status !== "aprovada") continue;
+    const pg = e.pagamento || {};
+    if (pg.situacao === "pago" && String(pg.data || "").slice(0, 7) === mes) sai.push({ origem: "parceiro", id: e.id, cat: "parceiro_pag", data: pg.data, valor: e.valor, cid: e.cid || "", cliente: cli(e.cid), desc: `Pagamento a parceiro: ${nome(e.pid)} · ${ENT_TIPOS[e.tipo]} · ${e.titulo}` });
+    else if (pg.situacao !== "pago" && e.valor > 0) { const ref = new Date((e.aprovadaEm || e.atualizado || Date.now()) - 3 * 3600e3).toISOString().slice(0, 7); if (ref <= mes) aPagar.push({ id: e.id, pid: e.pid, nome: nome(e.pid), tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, valor: e.valor, cliente: cli(e.cid), aprovadaEm: e.aprovadaEm || null }); }
+  }
+  return { sai, aPagar };
+}
