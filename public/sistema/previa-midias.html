@@ -521,7 +521,7 @@ async function start(silent){
   const q=new URLSearchParams(location.search);
   if(q.get('anuncios')){S.view='ads';toast('Conta de anúncios conectada. Confira abaixo.');history.replaceState(null,'','/sistema/')}
   if(q.get('conectado')){S.view='acc';toast((NET[q.get('conectado')]?.[0]||'Rede')+' conectada. Confira a conta na lista.');history.replaceState(null,'','/sistema/')}
-  if((S.me.role==='admin'||S.me.role==='leitura')&&!q.get('conectado'))S.view='panel';
+  if((S.me.role==='admin'||S.me.role==='leitura')&&!q.get('conectado'))S.view=q.get('v')||'muse';S.cur='lnd';
   if(S.me.precisa2fa)setTimeout(()=>tfaDialog(true).catch(e=>toast(e.message)),300);
   else if(S.me.role==='cliente')S.view='portal';
   else if(S.me.role==='equipe'&&!q.get('conectado')&&!q.get('anuncios'))S.view='hoje';
@@ -3465,7 +3465,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     else if(ds.opideiadel){if(!confirm('Apagar esta ideia?'))return;await api(`clients/${S.cur}/ideias/${ds.opideiadel}`,{method:'DELETE'});S.ideias=S.ideias.filter(y=>y.id!==ds.opideiadel);render()}
   }catch(err){b.disabled=false;toast(err.message,7000)}});
 
-boot().then(()=>{const v=new URLSearchParams(location.search).get('v');if(v){S.cur='lnd';S.view=v;refresh()}});
+boot();
 }
 
 </script>
