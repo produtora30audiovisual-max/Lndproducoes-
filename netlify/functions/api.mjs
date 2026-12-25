@@ -4473,7 +4473,8 @@ async function parcOrigem(me, q) {
     const cl = clients.find(c => c.id === cid); if (!cl) fail(404, "Cliente não encontrado.");
     const cd = (await getJ("board/" + cid, [])).find(x => x.id === card); if (!cd) fail(404, "Pauta não encontrada.");
     const pauta = [`${cd.title} · ${cl.name}`, cd.script ? "Roteiro:\n" + cd.script : ""].filter(Boolean).join("\n\n");
-    return { tipo: ["pauta", "roteiro", "captacao"].includes(cd.stage) ? "captacao" : "edicao", cid, card: cd.id, titulo: cd.title, prazo: cd.due || "", data: "", local: "", regiao: PC.regiaoDoLocal(cl.info?.cidade || ""), pauta, origem: "Pauta da Produção" };
+    const tipo = ["pauta", "roteiro", "captacao"].includes(cd.stage) ? "captacao" : "edicao"; // edição não depende de região
+    return { tipo, cid, card: cd.id, titulo: cd.title, prazo: cd.due || "", data: "", local: "", regiao: tipo === "captacao" ? PC.regiaoDoLocal(cl.info?.cidade || "") : "", pauta, origem: "Pauta da Produção" };
   }
   return {};
 }
