@@ -184,6 +184,12 @@ async function notify(n) {
   return item;
 }
 const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao"].includes(n.kind));
+// Perfil "Só leitura": a ficha do cliente sai só com o que identifica a marca (sem telefone, e-mail, CNPJ, endereço, valor ou plano)
+const INFO_LEITOR = ["cidade", "segmento", "instagram", "site"];
+const infoPara = (me, info) => isLeitor(me) ? Object.fromEntries(INFO_LEITOR.filter(k => info?.[k]).map(k => [k, info[k]])) : (info || {});
+const cliPara = (me, cl) => isLeitor(me) ? { ...cl, info: infoPara(me, cl.info) } : cl;
+// Verificação em 2 etapas obrigatória para administradores (liga em Equipe > Revisão de acessos)
+async function exige2fa() { return !!(await getJ("settings", {})).exigir2fa; }
 async function emailTeam(item) {
   if (!emailOn()) return;
   const users = (await getJ("users", [])).filter(u => u.active !== false && canSeeNotif(u, item) && isEmail(u.info?.email));
@@ -1546,6 +1552,22 @@ function vidErro(job) {
   if (/SAFETY|PROHIBITED|BLOCK/i.test(all)) return "O Gemini recusou analisar esse vídeo por segurança.";
   return "O Gemini não conseguiu analisar agora. Tente de novo em alguns minutos.";
 }
+// "O que os melhores vídeos têm em comum": escolhe os 3 vídeos com mais alcance e manda o Gemini assistir (tela Resultados e atualização de segunda)
+async function padroesPedir(req, cl, me, days) {
+  const r = await resultsCached(cl, days, { maxAge: 30 * 60e3 }), local = await getJ("posts/" + cl.id, []);
+  const reach = p => p.m.views || p.m.impressions || p.m.reach;
+  const seen = new Set(), vids = [];
+  for (const p of [...r.top, ...r.posts].sort((a, b) => reach(b) - reach(a))) {
+    if (seen.has(p.id) || !reach(p)) continue; seen.add(p.id);
+    const lp = local.find(x => x.zernioPostId && x.zernioPostId === p.zid && x.kind === "video" && x.mediaUrl);
+    const url = p.video || lp?.mediaUrl;
+    if (!url) continue;
+    vids.push({ url, label: `${p.date.split("-").reverse().join("/")} · ${p.networks.join("/")} · ${reach(p)} visualizações, ${p.m.likes} curtidas, ${p.m.comments} comentários, ${p.m.shares} compartilhamentos, ${p.m.saves} salvamentos, engajamento ${p.er}% · legenda: ${(p.caption || "").split("\n")[0].slice(0, 100)}` });
+    if (vids.length >= 3) break;
+  }
+  if (vids.length < 2) fail(400, `Preciso de pelo menos 2 vídeos com resultados nos últimos ${days} dias para comparar.`);
+  return vidQueue(req, cl, me, { kind: "padroes", days, videos: vids, titulo: `Melhores vídeos dos últimos ${days} dias`, prompt: vidPatternsPrompt(cl, vids, days) });
+}
 async function vidQueue(req, cl, me, data) {
   if (me.role === "cliente") fail(403, "Só a equipe LND pode usar a análise de vídeo.");
   if (!env("GEMINI_API_KEY")) fail(503, "A análise de vídeo ainda não foi configurada (GEMINI_API_KEY no Netlify).");
@@ -2571,6 +2593,44 @@ async function emailReport(cl, rep) {
   if (!r.ok) await emailFail("relatorio", "Relatório por e-mail não saiu", `${cl.name}: ${r.why}`);
   return rep;
 }
+// Toda segunda de manhã: refaz a análise dos últimos 30 dias (aparece em Meu plano e em Resultados) e
+// "O que os melhores vídeos têm em comum" de cada cliente ativo. Um passo por chamada; a rotina chama de hora em hora até terminar.
+const REL_SEM = { name: "Atualização de segunda", role: "admin" };
+async function relSemanaPasso(req) {
+  const semana = spNow().date, k = "relsem/estado";
+  const st = await getJ(k, { dia: "", cli: {} });
+  if (st.dia !== semana) { st.dia = semana; st.cli = {}; }
+  const clients = (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo" && c.zernioProfileId);
+  const velho = t => !t || Date.now() - t > 6 * 864e5;
+  let feito = null;
+  for (const cl of clients) {
+    const e = st.cli[cl.id] = st.cli[cl.id] || {};
+    // análise dos números: pede à IA em segundo plano e, na chamada seguinte, guarda o texto pronto
+    if (e.fb && e.fb !== "ok" && e.fb !== "pulou") {
+      const job = await getJ("iajob/" + e.fb, null);
+      if (!job) e.fb = "pulou";
+      else if (job.status === "ok" || job.status === "erro") { await iaResult(cl, job, e.fb).catch(() => null); e.fb = job.status === "ok" ? "ok" : "pulou"; }
+    }
+    if (!e.fb) {
+      const atual = await getJ(`feedback/${cl.id}/30`, null);
+      if (!velho(atual?.at)) e.fb = "ok";
+      else {
+        try { const r = await resultsCached(cl, 30, { fresh: true }); if (!r.count) e.fb = "pulou"; else { const q = await aiQueue(req, cl, "feedback", feedbackPrompt(cl, r), 2400, { days: 30, to: r.to, from: r.from, by: REL_SEM.name }); e.fb = q.status === "ok" ? "ok" : q.jobId || "pulou"; } }
+        catch { e.fb = "pulou"; }
+        feito = cl.name;
+      }
+    }
+    if (!e.pad) {
+      const atual = await getJ("vidpad/" + cl.id, null);
+      if (!env("GEMINI_API_KEY") || !velho(atual?.at)) e.pad = "ok";
+      else { try { await padroesPedir(req, cl, REL_SEM, 30); e.pad = "ok"; } catch { e.pad = "pulou"; } feito = feito || cl.name; }
+    }
+    if (feito) break;
+  }
+  await setJ(k, st);
+  const restante = clients.some(c => { const e = st.cli[c.id] || {}; return !e.fb || !e.pad || (e.fb !== "ok" && e.fb !== "pulou"); });
+  return { feito, restante };
+}
 async function monthlyReportStep() {
   const mo = spNow().date.slice(0, 7);
   const clients = (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo" && c.zernioProfileId);
@@ -2656,10 +2716,12 @@ async function hojeDe(me) {
       const repetida = fila7.filter(p => (cont[normCap(p.caption)] || 0) > 1).length;
       if (semLeg) itens.push({ nivel: 2, view: "cal", texto: `${semLeg} ${semLeg === 1 ? "post agendado" : "posts agendados"} nos próximos 7 dias sem legenda` });
       if (repetida) itens.push({ nivel: 2, view: "cal", texto: `${repetida} ${repetida === 1 ? "post agendado" : "posts agendados"} nos próximos 7 dias com a mesma legenda de outro post` }); }
+    const hojePosts = posts.filter(p => p.date === now.date && p.status !== "cancelada").sort((x, y) => x.time.localeCompare(y.time))
+      .map(p => ({ time: p.time, status: atrasada(p) ? "atrasada" : p.status, texto: (String(p.caption || "").split("\n").map(l => l.trim()).find(l => l && !looksLikeFile(l) && !l.startsWith("#")) || (p.kind === "video" ? "Vídeo" : "Post")).slice(0, 90), redes: [...new Set((p.platforms || []).map(x => x.platform))] }));
     if (paraVoce.length) itens.push({ nivel: 2, view: "inbox", texto: `${paraVoce.length} ${paraVoce.length === 1 ? "comentário" : "comentários"} que a IA deixou para a equipe responder` });
     if (aprov) itens.push({ nivel: 2, view: "cal", acao: "apvwa", texto: `${aprov} ${aprov === 1 ? "post esperando" : "posts esperando"} aprovação do cliente` });
     if (aprov && cl.info?.aprovacao === "sim" && !isEmail(cl.info?.email)) itens.push({ nivel: 2, view: isAdmin(me) ? "clients" : "cal", texto: "O cliente não tem e-mail no cadastro, então não recebe o aviso de aprovação. Mande o link pelo WhatsApp ou cadastre o e-mail." });
-    return { id: cl.id, name: cl.name, itens, fila: f };
+    return { id: cl.id, name: cl.name, itens, fila: f, hoje: hojePosts };
   }));
   return {
     now,
@@ -4636,6 +4698,7 @@ async function route(req, parts) {
 
   // API do Muse: chave Bearer gerada no Painel > Muse (não usa sessão)
   if (a === "muse") return museRota(req, m, body, parts.slice(1));
+  if (a === "internal" && b === "relatorios-semana" && m === "POST") { if (!(await cronOk(req, "cron-relatorios-semana"))) fail(403, "Proibido."); return json(await relSemanaPasso(req)); }
   if (a === "internal" && b === "muse-vigia" && m === "POST") { if (!(await cronOk(req, "cron-muse-vigia"))) fail(403, "Proibido."); return json(await museVigia()); }
 
   // daqui em diante, só com sessão
@@ -4650,11 +4713,15 @@ async function route(req, parts) {
     if (FORA.includes(a) || (a === "clients" && FORA_CLI.includes(c)) || (a === "clients" && c === "ads" && d === "connect")) fail(403, "Este acesso é só de leitura e não vê esta parte.");
   }
 
+  // administrador sem verificação em 2 etapas, com a regra ligada: só entra para ativar (ou trocar o PIN e sair)
+  if (isAdmin(me) && !me.totp && !(a === "me" && m === "GET") && a !== "2fa" && a !== "pin" && await exige2fa())
+    return json({ error: "Ative a verificação em 2 etapas para continuar: é obrigatória para administradores.", exigir2fa: true }, 403);
+
   if (a === "site") return siteRota(req, me, m, body, b, c, d);
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: { ...pubUser(me), site: siteEditor(me) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
+    return json({ user: { ...pubUser(me), site: siteEditor(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliPara(me, x)), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
 
   // Ajuda: chat de dúvidas sobre o uso do sistema. Nível pelo login, nunca pelo que a pessoa escreve.
@@ -4745,6 +4812,7 @@ async function route(req, parts) {
     }
     if (b === "desativar" && m === "POST") {
       if (!u.totp) return json({ ok: true });
+      if (isAdmin(u) && await exige2fa()) fail(400, "A verificação em 2 etapas é obrigatória para administradores. Para trocar de celular, ative de novo no aparelho novo.");
       if (!checkPin(body.pin, u) || !totpOk(u.totp, body.code)) fail(400, "PIN ou código incorreto.");
       await mutJ("users", [], all => { const x = all.find(y => y.id === me.id); delete x.totp; });
       return json({ ok: true });
@@ -5389,7 +5457,9 @@ async function route(req, parts) {
     if (m === "GET") return json({ settings: await settingsPub() });
     if (m === "PUT") {
       // grava só o que veio: a capacidade e/ou os interruptores dos avisos automáticos
+      if (body.exigir2fa === true && !me.totp) fail(400, "Ative primeiro a sua verificação em 2 etapas (toque no seu nome no topo). Assim ninguém fica trancado do lado de fora.");
       await mutJ("settings", { capacidade: 90 }, st => {
+        if (typeof body.exigir2fa === "boolean") st.exigir2fa = body.exigir2fa;
         if (body.capacidade !== undefined) st.capacidade = Math.max(0, Math.min(2000, parseInt(body.capacidade, 10) || 0));
         if (body.auto && typeof body.auto === "object") {
           const au = { ...AUTO_DEF, ...(st.auto || {}) };
@@ -5423,7 +5493,8 @@ async function route(req, parts) {
   // Revisão de acessos e dados de teste: só lista. Excluir, desativar ou trocar perfil continua sendo um toque do administrador em cada item.
   if (a === "admin" && b === "revisao" && m === "GET") {
     needAdmin(me);
-    const TESTE = /\b(test[e]?s?|demo|exemplo|fake|teste\d*|audit(oria)?|muse|qa|xxx+|asdf)\b/i;
+    const TESTE = /\b(test[e]?s?|demo|exemplo|fake|teste\d*|audit(oria)?|qa|xxx+|asdf)\b/i;
+    const MONITOR = u => /^(muse|claude)( |$)/i.test(u.name || "") || /monitor|auditor/i.test(u.info?.funcao || "");
     const norm = t => semAcento(String(t || "")).toLowerCase().replace(/[^a-z0-9]/g, "");
     const [users, clients, leads, orders, ents] = await Promise.all([getJ("users", []), getJ("clients", []), getJ("leads", []), getJ("orders", []), getJ(ENT, [])]);
     const ativos = users.filter(u => u.active !== false), agora = Date.now(), dia = 864e5;
@@ -5439,7 +5510,8 @@ async function route(req, parts) {
       else if (agora - u.lastLogin > 30 * dia) motivos.push("sem entrar há mais de 30 dias");
       if (u.role === "cliente" && !(u.clients || []).length) motivos.push("cliente sem nenhum cliente ligado");
       if (u.role === "admin" && !u.totp) motivos.push("administrador sem verificação em 2 etapas");
-      return { id: u.id, name: u.name, role: u.role, lastLogin: u.lastLogin || null, created: u.created || null, has2fa: !!u.totp, motivos };
+      if (u.role === "admin" && MONITOR(u)) motivos.push("perfil de monitoramento entrando como administrador: o certo é Só leitura");
+      return { id: u.id, name: u.name, role: u.role, lastLogin: u.lastLogin || null, created: u.created || null, has2fa: !!u.totp, monitor: MONITOR(u), motivos };
     }).sort((x, y) => (y.role === "admin") - (x.role === "admin") || y.motivos.length - x.motivos.length || x.name.localeCompare(y.name));
     const dados = [];
     for (const c of clients) if (c.status === "teste" || TESTE.test(c.name || "")) dados.push({ tipo: "cliente", id: c.id, nome: c.name, motivo: c.status === "teste" ? "cliente marcado como teste" : "nome parece de teste" });
@@ -5447,15 +5519,47 @@ async function route(req, parts) {
     for (const o of orders) if (TESTE.test([o.buyer?.name, o.buyer?.company, o.buyer?.email].join(" "))) dados.push({ tipo: "venda", id: o.id, nome: (o.buyer?.name || "Venda") + " · " + (o.pkgName || ""), motivo: "venda com comprador de teste" + (o.status === "pago" ? " (está como paga e entra no Financeiro)" : "") });
     for (const e of ents) if (e.ativo !== false && !e.principal && !(e.reels || []).length) dados.push({ tipo: "entrega", id: e.id, nome: e.titulo || "Entrega", motivo: "entrega aberta sem vídeo" });
     for (const e of ents) if (TESTE.test([e.titulo, e.cliente].join(" "))) dados.push({ tipo: "entrega", id: e.id, nome: e.titulo || "Entrega", motivo: "entrega com nome de teste" });
+    // vendas canceladas e pedidos descartados: saem das listas com Arquivar (dá para desfazer)
+    for (const o of orders) if (o.status === "cancelado" && !o.arquivado) dados.push({ tipo: "venda", id: o.id, nome: (o.buyer?.name || "Venda") + " · " + (o.pkgName || ""), motivo: "venda cancelada (nunca foi paga)", arquivar: true });
+    for (const l of leads) if (l.status === "descartado" && !l.arquivado) dados.push({ tipo: "lead", id: l.id, nome: l.nome || l.empresa || "Pedido do site", motivo: "pedido do site descartado", arquivar: true });
+    // posts antigos com legenda que é nome de arquivo ou com a legenda padrão repetida (os novos o sistema já não aceita)
+    const legPosts = [];
+    for (const cl of clients) {
+      const ps = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada" && !p.revisado);
+      const norm = t => String(t || "").toLowerCase().replace(/\s+/g, " ").trim(), cont = {};
+      for (const p of ps) { const k = norm(p.caption); if (k.length >= 20) cont[k] = (cont[k] || 0) + 1; }
+      for (const p of ps) {
+        const arq = looksLikeFile(String(p.caption || "").split("\n")[0]), pad = p.captionBy === "padrao" || (cont[norm(p.caption)] || 0) >= 3;
+        if (arq || pad) legPosts.push({ tipo: "post", id: p.id, cid: cl.id, nome: `${cl.name} · post de ${String(p.date).split("-").reverse().join("/")} às ${p.time}`, motivo: arq ? "legenda é o nome do arquivo" : "legenda padrão, igual em vários posts", publicado: ["publicada", "ressalva"].includes(p.status), revisar: true });
+      }
+    }
+    dados.push(...legPosts.slice(0, 40));
     const pacotes = (await getPackages()).filter(p => p.active && p.venda !== "proposta" && p.price >= 3000).map(p => ({ id: p.id, name: p.name, price: p.price, kind: p.kind }));
-    return json({ acessos, admins: acessos.filter(u => u.role === "admin").length, dados, pacotes });
+    return json({ acessos, admins: acessos.filter(u => u.role === "admin").length, dados, pacotes, exigir2fa: await exige2fa(), arquivados: { vendas: orders.filter(o => o.arquivado).length, leads: leads.filter(l => l.arquivado).length } });
+  }
+  // Arquivar (ou desfazer) venda cancelada, pedido descartado; marcar post antigo como revisado. Nada é apagado.
+  if (a === "admin" && b === "arquivar" && m === "POST") {
+    needAdmin(me);
+    const marca = body.desfazer === true ? null : { at: Date.now(), por: me.name }, ids = (Array.isArray(body.ids) ? body.ids : [body.id]).filter(x => typeof x === "string").slice(0, 100);
+    if (!ids.length) fail(400, "Nenhum item.");
+    if (body.tipo === "venda" || body.tipo === "lead") {
+      const k = body.tipo === "venda" ? "orders" : "leads", okSt = body.tipo === "venda" ? "cancelado" : "descartado"; let n = 0;
+      await mutJ(k, [], arr => { for (const x of arr) if (ids.includes(x.id)) { if (marca && x.status !== okSt) continue; if (marca) x.arquivado = marca; else delete x.arquivado; n++; } });
+      return json({ ok: true, n });
+    }
+    if (body.tipo === "post") {
+      const cl = await getClient(me, String(body.cid || "")); let n = 0;
+      await mutJ("posts/" + cl.id, [], arr => { for (const p of arr) if (ids.includes(p.id)) { if (marca) p.revisado = marca; else delete p.revisado; n++; } });
+      return json({ ok: true, n });
+    }
+    fail(400, "Tipo inválido.");
   }
   if (a === "admin" && b === "relatorios" && m === "GET") {
     needAdminOuLeitor(me);
     const mo = spNow().date.slice(0, 7);
     const clients = await getJ("clients", []);
     const out = [];
-    for (const cl of clients) { const r = await getJ(`relatorio/${cl.id}/${mo}`, null); if (r) out.push({ cid: cl.id, name: cl.name, telefone: cl.info?.telefone || "", email: cl.info?.email || "", ...r }); }
+    for (const cl of clients) { const r = await getJ(`relatorio/${cl.id}/${mo}`, null); if (r) out.push({ cid: cl.id, name: cl.name, telefone: isLeitor(me) ? "" : cl.info?.telefone || "", email: isLeitor(me) ? "" : cl.info?.email || "", ...r }); }
     return json({ mes: mo, relatorios: out });
   }
   if (a === "admin" && b === "relatorios" && c === "rodar" && m === "POST") { needAdmin(me); return json(await monthlyReportStep()); }
@@ -5533,7 +5637,7 @@ async function route(req, parts) {
       const corte = atrasoCorte(), f = filaOf(posts, now), nAtrasada = posts.filter(p => atrasada(p, corte)).length;
       const last = f.ultima, next = f.proxima;
       return {
-        id: cl.id, name: cl.name, created: cl.created || null, status: cl.status || "ativo", info: cl.info || {},
+        id: cl.id, name: cl.name, created: cl.created || null, status: cl.status || "ativo", info: infoPara(me, cl.info),
         accounts: accounts.map(x => ({ id: x.id, platform: x.platform, username: x.username, paused: (cl.paused || []).includes(x.id) })), accError,
         month: { total: inM.length, agendada: inM.filter(p => p.status === "agendada" && !atrasada(p, corte)).length, publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") }, atrasada: nAtrasada,
         total: posts.length,
@@ -5765,22 +5869,7 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       return json(await vidQueue(req, cl, me, { kind: "gancho", videos: [{ url: post.mediaUrl, label: titulo }], postId: post.id, cardId: post.cardId || null, titulo,
         prompt: vidHookPrompt(cl, { legenda: post.caption }) }));
     }
-    if (c === "video" && d === "padroes" && m === "POST") {
-      const days = [30, 90].includes(+body.days) ? +body.days : 30;
-      const r = await resultsCached(cl, days, { maxAge: 30 * 60e3 }), local = await getJ("posts/" + cl.id, []);
-      const reach = p => p.m.views || p.m.impressions || p.m.reach;
-      const seen = new Set(), vids = [];
-      for (const p of [...r.top, ...r.posts].sort((a, b) => reach(b) - reach(a))) {
-        if (seen.has(p.id) || !reach(p)) continue; seen.add(p.id);
-        const lp = local.find(x => x.zernioPostId && x.zernioPostId === p.zid && x.kind === "video" && x.mediaUrl);
-        const url = p.video || lp?.mediaUrl;
-        if (!url) continue;
-        vids.push({ url, label: `${p.date.split("-").reverse().join("/")} · ${p.networks.join("/")} · ${reach(p)} visualizações, ${p.m.likes} curtidas, ${p.m.comments} comentários, ${p.m.shares} compartilhamentos, ${p.m.saves} salvamentos, engajamento ${p.er}% · legenda: ${(p.caption || "").split("\n")[0].slice(0, 100)}` });
-        if (vids.length >= 3) break;
-      }
-      if (vids.length < 2) fail(400, `Preciso de pelo menos 2 vídeos com resultados nos últimos ${days} dias para comparar.`);
-      return json(await vidQueue(req, cl, me, { kind: "padroes", days, videos: vids, titulo: `Melhores vídeos dos últimos ${days} dias`, prompt: vidPatternsPrompt(cl, vids, days) }));
-    }
+    if (c === "video" && d === "padroes" && m === "POST") return json(await padroesPedir(req, cl, me, [30, 90].includes(+body.days) ? +body.days : 30));
     if (c === "video" && d && m === "GET") {
       const job = await getJ("vidjob/" + d, null);
       if (!job || job.clientId !== cl.id) fail(404, "Análise não encontrada.");
@@ -6047,13 +6136,14 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       const mo = now.date.slice(0, 7);
       // relatório: o do mês; se o deste mês não tem texto (mês sem posts ou erro da IA), mostra o último que tiver
       const prevMo = (() => { const [y, mm] = mo.split("-").map(Number); return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, "0")}`; })();
+      // o mais novo entre o relatório do mês, o do mês anterior e a análise dos últimos 30 dias (que se atualiza toda segunda)
       let rel = null;
-      for (const k of [`relatorio/${cl.id}/${mo}`, `relatorio/${cl.id}/${prevMo}`, `feedback/${cl.id}/30`]) { const r = await getJ(k, null); if (r && r.text) { rel = r; break; } }
+      for (const k of [`relatorio/${cl.id}/${mo}`, `relatorio/${cl.id}/${prevMo}`, `feedback/${cl.id}/30`]) { const r = await getJ(k, null); if (r && r.text && (!rel || (r.at || 0) > (rel.at || 0))) rel = r; }
       const pubs = posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
         .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}), links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
       const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}) }));
       const porVir = OP.porVir(posts, await getJ("board/" + cl.id, []), (await getJ("agenda", [])).filter(ev => ev.cid === cl.id), now.date, 30);
-      return json({ porVir, quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
+      return json({ porVir, quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null, de: rel.from || null, ate: rel.to || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
     }
 
     if (c === "ads") {
