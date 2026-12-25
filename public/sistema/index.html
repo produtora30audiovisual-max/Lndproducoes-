@@ -1335,7 +1335,7 @@ function cardDialog(cd){
    ${cd?`<div id="opBrBox">${opBrutos(v)}</div>`:''}
    ${cd&&(v.midias||[]).length?`<div class="f"><span>Mídias do Muse (${v.midias.length})</span>${muMidias(v.midias)}${edit&&v.museId&&!v.postId?`${versoesOn(client())?`<div id="cdVsInfo" style="margin-top:6px">${cdVsInfo(v)}</div><div class="row" style="margin-top:6px"><button type="button" class="btn${v.versoes?'':' red'}" id="cdVs">📝 ${v.versoes?'Editar versões por rede':'Gerar versões por rede'}</button></div>`:''}<div class="row" style="margin-top:6px"><button type="button" class="btn${!versoesOn(client())||v.versoes?' red':''}" id="cdMuse" ${versoesOn(client())&&!v.versoes?'disabled':''}>📅 Agendar com estas mídias</button></div><div class="aerr" id="cdMuseErr"></div>`:''}</div>`:''}
    ${cd?cardPostBox(v):''}
-   ${cd&&S.me?.role==='admin'?`<div class="f"><span>Rede de Parceiros (só admin)</span><div id="cdPcV">${pcVincHTML(S.pcVinc?.card?.[S.cur+':'+cd.id])}</div><div class="row"><button type="button" class="btn" data-pc="chamar" data-cid="${esc(S.cur)}" data-card="${esc(cd.id)}">🤝 Chamar parceiro</button></div></div>`:''}
+   ${cd&&S.me?.role==='admin'?`<div class="f"><span>Rede de Parceiros (só admin)</span><div id="cdPcV">${pcVincHTML(S.pcVinc?.card?.[S.cur+':'+cd.id],true)}</div><div class="row"><button type="button" class="btn" data-pc="chamar" data-cid="${esc(S.cur)}" data-card="${esc(cd.id)}">🤝 Chamar parceiro</button></div></div>`:''}
    ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdCap">✨ ${v.caption?'Reescrever':'Gerar'} legenda do roteiro</button>${v.postId?'':'<button type="button" class="btn red" id="cdPost">📤 Virar post</button><button type="button" class="btn" id="cdImg">🖼️ Capa com o ChatGPT</button>'}<button type="button" class="btn" id="cdVid">🎬 Revisar vídeo (Gemini)</button></div><div class="aerr" id="cdErr"></div>`:''}`,
   async fd=>{if(!edit)return;const body=Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(fd.get(k)||'')]));
     if(cd){const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body});Object.assign(cd,j.card)}else{const j=await api(`clients/${S.cur}/board`,{method:'POST',body});S.board.push(j.card)}toast('Pauta salva')});
@@ -2822,7 +2822,7 @@ const pcCarregar=async()=>{S.pc=await api('parceiros')};
 const pcVinc=async()=>{if(S.me?.role!=='admin')return;try{S.pcVinc=await api('parceiros/vinculos')}catch(e){S.pcVinc=null}};
 const pcNota=n=>n==null?'sem nota':n.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
 const pcSit=(p,O)=>{const t=O.situacoes[p.situacao]||p.situacao,c={ativo:'var(--ok)',teste:'var(--warn)',pausado:'',fora:'var(--bad)'}[p.situacao];return `<span class="role" style="${c?`color:${c};border-color:currentColor`:''}">${esc(t)}</span>`};
-const pcVincHTML=L=>L&&L.length?`<div class="mut" style="font-size:13px">🤝 Rede de Parceiros (só admin): ${L.map(x=>esc(x.nome)+' · '+esc(x.tipo.toLowerCase())+' · '+esc(x.statusNome.toLowerCase())).join('; ')}</div>`:'';
+const pcVincHTML=(L,curto)=>L&&L.length?`<div class="mut" style="font-size:13px">${curto?'':'🤝 Rede de Parceiros (só admin): '}${L.map(x=>esc(x.nome)+' · '+esc(x.tipo.toLowerCase())+' · '+esc(x.statusNome.toLowerCase())).join('; ')}</div>`:'';
 function vParc(){
   const P=S.pc;
   if(!P)return '<section class="card"><div class="p16"><h1 class="t">Rede de Parceiros</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
