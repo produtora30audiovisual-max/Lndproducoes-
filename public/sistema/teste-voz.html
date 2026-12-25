@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teste de voz do REC</title>
+<style>body{font-family:-apple-system,system-ui,sans-serif;background:#0b0b0b;color:#eee;margin:0;padding:18px;max-width:560px}h1{font-size:20px;margin:0 0 6px}p{color:#aaa;font-size:14px;line-height:1.4}button{display:block;width:100%;margin:10px 0;padding:16px;font-size:17px;font-weight:600;border-radius:12px;border:0;background:#FB0101;color:#fff}button.s{background:#222;border:1px solid #444}pre{background:#151515;border:1px solid #333;border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap;min-height:120px}</style></head><body>
+<h1>Teste de voz do REC</h1>
+<p>Antes: tire o iPhone do silencioso (chave na lateral) e suba o volume. Toque em cada botão e veja o que aparece embaixo.</p>
+<button id="b1">1. Falar "Teste um" (o mais simples)</button>
+<button id="b2">2. Falar com a voz pt-BR do aparelho</button>
+<button id="b3" class="s">3. Falar 2 segundos depois do toque (como a resposta do REC)</button>
+<button id="b4" class="s">Limpar</button>
+<pre id="log"></pre>
+<script>
+const L=document.getElementById('log');const log=t=>{L.textContent=new Date().toLocaleTimeString('pt-BR')+'  '+t+'\n'+L.textContent};
+const ok='speechSynthesis' in window;let atual=null;
+const est=()=>ok?`falando=${speechSynthesis.speaking} fila=${speechSynthesis.pending} pausado=${speechSynthesis.paused}`:'';
+function vozes(){const v=ok?speechSynthesis.getVoices():[];const pt=v.filter(x=>/^pt[-_]BR/i.test(x.lang));log(`vozes: ${v.length} no total, ${pt.length} pt-BR: ${pt.map(x=>x.name).join(', ')||'nenhuma ainda'}`);return pt}
+if(!ok)log('Este navegador não tem síntese de voz.');else{vozes();speechSynthesis.onvoiceschanged=()=>vozes();log('navegador: '+navigator.userAgent.replace(/^Mozilla\/5.0 /,''))}
+function falar(txt,comVoz){const u=new SpeechSynthesisUtterance(txt);u.lang='pt-BR';if(comVoz){const pt=vozes();if(pt[0])u.voice=pt.find(x=>/luciana|felipe|daniel/i.test(x.name))||pt[0];log('voz escolhida: '+(u.voice?u.voice.name:'padrão'))}
+  u.onstart=()=>log('COMEÇOU a falar ✓');u.onend=()=>log('terminou ✓');u.onerror=e=>log('ERRO: '+(e.error||'sem código'));u.onpause=()=>log('pausou');
+  atual=u;try{if(speechSynthesis.paused)speechSynthesis.resume()}catch(e){}speechSynthesis.speak(u);log('pedi para falar · '+est());
+  setTimeout(()=>{log('1,5 s depois · '+est());if(!speechSynthesis.speaking&&speechSynthesis.pending){speechSynthesis.resume();log('estava parado na fila, chamei resume()')}},1500)}
+document.getElementById('b1').onclick=()=>falar('Teste um.',false);
+document.getElementById('b2').onclick=()=>falar('Voz ativada, Léo.',true);
+document.getElementById('b3').onclick=()=>{log('esperando 2 s…');setTimeout(()=>falar('Léo, esta é a resposta chegando depois.',true),2000)};
+document.getElementById('b4').onclick=()=>{L.textContent=''};
+</script></body></html>
