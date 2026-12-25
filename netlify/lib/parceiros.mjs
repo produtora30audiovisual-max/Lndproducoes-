@@ -116,6 +116,7 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
   if (!old.id) {
     if (tipo === "teste" && parceiro.situacao !== "teste") throw new Error("Entrega teste é só para parceiro em teste.");
     if (tipo !== "teste" && parceiro.situacao !== "ativo") throw new Error(parceiro.situacao === "teste" ? "Este parceiro ainda está em teste: primeiro atribua a entrega teste e aprove no checklist." : "Só parceiro ativo recebe entrega. Este está " + SITUACOES[parceiro.situacao].toLowerCase() + ".");
+    if (tipo === "teste" && entregas.some(e => e.pid === parceiro.id && e.tipo === "teste" && e.status !== "cancelada")) throw new Error("Este parceiro já tem uma entrega teste. Revise a que está aberta, ou cancele para mandar outra.");
     if (tipo === "captacao" && !fazCaptacao(parceiro)) throw new Error("Este parceiro não faz captação.");
     if (tipo === "edicao" && !fazEdicao(parceiro)) throw new Error("Este parceiro não faz edição.");
   }
