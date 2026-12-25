@@ -189,6 +189,13 @@ const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.
 const INFO_LEITOR = ["cidade", "segmento", "instagram", "site"];
 const infoPara = (me, info) => isLeitor(me) ? Object.fromEntries(INFO_LEITOR.filter(k => info?.[k]).map(k => [k, info[k]])) : (info || {});
 const cliPara = (me, cl) => isLeitor(me) ? { ...cl, info: infoPara(me, cl.info) } : cl;
+// Perfil cliente: a observação interna da ficha (obs) não sai para o navegador do cliente
+const cliDoCliente = (me, cl) => { if (me?.role !== "cliente" || !cl?.info?.obs) return cl; const { obs, ...info } = cl.info; return { ...cl, info }; };
+// Perfil cliente: da diária só sai o que ele precisa saber (sem equipe, equipamento, notas, checklist nem orçamento)
+const EV_CLI = ["id", "cid", "date", "time", "end", "title", "local", "recado", "status"];
+const evPara = (me, ev) => me?.role === "cliente" ? Object.fromEntries(EV_CLI.filter(k => ev[k] !== undefined).map(k => [k, ev[k]])) : ev;
+// Perfil cliente: a pauta sai sem o responsável, as observações internas e o nome de quem subiu os brutos
+const cardPara = (me, cd) => { if (me?.role !== "cliente") return cd; const { owner, notes, ...x } = cd; if (Array.isArray(x.brutos)) x.brutos = x.brutos.map(({ por, ...b }) => b); return x; };
 // Verificação em 2 etapas obrigatória para administradores (liga em Equipe > Revisão de acessos)
 async function exige2fa() { return !!(await getJ("settings", {})).exigir2fa; }
 async function emailTeam(item) {
@@ -4943,7 +4950,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    return json({ user: { ...pubUser(me), site: siteEditor(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliPara(me, x)), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
+    return json({ user: { ...pubUser(me), site: siteEditor(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliDoCliente(me, cliPara(me, x))), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
 
   // Ajuda: chat de dúvidas sobre o uso do sistema. Nível pelo login, nunca pelo que a pessoa escreve.
@@ -5700,7 +5707,7 @@ async function route(req, parts) {
   if (a === "agenda") {
     const all = await getJ("agenda", []);
     const mine = all.filter(ev => isAdmin(me) || (me.role === "equipe" ? true : canClient(me, ev.cid)) ).filter(ev => isAdmin(me) || canClient(me, ev.cid) || me.role === "equipe");
-    if (!b && m === "GET") return json({ events: mine.filter(ev => me.role !== "cliente" || canClient(me, ev.cid)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)) });
+    if (!b && m === "GET") return json({ events: mine.filter(ev => me.role !== "cliente" || canClient(me, ev.cid)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).map(ev => evPara(me, ev)) });
     if (me.role === "cliente") fail(403, "Só a equipe LND pode editar a agenda.");
     const avisa = async (ev, novo) => { const cn = ev.cid ? ((await getJ("clients", [])).find(x => x.id === ev.cid)?.name || "") : "interna"; await notify({ kind: "agenda", cid: ev.cid || null, view: "agenda", title: (novo ? "Nova diária: " : "Diária alterada: ") + ev.title + (cn ? " · " + cn : ""), text: `${ev.date.split("-").reverse().join("/")} às ${ev.time}${ev.local ? " · " + ev.local : ""}${ev.equipe ? " · equipe: " + ev.equipe : ""} · ${ev.status}. Quem assinou "Minha agenda no Google" recebe sozinho; os outros podem tocar em "Google Agenda" na diária.` }); };
     if (!b && m === "POST") { const ev = cleanEvent(body); if (ev.cid) await getClient(me, ev.cid); if (ev.status !== "cancelada") await ktChecaEscala(ev.equipe); await addItem("agenda", ev); await avisa(ev, true); return json({ event: ev }); }
@@ -6028,7 +6035,7 @@ async function route(req, parts) {
 
   if (a === "clients") {
     if (!b) {
-      if (m === "GET") return json({ clients: (await getJ("clients", [])).filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")) });
+      if (m === "GET") return json({ clients: (await getJ("clients", [])).filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliDoCliente(me, x)) });
       if (m === "POST") {
         needAdmin(me);
         const name = String(body.name || "").trim().slice(0, 60);
@@ -6060,7 +6067,7 @@ async function route(req, parts) {
           if (body.status && isAdmin(me) && STATUS_CLI.includes(body.status)) x.status = body.status;
         }, "Cliente não encontrado.");
         if (isAdmin(me) && (body.info || body.status || body.name)) await finCliente(out).catch(err => console.error("finCliente", err));
-        return json({ client: out });
+        return json({ client: cliDoCliente(me, out) });
       }
     }
 
@@ -6429,7 +6436,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
           for (const p of allP) if (p.date.startsWith(mo) && stg[p.status] && !linked.has(p.id))
             out.push({ id: "post-" + p.id, auto: true, stage: stg[p.status], title: (t0 => t0 ? t0.slice(0, 80) : (p.kind === "video" ? "Vídeo" : "Post") + " de " + p.date.split("-").reverse().slice(0, 2).join("/") + (p.time ? " às " + p.time : ""))(p.cardTitle ? String(p.cardTitle).trim() : p.captionBy === "padrao" ? "" : (String(p.caption || "").split("\n").map(l => l.trim()).find(l => l && !looksLikeFile(l) && !l.startsWith(cl.name + " ·") && !l.startsWith("#")) || "")), post: { id: p.id, date: p.date, time: p.time, status: p.status, thumb: p.thumb || null, kind: p.kind } });
         }
-        return json({ cards: out, stages: STAGES });
+        return json({ cards: out.map(cd => cardPara(me, cd)), stages: STAGES });
       }
       if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
       if (d === "ideas" && m === "POST") { const n = Math.min(8, Math.max(3, parseInt(body.n, 10) || 5)); return json(await aiQueue(req, cl, "pautas", ideasPrompt(cl, n), 1400, { n })); }
@@ -6490,7 +6497,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
 
     if (c === "portal" && m === "GET") {
       const posts = await getJ("posts/" + cl.id, []), now = spNow();
-      const events = (await getJ("agenda", [])).filter(ev => ev.cid === cl.id && ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5);
+      const events = (await getJ("agenda", [])).filter(ev => ev.cid === cl.id && ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(ev => evPara(me, ev));
       const pend = posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).map(p => ({ id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", marks: p.approval?.marks || [] }));
       const mo = now.date.slice(0, 7);
       // relatório: o do mês; se o deste mês não tem texto (mês sem posts ou erro da IA), mostra o último que tiver
