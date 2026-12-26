@@ -4647,7 +4647,7 @@ async function pedRota(req, me, m, body, b, c) {
     needAdmin(me);
     const { itens, P, E, cfg, clients } = await pedCarrega();
     const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0 && (x.kind === "avulso" || Object.values(cfg.catalogo).includes(x.id))).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }))
-      .concat(Object.entries(PD.ITENS_PEDIDO).map(([id, x]) => ({ id, nome: x.nome, preco: x.preco, cat: "pedido" })));
+      .concat(Object.entries(PD.ITENS_PEDIDO).map(([id, x]) => ({ id, nome: x.nome, preco: x.preco ?? null, ...(x.porHora ? { porHora: { ...x.porHora } } : {}), cat: "pedido" })));
     const nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name])), agora = Date.now();
     const out = await Promise.all(itens.sort((x, y) => (x.p.data + x.p.hora).localeCompare(y.p.data + y.p.hora)).map(async it => {
       const cli = await pedParaCliente(it, E);
@@ -4664,10 +4664,10 @@ async function pedRota(req, me, m, body, b, c) {
     const { itens, E, cfg } = await pedCarrega(p => p.cid === cl.id);
     const [todos, agenda, posts, pacotes] = await Promise.all([getJ(PED, []), getJ("agenda", []), getJ("posts/" + cl.id, []), getPackages()]);
     const meses = [...new Set([0, 1, 2, 3].map(n => addMonthsKey(hoje.slice(0, 7) + "-01", n).slice(0, 7)))];
-    const catalogo = Object.fromEntries(Object.keys(PD.TIPOS).map(t => { const i = PD.itemCatalogo(t, cfg, pacotes); return [t, i ? { nome: i.nome, preco: i.preco, desc: i.desc } : null]; }));
+    const catalogo = Object.fromEntries(Object.keys(PD.TIPOS).map(t => { const i = PD.itemCatalogo(t, cfg, pacotes); return [t, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.porHora ? { porHora: i.porHora } : {}) } : null]; }));
     return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
       saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
-      opcoes: { tipos: PD.TIPOS, desc: PD.DESC, janela: PD.janela(hoje), catalogo, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
+      opcoes: { tipos: PD.TIPOS, desc: PD.DESC, janela: PD.janela(hoje), catalogo, after: { modos: { celular: "Com celular", camera: "Com câmera" }, horas: PD.HORAS_AFTER }, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
   }
   if (!b && m === "POST") {
     const cl = await getClient(me, String(body.cid || ""));
@@ -4681,7 +4681,7 @@ async function pedRota(req, me, m, body, b, c) {
       novo = { ...p, id: "pd" + uid(8), criado: agora, atualizado: agora, por: me.role === "cliente" ? "cliente" : me.name, historico: [{ status: "recebido", at: agora, por: me.role === "cliente" ? "cliente" : me.name }], novidade: false, posts: [] };
       arr.push(novo); if (arr.length > 3000) arr.splice(0, arr.length - 3000);
     });
-    await notify({ kind: "pedido", cid: cl.id, view: "ped", noEmail: true, title: `Pedido de gravação: ${cl.name}`, text: `${PD.TIPOS[novo.tipo]} em ${brDate(novo.data)} às ${novo.hora} · ${novo.local}${novo.foraPlano ? ` · fora do plano: o cliente aceitou ${brl(novo.foraPlano.preco)} do catálogo (${novo.foraPlano.nome}). Nenhuma cobrança saiu.` : " · dentro do plano"}. Escolha o parceiro na fila Pedidos de gravação.` });
+    await notify({ kind: "pedido", cid: cl.id, view: "ped", noEmail: true, title: `Pedido de gravação: ${cl.name}`, text: `${PD.nomeTipo(novo)} em ${brDate(novo.data)} às ${novo.hora} · ${novo.local}${novo.foraPlano ? ` · fora do plano: o cliente aceitou ${brl(novo.foraPlano.preco)} do catálogo (${novo.foraPlano.nome}). Nenhuma cobrança saiu.` : " · dentro do plano"}. Escolha o parceiro na fila Pedidos de gravação.` });
     await pedAvisa({ p: novo, atual: "recebido", ent: null, parceiro: null }, cfg, await getJ("clients", []));
     return json({ pedido: PD.paraCliente(novo, { atual: "recebido" }) });
   }
@@ -4747,7 +4747,7 @@ async function pedRota(req, me, m, body, b, c) {
     if (it.atual === "cancelado") fail(409, "Pedido cancelado.");
     if (it.p.ev && (await getJ("agenda", [])).some(x => x.id === it.p.ev)) fail(409, "Este pedido já está na Agenda.");
     const cl = clients.find(x => x.id === it.p.cid);
-    const ev = cleanEvent({ cid: it.p.cid, date: it.p.data, time: it.ent?.hora || it.p.hora, end: it.ent?.fim || "", title: PD.TIPOS[it.p.tipo] + " · pedido do cliente", local: it.p.local, equipe: it.parceiro ? it.parceiro.nome + " (parceiro)" : "", status: "confirmada", recado: it.p.obs ? "Seu pedido: " + it.p.obs.slice(0, 500) : "" });
+    const ev = cleanEvent({ cid: it.p.cid, date: it.p.data, time: it.ent?.hora || it.p.hora, end: it.ent?.fim || "", title: PD.nomeTipo(it.p) + " · pedido do cliente", local: it.p.local, equipe: it.parceiro ? it.parceiro.nome + " (parceiro)" : "", status: "confirmada", recado: it.p.obs ? "Seu pedido: " + it.p.obs.slice(0, 500) : "" });
     await addItem("agenda", ev);
     await pedMuda(b, x => { x.ev = ev.id; });
     await notify({ kind: "agenda", cid: it.p.cid, view: "agenda", noEmail: true, title: "Nova diária: " + ev.title + (cl ? " · " + cl.name : ""), text: `${brDate(ev.date)} às ${ev.time} · ${ev.local} · veio do pedido de gravação do cliente.` });

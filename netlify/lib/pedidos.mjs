@@ -24,6 +24,11 @@ export const DESC = {
   aftermovie: "Vídeo do seu evento com os melhores momentos.",
   foto: "Fotos de produto, ambiente ou equipe.",
 };
+// AfterMovie: o cliente escolhe celular ou câmera e quantas horas; o valor é "a partir de" por hora (catálogo do Léo,
+// 26/12/2026): o total é estimado e a LND confirma o valor final antes de cobrar.
+export const AFTERMOVIE = { celular: { nome: "com celular", hora: 175 }, camera: { nome: "com câmera", hora: 250 } };
+export const HORAS_AFTER = { min: 1, max: 12 };
+export const nomeTipo = p => TIPOS[p.tipo] + (p.tipo === "aftermovie" && AFTERMOVIE[p.modo] ? ` ${AFTERMOVIE[p.modo].nome}, ${p.horas}h` : "");
 export const categoria = tipo => tipo === "foto" ? "foto" : "video"; // vídeo gasta diária do plano de vídeo; foto, do plano de foto
 
 /* ---------- etapas do pedido (o que o cliente acompanha) ---------- */
@@ -55,16 +60,17 @@ export function saldo(cl, mes, { pedidos = [], agenda = [] } = {}) {
 // gravação: não entram na lista de pacotes do site nem no pagamento online.
 export const ITENS_PEDIDO = {
   "ped-drone": { nome: "Filmagem com drone", preco: 700, desc: "Piloto certificado, captação aérea e fotos de drone." },
+  "ped-aftermovie": { nome: "AfterMovie por hora", porHora: { celular: AFTERMOVIE.celular.hora, camera: AFTERMOVIE.camera.hora }, desc: "A partir de R$ 175 por hora com celular ou a partir de R$ 250 por hora com câmera. A LND confirma o valor final antes de cobrar." },
   "ped-avulso": { nome: "Vídeo avulso padrão", preco: 900, desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
 };
 // Padrão: gravação na empresa = LND Dia de Conteúdo; foto = LND Foto de Produto Essencial; vídeo de produto e
-// depoimento = vídeo avulso padrão; drone = filmagem com drone; AfterMovie ainda sem valor. Sem item, o pedido fora do
+// depoimento = vídeo avulso padrão; drone = filmagem com drone; AfterMovie = valor por hora. Sem item, o pedido fora do
 // plano não sai e o cliente fala com a LND (nunca inventar preço).
-export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "", foto: "foto-essencial" };
+export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", foto: "foto-essencial" };
 const CFG_VER = 2; // versão 2 (26/12/2026): valores de produto, depoimento e drone e o aviso por e-mail ligado (pedido do Léo)
 export function cleanConfig(b, old = {}) {
   const antiga = old.ver !== CFG_VER, cat = { ...CATALOGO_PADRAO, ...(old.catalogo || {}) };
-  if (antiga) for (const k of ["produto", "depoimento", "drone"]) cat[k] = CATALOGO_PADRAO[k]; // valores que o Léo deu valem sobre a escolha antiga
+  if (antiga) for (const k of ["produto", "depoimento", "drone", "aftermovie"]) cat[k] = CATALOGO_PADRAO[k]; // valores que o Léo deu valem sobre a escolha antiga
   if (b?.catalogo) for (const k of Object.keys(TIPOS)) if (b.catalogo[k] !== undefined) cat[k] = txt(b.catalogo[k], 40).replace(/[^\w-]/g, "");
   const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : antiga ? true : old.avisoEmail === true;
   return { catalogo: cat, avisoEmail, ver: CFG_VER };
@@ -75,7 +81,7 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
   const p = pacotes.find(x => x.id === id && x.active !== false && Number(x.price) > 0);
   if (p) return { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) };
   const q = ITENS_PEDIDO[id];
-  return q ? { id, nome: q.nome, preco: q.preco, desc: q.desc } : null;
+  return q ? { id, nome: q.nome, preco: q.preco ?? null, desc: q.desc, ...(q.porHora ? { porHora: { ...q.porHora } } : {}) } : null;
 }
 
 /* ---------- quando pode pedir ---------- */
@@ -91,6 +97,11 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
   if (diaSemana(b.data) === 0) throw new Error("A LND não grava aos domingos. Escolha outro dia.");
   if (!isTime(b.hora) || !/:(00|30)$/.test(b.hora)) throw new Error("Escolha o horário.");
   if (b.hora < J.horaIni || b.hora > J.horaFim) throw new Error(`Os horários vão das ${J.horaIni.replace(":00", "h")} às ${J.horaFim.replace(":00", "h")}.`);
+  let modo = "", horas = 0;
+  if (b.tipo === "aftermovie") {
+    modo = Object.hasOwn(AFTERMOVIE, b.modo) ? b.modo : ""; if (!modo) throw new Error("Escolha se o AfterMovie é com celular ou com câmera.");
+    horas = Math.round(Number(b.horas)); if (!(horas >= HORAS_AFTER.min && horas <= HORAS_AFTER.max)) throw new Error(`Escolha de ${HORAS_AFTER.min} a ${HORAS_AFTER.max} horas de AfterMovie.`);
+  }
   const local = txt(b.local, 200);
   if (local.length < 5) throw new Error("Informe o endereço da gravação.");
   const mes = b.data.slice(0, 7), s = saldo(cl, mes, { pedidos, agenda }), cat = categoria(b.tipo);
@@ -99,11 +110,14 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
   if (!dentroPlano) {
     const item = itemCatalogo(b.tipo, cfg, pacotes);
     if (!item) throw new Error(`Este pedido passa do que o seu plano permite em ${mesNome(mes)} e ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`);
-    if (b.aceito !== true || Number(b.valorAceito) !== item.preco) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
-    foraPlano = { pacote: item.id, nome: item.nome, preco: item.preco };
+    let preco = item.preco, nome = item.nome;
+    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = ph * horas; nome = `AfterMovie ${AFTERMOVIE[modo].nome}, ${horas}h (a partir de ${brlInt(ph)} por hora)`; }
+    if (b.aceito !== true || Number(b.valorAceito) !== preco) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
+    foraPlano = { pacote: item.id, nome, preco, ...(item.porHora ? { aPartir: true } : {}) };
   }
-  return { cid: cl.id, tipo: b.tipo, data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
+  return { cid: cl.id, tipo: b.tipo, ...(modo ? { modo, horas } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
 }
+const brlInt = n => "R$ " + Number(n).toLocaleString("pt-BR");
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 export const mesNome = mes => MESES[Number(String(mes).slice(5, 7)) - 1] || mes;
 
@@ -142,8 +156,8 @@ export function cleanAvaliacao(b, temProfissional) {
 // parceiro: só nome, foto e nota. Nunca cachê, diária, WhatsApp, e-mail, observação interna nem valor da entrega.
 export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = null, foto = "", posts = [] }) {
   const prof = ent && parceiro ? { nome: parceiro.nome, foto: foto || "", nota: estrelas(nota10), chegada: ent.hora || p.hora, data: ent.data || p.data } : null;
-  return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: TIPOS[p.tipo], data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
-    dentroPlano: !!p.dentroPlano, foraPlano: p.foraPlano ? { nome: p.foraPlano.nome, preco: p.foraPlano.preco } : null,
+  return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: nomeTipo(p), ...(p.modo ? { modo: p.modo, horas: p.horas } : {}), data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
+    dentroPlano: !!p.dentroPlano, foraPlano: p.foraPlano ? { nome: p.foraPlano.nome, preco: p.foraPlano.preco, ...(p.foraPlano.aPartir ? { aPartir: true } : {}) } : null,
     status: atual, statusNome: STATUS[atual], etapas: etapas(p, atual), profissional: prof,
     videos: posts.filter(x => x && x.status !== "cancelada").map(x => ({ id: x.id, date: x.date, time: x.time, status: x.status, statusNome: POST_ST[x.status] || "", thumb: x.thumb || "", kind: x.kind || "" })),
     avaliacao: p.avaliacao ? { entrega: p.avaliacao.entrega, prof: p.avaliacao.prof, comentario: p.avaliacao.comentario, at: p.avaliacao.at } : null,
