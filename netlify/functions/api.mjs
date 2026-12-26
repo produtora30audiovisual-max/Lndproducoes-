@@ -39,6 +39,7 @@ import * as MU from "../lib/muse.mjs";
 import * as REC from "../lib/rec.mjs";
 import * as PC from "../lib/parceiros.mjs";
 import * as PD from "../lib/pedidos.mjs";
+import * as OA from "../lib/orcauto.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -186,7 +187,7 @@ async function notify(n) {
   await museDeAviso(n); // webhook do Muse (só o tipo, o horário e um resumo sem dado sensível)
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao", "parceiro", "pedido"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao", "parceiro", "pedido", "orcamento"].includes(n.kind));
 // Perfil "Só leitura": a ficha do cliente sai só com o que identifica a marca (sem telefone, e-mail, CNPJ, endereço, valor ou plano)
 const INFO_LEITOR = ["cidade", "segmento", "instagram", "site"];
 const infoPara = (me, info) => isLeitor(me) ? Object.fromEntries(INFO_LEITOR.filter(k => info?.[k]).map(k => [k, info[k]])) : (info || {});
@@ -605,7 +606,7 @@ function ktLimpa(b, old = {}) {
   const modelo = Object.hasOwn(lista, b.modelo) ? b.modelo : (old.modelo || (tipo === "equipe" ? "outra" : "geral"));
   const r = b.ref || old.ref || {};
   // equipe: uid (quem entra no sistema) e/ou cand (veio de uma candidatura); sem uid é contrato de quem não entra no sistema
-  const ref = Object.fromEntries((tipo === "equipe" ? ["uid", "cand"] : ["ct", "av", "cid"]).filter(k => r[k]).map(k => [k, String(r[k]).slice(0, 40)]));
+  const ref = Object.fromEntries((tipo === "equipe" ? ["uid", "cand"] : ["ct", "av", "cid", "orc"]).filter(k => r[k]).map(k => [k, String(r[k]).slice(0, 40)]));
   const parte = KT.cleanParte(b.parte || {}, old.parte || {});
   if (tipo === "equipe" && !ref.uid && !parte.nome) fail(400, "Informe o nome completo da pessoa.");
   return { ...old, tipo, modelo, ref, nomeRef: String(b.nomeRef ?? old.nomeRef ?? "").slice(0, 160), parte, campos: KT.cleanCampos(tipo, modelo, b.campos || {}, old.campos || {}), atualizado: Date.now() };
@@ -1818,6 +1819,7 @@ async function mpPayment(id) {
 async function syncMpPayment(payId) {
   const pay = await mpPayment(payId);
   if (!pay || !pay.external_reference) return null;
+  if (/^ORC-/.test(String(pay.external_reference))) return oaPagamento(pay); // proposta do orçamento automático
   const all = await getJ("orders", []);
   const o = all.find(x => x.id === pay.external_reference);
   if (!o) return null;
@@ -2849,6 +2851,8 @@ async function dmLinksLnd() {
   const valor = p => (p.faixa || brl(p.price).replace(/,00$/, "")) + (p.kind === "mensal" ? " por mês" : " (pagamento único)");
   const links = P.filter(p => p.venda !== "proposta").map(p => ({ nome: "Contratar " + p.name, info: valor(p) + (p.desc ? " · " + String(p.desc).slice(0, 220) : ""), url: `${SITE_LND}/contratar/?p=${encodeURIComponent(p.id)}` }));
   links.push({ nome: "Página com todos os pacotes da LND", url: SITE_LND + "/contratar/" });
+  // orçamento automático pelo site (26/12/2026): só entra na lista quando está ligado e sem pendência de configuração
+  try { const oc = await oaCfg(); if (!(await oaPendencias(oc)).length) links.push({ nome: "Pedir orçamento pelo site", info: "a pessoa escolhe o serviço ou o plano, preenche os dados da empresa e recebe a proposta por e-mail na hora, com o contrato para assinar e o pagamento pelo link da proposta. Social Media e Videocast não saem por aqui: acao equipe", url: SITE_LND + "/solicitar/" }); } catch (err) { console.error("dm orc-auto", err); }
   const proposta = P.filter(p => p.venda === "proposta").map(p => `- ${p.name}${p.faixa || p.price > 0 ? " · " + valor(p) : ""}: toda contratação é com contrato assinado antes do pagamento, sem link de pagamento. Use acao "equipe" para a equipe mandar a proposta e o contrato.`);
   const valores = P.flatMap(p => [Number(p.price), ...DM.achaValores(p.desc || ""), ...DM.achaValores(p.faixa || "")]).concat([3500, 4500]);
   return { links, proposta, valores };
@@ -4793,6 +4797,294 @@ async function parcPublico(req, m, body, tk) {
   fail(405, "Método não permitido.");
 }
 
+// ---------- orçamento 100% automático pelo site (Léo, 26/12/2026) ----------
+// O visitante pede pelo site (/solicitar/), o sistema calcula pelo catálogo e manda a proposta sozinho por e-mail (/orcamento/).
+// A proposta leva ao contrato (assinatura eletrônica, aba Contratos) e só depois ao pagamento (Mercado Pago, Pix ou cartão, sem parcelar).
+// Travas no lugar da aprovação manual: piso (custo + margem), teto de desconto, validade de 7 dias, limite por dia, pedido repetido,
+// pedido suspeito e alerta ao Léo acima de um valor. Tudo fica registrado em "orc-auto" (aba Orçamentos automáticos, só admin).
+// Sem canal de envio automático de WhatsApp no sistema (o Bird saiu): o cliente ganha um botão com a mensagem pronta para o
+// WhatsApp oficial, e o admin tem um botão com a mensagem pronta para o WhatsApp do cliente.
+const OA_CFG = "orc-auto-config", OA_LIST = "orc-auto", OA_MAX = 3000;
+const oaCfg = async () => OA.cleanConfig({}, await getJ(OA_CFG, {}));
+const oaId = () => "ORC-" + spNow().date.slice(2).replace(/-/g, "") + "-" + crypto.randomBytes(4).toString("hex").slice(0, 5).toUpperCase();
+const oaSite = () => env("URL") || "https://producoeslnd.com.br";
+const oaLink = t => oaSite() + "/orcamento/#t=" + t;
+const oaWaLnd = texto => `https://wa.me/${OA.WHATS_NUM}?text=${encodeURIComponent(texto)}`;
+async function oaContratoOk() {
+  const conf = await ktConf(), falta = [!conf.lnd.razao && "razão social", !conf.lnd.cnpj && "CNPJ", !conf.lnd.representante && "quem assina pela LND"].filter(Boolean);
+  if (falta.length) return `Contratos: preencha os Dados da LND (${falta.join(", ")}).`;
+  if (!conf.aceite) return "Contratos: ligue a assinatura eletrônica pelo link (Contratos → Dados da LND e assinatura).";
+  return true;
+}
+async function oaPendencias(cfg) { return OA.pendenciasGerais(cfg, { emailOn: emailOn(), mpOn: !!env("MP_ACCESS_TOKEN"), contratoOk: await oaContratoOk() }); }
+// transporte e alimentação: os valores da aba Vídeos avulsos → Valores e a rota de carro até o endereço da gravação
+const oaValoresAv = async () => ({ ...ORC.DEFAULT_CONFIG(), ...(await getJ("avulsos-config", {})) });
+const oaMapas = () => !!(env("ORS_API_KEY") || env("GOOGLE_MAPS_API_KEY"));
+async function oaLogistica(valores, destino, pessoas) {
+  const ors = env("ORS_API_KEY"), gkey = env("GOOGLE_MAPS_API_KEY"), origem = String(valores.origem || "").trim();
+  let rota;
+  if (ors) rota = await ORC.rotaOrs(ors, origem, destino);
+  else { rota = await ORC.rotaGoogle(gkey, origem, destino); if (!rota?.ida || !rota?.volta) throw new Error("o mapa não encontrou essa rota"); }
+  return OA.logistica(rota, valores, { pessoas });
+}
+async function oaCatalogo() { const [cfgPed, pacotes] = await Promise.all([pedCfg(), getPackages()]); return OA.catalogo(cfgPed, pacotes); }
+// grava o registro do jeito que o cálculo devolveu (o que é interno fica só aqui: piso, motivo, custo nunca vai para o cliente)
+const oaDoCalc = c => c ? { item: c.item, servico: c.servico, ...(c.logistica ? { logistica: c.logistica } : {}), subtotal: c.subtotal, descontoPct: c.descontoPct, desconto: c.desconto, total: c.total, piso: c.piso, pagamento: c.pagamento } : {};
+async function oaLead(r) {
+  try {
+    await mutJ("leads", [], arr => {
+      if (arr.some(x => x.orc === r.id)) return;
+      arr.push({ id: "ld" + uid(8), at: r.criado, tipo: "orcamento", orc: r.id, nome: r.cliente.nome, empresa: r.cliente.empresa, whatsapp: r.cliente.whatsapp, email: r.cliente.email,
+        mensagem: `Orçamento ${r.id} pelo site: ${r.item?.nome || r.itemPedido?.nome || ""}${r.total ? " · " + brl(r.total) : ""} · ${OA.STATUS[r.status] || r.status}`, status: "novo", origem: "orcamento-site", termsVersion: TERMS_VERSION });
+      if (arr.length > 500) arr.splice(0, arr.length - 500);
+    });
+  } catch (err) { console.error("oaLead", err); }
+}
+async function oaEnvia(r, t) {
+  const msg = OA.emailProposta(r, oaLink(t));
+  const res = await sendEmail({ to: r.cliente.email, subject: msg.subject, text: msg.text, idem: "orc-" + r.id + "-" + r.tkH.slice(0, 12) });
+  return res.ok ? { ok: true, at: Date.now(), para: r.cliente.email } : { ok: false, at: Date.now(), para: r.cliente.email, why: res.why };
+}
+async function oaAviso(r) {
+  const quem = `${r.cliente.empresa} (${r.cliente.nome}) · WhatsApp ${r.cliente.whatsapp} · ${r.cliente.email}`;
+  if (r.status === "enviada") {
+    const alta = r.alerta;
+    await notify({ kind: "orcamento", view: "orc", noEmail: !alta, title: (alta ? "Alerta: orçamento alto enviado · " : "Orçamento automático enviado · ") + `${r.cliente.empresa} · ${brl(r.total)}`,
+      text: `${r.id} · ${r.item.nome} · ${brl(r.total)}${r.pagamento.forma === "sinal" ? ` (entrada ${brl(r.pagamento.agora)})` : ""}. ${quem}. Vale até ${new Date(r.validoAte).toLocaleDateString("pt-BR", { timeZone: TZ })}.${r.envio && !r.envio.ok ? " O e-mail não saiu: " + r.envio.why : ""}` });
+    return;
+  }
+  const t = { equipe: "Pedido de orçamento para a equipe", travada: "Orçamento automático travado", bloqueada: "Orçamento bloqueado pela trava" }[r.status] || "Pedido de orçamento";
+  await notify({ kind: "orcamento", view: "orc", noEmail: /suspeito/i.test(r.motivo || ""), title: `${t} · ${r.cliente.empresa}`, text: `${r.id} · ${r.itemPedido?.nome || ""}. Motivo: ${r.motivo}. ${quem}. O cliente recebeu: "${OA.FRASE_EQUIPE}"` });
+}
+
+async function oaSolicitar(req, body) {
+  const agora = Date.now(), hoje = spNow().date;
+  await mutJ("orc-auto-ritmo", [], arr => { while (arr.length && arr[0] < agora - 3600e3) arr.shift(); if (arr.length >= 60) throw new HttpError(429, "Muitos pedidos agora. Tente de novo em alguns minutos."); arr.push(agora); });
+  let s; try { s = OA.cleanSolicitacao(body); } catch (err) { fail(400, err.message); }
+  const [cfg, L, regs] = await Promise.all([oaCfg(), oaCatalogo(), getJ(OA_LIST, [])]);
+  const it = L.find(x => x.id === s.item);
+  if (!it) fail(400, "Escolha o serviço ou o plano.");
+  let calc = null, logTrava = "", valoresAv = null;
+  if (!it.handoff) {
+    if (OA.precisaLogistica(it)) {
+      if (s.local.length < 8) fail(400, "Informe o endereço completo da gravação: o transporte entra no valor.");
+      valoresAv = await oaValoresAv(); logTrava = OA.travaLogistica(valoresAv, { mapas: oaMapas() });
+    }
+    try { calc = OA.calcular(it, s, cfg); } catch (err) { fail(400, err.message); }
+  }
+  const r = { id: oaId(), criado: agora, dia: hoje, origem: "site", cliente: s.cliente, data: s.data, local: s.local, obs: s.obs, itemPedido: { id: it.id, nome: it.nome }, ...oaDoCalc(calc), termsVersion: TERMS_VERSION, historico: [] };
+  const sus = OA.suspeito(body, agora), rep = OA.repetido(regs, s.cliente, it.id, agora);
+  if (sus) { r.status = "bloqueada"; r.motivo = "Pedido suspeito (" + sus + ")."; }
+  else if (cfg.limiteDia != null && OA.contaDoDia(regs, s.cliente, hoje) >= cfg.limiteDia) { r.status = "bloqueada"; r.motivo = `Passou do limite de ${cfg.limiteDia} ${cfg.limiteDia === 1 ? "pedido" : "pedidos"} no dia para o mesmo e-mail ou WhatsApp.`; }
+  else if (rep) { r.status = "bloqueada"; r.motivo = `Pedido repetido: a proposta ${rep.id} do mesmo serviço ainda vale.`; }
+  else if (it.handoff) { r.status = "equipe"; r.motivo = OA.travaDoItem(it, cfg) + "."; }
+  else {
+    const pend = await oaPendencias(cfg), ti = OA.travaDoItem(it, cfg);
+    if (pend.length || ti || logTrava) { r.status = "travada"; r.motivo = [ti ? `Este serviço: ${ti}.` : "", logTrava, ...pend].filter(Boolean).join(" "); }
+    else {
+      if (OA.precisaLogistica(it)) {
+        try { calc = OA.calcular(it, s, cfg, 0, await oaLogistica(valoresAv, s.local, cfg.itens[it.id]?.pessoas || 1)); Object.assign(r, oaDoCalc(calc)); }
+        catch (err) { console.error("orc rota", err.message); r.status = "travada"; r.motivo = `Não deu para calcular o transporte até o endereço da gravação (${err.message}).`; }
+      }
+      if (!r.status) {
+        if (calc.total < calc.piso) { r.status = "bloqueada"; r.motivo = `Abaixo do piso: ${brl(calc.total)} é menor que o custo interno mais a margem mínima, com transporte e alimentação (${brl(calc.piso)}).`; }
+        else r.status = "enviada";
+      }
+    }
+  }
+  let t = null;
+  if (r.status === "enviada") {
+    t = crypto.randomBytes(32).toString("base64url"); r.tkH = tokHash(t); r.validoAte = agora + OA.VALIDADE_DIAS * 864e5; r.alerta = r.total > cfg.alerta;
+    r.historico.push({ at: agora, o: "Proposta gerada e enviada pelo sistema." });
+  } else r.historico.push({ at: agora, o: "Sem proposta automática: " + r.motivo });
+  await addItem(OA_LIST, r, OA_MAX);
+  if (t) {
+    r.envio = await oaEnvia(r, t);
+    if (!r.envio.ok) { await emailFail("orcamento", "Proposta automática não saiu por e-mail", `${r.id} (${r.cliente.empresa}): ${r.envio.why}`); r.status = "equipe"; r.motivo = "O e-mail da proposta não saiu: " + r.envio.why; r.tkH = null; r.historico.push({ at: Date.now(), o: r.motivo }); }
+    await mutItem(OA_LIST, r.id, x => { x.envio = r.envio; x.status = r.status; x.motivo = r.motivo; x.tkH = r.tkH; x.historico = r.historico; }).catch(() => {});
+  }
+  await oaLead(r);
+  await oaAviso(r);
+  const nomeSv = r.item?.base || it.nome;
+  if (r.status === "enviada") return json({ ok: true, status: "enviada", id: r.id, email: r.cliente.email, validoAte: r.validoAte, whatsapp: oaWaLnd(`Olá! Pedi pelo site o orçamento ${r.id} da LND (${nomeSv}). Quero falar sobre ele.`) });
+  return json({ ok: true, status: "equipe", id: r.id, msg: OA.FRASE_EQUIPE, whatsapp: oaWaLnd(`Olá! Pedi pelo site um orçamento de ${nomeSv} (pedido ${r.id}).`) });
+}
+
+async function oaPorToken(t) {
+  if (!tokOk(t)) fail(404, "Proposta não encontrada. Confira o link do e-mail.");
+  const h = tokHash(t), r = (await getJ(OA_LIST, [])).find(x => x.tkH === h);
+  if (!r) fail(404, "Esta proposta não vale mais. Se recebeu uma proposta nova, use o link do e-mail mais recente.");
+  return r;
+}
+// o contrato foi assinado na própria página da proposta: a proposta passa a "aceita"
+async function oaSincContrato(r) {
+  if (!r.kt) return r;
+  const d = (await getJ(KDOCS, [])).find(x => x.id === r.kt);
+  const ass = d?.status === "assinado";
+  if (ass && !r.ktAssinado) return mutItem(OA_LIST, r.id, x => { x.ktAssinado = true; if (x.status === "enviada") x.status = "aceita"; x.historico = [...(x.historico || []), { at: Date.now(), o: `Contrato ${d.numero} assinado por ${d.assinatura?.nome || "cliente"}.` }]; }).catch(() => r);
+  return r;
+}
+async function oaPublico(req, m, body, b) {
+  if (b === "solicitar" && m === "POST") return oaSolicitar(req, body);
+  if (b === "catalogo" && m === "GET") {
+    const [cfg, L] = await Promise.all([oaCfg(), oaCatalogo()]);
+    return json({ itens: OA.catalogoPublico(L), validadeDias: OA.VALIDADE_DIAS, arrependimentoDias: OA.ARREPENDIMENTO_DIAS, whatsapp: OA.WHATS, ligado: cfg.ligado, horas: OA.HORAS }, 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" });
+  }
+  if (m !== "POST") fail(404, "Não encontrado.");
+  if (b === "ver") {
+    const r = await oaSincContrato(await oaPorToken(body.t));
+    return json({ proposta: OA.paraCliente(r), whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
+  }
+  if (b === "aceitar") {
+    let r = await oaSincContrato(await oaPorToken(body.t));
+    const st = OA.statusAtual(r);
+    if (st === "vencida") fail(410, "Esta proposta venceu. Peça de novo pelo site para receber o valor atualizado.");
+    if (OA.pagou(r)) fail(400, "Esta proposta já foi paga.");
+    if (!["enviada", "aceita"].includes(st)) fail(400, "Esta proposta não está mais disponível. " + OA.FRASE_EQUIPE);
+    const ok = await oaContratoOk(); if (ok !== true) { await notify({ kind: "orcamento", view: "orc", title: `Cliente quis assinar e o contrato não abriu · ${r.cliente.empresa}`, text: `${r.id}: ${ok}` }); fail(503, "O contrato não abriu agora. " + OA.FRASE_EQUIPE); }
+    let d = r.kt ? (await getJ(KDOCS, [])).find(x => x.id === r.kt && x.status !== "cancelado") : null;
+    if (!d) {
+      const razao = String(body.razao || "").replace(/\s+/g, " ").trim().slice(0, 120), doc = String(body.doc || "").trim().slice(0, 20), endereco = String(body.endereco || "").replace(/\s+/g, " ").trim().slice(0, 200), cidade = String(body.cidade || r.cliente.cidade || "").replace(/\s+/g, " ").trim().slice(0, 80), rep = String(body.rep || r.cliente.nome).replace(/\s+/g, " ").trim().slice(0, 100);
+      if (razao.length < 3) fail(400, "Informe a razão social da empresa (ou o seu nome completo, se for pessoa física).");
+      const dg = doc.replace(/\D/g, "");
+      if (!(dg.length === 14 ? cnpjOk(dg) : dg.length === 11 ? cpfOk(dg) : false)) fail(400, "Confira o CNPJ da empresa (ou o CPF, se for pessoa física): o número não é válido.");
+      if (endereco.length < 8) fail(400, "Informe o endereço completo da empresa.");
+      const hoje = spNow().date;
+      d = { ...ktLimpa({ tipo: "cliente", modelo: KT.servicoDe(r.item.base || r.item.nome), ref: { orc: r.id }, nomeRef: `${r.cliente.empresa} · ${r.item.nome} (orçamento automático ${r.id})`,
+        parte: { nome: razao, doc: dg.length === 14 ? dg.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : dg.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4"), rep, email: r.cliente.email, telefone: r.cliente.whatsapp, endereco, cidade },
+        campos: OA.camposContrato(r, hoje) }), id: "kt" + uid(10), numero: ktNumero(), status: "rascunho", criado: Date.now(), por: "Orçamento automático" };
+      await addItem(KDOCS, d);
+      d = await ktEmitir(d.id, { name: "Orçamento automático" });
+      r = await mutItem(OA_LIST, r.id, x => { x.kt = d.id; x.historico = [...(x.historico || []), { at: Date.now(), o: `Cliente aceitou a proposta; contrato ${d.numero} emitido para assinar.` }]; });
+    }
+    if (d.status === "assinado") return json({ assinado: true });
+    const conf = await ktConf(), t2 = crypto.randomBytes(32).toString("base64url"), h2 = tokHash(t2), at = Date.now(), exp = Math.min(r.validoAte, at + conf.validadeLink * 864e5);
+    await store().setJSON(ktLinkKey(h2), { id: d.id, exp, criado: at });
+    const velho = d.link?.h;
+    await mutItem(KDOCS, d.id, x => { x.link = { h: h2, at, exp, para: r.cliente.email }; if (x.status !== "assinado") x.status = "enviado"; x.envios = [...(x.envios || []), { para: r.cliente.email, at, por: "Orçamento automático (página da proposta)" }].slice(-10); });
+    if (velho && velho !== h2) await store().delete(ktLinkKey(velho)).catch(() => {});
+    return json({ contrato: t2 });
+  }
+  if (b === "pagar") {
+    const r = await oaSincContrato(await oaPorToken(body.t)), st = OA.statusAtual(r);
+    if (st === "vencida") fail(410, "Esta proposta venceu. Peça de novo pelo site para receber o valor atualizado.");
+    if (OA.pagou(r)) fail(400, "O pagamento desta proposta já foi registrado.");
+    if (st !== "aceita" || !r.ktAssinado) fail(400, "Antes de pagar, assine o contrato.");
+    const tok = env("MP_ACCESS_TOKEN"); if (!tok) fail(503, "O pagamento online não abriu agora. " + OA.FRASE_EQUIPE);
+    if (r.mp?.url && r.mp.valor === r.pagamento.agora && r.mp.at > Date.now() - 6 * 3600e3) return json({ url: r.mp.url });
+    const P = r.pagamento, parte = P.forma === "sinal" ? "E" : "T", ref = r.id + "-" + parte, site = new URL(req.url).origin;
+    const titulo = `${r.item.nome} · LND Produções${P.forma === "sinal" ? " · entrada (50%)" : ""}`.slice(0, 250);
+    const pr = await fetch("https://api.mercadopago.com/checkout/preferences", { method: "POST", headers: { Authorization: "Bearer " + tok, "content-type": "application/json", "X-Idempotency-Key": ref + "-" + Math.floor(Date.now() / 6e5) },
+      body: JSON.stringify({ items: [{ id: r.id, title: titulo, description: String(r.item.desc || "").slice(0, 250), quantity: 1, unit_price: P.agora, currency_id: "BRL" }], payer: { name: r.cliente.nome, email: r.cliente.email },
+        external_reference: ref, notification_url: site + "/api/mp/webhook", back_urls: { success: `${site}/orcamento/?volta=ok`, pending: `${site}/orcamento/?volta=pendente`, failure: `${site}/orcamento/?volta=falhou` }, auto_return: "approved",
+        payment_methods: { installments: 1, excluded_payment_types: [{ id: "ticket" }, { id: "atm" }] }, expires: true, expiration_date_to: new Date(r.validoAte).toISOString(), statement_descriptor: "LND PRODUCOES" }) });
+    const pref = await pr.json().catch(() => ({}));
+    if (!pr.ok || !pref.init_point) { console.error("MP orc", pr.status, pref.message); fail(502, "O pagamento não abriu agora. Tente de novo em instantes."); }
+    await mutItem(OA_LIST, r.id, x => { x.mp = { pref: pref.id, ref, valor: P.agora, url: pref.init_point, at: Date.now() }; });
+    return json({ url: pref.init_point });
+  }
+  fail(404, "Não encontrado.");
+}
+
+// Mercado Pago avisou o pagamento de uma proposta automática: registra na proposta e no contrato do Financeiro, manda o recibo
+async function oaPagamento(pay) {
+  const ref = String(pay.external_reference), id = ref.replace(/-[ET]$/, "");
+  const r0 = (await getJ(OA_LIST, [])).find(x => x.id === id); if (!r0) return null;
+  if (pay.status !== "approved" || !r0.mp || r0.mp.ref !== ref || Math.abs(Number(pay.transaction_amount) - Number(r0.mp.valor)) >= 0.01) {
+    if (pay.status === "approved") await notify({ kind: "orcamento", view: "orc", title: `Pagamento diferente da proposta · ${r0.cliente.empresa}`, text: `${id}: o Mercado Pago aprovou ${brl(Number(pay.transaction_amount))}, e a proposta esperava ${brl(r0.mp?.valor || 0)}. Confira no Mercado Pago (pagamento ${pay.id}).` });
+    return r0;
+  }
+  const pid = String(pay.id), data = String(pay.date_approved || "").slice(0, 10) || spNow().date, forma = PAY_NAMES[pay.payment_type_id] || PAY_NAMES[pay.payment_method_id] || "Mercado Pago";
+  let novo = false;
+  const r = await mutItem(OA_LIST, id, x => { if ((x.pagamentos || []).some(p => p.id === pid)) return; novo = true;
+    x.pagamentos = [...(x.pagamentos || []), { id: pid, valor: Number(pay.transaction_amount), data, forma, parte: ref.endsWith("-E") ? "entrada" : "total" }];
+    x.status = ref.endsWith("-E") ? "entrada" : "paga"; x.historico = [...(x.historico || []), { at: Date.now(), o: `Pagamento aprovado no Mercado Pago: ${brl(Number(pay.transaction_amount))} (${forma}).` }]; });
+  if (!novo) return r;
+  // Financeiro: o pagamento entra no contrato que nasceu do contrato assinado (sem contar duas vezes)
+  const d = r.kt ? (await getJ(KDOCS, [])).find(x => x.id === r.kt) : null, ctId = d?.ref?.ct;
+  let chave = null, primeiro = false;
+  if (ctId) {
+    try {
+      await mutItem("contracts", ctId, ct => { ct.pagamentos = ct.pagamentos || {}; const mes = data.slice(0, 7);
+        if (Object.values(ct.pagamentos).some(p => p.mpId === pid)) return;
+        primeiro = Object.keys(ct.pagamentos).length === 0;
+        let n = 1; chave = mes; while (ct.pagamentos[chave]) chave = mes + "~" + (++n);
+        ct.pagamentos[chave] = { id: "pc" + uid(8), data, valor: Number(pay.transaction_amount), forma: forma + " (Mercado Pago)", por: "Orçamento automático", mpId: pid, ...(ct.tipo === "unico" ? { parte: ref.endsWith("-E") ? "sinal" : "total" } : {}) }; });
+      if (chave) { await emitirRecibo("contrato", { id: ctId, mes: chave }); if (primeiro) await conviteAuto("contrato", ctId); }
+    } catch (err) { console.error("oaPagamento financeiro", err); await notify({ kind: "orcamento", view: "orc", title: `Pagamento de proposta sem lançar no Financeiro · ${r.cliente.empresa}`, text: `${id}: ${brl(Number(pay.transaction_amount))} aprovado, mas não entrou no contrato do Financeiro. Lance à mão.` }); }
+  }
+  await notify({ kind: "venda", view: "orc", title: `Proposta paga: ${r.cliente.empresa} · ${brl(Number(pay.transaction_amount))}`, text: `${id} · ${r.item.nome}${r.pagamento.forma === "sinal" ? ` · entrada de 50% (falta ${brl(r.pagamento.depois)} na entrega)` : ""} · ${forma} · WhatsApp ${r.cliente.whatsapp}${ctId ? "" : " · sem contrato no Financeiro: confira"}` });
+  return r;
+}
+
+// aba Orçamentos automáticos (só admin)
+const oaPubAdmin = (r, agora = Date.now()) => { const { tkH, ...x } = r; return { ...x, status: OA.statusAtual(r, agora), statusNome: OA.STATUS[OA.statusAtual(r, agora)] || r.status, temLink: !!tkH,
+  waCliente: OA.whatsOk(r.cliente?.whatsapp) ? `https://wa.me/${OA.whatsOk(r.cliente.whatsapp)}?text=${encodeURIComponent(r.item && r.status !== "equipe" ? `Olá, ${r.cliente.nome.split(" ")[0]}! Aqui é da LND. A proposta ${r.id} (${r.item.nome}, ${brl(r.total)}) foi para o seu e-mail ${r.cliente.email}. Qualquer dúvida, é só me chamar por aqui.` : `Olá, ${r.cliente.nome.split(" ")[0]}! Aqui é da LND. Recebemos o seu pedido de orçamento ${r.id}${r.itemPedido?.nome ? " (" + r.itemPedido.nome + ")" : ""} pelo site. Posso te ajudar por aqui?`)}` : "" }; };
+async function oaAdmin(req, m, body, b, c, me) {
+  needAdmin(me);
+  if (!b && m === "GET") {
+    const [cfg, L, regs, vAv] = await Promise.all([oaCfg(), oaCatalogo(), getJ(OA_LIST, []), oaValoresAv()]), pend = await oaPendencias(cfg), agora = Date.now(), logT = OA.travaLogistica(vAv, { mapas: oaMapas() });
+    const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "",
+      custo: cfg.itens[x.id]?.custo ?? null, pessoas: cfg.itens[x.id]?.pessoas ?? null, aPartirAuto: !!cfg.itens[x.id]?.aPartirAuto, logistica: OA.precisaLogistica(x), trava: OA.travaDoItem(x, cfg) || (OA.precisaLogistica(x) ? logT : "") }));
+    return json({ cfg, itens, pendencias: pend, registros: regs.slice().reverse().slice(0, 300).map(r => oaPubAdmin(r, agora)), status: OA.STATUS, tetoMax: OA.TETO_MAX, validadeDias: OA.VALIDADE_DIAS });
+  }
+  if (b === "config" && m === "PUT") {
+    let cfg; try { await mutJ(OA_CFG, {}, o => { cfg = OA.cleanConfig(body, o); Object.keys(o).forEach(k => delete o[k]); Object.assign(o, cfg, { atualizado: Date.now(), por: me.name }); }); } catch (err) { if (err instanceof HttpError) throw err; fail(400, err.message); }
+    return json({ cfg });
+  }
+  // simula sem registrar e sem mandar nada (para conferir as travas)
+  if (b === "simular" && m === "POST") {
+    const [cfg0, L] = await Promise.all([oaCfg(), oaCatalogo()]), cfg = body.cfg ? OA.cleanConfig(body.cfg, cfg0) : cfg0, it = L.find(x => x.id === body.item);
+    if (!it) fail(400, "Escolha o serviço.");
+    if (it.handoff) return json({ resultado: "equipe", texto: `Vai para a equipe: ${OA.travaDoItem(it, cfg)}. O cliente recebe: "${OA.FRASE_EQUIPE}"` });
+    let calc; try { calc = OA.calcular(it, body, cfg); } catch (err) { fail(400, err.message); }
+    const pend = await oaPendencias(cfg), ti = OA.travaDoItem(it, cfg);
+    let logi = null;
+    if (OA.precisaLogistica(it)) {
+      const vAv = await oaValoresAv(), lt = OA.travaLogistica(vAv, { mapas: oaMapas() });
+      if (lt) return json({ resultado: "travada", calc, texto: "Travada: " + [lt, ti ? `Este serviço: ${ti}.` : "", ...pend].filter(Boolean).join(" ") });
+      const destino = String(body.local || "").trim().slice(0, 200);
+      if (destino.length < 8) fail(400, "Informe o endereço da gravação para simular com o transporte e a alimentação.");
+      try { logi = await oaLogistica(vAv, destino, cfg.itens[it.id]?.pessoas || 1); } catch (err) { return json({ resultado: "travada", calc, texto: `Travada: não deu para calcular o transporte (${err.message}).` }); }
+      calc = OA.calcular(it, body, cfg, 0, logi);
+    }
+    let pct = 0;
+    if (body.desconto !== undefined && body.desconto !== "" && body.desconto !== null) { try { pct = OA.checaDesconto(body.desconto, cfg); } catch (err) { return json({ resultado: "bloqueada", calc, texto: err.message }); } calc = OA.calcular(it, body, cfg, pct, logi); }
+    if (pend.length || ti) return json({ resultado: "travada", calc, texto: "Travada: " + [ti ? `este serviço, ${ti}.` : "", ...pend].filter(Boolean).join(" ") });
+    if (calc.total < calc.piso) return json({ resultado: "bloqueada", calc, texto: `Bloqueada: ${brl(calc.total)} fica abaixo do piso de ${brl(calc.piso)} (custo interno mais margem mínima). Não sai proposta; vai para a equipe.` });
+    return json({ resultado: "enviada", calc, texto: `Sairia sozinha: ${brl(calc.total)}${calc.pagamento.forma === "sinal" ? `, entrada de ${brl(calc.pagamento.agora)} e ${brl(calc.pagamento.depois)} na entrega` : ""}${calc.total > cfg.alerta ? `. Acima de ${brl(cfg.alerta)}: você recebe o alerta na hora` : ""}.` });
+  }
+  if (b && ["desconto", "cancelar", "reenviar"].includes(c) && m === "POST") {
+    const regs = await getJ(OA_LIST, []), r = regs.find(x => x.id === b); if (!r) fail(404, "Orçamento não encontrado.");
+    const st = OA.statusAtual(r);
+    if (c === "cancelar") {
+      if (OA.pagou(r)) fail(400, "Esta proposta já tem pagamento: cancele pelo Financeiro e pelo Mercado Pago.");
+      await mutItem(OA_LIST, b, x => { x.status = "cancelada"; x.tkH = null; x.historico = [...(x.historico || []), { at: Date.now(), o: `Cancelada por ${me.name}.` }]; });
+      return json({ ok: true });
+    }
+    if (OA.pagou(r) || r.kt) fail(400, "Depois que o cliente aceitou o contrato, a proposta não muda mais. Para mudar, cancele e faça outra pelo caminho de sempre.");
+    if (!["enviada", "vencida"].includes(st)) fail(400, "Só dá para mexer numa proposta que saiu (enviada ou vencida).");
+    const [cfg, L] = await Promise.all([oaCfg(), oaCatalogo()]), it = L.find(x => x.id === r.item?.id || x.id === r.itemPedido?.id);
+    if (!it || it.handoff) fail(400, "Este serviço não está mais no catálogo com valor. " + OA.FRASE_EQUIPE);
+    let pct = r.descontoPct || 0;
+    if (c === "desconto") { try { pct = OA.checaDesconto(body.pct, cfg); } catch (err) { fail(400, err.message); } }
+    let calc; try { calc = OA.calcular(it, { modo: r.item.modo, horas: r.item.qtd }, cfg, pct, r.logistica || null); } catch (err) { fail(400, err.message); }
+    const pend = await oaPendencias(cfg), ti = OA.travaDoItem(it, cfg);
+    if (pend.length || ti) fail(400, "Geração automática travada: " + [ti, ...pend].filter(Boolean).join(" "));
+    if (calc.total < calc.piso) fail(400, `Com esse desconto o valor (${brl(calc.total)}) fica abaixo do piso de ${brl(calc.piso)}. O sistema não gera.`);
+    const t = crypto.randomBytes(32).toString("base64url"), at = Date.now();
+    const novo = { ...r, ...oaDoCalc(calc), tkH: tokHash(t), validoAte: at + OA.VALIDADE_DIAS * 864e5, status: "enviada", alerta: calc.total > cfg.alerta, mp: null };
+    if (c === "desconto") novo.autorizacao = { por: me.name, uid: me.id, at, pct };
+    novo.envio = await oaEnvia(novo, t);
+    if (!novo.envio.ok) fail(502, "O e-mail não saiu: " + novo.envio.why + " Nada mudou na proposta.");
+    await mutItem(OA_LIST, b, x => { Object.assign(x, { ...oaDoCalc(calc), tkH: novo.tkH, validoAte: novo.validoAte, status: "enviada", alerta: novo.alerta, mp: null, envio: novo.envio, ...(novo.autorizacao ? { autorizacao: novo.autorizacao } : {}) });
+      x.historico = [...(x.historico || []), { at, o: c === "desconto" ? `Desconto de ${String(pct).replace(".", ",")}% autorizado por ${me.name}: nova proposta de ${brl(calc.total)}, válida por ${OA.VALIDADE_DIAS} dias. O link anterior parou de valer.` : `Reenviada por ${me.name}, válida por mais ${OA.VALIDADE_DIAS} dias. O link anterior parou de valer.` }]; });
+    if (novo.alerta) await notify({ kind: "orcamento", view: "orc", title: `Alerta: orçamento alto enviado · ${r.cliente.empresa} · ${brl(calc.total)}`, text: `${r.id} · ${c === "desconto" ? "desconto de " + pct + "% autorizado por " + me.name : "reenviado por " + me.name}.` });
+    return json({ ok: true, para: r.cliente.email, total: calc.total });
+  }
+  fail(404, "Não encontrado.");
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -5285,6 +5577,9 @@ async function route(req, parts) {
   if (a === "internal" && b === "conversao" && m === "POST") { if (!(await cronOk(req, "cron-conversao"))) fail(403, "Proibido."); return json(await convPasso()); }
   if (a === "internal" && b === "muse-vigia" && m === "POST") { if (!(await cronOk(req, "cron-muse-vigia"))) fail(403, "Proibido."); return json(await museVigia()); }
 
+  // Orçamento automático pelo site (pedido, proposta, contrato e pagamento pelo link do e-mail): sem sessão
+  if (a === "orcamento" && b) return oaPublico(req, m, body, b);
+
   // daqui em diante, só com sessão
   const me = await currentUser(req);
 
@@ -5620,6 +5915,8 @@ async function route(req, parts) {
     }
     if (!c && m === "DELETE") { needAdmin(me); await delItem(ENT, b); return json({ ok: true }); }
   }
+
+  if (a === "orc-auto") return oaAdmin(req, m, body, b, c, me);
 
   if (a === "contratos") {
     needAdmin(me);

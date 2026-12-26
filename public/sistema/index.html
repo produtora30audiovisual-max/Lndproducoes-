@@ -533,6 +533,7 @@ async function refresh(){
   if(S.view==='conv'&&S.me?.role==='admin'){S.cv=null;render();try{await cvCarregar()}catch(e){S.cv={error:e.message};toast(e.message)}render();return}
   if(S.view==='prosp'&&S.me?.role==='admin'){S.pr=null;render();try{await prCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='parc'&&S.me?.role==='admin'){S.pc=null;render();try{await pcCarregar()}catch(e){toast(e.message)}render();return}
+  if(S.view==='orc'&&S.me?.role==='admin'){S.oa=null;render();try{await oaCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='ped'&&(S.me?.role==='admin'||(S.me?.role==='cliente'&&S.cur))){if(S.me.role==='admin')S.pedF=null;render();try{await pedCarregar()}catch(e){toast(e.message)}render();pedVisto();pedVivo();return}
   if(S.view==='muse'&&S.me?.role==='admin'){S.mu=null;render();try{await muCarregar()}catch(e){S.mu={escopos:{},chaves:[],error:e.message};toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
@@ -2167,6 +2168,7 @@ function vClients(){
 /* ícones das abas do menu: traço simples, cor herdada do texto */
 const TAB_ICO={
   ped:'<path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/>',
+  orc:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/>',
   panel:'<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
   hoje:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   agenda:'<path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5M16 2v4M8 2v4M3 10h5M17.5 17.5 16 16.3V14"/><circle cx="16" cy="16" r="6"/>',
@@ -3101,6 +3103,75 @@ async function pedVisto(){if(!isCli()||!S.ped)return;const L=S.ped.pedidos.filte
 function pedVivo(){clearInterval(S.pedTimer);S.pedTimer=setInterval(async()=>{if(S.view!=='ped'||document.hidden||$('sheet').classList.contains('open')||S.pedSvMexeu||document.activeElement?.closest?.('#pedSv'))return;const antes=JSON.stringify(pedEhAdmin()?S.pedF:S.ped);try{await pedCarregar()}catch(e){return}if(S.view==='ped'&&JSON.stringify(pedEhAdmin()?S.pedF:S.ped)!==antes){render();pedVisto()}},20000)}
 
 /* fila do admin: pedido sem parceiro primeiro, com sugestão da Rede de Parceiros (mesma região, maior nota); o admin confirma */
+/* Orçamentos automáticos (só admin, 26/12/2026): o cliente pede pelo site e o sistema manda a proposta sozinho.
+   Aqui ficam os números das travas, o custo interno de cada serviço, a simulação e o registro de cada pedido. */
+async function oaCarregar(){S.oa=await api('orc-auto')}
+const OA_TOM={enviada:'var(--ok)',aceita:'var(--ok)',entrada:'var(--ok)',paga:'var(--ok)',vencida:'var(--mut)',cancelada:'var(--mut)',equipe:'var(--warn)',travada:'var(--warn)',bloqueada:'var(--bad)'};
+const oaNum=v=>v===null||v===undefined?'':String(v).replace('.',',');
+function vOrc(){
+  const O=S.oa;
+  if(!O)return '<section class="card"><div class="p16"><h1 class="t">Orçamentos automáticos</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
+  const c=O.cfg,R=O.registros,hoje=new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});
+  const doDia=R.filter(r=>r.dia===hoje),env=doDia.filter(r=>['enviada','aceita','entrada','paga'].includes(r.status)).length,eq=doDia.filter(r=>['equipe','travada','bloqueada'].includes(r.status)).length,pagas=R.filter(r=>['entrada','paga'].includes(r.status)).length;
+  const preco=x=>x.handoff?'sem valor automático':x.tipo==='hora'?x.opcoes.map(o=>`${esc(o.nome)} ${brl2(o.hora)}/h`).join(' · '):brl2(x.preco)+(x.kind==='mensal'?'/mês':'');
+  const item=x=>`<div class="cli" data-oait="${esc(x.id)}"><div class="row"><b style="flex:1">${esc(x.nome)}</b><span class="mut" style="font-size:13px">${preco(x)}</span></div>
+    ${x.handoff?`<div class="mut" style="font-size:13px">${x.handoff==='social_videocast'?'Social Media e Videocast nunca ganham valor automático: o pedido vai para a equipe.':'Sem valor no catálogo: o pedido vai para a equipe.'}</div>`:
+    `<div class="row" style="flex-wrap:wrap;gap:8px"><label class="f" style="flex:1;min-width:150px">Custo interno${x.tipo==='hora'?' por hora':''} (R$)<input data-k="custo" inputmode="decimal" value="${esc(oaNum(x.custo))}" placeholder="preencha"></label>
+     ${x.logistica?`<label class="f" style="flex:1;min-width:120px">Pessoas na gravação<input data-k="pessoas" inputmode="numeric" value="${esc(oaNum(x.pessoas))}" placeholder="1"></label>`:''}</div>
+     ${x.aPartir?`<label class="chk" style="padding:0"><input type="checkbox" data-k="aPartirAuto" ${x.aPartirAuto?'checked':''}> Gerar sozinho com o valor "a partir de" do catálogo</label>`:''}
+     <div class="mut" style="font-size:13px">${x.trava?`<b style="color:var(--warn)">Não sai sozinho:</b> ${esc(x.trava)}`:'<b style="color:var(--ok)">Sai sozinho</b>'}${x.logistica?' · transporte e alimentação somados ao valor, sem aparecer para o cliente':''}</div>`}</div>`;
+  const reg=r=>`<div class="cli"><div class="row"><b style="flex:1">${esc(r.cliente.empresa)} · ${esc(r.item?.nome||r.itemPedido?.nome||'')}</b><span style="font-size:13px;font-weight:800;color:${OA_TOM[r.status]||'inherit'}">${esc(r.statusNome)}</span></div>
+    <div class="mut" style="font-size:13px">${esc(r.id)} · ${new Date(r.criado).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})} · ${esc(r.cliente.nome)} · ${esc(r.cliente.email)} · ${esc(r.cliente.whatsapp)}</div>
+    ${r.total!=null&&r.status!=='equipe'?`<div class="mut" style="font-size:13px">Total ${brl2(r.total)}${r.descontoPct?` (desconto de ${oaNum(r.descontoPct)}%${r.autorizacao?' autorizado por '+esc(r.autorizacao.por):''})`:''}${r.logistica?` · serviço ${brl2(r.servico)} + transporte ${brl2(r.logistica.transporte)} + alimentação ${brl2(r.logistica.alimentacao)}`:''}${r.piso!=null?` · piso ${brl2(r.piso)}`:''}${r.pagamento?.forma==='sinal'?` · entrada ${brl2(r.pagamento.agora)}`:''}${r.validoAte?` · vale até ${new Date(r.validoAte).toLocaleDateString('pt-BR')}`:''}</div>`:''}
+    ${r.motivo&&!['enviada','aceita','entrada','paga'].includes(r.status)?`<div class="mut" style="font-size:13px"><b>Motivo:</b> ${esc(r.motivo)}</div>`:''}
+    ${r.envio&&!r.envio.ok?`<div class="mut" style="font-size:13px;color:var(--bad)">O e-mail não saiu: ${esc(r.envio.why||'')}</div>`:''}
+    ${r.obs?`<div class="mut" style="font-size:13px">Recado: ${esc(r.obs)}</div>`:''}
+    <div class="row" style="flex-wrap:wrap">${r.waCliente?`<a class="btn" href="${esc(r.waCliente)}" target="_blank" rel="noopener">WhatsApp do cliente</a>`:''}
+     ${['enviada','vencida'].includes(r.status)&&!r.kt?`<button class="btn" data-oa="desconto" data-id="${esc(r.id)}">Desconto</button><button class="btn" data-oa="reenviar" data-id="${esc(r.id)}">Reenviar</button>`:''}
+     ${!['entrada','paga','cancelada'].includes(r.status)&&r.temLink?`<button class="link del" data-oa="cancelar" data-id="${esc(r.id)}">Cancelar proposta</button>`:''}</div></div>`;
+  const sel=O.itens.filter(x=>!x.handoff);
+  return `<section class="card"><div class="p16"><h1 class="t">Orçamentos automáticos</h1><p class="mut">O cliente pede pelo site e o sistema manda a proposta sozinho, pelo catálogo. As travas daqui fazem a segurança: nada sai abaixo do piso, desconto só com a sua autorização, proposta vale ${O.validadeDias} dias.</p>
+    ${O.pendencias.length?`<div class="warnbox" style="margin-top:10px"><b>A geração automática está travada.</b> Enquanto isso, todo pedido vai para a equipe com a frase oficial.<ul style="margin:6px 0 0;padding-left:18px">${O.pendencias.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>`:'<div class="warnbox" style="margin-top:10px;color:var(--ok);border-color:var(--ok);font-weight:700">Ligado: as propostas estão saindo sozinhas.</div>'}</div>
+    <div class="tiles"><div class="tile"><b class="num">${env}</b><span>propostas hoje</span></div><div class="tile"><b class="num">${eq}</b><span>para a equipe hoje</span></div><div class="tile"><b class="num">${pagas}</b><span>pagas</span></div></div></section>
+   <form class="card" id="oaCfg"><div class="p16" style="display:grid;gap:10px"><h2 style="margin:0">Travas</h2>
+    <label class="chk" style="padding:0"><input type="checkbox" name="ligado" ${c.ligado?'checked':''}> Orçamento automático ligado</label>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+     <label class="f" style="flex:1;min-width:150px">Margem mínima sobre o custo (%)<input name="margem" inputmode="decimal" value="${esc(oaNum(c.margem))}" placeholder="preencha"></label>
+     <label class="f" style="flex:1;min-width:150px">Teto de desconto (%, até ${O.tetoMax})<input name="teto" inputmode="decimal" value="${esc(oaNum(c.teto))}"></label>
+     <label class="f" style="flex:1;min-width:150px">Alerta acima de (R$)<input name="alerta" inputmode="decimal" value="${esc(oaNum(c.alerta))}" placeholder="preencha"></label>
+     <label class="f" style="flex:1;min-width:150px">Pedidos por e-mail/WhatsApp por dia<input name="limiteDia" inputmode="numeric" value="${esc(oaNum(c.limiteDia))}" placeholder="preencha"></label></div>
+    <p class="mut" style="font-size:13px">Piso de cada serviço = custo interno + margem mínima (+ transporte e alimentação, quando tem gravação). Serviço sem custo preenchido não sai sozinho.</p>
+    <h2 style="margin:6px 0 0">Custo interno de cada serviço</h2><div style="display:grid;gap:8px">${O.itens.map(item).join('')}</div>
+    <button class="btn red">Salvar travas e custos</button></div></form>
+   <form class="card" id="oaSim"><div class="p16" style="display:grid;gap:10px"><h2 style="margin:0">Simular um pedido</h2><p class="mut">Mostra o que sairia, sem registrar e sem mandar nada para ninguém.</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px"><label class="f" style="flex:2;min-width:200px">Serviço<select name="item">${sel.map(x=>`<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}</select></label>
+     <label class="f" style="flex:1;min-width:120px">Desconto (%)<input name="desconto" inputmode="decimal" placeholder="0"></label></div>
+    <div class="row" style="flex-wrap:wrap;gap:8px" id="oaSimH"></div>
+    <label class="f">Endereço da gravação (para o transporte)<input name="local" maxlength="200" placeholder="Rua, número, bairro e cidade"></label>
+    <button class="btn">Simular</button><div id="oaSimR"></div></div></form>
+   <section class="card"><div class="p16"><h2 style="margin:0">Registro (${R.length})</h2><p class="mut">Cada pedido do site fica aqui, com a proposta, o motivo de cada trava e o pagamento. Desconto e reenvio trocam o link: o anterior para de valer.</p></div>${R.map(reg).join('')||'<div class="empty">Nenhum pedido ainda.</div>'}</section>`;
+}
+function oaSimHoras(){const f=$('oaSim');if(!f)return;const x=S.oa.itens.find(y=>y.id===f.elements.item.value),H=$('oaSimH');
+  H.innerHTML=x&&x.tipo==='hora'?`<label class="f" style="flex:1">Opção<select name="modo">${x.opcoes.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)}</option>`).join('')}</select></label><label class="f" style="flex:1">Horas<input name="horas" inputmode="numeric" value="2"></label>`:''}
+document.addEventListener('change',e=>{if(e.target.closest?.('#oaSim')&&e.target.name==='item')oaSimHoras()});
+document.addEventListener('submit',async e=>{
+  const f=e.target;if(f.id!=='oaCfg'&&f.id!=='oaSim')return;e.preventDefault();const b=f.querySelector('button:not([type=button])');b.disabled=true;
+  try{
+    if(f.id==='oaCfg'){const itens={};f.querySelectorAll('[data-oait]').forEach(d=>{const g=k=>d.querySelector(`[data-k="${k}"]`);if(!g('custo'))return;itens[d.dataset.oait]={custo:g('custo').value,pessoas:g('pessoas')?.value||'',aPartirAuto:!!g('aPartirAuto')?.checked}});
+      const j=await api('orc-auto/config',{method:'PUT',body:{ligado:f.elements.ligado.checked,margem:f.elements.margem.value,teto:f.elements.teto.value,alerta:f.elements.alerta.value,limiteDia:f.elements.limiteDia.value,itens}});await oaCarregar();render();toast('Travas salvas');return}
+    const v=k=>f.elements[k]?.value||'';const j=await api('orc-auto/simular',{method:'POST',body:{item:v('item'),modo:v('modo'),horas:v('horas'),desconto:v('desconto'),local:v('local')}});
+    const C=j.calc;$('oaSimR').innerHTML=`<div class="warnbox" style="margin-top:6px;${j.resultado==='enviada'?'color:var(--ok);border-color:var(--ok)':''}"><b>${esc(j.texto)}</b>${C?`<div class="mut" style="font-size:13px;margin-top:6px">Serviço ${brl2(C.servico)}${C.logistica?` · transporte ${brl2(C.logistica.transporte)} (${oaNum(C.logistica.ida.km)} km ida, ${oaNum(C.logistica.volta.km)} km volta) · alimentação ${brl2(C.logistica.alimentacao)}`:''}${C.desconto?` · desconto ${brl2(C.desconto)}`:''} · total ${brl2(C.total)}${C.piso!=null?` · piso ${brl2(C.piso)}`:' · sem custo interno'}. O cliente vê só o total.</div>`:''}</div>`}
+  catch(err){toast(err.message)}finally{b.disabled=false}
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest?.('[data-oa]');if(!b)return;e.preventDefault();const a=b.dataset.oa,id=b.dataset.id,r=S.oa.registros.find(x=>x.id===id);
+  try{
+    if(a==='desconto')return dialog(`<h2>Desconto: ${esc(r.cliente.empresa)}</h2><p class="mut">${esc(r.item.nome)} · total de hoje ${brl2(r.subtotal)}. O desconto fica registrado no seu nome, até ${oaNum(S.oa.cfg.teto)}%. Abaixo do piso o sistema não gera. Sai uma proposta nova por e-mail, válida por ${S.oa.validadeDias} dias, e o link anterior para de valer.</p><label class="f">Desconto (%)<input name="pct" inputmode="decimal" required></label>`,
+      async fd=>{const j=await api(`orc-auto/${id}/desconto`,{method:'POST',body:{pct:fd.get('pct')}});await oaCarregar();toast(`Proposta nova de ${brl2(j.total)} enviada para ${j.para}`)});
+    if(a==='reenviar'){if(!await segure(`Mandar a proposta de novo para ${r.cliente.email}? Ela vale por mais ${S.oa.validadeDias} dias e o link anterior para de valer.`,'Segure para mandar'))return;const j=await api(`orc-auto/${id}/reenviar`,{method:'POST',body:{}});await oaCarregar();render();toast('Proposta enviada para '+j.para);return}
+    if(a==='cancelar'){if(!await segure(`Cancelar a proposta ${id} de ${r.cliente.empresa}? O link para de valer na hora.`,'Segure para cancelar'))return;await api(`orc-auto/${id}/cancelar`,{method:'POST',body:{}});await oaCarregar();render();toast('Proposta cancelada');return}
+  }catch(err){toast(err.message)}
+});
 function vPedFila(){
   const F=S.pedF;
   if(!F)return '<section class="card"><div class="p16"><h1 class="t">Pedidos de gravação</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
@@ -3179,7 +3250,7 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 });
 
-const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','sales','prosp','conv','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
+const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','orc','sales','prosp','conv','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
@@ -3188,18 +3259,19 @@ function render(){
   if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]),['entregas','Entregas']);T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(isLeit()){T.unshift(['panel','Painel']);const i=T.findIndex(t=>t[0]==='inbox');if(i>=0)T.splice(i,1)}
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
   if(S.me?.site)T.push(['site','Site']);
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&t[0]==='ped'));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=S.me?.role==='cliente'?['portal','cal','res','inbox']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
   const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
-  if(!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&S.view==='ped')){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{fin:vFin,parc:vParc,ped:vPed,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{fin:vFin,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
+  if(S.view==='orc')oaSimHoras();
   grafSobe();
 }
 /* gráfico subindo: na primeira vez que os números de uma aba aparecem, as barras crescem e os números contam até o valor */
@@ -3721,7 +3793,7 @@ document.addEventListener('input',e=>thHint(e.target));document.addEventListener
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','parc','sales','prosp','conv','team','clients','agenda','avulsos','entregas','site','tut'].includes(S.view)||(S.view==='ped'&&S.me?.role==='admin'))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','parc','sales','prosp','conv','team','clients','agenda','avulsos','entregas','site','tut'].includes(S.view)||(['ped','orc'].includes(S.view)&&S.me?.role==='admin'))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 document.addEventListener('change',e=>{if(e.target?.id==='pubstory')try{localStorage.setItem('lndStory:'+S.cur,e.target.checked?'1':'0')}catch(x){}});
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));

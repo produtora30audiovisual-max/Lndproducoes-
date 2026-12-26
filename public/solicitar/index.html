@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Solicitar gravação · LND Produções</title>
+<meta name="description" content="Escolha o serviço ou o plano da LND Produções, preencha os dados da empresa e receba a proposta no seu e-mail na hora.">
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f3f1;--card:#fff;--ink:#111;--mut:#686868;--line:#e2e2de;--red:#e10600;--ok:#178a4a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+[hidden]{display:none!important}
+header{background:#0b0b0b;color:#fff;display:flex;align-items:center;gap:10px;padding:12px 16px}
+header a{color:#fff;text-decoration:none;display:flex;align-items:center;gap:10px;font-weight:800}
+header img{width:36px;height:36px;border-radius:8px}
+main{max-width:760px;margin:0 auto;padding:16px 14px 60px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;gap:12px}
+h1{font-size:26px;line-height:1.15;margin:0}
+h2{font-size:18px;margin:0}
+.mut{color:var(--mut);font-size:14px;margin:0}
+.gr{display:grid;gap:8px}
+.gt{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:6px 0 0}
+.op{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;background:#fff;transition:border-color .2s ease,background-color .2s ease}
+.op:hover{border-color:#bdbdb6}
+.op input{width:20px;height:20px;min-height:0;margin:3px 0 0;flex:none;accent-color:var(--red)}
+.op b{display:block;font-size:16px}
+.op small{display:block;color:var(--mut);font-size:13px;line-height:1.4;margin-top:2px}
+.op .pr{display:block;font-size:14px;margin-top:6px}
+.op:has(input:checked){border-color:var(--red);background:#fff7f6}
+label.f{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:600}
+input,select,textarea{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;background:#fff;width:100%}
+textarea{min-height:90px;resize:vertical}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.full{grid-column:1/-1}
+@media(max-width:560px){.grid{grid-template-columns:1fr}}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.chk input{width:22px;height:22px;min-height:0;flex:none;margin-top:1px;accent-color:var(--red)}
+.chk a{color:inherit}
+button,a.btn{font:800 16px Archivo,sans-serif;min-height:54px;border-radius:14px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer;display:grid;place-items:center;text-decoration:none;width:100%;padding:0 16px;text-align:center}
+a.btn.sec,button.sec{background:#fff;color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.6;cursor:wait}
+.tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-top:1px solid var(--line);padding-top:10px}
+.tot b{font-size:22px}
+.err{color:#c0141b;font-weight:600;min-height:20px;margin:0}
+.done{text-align:center}
+.done b.i{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;margin:0 auto 8px;background:var(--ok);color:#fff;font-size:30px}
+.nota{font-size:13px;color:var(--mut);background:#f7f7f4;border-radius:12px;padding:10px 12px;margin:0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.fade{animation:fd .35s ease both}@keyframes fd{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.fade{animation:none}}
+</style>
+</head>
+<body>
+<header><a href="/"><img src="/assets/home/imagem-47ec16c45a.png" alt="" width="36" height="36"> LND Produções</a></header>
+<main id="m">
+  <div class="card"><h1>Solicitar gravação</h1><p class="mut">Escolha o serviço ou o plano, preencha os dados da empresa e receba a proposta no seu e-mail na hora.</p>
+    <p class="nota" id="jaCli">Já é cliente da LND? Peça pelo <a href="/sistema/#pedir-gravacao">painel</a>, com as diárias do seu plano.</p></div>
+  <div class="card" id="carrega"><p class="mut">Carregando os serviços…</p></div>
+</main>
+<footer><p style="text-align:center;font-size:13px;color:#686868;padding:0 16px 30px"><a style="color:inherit" href="/termos/" target="_blank" rel="noopener">Termos de Uso</a> · <a style="color:inherit" href="/privacidade/" target="_blank" rel="noopener">Privacidade</a> · WhatsApp (21) 97013-1471</p></footer>
+<script>
+{
+const $=id=>document.getElementById(id), D=document;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl=v=>'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const WA='https://wa.me/5521970131471?text=';
+const FRASE='Vou passar você para a nossa equipe, que te responde em seguida.';
+const t0=Date.now();let C=null;
+const pre=new URLSearchParams(location.search).get('s')||'';
+function preco(x){
+  if(x.equipe)return 'Valor com a nossa equipe';
+  if(x.tipo==='hora')return x.opcoes.map(o=>`${esc(o.nome)}: ${x.aPartir?'a partir de ':''}<b>${esc(brl(o.hora))}</b> por hora`).join(' · ');
+  return `${x.aPartir?'a partir de ':''}<b>${esc(brl(x.preco))}</b>${x.kind==='mensal'?' por mês':''}`;
+}
+function op(x){return `<label class="op"><input type="radio" name="item" value="${esc(x.id)}" ${x.id===pre?'checked':''}><span><b>${esc(x.nome)}</b>${x.desc?`<small>${esc(x.desc)}</small>`:''}<span class="pr">${preco(x)}</span></span></label>`}
+function tela(){
+  const L=C.itens,G=[['gravacao','Gravação'],['plano','Planos mensais'],['servico','Outros serviços']];
+  $('carrega').outerHTML=`<form class="card fade" id="f" novalidate autocomplete="on">
+    <h2>1. O que você quer contratar</h2>
+    ${G.map(([g,n])=>{const I=L.filter(x=>x.grupo===g);return I.length?`<p class="gt">${n}</p><div class="gr">${I.map(op).join('')}</div>`:''}).join('')}
+    <div id="horas" hidden class="grid"><label class="f">Opção<select name="modo"></select></label><label class="f">Horas<select name="horas">${Array.from({length:C.horas.max-C.horas.min+1},(_,i)=>i+C.horas.min).map(h=>`<option value="${h}">${h} ${h===1?'hora':'horas'}</option>`).join('')}</select></label></div>
+    <div class="tot" id="tot" hidden><span class="mut" id="totL">Valor do catálogo</span><b id="totV"></b></div>
+    <p class="mut" id="totN" hidden>O valor final, conforme o endereço da gravação, chega na proposta.</p>
+    <h2 style="margin-top:8px">2. Dados da empresa</h2>
+    <div class="grid">
+      <label class="f full">Seu nome completo *<input name="nome" required minlength="5" maxlength="80" autocomplete="name"></label>
+      <label class="f">Empresa *<input name="empresa" required maxlength="100" autocomplete="organization"></label>
+      <label class="f">CNPJ <span>(se tiver)</span><input name="cnpj" maxlength="18" inputmode="numeric" placeholder="00.000.000/0000-00"></label>
+      <label class="f">E-mail * <span>(a proposta chega aqui)</span><input name="email" type="email" required maxlength="120" autocomplete="email"></label>
+      <label class="f">WhatsApp com DDD *<input name="whatsapp" type="tel" required maxlength="20" autocomplete="tel" placeholder="(21) 90000-0000"></label>
+      <label class="f">Cidade<input name="cidade" maxlength="80" autocomplete="address-level2"></label>
+      <label class="f">Data que você prefere <span>(opcional)</span><input name="data" type="date"></label>
+      <label class="f full">Endereço da gravação <span id="locL">(opcional)</span><input name="local" maxlength="200" autocomplete="street-address" placeholder="Rua, número, bairro e cidade"></label>
+      <label class="f full">Conte o que você precisa <span>(opcional)</span><textarea name="obs" maxlength="800"></textarea></label>
+    </div>
+    <div class="hp" aria-hidden="true"><label>Site<input name="site" tabindex="-1" autocomplete="off"></label></div>
+    <p class="nota">Tudo na LND é com contrato. A proposta chega no seu e-mail com o valor do catálogo e vale por ${C.validadeDias} dias. Pelo link, você confere, assina o contrato e só depois paga, por Pix ou cartão no Mercado Pago. Você pode desistir em até ${C.arrependimentoDias} dias.</p>
+    <label class="chk"><input type="checkbox" name="aceite" required> <span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label>
+    <button type="submit">Receber a proposta</button><p class="err" id="err" role="alert"></p></form>`;
+  const f=$('f');
+  const atual=()=>L.find(x=>x.id===(f.elements.item.value||''));
+  const conta=()=>{const x=atual(),H=$('horas'),T=$('tot');$('totN').hidden=!(x&&x.local);$('locL').textContent=x&&x.local?'*':'(opcional)';if(!x){H.hidden=T.hidden=true;return}
+    if(x.tipo==='hora'){const sel=f.elements.modo;if(!sel.dataset.for||sel.dataset.for!==x.id){sel.innerHTML=x.opcoes.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)} · ${esc(brl(o.hora))} por hora</option>`).join('');sel.dataset.for=x.id}H.hidden=false}else H.hidden=true;
+    if(x.equipe){T.hidden=false;$('totL').textContent='Valor';$('totV').textContent='com a nossa equipe';return}
+    let v=x.preco;if(x.tipo==='hora'){const o=x.opcoes.find(o=>o.id===f.elements.modo.value)||x.opcoes[0];v=o.hora*Number(f.elements.horas.value||1)}
+    T.hidden=false;$('totL').textContent=x.aPartir?'A partir de':x.kind==='mensal'?'Valor por mês':'Valor do catálogo';$('totV').textContent=brl(v)};
+  f.addEventListener('change',conta);conta();
+  f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||'').trim(),b=f.querySelector('button[type=submit]');$('err').textContent='';
+    if(!f.elements.item.value){$('err').textContent='Escolha o serviço ou o plano.';return}
+    if(atual()?.local&&g('local').length<8){$('err').textContent='Informe o endereço completo da gravação, com rua, número, bairro e cidade.';f.elements.local.focus();return}
+    if(!f.elements.aceite.checked){$('err').textContent='Para continuar, aceite os Termos de Uso e a Política de Privacidade.';return}
+    b.disabled=true;b.textContent='Enviando…';
+    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.item.value,modo:g('modo'),horas:g('horas'),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0})});
+      const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
+      const ok=j.status==='enviada';
+      $('m').innerHTML=`<div class="card done fade">${ok?`<b class="i">✓</b><h1>Proposta enviada</h1><p class="mut">Mandamos a proposta para <b>${esc(j.email)}</b>. Confira a caixa de entrada e o spam. Ela vale até ${esc(new Date(j.validoAte).toLocaleDateString('pt-BR'))}.</p><p class="mut">No link do e-mail você assina o contrato e paga, tudo pelo celular.</p>`
+        :`<h1>Recebemos o seu pedido</h1><p class="mut">${esc(j.msg||FRASE)}</p>`}
+        <a class="btn ${ok?'sec':''}" href="${esc(j.whatsapp||WA)}" target="_blank" rel="noopener">${ok?'Falar sobre a proposta no WhatsApp':'Falar agora no WhatsApp'}</a><p class="mut">WhatsApp oficial da LND: (21) 97013-1471</p></div>`;scrollTo(0,0)}
+    catch(err){$('err').textContent=err.message;b.disabled=false;b.textContent='Receber a proposta'}};
+  if(pre&&f.elements.item.value)setTimeout(()=>f.querySelector('input[name=item]:checked')?.scrollIntoView({block:'center'}),60);
+}
+function semSistema(){$('carrega').outerHTML=`<div class="card"><p class="mut">${FRASE}</p><a class="btn" href="${WA+encodeURIComponent('Olá! Quero um orçamento com a LND.')}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`}
+fetch('/api/orcamento/catalogo',{credentials:'omit'}).then(r=>{if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json()}).then(j=>{C=j;if(!j.ligado||!j.itens?.length)return semSistema();tela()}).catch(semSistema);
+}
+</script>
+</body>
+</html>

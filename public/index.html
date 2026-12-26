@@ -2349,20 +2349,21 @@ els.forEach(function(el){io.observe(el);});})();</script>
 </script>
 <script>
 /* Solicitar gravação (26/12): cliente logado neste aparelho vai direto ao Pedir gravação do painel; visitante vai ao
-   WhatsApp oficial com a mensagem pronta (visitante não pede gravação aberta pelo site: conhece o plano primeiro).
+   pedido de orçamento do site (/solicitar/): escolhe o serviço e recebe a proposta por e-mail na hora (orçamento automático, Léo 26/12).
+   Sem JavaScript, o botão continua abrindo o WhatsApp oficial com a mensagem pronta.
    Os serviços vêm do cardápio do sistema (/api/pedidos-servicos): mesmo nome, mesma descrição e preço só do cardápio. */
 (function(){
   if(!window.fetch) return;
-  var D=document, WA='https://wa.me/5521970131471?text=', PAINEL='/sistema/#pedir-gravacao', logado=false;
+  var D=document, WA='https://wa.me/5521970131471?text=', PAINEL='/sistema/#pedir-gravacao', PEDIDO='/solicitar/', logado=false;
   function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function brl(v){v=Number(v);return 'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2});}
   function aplica(){
     D.querySelectorAll('[data-solicitar]').forEach(function(a){
       if(!a.dataset.wa) a.dataset.wa=a.getAttribute('href');
-      if(logado){a.href=PAINEL;a.removeAttribute('target');a.removeAttribute('rel');}
-      else{a.href=a.dataset.wa;a.target='_blank';a.rel='noopener';}
+      a.removeAttribute('target');a.removeAttribute('rel');
+      a.href=logado?PAINEL:PEDIDO+(a.dataset.s?'?s='+encodeURIComponent(a.dataset.s):'');
     });
-    if(logado) D.querySelectorAll('[data-sg-dica]').forEach(function(x){x.textContent='Tu já está logado: o botão abre o Pedir gravação do teu painel.';});
+    D.querySelectorAll('[data-sg-dica]').forEach(function(x){x.textContent=logado?'Tu já está logado: o botão abre o Pedir gravação do teu painel.':'Já é cliente? O botão abre o Pedir gravação do teu painel. Ainda não é? Ele abre o pedido: tu escolhe o serviço e recebe a proposta no teu e-mail na hora.';});
   }
   function preco(p){
     if(!p) return '';
@@ -2376,7 +2377,7 @@ els.forEach(function(el){io.observe(el);});})();</script>
     grid.innerHTML=L.map(function(s){
       var tem=!!preco(s.preco);
       var msg=tem?'Olá! Tenho interesse em solicitar gravação de '+s.nome+' com a LND. Pode me mostrar como funciona o plano?':'Olá! Quero saber o valor de '+s.nome+' com a LND.';
-      var bt=tem?'<a class="svx-b" href="'+esc(WA+encodeURIComponent(msg))+'" target="_blank" rel="noopener" data-solicitar>Solicitar gravação</a>':'<a class="svx-b" href="'+esc(WA+encodeURIComponent(msg))+'" target="_blank" rel="noopener">Pedir no WhatsApp</a>';
+      var bt=tem?'<a class="svx-b" href="'+esc(WA+encodeURIComponent(msg))+'" target="_blank" rel="noopener" data-solicitar data-s="'+esc('svc:'+s.id)+'">Solicitar gravação</a>':'<a class="svx-b" href="'+esc(WA+encodeURIComponent(msg))+'" target="_blank" rel="noopener">Pedir no WhatsApp</a>';
       return '<article class="pg-c"><h4>'+esc(s.nome)+'</h4>'+(s.desc?'<p>'+esc(s.desc)+'</p>':'')+preco(s.preco)+'<div class="pg-a">'+bt+'</div></article>';
     }).join('');
     G.hidden=false; aplica();

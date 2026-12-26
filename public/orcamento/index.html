@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Proposta · LND Produções</title>
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f3f1;--card:#fff;--ink:#111;--mut:#686868;--line:#e2e2de;--red:#e10600;--ok:#178a4a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+[hidden]{display:none!important}
+header{background:#0b0b0b;color:#fff;display:flex;align-items:center;gap:10px;padding:12px 16px}
+header a{color:#fff;text-decoration:none;display:flex;align-items:center;gap:10px;font-weight:800}
+header img{width:36px;height:36px;border-radius:8px}
+main{max-width:760px;margin:0 auto;padding:16px 14px 60px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;gap:12px}
+h1{font-size:24px;line-height:1.15;margin:0}
+h2{font-size:18px;margin:0}
+.mut{color:var(--mut);font-size:14px;margin:0}
+.passos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;list-style:none;margin:0;padding:0}
+.passos li{font-size:12px;font-weight:800;text-align:center;padding:8px 4px;border-radius:10px;background:#ecece8;color:var(--mut)}
+.passos li.on{background:var(--red);color:#fff}.passos li.ok{background:#e3f2e9;color:var(--ok)}
+.linha{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:10px;font-size:15px}
+.linha b{text-align:right}
+.big{font-size:24px}
+.nota{font-size:13px;color:var(--mut);background:#f7f7f4;border-radius:12px;padding:10px 12px;margin:0}
+.ct{font:15px/1.6 Georgia,'Times New Roman',serif;display:block;max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:14px}
+.ct h3{font:800 14px/1.3 Archivo,sans-serif;letter-spacing:.3px;margin:22px 0 8px}
+.ct p{margin:0 0 10px}.ct p.it{padding-left:16px}
+.ct .tt{font:800 18px/1.25 Archivo,sans-serif;text-transform:uppercase;margin:0}
+label{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:600}
+input{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;background:#fff;width:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.full{grid-column:1/-1}
+@media(max-width:560px){.grid{grid-template-columns:1fr}}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;color:var(--ink);font-size:15px}
+.chk input{width:22px;height:22px;min-height:0;flex:none;margin-top:2px;accent-color:var(--red)}
+button,a.btn{font:800 16px Archivo,sans-serif;min-height:54px;border-radius:14px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer;display:grid;place-items:center;text-decoration:none;width:100%;padding:0 16px;text-align:center}
+a.btn.sec,button.sec{background:#fff;color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.6;cursor:wait}
+.err{color:#c0141b;font-weight:600;min-height:20px;margin:0}
+.done{text-align:center}
+.done b.i{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;margin:0 auto 8px;background:var(--ok);color:#fff;font-size:30px}
+.fade{animation:fd .35s ease both}@keyframes fd{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.fade{animation:none}}
+</style>
+</head>
+<body>
+<header><a href="/"><img src="/assets/home/imagem-47ec16c45a.png" alt="" width="36" height="36"> LND Produções</a></header>
+<main id="m"><div class="card"><p class="mut">Carregando a proposta…</p></div></main>
+<footer><p style="text-align:center;font-size:13px;color:#686868;padding:0 16px 30px"><a style="color:inherit" href="/termos/" target="_blank" rel="noopener">Termos de Uso</a> · <a style="color:inherit" href="/privacidade/" target="_blank" rel="noopener">Privacidade</a> · WhatsApp (21) 97013-1471</p></footer>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dia=ms=>new Date(ms).toLocaleDateString('pt-BR');
+const FRASE='Vou passar você para a nossa equipe, que te responde em seguida.';
+// o código do link vem depois do # (não vai para o servidor no endereço nem para outros sites); fica guardado nesta aba para a volta do pagamento
+let t=new URLSearchParams(location.hash.slice(1)).get('t')||'';
+try{if(t){sessionStorage.setItem('lnd-orc-t',t);history.replaceState(null,'',location.pathname+location.search)}else t=sessionStorage.getItem('lnd-orc-t')||''}catch(e){}
+const volta=new URLSearchParams(location.search).get('volta')||'';
+const api=async(p,b,base='orcamento')=>{const r=await fetch('/api/'+base+'/'+p,{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify(b)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu agora. Tente de novo.');return j};
+const docMask=v=>{const d=v.replace(/\D/g,'').slice(0,14);return d.length<=11?d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2'):d.replace(/^(\d{2})(\d)/,'$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d)/,'.$1/$2').replace(/(\d{4})(\d)/,'$1-$2')};
+const cpfMask=v=>{const d=v.replace(/\D/g,'').slice(0,11);return d.replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d)/,'$1.$2').replace(/(\d{3})(\d{1,2})$/,'$1-$2')};
+let P=null,WA='',KT=null,KTt='';
+function invalido(msg){$('m').innerHTML=`<div class="card done"><h1>Proposta indisponível</h1><p class="mut">${esc(msg)}</p><a class="btn" href="/solicitar/">Pedir uma proposta nova</a><a class="btn sec" href="https://wa.me/5521970131471" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`}
+function passos(n){const L=['1. Proposta','2. Contrato','3. Pagamento'];return `<ol class="passos">${L.map((x,i)=>`<li class="${i<n?'ok':i===n?'on':''}">${i<n?'✓ ':''}${x.slice(3)}</li>`).join('')}</ol>`}
+function resumo(){const p=P,pg=p.pagamento,mensal=p.item.kind==='mensal';
+  return `<div class="card fade"><p class="mut">Proposta ${esc(p.id)} · ${esc(p.cliente.empresa)}</p><h1>${esc(p.item.nome)}</h1>${p.item.desc?`<p class="mut">${esc(p.item.desc)}</p>`:''}
+   ${p.data||p.local?`<p class="mut">${p.data?'Data que você prefere: '+esc(p.data.split('-').reverse().join('/'))+' (a LND confirma com você)':''}${p.data&&p.local?'<br>':''}${p.local?'Local: '+esc(p.local):''}</p>`:''}
+   ${p.desconto?`<div class="linha"><span>Valor</span><b><s>${esc(brl(p.subtotal))}</s></b></div><div class="linha"><span>Desconto de ${esc(String(p.descontoPct).replace('.',','))}%</span><b>− ${esc(brl(p.desconto))}</b></div>`:''}
+   <div class="linha"><span>Total${mensal?' por mês':''}</span><b class="big">${esc(brl(p.total))}</b></div>
+   <div class="linha"><span>Pagamento</span><b>${pg.forma==='sinal'?`50% agora (${esc(brl(pg.agora))}) e 50% na entrega (${esc(brl(pg.depois))})`:mensal?`${esc(brl(pg.agora))} por mês, de uma vez`:`${esc(brl(pg.agora))} de uma vez`}</b></div>
+   <div class="linha"><span>Vale até</span><b>${esc(dia(p.validoAte))}</b></div>
+   <p class="nota">Pix ou cartão, pelo Mercado Pago, sem parcelar. Tudo na LND é com contrato: você assina aqui mesmo e só depois paga. Você pode desistir em até ${p.arrependimentoDias} dias depois da contratação.</p></div>`}
+const zap=()=>`<a class="btn sec" href="${esc(WA)}" target="_blank" rel="noopener">Dúvidas? Falar no WhatsApp</a>`;
+function tela(){
+  const p=P,st=p.status;
+  if(st==='vencida')return invalido(`Esta proposta venceu em ${dia(p.validoAte)}. Peça de novo pelo site para receber o valor atualizado.`);
+  if(['cancelada','substituida','equipe','travada','bloqueada'].includes(st))return invalido('Esta proposta não está mais disponível. '+FRASE);
+  if(p.pago){$('m').innerHTML=passos(3)+`<div class="card done fade"><b class="i">✓</b><h1>Pagamento recebido</h1><p class="mut">${p.pagoTudo?'O pagamento está registrado.':'A entrada de 50% está registrada. Os outros 50% ficam para a entrega.'} O recibo vai para ${esc(p.cliente.email)}, e a equipe da LND chama você no WhatsApp para agendar.</p>${zap()}</div>`;return}
+  if(st==='aceita'){$('m').innerHTML=passos(2)+resumo()+`<div class="card fade"><h2>Contrato assinado. Falta o pagamento</h2>${volta==='pendente'?'<p class="nota">O Mercado Pago ainda está confirmando o seu pagamento. Assim que confirmar, esta página e o seu e-mail mostram o recibo.</p>':volta==='falhou'?'<p class="err">O pagamento não foi concluído. Você pode tentar de novo.</p>':''}
+    <button id="bPagar">Pagar ${esc(brl(p.pagamento.agora))} no Mercado Pago</button><p class="err" id="err" role="alert"></p>${zap()}</div>`;
+    $('bPagar').onclick=async e=>{const b=e.currentTarget;b.disabled=true;$('err').textContent='';try{const j=await api('pagar',{t});location.href=j.url}catch(err){$('err').textContent=err.message;b.disabled=false}};return}
+  // enviada: aceitar e assinar
+  $('m').innerHTML=passos(0)+resumo()+(p.contrato?`<div class="card fade"><h2>Continue para o contrato</h2><p class="mut">O contrato desta proposta já está pronto para você assinar.</p><button id="bCont">Abrir o contrato</button><p class="err" id="err" role="alert"></p></div>`
+   :`<form class="card fade" id="f" autocomplete="on"><h2>Aceitar e ir para o contrato</h2><p class="mut">Confira os dados que vão no contrato.</p>
+    <div class="grid"><label class="full">Razão social da empresa (ou seu nome completo) *<input name="razao" required maxlength="120" autocomplete="organization" value="${esc(p.cliente.empresa)}"></label>
+    <label>CNPJ (ou CPF) *<input name="doc" required inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00"></label>
+    <label>Quem assina pela empresa *<input name="rep" required maxlength="100" autocomplete="name" value="${esc(p.cliente.nome)}"></label>
+    <label class="full">Endereço completo da empresa *<input name="endereco" required maxlength="200" autocomplete="street-address" placeholder="Rua, número, bairro"></label>
+    <label>Cidade<input name="cidade" maxlength="80" autocomplete="address-level2" value="Rio de Janeiro/RJ"></label></div>
+    <button type="submit">Aceitar a proposta</button><p class="err" id="err" role="alert"></p></form>`)+`<div class="card">${zap()}</div>`;
+  const abre=async body=>{const j=await api('aceitar',{t,...body});if(j.assinado){await carrega();return}KTt=j.contrato;KT=await api('ver',{t:KTt},'contrato');contrato()};
+  if($('bCont'))$('bCont').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{await abre({})}catch(err){$('err').textContent=err.message;b.disabled=false}};
+  const f=$('f');if(!f)return;f.elements.doc.oninput=e=>{e.target.value=docMask(e.target.value)};
+  f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||'').trim(),b=f.querySelector('button[type=submit]');b.disabled=true;$('err').textContent='';
+    try{await abre({razao:g('razao'),doc:g('doc'),rep:g('rep'),endereco:g('endereco'),cidade:g('cidade')})}catch(err){$('err').textContent=err.message;b.disabled=false}};
+}
+function textoKT(T){return `<div class="ct" tabindex="0"><p class="tt">${esc(T.titulo)}</p><p class="mut" style="margin-bottom:14px">${esc(T.sub||'')} · nº ${esc(KT.numero)}</p>
+ ${T.partes.map(x=>`<p>${esc(x)}</p>`).join('')}<p>${esc(T.intro)}</p>
+ ${T.clausulas.map(c=>`<h3>${esc(c.t)}</h3>${c.p.map(x=>`<p class="${x.startsWith('• ')?'it':''}">${esc(x)}</p>`).join('')}`).join('')}<p>${esc(T.fecho)}</p></div>`}
+function contrato(){
+  $('m').innerHTML=passos(1)+`<div class="card fade"><h1>Contrato</h1><p class="mut">Leia o contrato inteiro. Para assinar, confirme os seus dados no fim da página. A assinatura fica registrada com o seu nome, o seu CPF, a data, a hora e o endereço de internet.</p>${textoKT(KT.texto)}
+   <div class="grid"><button class="sec" id="bPdf" type="button">Baixar o contrato em PDF</button></div></div>
+   <form class="card fade" id="f2" autocomplete="on"><h2>Assinar</h2>
+   <div class="grid"><label class="full">Nome completo de quem assina *<input name="nome" required minlength="5" maxlength="100" autocomplete="name" value="${esc(KT.pre?.nome||P.cliente.nome)}"></label>
+   <label>CPF *<input name="doc" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>${KT.pj?'<label>Cargo na empresa<input name="cargo" maxlength="60" placeholder="Ex.: sócio, diretor"></label>':''}</div>
+   <label class="chk"><input type="checkbox" name="aceite" required> <span>Li o contrato inteiro e concordo com todas as cláusulas.</span></label>
+   <button type="submit">Assinar e ir para o pagamento</button><p class="err" id="err" role="alert"></p></form>`;scrollTo(0,0);
+  $('bPdf').onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{const r=await fetch('/api/contrato/pdf',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({t:KTt})});if(!r.ok)throw 0;const u=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=u;a.download='Contrato_'+KT.numero+'.pdf';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},2000)}catch(x){}b.disabled=false};
+  const f=$('f2');f.elements.doc.oninput=e=>{e.target.value=cpfMask(e.target.value)};
+  f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||'').trim(),b=f.querySelector('button[type=submit]');b.disabled=true;$('err').textContent='';
+    if(!f.elements.aceite.checked){$('err').textContent='Para assinar, marque que leu o contrato inteiro e concorda.';b.disabled=false;return}
+    try{await api('assinar',{t:KTt,nome:g('nome'),doc:g('doc'),cargo:g('cargo'),aceite:true,hash:KT.hash},'contrato');await carrega();scrollTo(0,0)}catch(err){$('err').textContent=err.message;b.disabled=false}};
+}
+async function carrega(){const j=await api('ver',{t});P=j.proposta;WA=j.whatsapp;tela()}
+if(!t)invalido('Abra o link exatamente como chegou no seu e-mail.');
+else carrega().catch(e=>invalido(e.message)).then(()=>{if(volta==='ok'&&P&&!P.pago){let n=0;const iv=setInterval(async()=>{n++;try{await carrega()}catch(e){}if(P?.pago||n>8)clearInterval(iv)},4000);$('m').insertAdjacentHTML('afterbegin','<p class="nota">Pagamento feito no Mercado Pago. Estamos confirmando, só um instante.</p>')}});
+}
+</script>
+</body>
+</html>
