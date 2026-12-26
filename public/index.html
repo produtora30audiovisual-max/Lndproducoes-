@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<!-- Google tag (Google Ads AW-11419112040) -->
+<!-- Google tag (Google Ads AW-11419112040 + Google Analytics G-813GD784TP, uma etiqueta só) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-11419112040"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-11419112040');
+/* Google Analytics do site (26/12): endereço sem códigos, só o caminho e as UTMs */
+gtag('config','G-813GD784TP',{page_location:(function(){var q=new URLSearchParams(location.search),o=new URLSearchParams();q.forEach(function(v,k){if(/^(utm_[a-z]+|gclid|gbraid|wbraid|fbclid|p|s)$/.test(k))o.set(k,v)});var t=o.toString();return location.origin+location.pathname+(t?'?'+t:'')})(),page_title:document.title});
 /* Conversão "Contato" do Google Ads: ação "Contato (2)" criada no Google Ads em 11/12 */
 window.LND_GADS_CONTATO='AW-11419112040/HuCtCP2S7MkdEOikh8Uq';
 window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_CONTATO&&window.LND_GADS_CONTATO.indexOf('ROTULO_')<0){gtag('event','conversion',{send_to:window.LND_GADS_CONTATO,event_label:origem||'contato'});}}catch(_){}};</script>
@@ -898,6 +900,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
 @media (max-width:959px){.depo-grid{grid-template-columns:1fr}}
 .depo-mais{margin:24px 0 0}.depo-mais a{color:inherit;font-weight:700;text-underline-offset:4px}.depo-mais a:hover{color:var(--vermelho)}
 </style>
+<script defer src="/assets/ga/lnd-ga-3824e42b54.js"></script>
 </head>
 <body>
 <div id="intro" role="dialog" aria-label="Introdução LND PRODUÇÕES">
@@ -1752,6 +1755,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
       'Empresa: ' + (v('f_empresa') || 'Não informado') + '\n' +
       'Mensagem: ' + v('f_msg');
     window.lndConversaoContato && window.lndConversaoContato('formulario');
+    window.lndEvento && window.lndEvento('pedido_orcamento', {formulario: 'contato-home'});
     window.open('https://wa.me/5521970131471?text=' + encodeURIComponent(texto), '_blank');
     /* botão vira progresso: enche enquanto o contato é registrado e confirma */
     var bt = form.querySelector('.form-submit');
@@ -2284,7 +2288,8 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
     if(/wa\.me\//.test(href)) tipo = 'whatsapp'; else if(/\/contratar\//.test(href)) tipo = 'contratar'; else if(a.classList.contains('form-submit')) tipo = 'formulario'; else return;
     var sec = a.closest('section[id], header, footer'), onde = sec ? (sec.id || sec.tagName.toLowerCase()) : 'pagina';
     if(a.classList.contains('whatsapp-fab')) onde = 'botao-verde';
-    try{ if(window.gtag) gtag('event', 'clique_' + tipo, {secao: onde, texto: (a.textContent || '').trim().slice(0, 60)}); }catch(_){}
+    /* clique_whatsapp agora sai pelo /assets/ga/ (26/12), com a página de origem: aqui fica só para não contar duas vezes */
+    try{ if(window.gtag && tipo !== 'whatsapp') gtag('event', 'clique_' + tipo, {secao: onde, texto: (a.textContent || '').trim().slice(0, 60)}); }catch(_){}
     try{ if(window.fbq && tipo === 'whatsapp') fbq('track', 'Contact', {content_name: onde}); }catch(_){}
   }, true);
 })();
