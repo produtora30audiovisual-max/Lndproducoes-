@@ -4864,6 +4864,7 @@ async function oaSolicitar(req, body) {
   const [cfg, L, regs] = await Promise.all([oaCfg(), oaCatalogo(), getJ(OA_LIST, [])]);
   const it = L.find(x => x.id === s.item);
   if (!it) fail(400, "Escolha o serviço ou o plano.");
+  if (s.data && s.data < hoje) fail(400, "Escolha uma data de hoje em diante.");
   let calc = null, logTrava = "", valoresAv = null;
   if (!it.handoff) {
     if (OA.precisaLogistica(it)) {
@@ -4928,7 +4929,7 @@ async function oaPublico(req, m, body, b) {
   if (b === "solicitar" && m === "POST") return oaSolicitar(req, body);
   if (b === "catalogo" && m === "GET") {
     const [cfg, L] = await Promise.all([oaCfg(), oaCatalogo()]);
-    return json({ itens: OA.catalogoPublico(L), validadeDias: OA.VALIDADE_DIAS, arrependimentoDias: OA.ARREPENDIMENTO_DIAS, whatsapp: OA.WHATS, ligado: cfg.ligado, horas: OA.HORAS }, 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" });
+    return json({ itens: OA.catalogoPublico(L), validadeDias: OA.VALIDADE_DIAS, arrependimentoDias: OA.ARREPENDIMENTO_DIAS, whatsapp: OA.WHATS, ligado: cfg.ligado, horas: OA.HORAS, videos: OA.VIDEOS }, 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" });
   }
   if (m !== "POST") fail(404, "Não encontrado.");
   if (b === "ver") {
@@ -5024,7 +5025,7 @@ async function oaAdmin(req, m, body, b, c, me) {
   needAdmin(me);
   if (!b && m === "GET") {
     const [cfg, L, regs, vAv] = await Promise.all([oaCfg(), oaCatalogo(), getJ(OA_LIST, []), oaValoresAv()]), pend = await oaPendencias(cfg), agora = Date.now(), logT = OA.travaLogistica(vAv, { mapas: oaMapas() });
-    const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "",
+    const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "", qtd: !!x.qtd, edicao: x.edicao || null,
       custo: cfg.itens[x.id]?.custo ?? null, pessoas: cfg.itens[x.id]?.pessoas ?? null, aPartirAuto: !!cfg.itens[x.id]?.aPartirAuto, logistica: OA.precisaLogistica(x), trava: OA.travaDoItem(x, cfg) || (OA.precisaLogistica(x) ? logT : "") }));
     return json({ cfg, itens, pendencias: pend, registros: regs.slice().reverse().slice(0, 300).map(r => oaPubAdmin(r, agora)), status: OA.STATUS, tetoMax: OA.TETO_MAX, validadeDias: OA.VALIDADE_DIAS });
   }
@@ -5068,7 +5069,7 @@ async function oaAdmin(req, m, body, b, c, me) {
     if (!it || it.handoff) fail(400, "Este serviço não está mais no catálogo com valor. " + OA.FRASE_EQUIPE);
     let pct = r.descontoPct || 0;
     if (c === "desconto") { try { pct = OA.checaDesconto(body.pct, cfg); } catch (err) { fail(400, err.message); } }
-    let calc; try { calc = OA.calcular(it, { modo: r.item.modo, horas: r.item.qtd }, cfg, pct, r.logistica || null); } catch (err) { fail(400, err.message); }
+    let calc; try { calc = OA.calcular(it, { modo: r.item.modo, horas: r.item.horas ?? r.item.qtd, videos: r.item.videos || 1, data: r.data, ...(r.item.edicao === true || r.item.edicao === false ? { edicao: r.item.edicao } : {}) }, cfg, pct, r.logistica || null); } catch (err) { fail(400, err.message); }
     const pend = await oaPendencias(cfg), ti = OA.travaDoItem(it, cfg);
     if (pend.length || ti) fail(400, "Geração automática travada: " + [ti, ...pend].filter(Boolean).join(" "));
     if (calc.total < calc.piso) fail(400, `Com esse desconto o valor (${brl(calc.total)}) fica abaixo do piso de ${brl(calc.piso)}. O sistema não gera.`);
