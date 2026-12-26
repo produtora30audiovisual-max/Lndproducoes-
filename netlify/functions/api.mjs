@@ -4646,7 +4646,7 @@ async function pedRota(req, me, m, body, b, c) {
   if (b === "fila" && m === "GET") {
     needAdmin(me);
     const { itens, P, E, cfg, clients } = await pedCarrega();
-    const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }));
+    const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0 && (x.kind === "avulso" || Object.values(cfg.catalogo).includes(x.id))).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }));
     const nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name])), agora = Date.now();
     const out = await Promise.all(itens.sort((x, y) => (x.p.data + x.p.hora).localeCompare(y.p.data + y.p.hora)).map(async it => {
       const cli = await pedParaCliente(it, E);
