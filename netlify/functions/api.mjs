@@ -7432,7 +7432,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       }
       if (e === "caption" && m === "POST") { if (!String(cards[i].script || "").trim()) fail(400, "Escreva ou gere o roteiro antes da legenda."); return json(await aiQueue(req, cl, "legenda-card", cardCaptionPrompt(cl, cards[i]), 1200, { cardId: cards[i].id })); }
       if (!e && m === "PUT") { await ktChecaEscala(cleanCard(body, cards[i]).owner, cards[i].owner); let cd; await mutJ(k, [], arr => { const j = arr.findIndex(x => x.id === d); if (j < 0) throw new HttpError(404, "Card não encontrado."); arr[j] = cd = cleanCard(body, arr[j]); }); return json({ card: cd }); }
-      if (!e && m === "DELETE") { const cd0 = cards[i]; await delItem(k, d); await arqApagaCard(cd0); return json({ ok: true }); }
+      if (!e && m === "DELETE") { const cd0 = cards[i]; if (Object.values(cd0.arq || {}).some(L => (L || []).length) && !isAdmin(me)) fail(403, "Este card tem arquivos. Só o administrador exclui (os arquivos saem junto)."); await delItem(k, d); await arqApagaCard(cd0); return json({ ok: true }); }
     }
 
     if (c === "portal" && m === "GET") {

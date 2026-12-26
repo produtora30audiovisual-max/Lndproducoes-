@@ -1392,7 +1392,7 @@ function cardDialog(cd){
     if($('cdVid'))$('cdVid').onclick=async()=>{const f=$('dlg'),body=Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]));
       try{const j=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body});Object.assign(cd,j.card)}catch(e){$('cdErr').textContent=e.message;return}
       const p=cd.postId&&S.posts?.find(x=>x.id===cd.postId&&x.kind==='video'&&x.mediaUrl);closeSheet();openVideo({card:cd,post:p||null})};
-    $('cdDel').onclick=async()=>{await api(`clients/${S.cur}/board/${cd.id}`,{method:'DELETE'});S.board=S.board.filter(x=>x!==cd);closeSheet();render();toast('Pauta excluída')};
+    $('cdDel').onclick=async()=>{const nA=Object.values(cd.arq||{}).reduce((n,L)=>n+(L||[]).length,0);if(nA&&!await segure(`Excluir esta pauta apaga também ${nA===1?'o arquivo':'os '+nA+' arquivos'} dela (bruto e vídeo pronto). Não dá para desfazer.`,'Segure para excluir'))return;try{await api(`clients/${S.cur}/board/${cd.id}`,{method:'DELETE'})}catch(e){$('cdErr').textContent=e.message;return}S.board=S.board.filter(x=>x!==cd);closeSheet();render();toast('Pauta excluída')};
   }
 }
 async function ideasDialog(){
@@ -3939,7 +3939,7 @@ function arqMostra(cd,V){const box=$('arqBox');if(!box||box.dataset.card!==cd.id
 }
 // "vídeo do mês" (subiu direto pelo Calendário): vira card de verdade para ganhar as áreas de arquivo
 function autoCardDialog(x){if(!x)return;
-  $('panel').innerHTML=`<div class="p16" style="display:grid;gap:12px"><div class="phead" style="padding:0"><h2>${esc(x.title)}</h2><button class="sq" data-close aria-label="Fechar">✕</button></div><p class="mut">Vídeo do mês que subiu direto pelo Calendário, sem pauta. Para anexar o material bruto ou o vídeo pronto, ele vira um card da Produção ligado a este post.</p><div class="row"><button type="button" class="btn red" id="acVirar">📎 Anexar arquivos</button><button type="button" class="btn" data-gopost="${esc(x.post.date)}">Ver post</button></div><div class="aerr" id="acErr"></div></div>`;
+  $('panel').innerHTML=`<div class="p16" style="display:grid;gap:12px"><div class="phead" style="padding:0;justify-content:space-between"><h2>${esc(x.title)}</h2><button class="sq" data-close aria-label="Fechar">✕</button></div><p class="mut">Vídeo do mês que subiu direto pelo Calendário, sem pauta. Para anexar o material bruto ou o vídeo pronto, ele vira um card da Produção ligado a este post.</p><div class="row"><button type="button" class="btn red" id="acVirar">📎 Anexar arquivos</button><button type="button" class="btn" data-gopost="${esc(x.post.date)}">Ver post</button></div><div class="aerr" id="acErr"></div></div>`;
   $('sheet').classList.add('open');
   $('acVirar').onclick=async()=>{const b=$('acVirar');b.disabled=true;try{const j=await api(`clients/${S.cur}/board/${x.id}/card`,{method:'POST',body:{title:x.title}});const i=S.board.findIndex(y=>y.id===x.id);if(i>=0)S.board.splice(i,1,{...j.card,post:x.post});else S.board.push({...j.card,post:x.post});render();cardDialog(S.board.find(y=>y.id===j.card.id))}catch(e){$('acErr').textContent=e.message;b.disabled=false}};
 }
