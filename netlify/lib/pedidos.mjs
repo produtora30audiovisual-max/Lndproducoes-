@@ -28,8 +28,11 @@ export const DESC = {
 // 26/12/2026): o total é estimado e a LND confirma o valor final antes de cobrar.
 export const AFTERMOVIE = { celular: { nome: "com celular", hora: 175 }, camera: { nome: "com câmera", hora: 250 } };
 export const HORAS_AFTER = { min: 1, max: 12 };
-export const nomeTipo = p => TIPOS[p.tipo] + (p.tipo === "aftermovie" && AFTERMOVIE[p.modo] ? ` ${AFTERMOVIE[p.modo].nome}, ${p.horas}h` : "");
+export const HORAS = HORAS_AFTER;
+// Nome do que foi pedido: o pedido guarda o nome do serviço do dia em que foi feito (o admin pode mudar ou tirar o serviço depois)
+export const nomeTipo = p => (p.tipoNome || TIPOS[p.tipo] || "Gravação") + (p.modo && p.horas ? ` ${p.modoNome || AFTERMOVIE[p.modo]?.nome || ""}, ${p.horas}h`.replace(/^ ,/, ",") : "");
 export const categoria = tipo => tipo === "foto" ? "foto" : "video"; // vídeo gasta diária do plano de vídeo; foto, do plano de foto
+const catDe = p => p.cat === "foto" || p.cat === "video" ? p.cat : categoria(p.tipo);
 
 /* ---------- etapas do pedido (o que o cliente acompanha) ---------- */
 export const ETAPAS = ["recebido", "confirmado", "a_caminho", "gravando", "edicao", "aprovacao", "publicado"];
@@ -51,37 +54,87 @@ export function saldo(cl, mes, { pedidos = [], agenda = [] } = {}) {
   const lim = diariasDoPlano(cl?.info), P = pedidos.filter(p => p.cid === cl.id && ATIVO(p) && p.dentroPlano && String(p.data).startsWith(mes));
   const dePedido = new Set(pedidos.filter(p => p.ev).map(p => p.ev));
   const ag = agenda.filter(ev => ev.cid === cl.id && ev.status !== "cancelada" && !ev.orc && !dePedido.has(ev.id) && String(ev.date).startsWith(mes)).length;
-  const usadoVideo = P.filter(p => categoria(p.tipo) === "video").length + ag, usadoFoto = P.filter(p => categoria(p.tipo) === "foto").length;
+  const usadoVideo = P.filter(p => catDe(p) === "video").length + ag, usadoFoto = P.filter(p => catDe(p) === "foto").length;
   return { mes, video: { limite: lim.video, usadas: usadoVideo, restam: Math.max(0, lim.video - usadoVideo) }, foto: { limite: lim.foto, usadas: usadoFoto, restam: Math.max(0, lim.foto - usadoFoto) } };
 }
 
-/* ---------- catálogo para pedido fora do plano (o admin escolhe qual item do catálogo vale para cada tipo) ---------- */
-// Valores do catálogo oficial do Léo (26/12/2026) para os tipos que não têm pacote no site. Ficam só nos pedidos de
-// gravação: não entram na lista de pacotes do site nem no pagamento online.
+/* ---------- serviços que o cliente pode pedir (o admin inclui, tira e edita na fila Pedidos de gravação) ---------- */
+// Pedido do Léo (26/12/2026): "Incluir e poder tirar... liberdade para mexer em preço e valores." Cada serviço tem nome,
+// descrição, o plano que gasta (vídeo ou foto) e como fica o valor fora do plano: valor fixo, por hora (com opções, como
+// celular ou câmera), um item do catálogo do site, ou sem valor (o cliente fala com a LND). Preço só o que o admin pôs.
+// Os valores ficam só nos pedidos de gravação: não entram nos pacotes do site nem no pagamento online.
 export const ITENS_PEDIDO = {
   "ped-drone": { nome: "Filmagem com drone", preco: 700, desc: "Piloto certificado, captação aérea e fotos de drone." },
   "ped-aftermovie": { nome: "AfterMovie por hora", porHora: { celular: AFTERMOVIE.celular.hora, camera: AFTERMOVIE.camera.hora }, desc: "A partir de R$ 175 por hora com celular ou a partir de R$ 250 por hora com câmera. A LND confirma o valor final antes de cobrar." },
   "ped-avulso": { nome: "Vídeo avulso padrão", preco: 900, desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
 };
-// Padrão: gravação na empresa = LND Dia de Conteúdo; foto = LND Foto de Produto Essencial; vídeo de produto e
-// depoimento = vídeo avulso padrão; drone = filmagem com drone; AfterMovie = valor por hora. Sem item, o pedido fora do
-// plano não sai e o cliente fala com a LND (nunca inventar preço).
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", foto: "foto-essencial" };
-const CFG_VER = 2; // versão 2 (26/12/2026): valores de produto, depoimento e drone e o aviso por e-mail ligado (pedido do Léo)
-export function cleanConfig(b, old = {}) {
-  const antiga = old.ver !== CFG_VER, cat = { ...CATALOGO_PADRAO, ...(old.catalogo || {}) };
-  if (antiga) for (const k of ["produto", "depoimento", "drone", "aftermovie"]) cat[k] = CATALOGO_PADRAO[k]; // valores que o Léo deu valem sobre a escolha antiga
-  if (b?.catalogo) for (const k of Object.keys(TIPOS)) if (b.catalogo[k] !== undefined) cat[k] = txt(b.catalogo[k], 40).replace(/[^\w-]/g, "");
-  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : antiga ? true : old.avisoEmail === true;
-  return { catalogo: cat, avisoEmail, ver: CFG_VER };
+export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
+export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
+const CFG_VER = 3; // 3 (26/12/2026): lista de serviços editável. 2: valores do Léo para produto, depoimento, drone e AfterMovie.
+const slug = (v, n = 30) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n);
+const num = v => { const x = typeof v === "number" ? v : Number(String(v ?? "").trim().replace(/\./g, "").replace(",", ".")); return Number.isFinite(x) ? Math.round(x * 100) / 100 : NaN; };
+// Serviço a partir do item que valia na versão 2 (um item do catálogo por tipo)
+function deItem(id, cat) {
+  const base = { id, nome: TIPOS[id], desc: DESC[id], cat: categoria(id), ativo: true, ...(id === "drone" ? { drone: true } : {}) };
+  if (!cat) return { ...base, cobranca: "sem" };
+  const q = ITENS_PEDIDO[cat];
+  if (q?.porHora) return { ...base, cobranca: "hora", aPartir: true, itemNome: q.nome, itemDesc: q.desc, opcoes: Object.entries(AFTERMOVIE).map(([k, o]) => ({ id: k, nome: o.nome, hora: q.porHora[k] })) };
+  if (q) return { ...base, cobranca: "fixo", itemNome: q.nome, itemDesc: q.desc, preco: q.preco };
+  return { ...base, cobranca: "pacote", pacote: cat };
 }
-// Item do catálogo para o tipo: só ativo e com preço (pacote do catálogo ou valor oficial dos pedidos)
+function migrar(old) {
+  const cat = { ...CATALOGO_PADRAO, ...(old.ver === 2 ? old.catalogo || {} : { empresa: old.catalogo?.empresa ?? "dia", foto: old.catalogo?.foto ?? "foto-essencial" }) };
+  return Object.keys(TIPOS).map(id => deItem(id, cat[id]));
+}
+export function cleanServico(x = {}, usados = new Set()) {
+  const nome = txt(x.nome, 40);
+  if (nome.length < 2) throw new Error("Dê um nome a cada serviço.");
+  let id = slug(x.id); if (!id || usados.has(id)) { id = slug(nome) || "servico"; let i = 2; const b = id; while (usados.has(id)) id = `${b}-${i++}`; }
+  usados.add(id);
+  const cobranca = Object.hasOwn(COBRANCAS, x.cobranca) ? x.cobranca : "sem";
+  const o = { id, nome, desc: txt(x.desc, 140), cat: x.cat === "foto" ? "foto" : "video", cobranca, ativo: x.ativo !== false, ...(x.drone === true ? { drone: true } : {}) };
+  if (cobranca === "fixo" || cobranca === "hora") { o.itemNome = txt(x.itemNome, 60) || nome; o.itemDesc = txt(x.itemDesc, 300); o.aPartir = x.aPartir === true; }
+  if (cobranca === "fixo") {
+    const preco = num(x.preco); if (!(preco > 0 && preco <= 1e6)) throw new Error(`Informe o valor de "${nome}".`);
+    o.preco = preco;
+  }
+  if (cobranca === "hora") {
+    const L = Array.isArray(x.opcoes) ? x.opcoes.slice(0, MAX_OPCOES) : [], ids = new Set();
+    o.opcoes = L.map(op => {
+      const on = txt(op?.nome, 30); if (on.length < 2) throw new Error(`Dê um nome a cada opção de "${nome}" (ex.: com câmera).`);
+      const hora = num(op?.hora); if (!(hora > 0 && hora <= 1e5)) throw new Error(`Informe o valor por hora de "${nome} ${on}".`);
+      let oid = slug(op?.id, 20) || slug(on, 20) || "opcao"; const b = oid; let i = 2; while (ids.has(oid)) oid = `${b}-${i++}`; ids.add(oid);
+      return { id: oid, nome: on, hora };
+    });
+    if (!o.opcoes.length) throw new Error(`Inclua pelo menos uma opção com valor por hora em "${nome}".`);
+  }
+  if (cobranca === "pacote") { o.pacote = slug(x.pacote, 40); if (!o.pacote) throw new Error(`Escolha o item do catálogo de "${nome}".`); }
+  return o;
+}
+export function cleanConfig(b, old = {}) {
+  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : migrar(old);
+  if (Array.isArray(b?.servicos)) {
+    if (b.servicos.length > MAX_SERVICOS) throw new Error(`Dá para ter até ${MAX_SERVICOS} serviços.`);
+    const usados = new Set(); servicos = b.servicos.map(x => cleanServico(x, usados));
+    if (!servicos.some(x => x.ativo)) throw new Error("Deixe pelo menos um serviço aparecendo para o cliente.");
+  }
+  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : old.ver === 2 || old.ver === CFG_VER ? old.avisoEmail === true : true;
+  return { servicos, avisoEmail, ver: CFG_VER };
+}
+export const servicos = cfg => cleanConfig({}, cfg).servicos;
+export const servicoDe = (cfg, id) => servicos(cfg).find(x => x.id === id) || null;
+export const ativos = cfg => servicos(cfg).filter(x => x.ativo);
+// Valor fora do plano do serviço: só o que o admin pôs (valor próprio ou item ativo do catálogo do site)
 export function itemCatalogo(tipo, cfg, pacotes = []) {
-  const id = cleanConfig({}, cfg).catalogo[tipo]; if (!id) return null;
-  const p = pacotes.find(x => x.id === id && x.active !== false && Number(x.price) > 0);
-  if (p) return { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) };
-  const q = ITENS_PEDIDO[id]; if (q?.porHora && tipo !== "aftermovie") return null; // valor por hora só vale para o AfterMovie
-  return q ? { id, nome: q.nome, preco: q.preco ?? null, desc: q.desc, ...(q.porHora ? { porHora: { ...q.porHora } } : {}) } : null;
+  const s = servicoDe(cfg, tipo); if (!s) return null;
+  if (s.cobranca === "pacote") {
+    const p = pacotes.find(x => x.id === s.pacote && x.active !== false && Number(x.price) > 0);
+    return p ? { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) } : null;
+  }
+  if (s.cobranca === "fixo") return { id: "svc-" + s.id, nome: s.itemNome, preco: s.preco, desc: s.itemDesc, ...(s.aPartir ? { aPartir: true } : {}) };
+  if (s.cobranca === "hora") return { id: "svc-" + s.id, nome: s.itemNome, preco: null, desc: s.itemDesc, aPartir: !!s.aPartir, porHora: Object.fromEntries(s.opcoes.map(o => [o.id, o.hora])) };
+  return null;
 }
 
 /* ---------- quando pode pedir ---------- */
@@ -89,7 +142,7 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
 export const REGRAS = { antecedencia: 2, ate: 90, horaIni: "08:00", horaFim: "18:00" };
 export function janela(hoje) { return { de: addDays(hoje, REGRAS.antecedencia), ate: addDays(hoje, REGRAS.ate), horaIni: REGRAS.horaIni, horaFim: REGRAS.horaFim, domingo: false }; }
 export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, pacotes = [] }) {
-  if (!Object.hasOwn(TIPOS, b.tipo)) throw new Error("Escolha o tipo de gravação.");
+  const sv = ativos(cfg).find(x => x.id === b.tipo); if (!sv) throw new Error("Escolha o tipo de gravação.");
   const J = janela(hoje);
   if (!isDate(b.data)) throw new Error("Escolha o dia da gravação.");
   if (b.data < J.de) throw new Error(`O pedido precisa de pelo menos ${REGRAS.antecedencia} dias de antecedência. O primeiro dia livre é ${brData(J.de)}.`);
@@ -97,27 +150,28 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
   if (diaSemana(b.data) === 0) throw new Error("A LND não grava aos domingos. Escolha outro dia.");
   if (!isTime(b.hora) || !/:(00|30)$/.test(b.hora)) throw new Error("Escolha o horário.");
   if (b.hora < J.horaIni || b.hora > J.horaFim) throw new Error(`Os horários vão das ${J.horaIni.replace(":00", "h")} às ${J.horaFim.replace(":00", "h")}.`);
-  let modo = "", horas = 0;
-  if (b.tipo === "aftermovie") {
-    modo = Object.hasOwn(AFTERMOVIE, b.modo) ? b.modo : ""; if (!modo) throw new Error("Escolha se o AfterMovie é com celular ou com câmera.");
-    horas = Math.round(Number(b.horas)); if (!(horas >= HORAS_AFTER.min && horas <= HORAS_AFTER.max)) throw new Error(`Escolha de ${HORAS_AFTER.min} a ${HORAS_AFTER.max} horas de AfterMovie.`);
+  let modo = "", modoNome = "", horas = 0;
+  if (sv.cobranca === "hora") {
+    const op = sv.opcoes.find(o => o.id === b.modo); if (!op) throw new Error(`Escolha uma das opções de ${sv.nome}.`);
+    modo = op.id; modoNome = op.nome;
+    horas = Math.round(Number(b.horas)); if (!(horas >= HORAS.min && horas <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas de ${sv.nome}.`);
   }
   const local = txt(b.local, 200);
   if (local.length < 5) throw new Error("Informe o endereço da gravação.");
-  const mes = b.data.slice(0, 7), s = saldo(cl, mes, { pedidos, agenda }), cat = categoria(b.tipo);
+  const mes = b.data.slice(0, 7), s = saldo(cl, mes, { pedidos, agenda }), cat = sv.cat;
   const dentroPlano = s[cat].restam > 0;
   let foraPlano = null;
   if (!dentroPlano) {
     const item = itemCatalogo(b.tipo, cfg, pacotes);
     if (!item) throw new Error(`Este pedido passa do que o seu plano permite em ${mesNome(mes)} e ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`);
     let preco = item.preco, nome = item.nome;
-    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = ph * horas; nome = `${brlInt(ph)} por hora ${AFTERMOVIE[modo].nome}, ${horas}h`; }
+    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = Math.round(ph * horas * 100) / 100; nome = `${brlInt(ph)} por hora ${modoNome}, ${horas}h`; }
     if (b.aceito !== true || Number(b.valorAceito) !== preco) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
-    foraPlano = { pacote: item.id, nome, preco, ...(item.porHora ? { aPartir: true } : {}) };
+    foraPlano = { pacote: item.id, nome, preco, ...(item.aPartir ? { aPartir: true } : {}) };
   }
-  return { cid: cl.id, tipo: b.tipo, ...(modo ? { modo, horas } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
+  return { cid: cl.id, tipo: sv.id, tipoNome: sv.nome, cat, ...(sv.drone ? { drone: true } : {}), ...(modo ? { modo, modoNome, horas } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
 }
-const brlInt = n => "R$ " + Number(n).toLocaleString("pt-BR");
+const brlInt = n => "R$ " + Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 export const mesNome = mes => MESES[Number(String(mes).slice(5, 7)) - 1] || mes;
 
@@ -156,7 +210,7 @@ export function cleanAvaliacao(b, temProfissional) {
 // parceiro: só nome, foto e nota. Nunca cachê, diária, WhatsApp, e-mail, observação interna nem valor da entrega.
 export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = null, foto = "", posts = [] }) {
   const prof = ent && parceiro ? { nome: parceiro.nome, foto: foto || "", nota: estrelas(nota10), chegada: ent.hora || p.hora, data: ent.data || p.data } : null;
-  return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: nomeTipo(p), ...(p.modo ? { modo: p.modo, horas: p.horas } : {}), data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
+  return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: nomeTipo(p), ...(p.modo ? { modo: p.modo, horas: p.horas } : {}), ...(p.drone ? { drone: true } : {}), data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
     dentroPlano: !!p.dentroPlano, foraPlano: p.foraPlano ? { nome: p.foraPlano.nome, preco: p.foraPlano.preco, ...(p.foraPlano.aPartir ? { aPartir: true } : {}) } : null,
     status: atual, statusNome: STATUS[atual], etapas: etapas(p, atual), profissional: prof,
     videos: posts.filter(x => x && x.status !== "cancelada").map(x => ({ id: x.id, date: x.date, time: x.time, status: x.status, statusNome: POST_ST[x.status] || "", thumb: x.thumb || "", kind: x.kind || "" })),
@@ -173,7 +227,7 @@ export const semParceiroHa24h = (p, atual, agora = Date.now()) => atual === "rec
 export function emailStatus(p, atual, { nomeCliente, link, prof }) {
   const quando = `${brData(p.data)} às ${p.hora}`;
   const frase = {
-    recebido: `Recebemos o seu pedido de ${TIPOS[p.tipo].toLowerCase()} para ${quando}.`,
+    recebido: `Recebemos o seu pedido de ${(p.tipoNome || TIPOS[p.tipo] || "gravação").toLowerCase()} para ${quando}.`,
     confirmado: `O profissional da sua gravação de ${quando} está confirmado${prof ? ": " + prof.nome + (prof.chegada ? ", chegando às " + prof.chegada : "") : ""}.`,
     a_caminho: `O profissional está a caminho da gravação de ${quando}.`,
     gravando: "A gravação começou.",

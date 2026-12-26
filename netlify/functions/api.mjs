@@ -4640,23 +4640,24 @@ async function pedRota(req, me, m, body, b, c) {
   // ----- configuração e fila (só admin) -----
   if (b === "config" && m === "PUT") {
     needAdmin(me);
-    const out = await mutJ(PED_CFG, {}, cfg => { const nx = PD.cleanConfig(body, cfg); Object.assign(cfg, nx, { por: me.name, at: Date.now() }); });
+    try { PD.cleanConfig(body, await getJ(PED_CFG, {})); } catch (e) { fail(400, e.message); } // confere antes de gravar
+    const out = await mutJ(PED_CFG, {}, cfg => { const nx = PD.cleanConfig(body, cfg); delete cfg.catalogo; Object.assign(cfg, nx, { por: me.name, at: Date.now() }); });
     return json({ cfg: PD.cleanConfig({}, out) });
   }
   if (b === "fila" && m === "GET") {
     needAdmin(me);
     const { itens, P, E, cfg, clients } = await pedCarrega();
-    const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0 && (x.kind === "avulso" || Object.values(cfg.catalogo).includes(x.id))).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }))
-      .concat(Object.entries(PD.ITENS_PEDIDO).map(([id, x]) => ({ id, nome: x.nome, preco: x.preco ?? null, ...(x.porHora ? { porHora: { ...x.porHora } } : {}), cat: "pedido" })));
+    const usados = new Set(PD.servicos(cfg).filter(x => x.cobranca === "pacote").map(x => x.pacote));
+    const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0 && (x.kind === "avulso" || usados.has(x.id))).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }));
     const nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name])), agora = Date.now();
     const out = await Promise.all(itens.sort((x, y) => (x.p.data + x.p.hora).localeCompare(y.p.data + y.p.hora)).map(async it => {
       const cli = await pedParaCliente(it, E);
-      const sug = it.atual === "recebido" ? PC.sugerir(P, E, { tipo: "captacao", regiao: PC.regiaoDoLocal(it.p.local), data: it.p.data, drone: it.p.tipo === "drone" }).slice(0, 3) : [];
+      const sug = it.atual === "recebido" ? PC.sugerir(P, E, { tipo: "captacao", regiao: PC.regiaoDoLocal(it.p.local), data: it.p.data, drone: !!it.p.drone || it.p.tipo === "drone" }).slice(0, 3) : [];
       return { ...cli, cliente: nomeCli[it.p.cid] || "", por: it.p.por || "", posts: it.p.posts || [], ev: it.p.ev || "", regiao: PC.regiaoDoLocal(it.p.local),
         entrega: it.ent ? { id: it.ent.id, status: it.ent.status, statusNome: PC.ENT_STATUS[it.ent.status], valor: it.ent.valor, parceiro: it.parceiro ? { id: it.parceiro.id, nome: it.parceiro.nome, situacao: it.parceiro.situacao } : null } : null,
         sugestoes: sug, semParceiro24h: it.atual === "recebido" && agora - (it.p.criado || agora) >= 24 * 3600e3, historico: it.p.historico || [] };
     }));
-    return json({ pedidos: out, cfg, pacotes, opcoes: { tipos: PD.TIPOS, status: PD.STATUS, etapas: PD.ETAPAS, manuais: PD.MANUAIS, regioes: PC.REGIOES }, whatsLnd: WHATS_LND });
+    return json({ pedidos: out, cfg, pacotes, opcoes: { tipos: Object.fromEntries(PD.servicos(cfg).map(x => [x.id, x.nome])), cobrancas: PD.COBRANCAS, maxServicos: PD.MAX_SERVICOS, maxOpcoes: PD.MAX_OPCOES, status: PD.STATUS, etapas: PD.ETAPAS, manuais: PD.MANUAIS, regioes: PC.REGIOES }, whatsLnd: WHATS_LND });
   }
   // ----- lista e pedido do cliente -----
   if (!b && m === "GET") {
@@ -4664,10 +4665,12 @@ async function pedRota(req, me, m, body, b, c) {
     const { itens, E, cfg } = await pedCarrega(p => p.cid === cl.id);
     const [todos, agenda, posts, pacotes] = await Promise.all([getJ(PED, []), getJ("agenda", []), getJ("posts/" + cl.id, []), getPackages()]);
     const meses = [...new Set([0, 1, 2, 3].map(n => addMonthsKey(hoje.slice(0, 7) + "-01", n).slice(0, 7)))];
-    const catalogo = Object.fromEntries(Object.keys(PD.TIPOS).map(t => { const i = PD.itemCatalogo(t, cfg, pacotes); return [t, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.porHora ? { porHora: i.porHora } : {}) } : null]; }));
+    const SV = PD.ativos(cfg);
+    const catalogo = Object.fromEntries(SV.map(x => { const i = PD.itemCatalogo(x.id, cfg, pacotes); return [x.id, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.aPartir ? { aPartir: true } : {}), ...(i.porHora ? { porHora: i.porHora } : {}) } : null]; }));
     return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
       saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
-      opcoes: { tipos: PD.TIPOS, desc: PD.DESC, janela: PD.janela(hoje), catalogo, after: { modos: { celular: "Com celular", camera: "Com câmera" }, horas: PD.HORAS_AFTER }, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
+      opcoes: { tipos: Object.fromEntries(SV.map(x => [x.id, x.nome])), desc: Object.fromEntries(SV.map(x => [x.id, x.desc])), janela: PD.janela(hoje), catalogo,
+        cats: Object.fromEntries(SV.map(x => [x.id, x.cat])), porHora: Object.fromEntries(SV.filter(x => x.cobranca === "hora").map(x => [x.id, x.opcoes.map(o => ({ id: o.id, nome: o.nome }))])), horas: PD.HORAS, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
   }
   if (!b && m === "POST") {
     const cl = await getClient(me, String(body.cid || ""));
@@ -4696,7 +4699,7 @@ async function pedRota(req, me, m, body, b, c) {
     await pedMuda(b, x => { x.status = "cancelado"; x.canceladoPor = admin ? me.name : "cliente"; x.historico = [...(x.historico || []), { status: "cancelado", at: agora, por: admin ? me.name : "cliente" }].slice(-40); x.novidade = admin; });
     let entCancelada = false;
     if (it.ent && it.ent.status === "atribuida") { await mutItem(PARC_ENT, it.ent.id, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (pedido cancelado)"; x.atualizado = Date.now(); }); entCancelada = true; }
-    if (!admin) await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: "Pedido de gravação cancelado pelo cliente", text: `${clients.find(x => x.id === it.p.cid)?.name || "Cliente"}: ${PD.TIPOS[it.p.tipo]} em ${brDate(it.p.data)} às ${it.p.hora}.` });
+    if (!admin) await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: "Pedido de gravação cancelado pelo cliente", text: `${clients.find(x => x.id === it.p.cid)?.name || "Cliente"}: ${PD.nomeTipo(it.p)} em ${brDate(it.p.data)} às ${it.p.hora}.` });
     await pedAvisa({ ...it, atual: "cancelado" }, cfg, clients);
     return json({ ok: true, entCancelada, avisarParceiro: entCancelada && it.parceiro ? it.parceiro.nome : "" });
   }
@@ -4761,7 +4764,7 @@ async function pedAlerta24h() {
   const L = itens.filter(it => PD.semParceiroHa24h(it.p, it.atual));
   if (!L.length) return { alertas: 0 };
   await mutJ(PED, [], arr => { for (const it of L) { const x = arr.find(y => y.id === it.p.id); if (x) x.alerta24 = Date.now(); } });
-  for (const it of L) await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: `Pedido sem parceiro há 24h: ${clients.find(x => x.id === it.p.cid)?.name || "cliente"}`, text: `${PD.TIPOS[it.p.tipo]} em ${brDate(it.p.data)} às ${it.p.hora} · ${it.p.local}. Escolha o parceiro na fila Pedidos de gravação.` });
+  for (const it of L) await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: `Pedido sem parceiro há 24h: ${clients.find(x => x.id === it.p.cid)?.name || "cliente"}`, text: `${PD.nomeTipo(it.p)} em ${brDate(it.p.data)} às ${it.p.hora} · ${it.p.local}. Escolha o parceiro na fila Pedidos de gravação.` });
   return { alertas: L.length };
 }
 
