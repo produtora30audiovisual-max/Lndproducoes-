@@ -23,7 +23,7 @@ async function rota(path,m,body,OA){
   const pend=()=>OA.pendenciasGerais(cfg,{emailOn:true,mpOn:true,contratoOk:true});
   const logi=(it,local)=>OA.logistica({ida:{km:20,min:30},volta:{km:20,min:30}},LOG,{pessoas:cfg.itens[it.id]?.pessoas||1});
   if(a==='orcamento'){
-    if(b==='catalogo')return {itens:OA.catalogoPublico(L),validadeDias:7,arrependimentoDias:7,whatsapp:OA.WHATS,ligado:cfg.ligado,horas:OA.HORAS};
+    if(b==='catalogo')return {itens:OA.catalogoPublico(L),validadeDias:7,arrependimentoDias:7,whatsapp:OA.WHATS,ligado:cfg.ligado,horas:OA.HORAS,videos:OA.VIDEOS};
     if(b==='solicitar'){let s;try{s=OA.cleanSolicitacao(body)}catch(e){fail(400,e.message)}
       const it=L.find(x=>x.id===s.item);if(!it)fail(400,'Escolha o serviço ou o plano.');let calc=null;
       if(!it.handoff){if(OA.precisaLogistica(it)&&s.local.length<8)fail(400,'Informe o endereço completo da gravação: o transporte entra no valor.');try{calc=OA.calcular(it,s,cfg)}catch(e){fail(400,e.message)}}
@@ -70,7 +70,7 @@ async function rota(path,m,body,OA){
     if(c==='cancelar'){r.status='cancelada';r.tk=null;save(S);return {ok:true}}
     if(r.kt)fail(400,'Depois que o cliente aceitou o contrato, a proposta não muda mais.');
     const it=L.find(x=>x.id===r.item?.id);let pct=r.descontoPct||0;if(c==='desconto'){try{pct=OA.checaDesconto(body.pct,cfg)}catch(e){fail(400,e.message)}}
-    const calc=OA.calcular(it,{modo:r.item.modo,horas:r.item.qtd},cfg,pct,r.logistica||null);if(calc.total<calc.piso)fail(400,`Com esse desconto o valor (${brl(calc.total)}) fica abaixo do piso de ${brl(calc.piso)}. O sistema não gera.`);
+    const calc=OA.calcular(it,{modo:r.item.modo,horas:r.item.horas??r.item.qtd,videos:r.item.videos||1,data:r.data,...(typeof r.item.edicao==='boolean'?{edicao:r.item.edicao}:{})},cfg,pct,r.logistica||null);if(calc.total<calc.piso)fail(400,`Com esse desconto o valor (${brl(calc.total)}) fica abaixo do piso de ${brl(calc.piso)}. O sistema não gera.`);
     Object.assign(r,{item:calc.item,servico:calc.servico,subtotal:calc.subtotal,descontoPct:calc.descontoPct,desconto:calc.desconto,total:calc.total,piso:calc.piso,pagamento:calc.pagamento,status:'enviada',validoAte:agora+7*864e5,tk:tk()});
     if(c==='desconto')r.autorizacao={por:'Léo (exemplo)',at:agora,pct};const em=OA.emailProposta(r,'https://producoeslnd.com.br/orcamento/#t='+r.tk);S.mails.push({para:r.cliente.email,assunto:em.subject,texto:em.text,t:r.tk});save(S);return {ok:true,para:r.cliente.email,total:calc.total}}
   fail(404,'Na prévia, esta parte não está simulada.');

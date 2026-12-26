@@ -14,7 +14,7 @@ import * as ORC from "./previa-oa-orc.mjs";
 
 export const FRASE_EQUIPE = "Vou passar você para a nossa equipe, que te responde em seguida.";
 export const WHATS = "(21) 97013-1471", WHATS_NUM = "5521970131471";
-export const VALIDADE_DIAS = 7, ARREPENDIMENTO_DIAS = 7, TETO_MAX = 5, HORAS = { min: 1, max: 12 };
+export const VALIDADE_DIAS = 7, ARREPENDIMENTO_DIAS = 7, TETO_MAX = 5, HORAS = { min: 1, max: 12 }, VIDEOS = PD.QTD_VIDEOS;
 
 const txt = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
 const area = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "").replace(/\r/g, "").trim().slice(0, n);
@@ -46,8 +46,9 @@ export function catalogo(cfgPed, pacotes = []) {
   for (const s of PD.ativos(cfgPed)) {
     const base = { id: "svc:" + s.id, nome: s.nome, desc: s.desc || "", grupo: "gravacao", cat: s.cat === "foto" ? "foto" : "video", kind: "avulso" };
     if (ehHandoff(s.nome)) { L.push({ ...base, handoff: "social_videocast" }); continue; }
-    if (s.cobranca === "fixo") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "fixo", preco: s.preco, ...(s.aPartir ? { aPartir: true } : {}) });
-    else if (s.cobranca === "hora") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "hora", ...(s.aPartir ? { aPartir: true } : {}), opcoes: s.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) });
+    const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao } : {}) };
+    if (s.cobranca === "fixo") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "fixo", preco: s.preco, ...(s.aPartir ? { aPartir: true } : {}), ...qe });
+    else if (s.cobranca === "hora") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "hora", ...(s.aPartir ? { aPartir: true } : {}), opcoes: s.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...qe });
     else if (s.cobranca === "pacote") {
       const p = pacotes.find(x => x.id === s.pacote);
       if (ativoP(p)) { usados.add(p.id); L.push({ ...base, desc: p.desc || s.desc || "", tipo: "fixo", preco: Number(p.price), kind: p.kind === "mensal" ? "mensal" : "avulso", pacote: p.id, ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) }); }
@@ -65,7 +66,7 @@ export function catalogo(cfgPed, pacotes = []) {
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
 export function catalogoPublico(L) {
-  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}) }) }));
+  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}) }) }));
 }
 
 /* ---------- configuração (só admin) ---------- */
@@ -145,23 +146,43 @@ export function logistica(rota, valores, { pessoas = 1 } = {}) {
 /* ---------- cálculo ---------- */
 // Sem arredondar: o valor é o do catálogo (vezes as horas, no item por hora). Só os centavos são acertados.
 // Pagamento: planos e o resto em uma vez; vídeo avulso (vídeo fora de plano mensal) 50% na entrada e 50% na entrega.
+// Quantidade de vídeos (pedido do Léo, 26/12/2026): no item fixo, o valor vezes os vídeos; no AfterMovie, a captação
+// por hora mais a edição de cada vídeo (com edição: valor por vídeo, 3 alterações grátis; sem edição: só a captação).
+export const FIM_DE_SEMANA = { 6: 1.5, 0: 2 }; // sábado +50%, domingo o dobro
+const nVid = n => `${n} ${n === 1 ? "vídeo" : "vídeos"}`;
 export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
-  let unit, qtd = 1, opcao = null, nome = it.nome;
+  let unit, qtd = 1, opcao = null, nome = it.nome, videos = 0, comEd = null, extra = 0, desc = it.desc;
+  const pedeVideos = () => { const v = Math.round(Number(sel.videos ?? 1)); if (!(v >= VIDEOS.min && v <= VIDEOS.max)) throw new Error(`Escolha de ${VIDEOS.min} a ${VIDEOS.max} vídeos.`); return v; };
   if (it.tipo === "hora") {
     opcao = it.opcoes.find(o => o.id === sel.modo); if (!opcao) throw new Error(`Escolha uma das opções de ${it.nome}.`);
     qtd = Math.round(Number(sel.horas)); if (!(qtd >= HORAS.min && qtd <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas.`);
     unit = opcao.hora; nome = `${it.nome} ${opcao.nome}, ${qtd}h`;
-  } else if (it.tipo === "fixo") unit = it.preco;
+    if (it.edicao > 0) {
+      if (sel.edicao !== true && sel.edicao !== false) throw new Error(`Escolha com ou sem edição em ${it.nome}.`);
+      comEd = sel.edicao;
+      if (comEd) { videos = it.qtd ? pedeVideos() : 1; extra = r2(it.edicao * videos); nome += `, com edição de ${nVid(videos)}`;
+        desc = [it.desc, `Edição: ${brl(it.edicao)} por vídeo, com 3 alterações grátis; as alterações seguintes são cobradas à parte.`].filter(Boolean).join(" "); }
+      else { nome += ", sem edição (só a captação)"; desc = [it.desc, "Sem edição: só a captação."].filter(Boolean).join(" "); }
+    }
+  } else if (it.tipo === "fixo") { unit = it.preco; if (it.qtd) { videos = pedeVideos(); qtd = videos; nome = `${it.nome} (${nVid(videos)})`; } }
   else throw new Error("Este serviço não tem valor no catálogo.");
   if (!(unit > 0)) throw new Error("Este serviço não tem valor no catálogo.");
-  const servico = r2(unit * qtd), log = logi ? r2(logi.total) : 0, subtotal = r2(servico + log), pct = Number(descontoPct) || 0;
+  // Fim de semana (regra do Léo, 26/12/2026): no sábado o serviço leva 50% a mais e no domingo sai pelo dobro.
+  // Vale só no serviço (não no transporte nem na alimentação) e só na gravação, que por isso pede a data.
+  let fator = 1;
+  if (precisaLogistica(it)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sel.data || "")) throw new Error("Escolha a data da gravação.");
+    const dw = new Date(sel.data + "T12:00:00Z").getUTCDay(); fator = FIM_DE_SEMANA[dw] || 1;
+    if (fator !== 1) desc = [desc, dw === 0 ? "Gravação no domingo: o serviço sai pelo dobro." : "Gravação no sábado: o serviço tem 50% a mais."].filter(Boolean).join(" ");
+  }
+  const servico = r2((unit * qtd + extra) * fator), log = logi ? r2(logi.total) : 0, subtotal = r2(servico + log), pct = Number(descontoPct) || 0;
   const total = r2(subtotal * (1 - pct / 100)), desconto = r2(subtotal - total);
   const custoUn = cfg.itens?.[it.id]?.custo, margem = Number(cfg.margem) || 0;
   // piso: custo interno do serviço mais a margem mínima, mais o transporte e a alimentação (repassados a preço de custo)
   const piso = custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
   const sinal = it.cat === "video" && it.kind !== "mensal";
   const agora = sinal ? r2(total / 2) : total;
-  return { item: { id: it.id, nome, base: it.nome, desc: it.desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true } : {}), cat: it.cat, kind: it.kind, ...(it.pacote ? { pacote: it.pacote } : {}) },
+  return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), cat: it.cat, kind: it.kind, ...(it.pacote ? { pacote: it.pacote } : {}) },
     servico, ...(logi ? { logistica: logi } : {}), subtotal, descontoPct: pct, desconto, total, piso, pagamento: { forma: sinal ? "sinal" : "integral", agora, depois: r2(total - agora) } };
 }
 
@@ -174,7 +195,7 @@ export function cleanSolicitacao(b = {}) {
   if (!whatsOk(whatsapp)) throw new Error("Confira o WhatsApp, com DDD.");
   if (b.aceite !== true) throw new Error("Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
   const data = /^\d{4}-\d{2}-\d{2}$/.test(b.data || "") ? b.data : "";
-  return { item: txt(b.item, 50), modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
+  return { item: txt(b.item, 50), modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, videos: Math.round(Number(b.videos)) || 1, ...(b.edicao === true || b.edicao === false ? { edicao: b.edicao } : {}), cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
     data, local: txt(b.local, 200), obs: area(b.obs, 800) };
 }
 // sinais de robô ou de abuso (o visitante não fica sabendo do motivo: recebe a frase da equipe)

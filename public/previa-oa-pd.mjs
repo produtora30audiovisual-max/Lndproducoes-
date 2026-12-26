@@ -71,7 +71,23 @@ export const ITENS_PEDIDO = {
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", foto: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 3; // 3 (26/12/2026): lista de serviços editável. 2: valores do Léo para produto, depoimento, drone e AfterMovie.
+const CFG_VER = 4; // 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+// Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
+export const QTD_VIDEOS = { min: 1, max: 10 };
+// Pedido do Léo (26/12/2026): "vídeo de produto... a nomenclatura é vídeo avulso"; AfterMovie com edição (R$ 200, com
+// 3 alterações grátis) ou sem edição (só a captação); quantidade de vídeos no Vídeo avulso e no AfterMovie; Depoimento sai
+// ("vídeo avulso se enquadra no depoimento"). Só muda o que ainda está como veio: o que o admin já editou fica como está.
+const DESC_AVULSO = "Vídeo gravado e editado pela LND para a sua empresa.";
+function v4(L) {
+  return L.map(s => {
+    const x = { ...s };
+    if (x.id === "produto" && x.nome === TIPOS.produto) { x.nome = "Vídeo avulso"; if (x.desc === DESC.produto) x.desc = DESC_AVULSO; }
+    if (x.id === "depoimento" && x.nome === TIPOS.depoimento) x.ativo = false;
+    if ((x.id === "produto" || x.id === "aftermovie") && (x.cobranca === "fixo" || x.cobranca === "hora") && x.qtd === undefined) x.qtd = true;
+    if (x.id === "aftermovie" && x.cobranca === "hora" && x.edicao === undefined) x.edicao = 200;
+    return x;
+  });
+}
 const slug = (v, n = 30) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n);
 const num = v => { let x; if (typeof v === "number") x = v; else { const t = String(v ?? "").trim().replace(/[^\d,.-]/g, ""); x = t === "" ? NaN : Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t); } return Number.isFinite(x) ? Math.round(x * 100) / 100 : NaN; };
 // Serviço a partir do item que valia na versão 2 (um item do catálogo por tipo)
@@ -109,17 +125,22 @@ export function cleanServico(x = {}, usados = new Set()) {
     });
     if (!o.opcoes.length) throw new Error(`Inclua pelo menos uma opção com valor por hora em "${nome}".`);
   }
+  if ((cobranca === "fixo" || cobranca === "hora") && x.qtd === true) o.qtd = true; // o cliente escolhe quantos vídeos
+  if (cobranca === "hora" && x.edicao !== undefined && x.edicao !== null && String(x.edicao).trim() !== "") { // edição opcional, por vídeo
+    const e = num(x.edicao); if (!(e > 0 && e <= 1e5)) throw new Error(`Confira o valor da edição de "${nome}".`);
+    o.edicao = e;
+  }
   if (cobranca === "pacote") { o.pacote = slug(x.pacote, 40); if (!o.pacote) throw new Error(`Escolha o item do catálogo de "${nome}".`); }
   return o;
 }
 export function cleanConfig(b, old = {}) {
-  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : migrar(old);
+  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 3 ? v4(old.servicos) : v4(migrar(old));
   if (Array.isArray(b?.servicos)) {
     if (b.servicos.length > MAX_SERVICOS) throw new Error(`Dá para ter até ${MAX_SERVICOS} serviços.`);
     const usados = new Set(); servicos = b.servicos.map(x => cleanServico(x, usados));
     if (!servicos.some(x => x.ativo)) throw new Error("Deixe pelo menos um serviço aparecendo para o cliente.");
   }
-  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : old.ver === 2 || old.ver === CFG_VER ? old.avisoEmail === true : true;
+  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : [2, 3, CFG_VER].includes(old.ver) ? old.avisoEmail === true : true;
   return { servicos, avisoEmail, ver: CFG_VER };
 }
 export const servicos = cfg => cleanConfig({}, cfg).servicos;
