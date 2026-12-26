@@ -68,7 +68,7 @@ async function subir(base,area,file){
 /* baixar: pede o link (função que devolve {url,nome,tamanho,parte}) e junta os pedaços */
 async function baixar(pedeLink,nome,tamanho){
   let w=null;
-  if(window.showSaveFilePicker&&tamanho>8e6){try{const h=await window.showSaveFilePicker({suggestedName:nome});w=await h.createWritable()}catch(e){if(e&&e.name==='AbortError')return false;w=null}}
+  if(window.showSaveFilePicker&&tamanho>500e6){try{const h=await window.showSaveFilePicker({suggestedName:nome});w=await h.createWritable()}catch(e){if(e&&e.name==='AbortError')return false;w=null}}
   const it=item(nome,'Baixando');
   try{
     const L=await pedeLink();
