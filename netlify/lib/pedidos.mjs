@@ -15,12 +15,13 @@ const brData = d => d ? d.split("-").reverse().join("/") : "";
 export const WHATS_LND = "(21) 97013-1471";
 
 /* ---------- tipos de pedido e o que cada um gasta do plano ---------- */
-export const TIPOS = { empresa: "Gravação na empresa", produto: "Vídeo de produto", depoimento: "Depoimento", drone: "Drone", foto: "Foto" };
+export const TIPOS = { empresa: "Gravação na empresa", produto: "Vídeo de produto", depoimento: "Depoimento", drone: "Drone", aftermovie: "AfterMovie", foto: "Foto" };
 export const DESC = {
   empresa: "A equipe grava os conteúdos do mês na sua empresa.",
   produto: "Vídeos mostrando os seus produtos.",
   depoimento: "Gravação de depoimento de cliente ou da equipe.",
   drone: "Imagens aéreas da empresa ou do evento.",
+  aftermovie: "Vídeo do seu evento com os melhores momentos.",
   foto: "Fotos de produto, ambiente ou equipe.",
 };
 export const categoria = tipo => tipo === "foto" ? "foto" : "video"; // vídeo gasta diária do plano de vídeo; foto, do plano de foto
@@ -57,13 +58,13 @@ export const ITENS_PEDIDO = {
   "ped-avulso": { nome: "Vídeo avulso padrão", preco: 900, desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
 };
 // Padrão: gravação na empresa = LND Dia de Conteúdo; foto = LND Foto de Produto Essencial; vídeo de produto e
-// depoimento = vídeo avulso padrão; drone = filmagem com drone. Sem item, o pedido fora do plano não sai e o cliente
-// fala com a LND (nunca inventar preço).
-export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", foto: "foto-essencial" };
+// depoimento = vídeo avulso padrão; drone = filmagem com drone; AfterMovie ainda sem valor. Sem item, o pedido fora do
+// plano não sai e o cliente fala com a LND (nunca inventar preço).
+export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "", foto: "foto-essencial" };
 const CFG_VER = 2; // versão 2 (26/12/2026): valores de produto, depoimento e drone e o aviso por e-mail ligado (pedido do Léo)
 export function cleanConfig(b, old = {}) {
   const antiga = old.ver !== CFG_VER, cat = { ...CATALOGO_PADRAO, ...(old.catalogo || {}) };
-  if (antiga) for (const k of ["produto", "depoimento", "drone"]) if (!cat[k]) cat[k] = CATALOGO_PADRAO[k];
+  if (antiga) for (const k of ["produto", "depoimento", "drone"]) cat[k] = CATALOGO_PADRAO[k]; // valores que o Léo deu valem sobre a escolha antiga
   if (b?.catalogo) for (const k of Object.keys(TIPOS)) if (b.catalogo[k] !== undefined) cat[k] = txt(b.catalogo[k], 40).replace(/[^\w-]/g, "");
   const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : antiga ? true : old.avisoEmail === true;
   return { catalogo: cat, avisoEmail, ver: CFG_VER };
