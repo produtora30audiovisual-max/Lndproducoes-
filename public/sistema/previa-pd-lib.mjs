@@ -80,7 +80,7 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
   const id = cleanConfig({}, cfg).catalogo[tipo]; if (!id) return null;
   const p = pacotes.find(x => x.id === id && x.active !== false && Number(x.price) > 0);
   if (p) return { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) };
-  const q = ITENS_PEDIDO[id];
+  const q = ITENS_PEDIDO[id]; if (q?.porHora && tipo !== "aftermovie") return null; // valor por hora só vale para o AfterMovie
   return q ? { id, nome: q.nome, preco: q.preco ?? null, desc: q.desc, ...(q.porHora ? { porHora: { ...q.porHora } } : {}) } : null;
 }
 
