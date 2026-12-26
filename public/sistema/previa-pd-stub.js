@@ -4,7 +4,7 @@
 (function(){
 const PCL=new URL('./previa-pc-lib.mjs',location.href).href,PDL=new URL('./previa-pd-lib.mjs',location.href).href,BASE=window.PD_BASE;
 const PAPEL=new URLSearchParams(location.search).get('papel')==='admin'?'admin':'cliente';
-const KEY='lnd-previa-pedidos-v2',WHATS='(21) 97013-1471',H=3600e3;
+const KEY='lnd-previa-pedidos-v3',WHATS='(21) 97013-1471',H=3600e3;
 const day=n=>new Date(Date.now()-3*H+n*864e5).toISOString().slice(0,10);
 const util=n=>{let d=day(n);while(new Date(d+'T12:00:00Z').getUTCDay()===0)d=day(++n);return d};
 const rid=p=>p+Math.random().toString(36).slice(2,10);
@@ -56,7 +56,7 @@ async function rota(path,method,body,PC,PD){
         cfg,pacotes:BASE.pacotes.filter(x=>x.active!==false&&x.price>0&&(x.kind==='avulso'||Object.values(cfg.catalogo||{}).includes(x.id))).map(x=>({id:x.id,nome:x.name,preco:x.price,cat:x.cat})),opcoes:{tipos:PD.TIPOS,status:PD.STATUS,etapas:PD.ETAPAS,manuais:PD.MANUAIS,regioes:PC.REGIOES},whatsLnd:WHATS}}
     if(!b&&method==='GET'){if(admin)fail(403,'');const I=S.L.filter(p=>p.cid===cl.id).map(it);save(S);const meses=[0,1,2,3].map(n=>{const x=new Date(hoje.slice(0,7)+'-15T12:00:00Z');x.setUTCMonth(x.getUTCMonth()+n);return x.toISOString().slice(0,7)});
       return {pedidos:I.sort((x,y)=>y.p.criado-x.p.criado).map(cli),saldos:Object.fromEntries(meses.map(m=>[m,PD.saldo(cl,m,{pedidos:S.L,agenda:S.agenda})])),quota:BASE.portal.quota,plano:cl.info.plano,
-        opcoes:(()=>{const SV=PD.ativos(cfg);return {tipos:Object.fromEntries(SV.map(x=>[x.id,x.nome])),desc:Object.fromEntries(SV.map(x=>[x.id,x.desc])),janela:PD.janela(hoje),catalogo:Object.fromEntries(SV.map(x=>{const i=PD.itemCatalogo(x.id,cfg,BASE.pacotes);return [x.id,i?{nome:i.nome,preco:i.preco,desc:i.desc,...(i.aPartir?{aPartir:true}:{}),...(i.porHora?{porHora:i.porHora}:{}),...(i.qtd?{qtd:true}:{}),...(i.edicao?{edicao:i.edicao}:{})}:null]})),cats:Object.fromEntries(SV.map(x=>[x.id,x.cat])),porHora:Object.fromEntries(SV.filter(x=>x.cobranca==='hora').map(x=>[x.id,x.opcoes.map(o=>({id:o.id,nome:o.nome}))])),horas:PD.HORAS,videos:PD.QTD_VIDEOS,enderecoPadrao:cl.info.endereco||''}})(),whatsLnd:WHATS}}
+        opcoes:(()=>{const SV=PD.ativos(cfg);return {tipos:Object.fromEntries(SV.map(x=>[x.id,x.nome])),desc:Object.fromEntries(SV.map(x=>[x.id,x.desc])),janela:PD.janela(hoje),catalogo:Object.fromEntries(SV.map(x=>{const i=PD.itemCatalogo(x.id,cfg,BASE.pacotes);return [x.id,i?{nome:i.nome,preco:i.preco,desc:i.desc,...(i.aPartir?{aPartir:true}:{}),...(i.porHora?{porHora:i.porHora}:{}),...(i.qtd?{qtd:true}:{}),...(i.edicao?{edicao:i.edicao}:{}),...(i.edSempre?{edSempre:true}:{})}:null]})),cats:Object.fromEntries(SV.map(x=>[x.id,x.cat])),porHora:Object.fromEntries(SV.filter(x=>x.cobranca==='hora').map(x=>[x.id,x.opcoes.map(o=>({id:o.id,nome:o.nome}))])),horas:PD.HORAS,videos:PD.QTD_VIDEOS,enderecoPadrao:cl.info.endereco||''}})(),whatsLnd:WHATS}}
     if(!b&&method==='POST'){const p=tryE(()=>PD.cleanPedido(body,{cl,hoje,pedidos:S.L,agenda:S.agenda,cfg,pacotes:BASE.pacotes}));const t=Date.now();
       const n={...p,id:rid('pd'),criado:t,atualizado:t,por:admin?'Léo':'cliente',historico:[{status:'recebido',at:t,por:admin?'Léo':'cliente'}],novidade:false,posts:[]};S.L.push(n);save(S);return {pedido:PD.paraCliente(n,{atual:'recebido'})}}
     const p0=S.L.find(x=>x.id===b);if(!p0)fail(404,'Pedido não encontrado.');const x=it(p0);

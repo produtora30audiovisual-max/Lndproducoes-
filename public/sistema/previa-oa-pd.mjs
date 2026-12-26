@@ -27,7 +27,8 @@ export const DESC = {
 // AfterMovie: o cliente escolhe celular ou câmera e quantas horas; o valor é "a partir de" por hora (catálogo do Léo,
 // 26/12/2026): o total é estimado e a LND confirma o valor final antes de cobrar.
 export const AFTERMOVIE = { celular: { nome: "com celular", hora: 175 }, camera: { nome: "com câmera", hora: 250 } };
-export const HORAS_AFTER = { min: 1, max: 12 };
+// Horas: de 1 a 10 (pedido do Léo, 26/12/2026: "1 hora até 10 horas, porque a quantidade vai influenciar no valor").
+export const HORAS_AFTER = { min: 1, max: 10 };
 export const HORAS = HORAS_AFTER;
 // Nome do que foi pedido: o pedido guarda o nome do serviço do dia em que foi feito (o admin pode mudar ou tirar o serviço depois)
 export const nomeTipo = p => (p.tipoNome || TIPOS[p.tipo] || "Gravação") + (p.modo && p.horas ? ` ${p.modoNome || AFTERMOVIE[p.modo]?.nome || ""}, ${p.horas}h`.replace(/^ ,/, ",") : "")
@@ -72,7 +73,7 @@ export const ITENS_PEDIDO = {
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", foto: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 4; // 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+const CFG_VER = 5; // 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
 // Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
@@ -92,6 +93,25 @@ function v4(L) {
     return x;
   });
 }
+// Pedido do Léo (26/12/2026): "nós cobramos por hora nesses serviços": "Câmera R$250 a hora, Móbile R$175 a hora, Drone R$ 700
+// a hora", de 1 a 10 horas. Vídeo avulso: celular ou câmera por hora, mais a edição de R$ 200 por vídeo (sempre, com a quantidade
+// de vídeos); Drone: R$ 700 por hora, sem opção e sem edição. Só muda o que ainda está como veio.
+export const AVULSO_HORA = { itemNome: "Vídeo avulso por hora", itemDesc: "R$ 175 por hora com celular ou R$ 250 por hora com câmera, mais a edição (R$ 200 por vídeo), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." };
+export const DRONE_HORA = { itemNome: "Filmagem com drone por hora", itemDesc: "Piloto certificado, captação aérea e fotos de drone. R$ 700 por hora." };
+function v5(L) {
+  return L.map(s => {
+    const x = { ...s };
+    if (x.id === "produto" && x.cobranca === "fixo" && x.preco === ITENS_PEDIDO["ped-avulso"].preco && x.itemNome === ITENS_PEDIDO["ped-avulso"].nome) {
+      delete x.preco; Object.assign(x, { cobranca: "hora", aPartir: false, ...AVULSO_HORA, opcoes: Object.entries(AFTERMOVIE).map(([k, o]) => ({ id: k, nome: o.nome, hora: o.hora })), edicao: 200, edSempre: true, qtd: true });
+    }
+    if (x.id === "drone" && x.cobranca === "fixo" && x.preco === ITENS_PEDIDO["ped-drone"].preco && x.itemNome === ITENS_PEDIDO["ped-drone"].nome) {
+      delete x.preco; delete x.qtd; Object.assign(x, { cobranca: "hora", aPartir: false, ...DRONE_HORA, opcoes: [{ id: "drone", nome: "com drone", hora: 700 }] });
+    }
+    return x;
+  });
+}
+// Serviço por hora com uma opção só (o Drone): o cliente não escolhe a opção e o nome dela não aparece
+export const umaOpcao = sv => Array.isArray(sv?.opcoes) && sv.opcoes.length === 1;
 const slug = (v, n = 30) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n);
 const num = v => { let x; if (typeof v === "number") x = v; else { const t = String(v ?? "").trim().replace(/[^\d,.-]/g, ""); x = t === "" ? NaN : Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t); } return Number.isFinite(x) ? Math.round(x * 100) / 100 : NaN; };
 // Serviço a partir do item que valia na versão 2 (um item do catálogo por tipo)
@@ -133,12 +153,13 @@ export function cleanServico(x = {}, usados = new Set()) {
   if (cobranca === "hora" && x.edicao !== undefined && x.edicao !== null && String(x.edicao).trim() !== "") { // edição opcional, por vídeo
     const e = num(x.edicao); if (!(e > 0 && e <= 1e5)) throw new Error(`Confira o valor da edição de "${nome}".`);
     o.edicao = e;
+    if (x.edSempre === true) o.edSempre = true; // edição sempre incluída (Vídeo avulso): o cliente não escolhe
   }
   if (cobranca === "pacote") { o.pacote = slug(x.pacote, 40); if (!o.pacote) throw new Error(`Escolha o item do catálogo de "${nome}".`); }
   return o;
 }
 export function cleanConfig(b, old = {}) {
-  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 3 ? v4(old.servicos) : v4(migrar(old));
+  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 4 ? v5(old.servicos) : Array.isArray(old.servicos) && old.ver === 3 ? v5(v4(old.servicos)) : v5(v4(migrar(old)));
   if (Array.isArray(b?.servicos)) {
     if (b.servicos.length > MAX_SERVICOS) throw new Error(`Dá para ter até ${MAX_SERVICOS} serviços.`);
     const usados = new Set(); servicos = b.servicos.map(x => cleanServico(x, usados));
@@ -157,7 +178,7 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
     const p = pacotes.find(x => x.id === s.pacote && x.active !== false && Number(x.price) > 0);
     return p ? { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) } : null;
   }
-  const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao } : {}) };
+  const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao, ...(s.edSempre ? { edSempre: true } : {}) } : {}) };
   if (s.cobranca === "fixo") return { id: "svc-" + s.id, nome: s.itemNome, preco: s.preco, desc: s.itemDesc, ...(s.aPartir ? { aPartir: true } : {}), ...qe };
   if (s.cobranca === "hora") return { id: "svc-" + s.id, nome: s.itemNome, preco: null, desc: s.itemDesc, aPartir: !!s.aPartir, porHora: Object.fromEntries(s.opcoes.map(o => [o.id, o.hora])), ...qe };
   return null;
@@ -191,7 +212,8 @@ const nVid = n => n === 1 ? "1 vídeo" : `${n} vídeos`;
 function escolhas(sv, b) {
   const temEd = sv.cobranca === "hora" && sv.edicao > 0;
   let edicao = null;
-  if (temEd) { if (b.edicao !== true && b.edicao !== false) throw new Error(`Escolha com ou sem edição em ${sv.nome}.`); edicao = b.edicao; }
+  if (temEd && sv.edSempre) edicao = true;
+  else if (temEd) { if (b.edicao !== true && b.edicao !== false) throw new Error(`Escolha com ou sem edição em ${sv.nome}.`); edicao = b.edicao; }
   const pede = sv.qtd && (sv.cobranca === "fixo" || (temEd ? edicao === true : false));
   let videos = 0;
   if (pede) { videos = Math.round(Number(b.videos ?? 1)); if (!(videos >= QTD_VIDEOS.min && videos <= QTD_VIDEOS.max)) throw new Error(`Escolha de ${QTD_VIDEOS.min} a ${QTD_VIDEOS.max} vídeos.`); }
@@ -208,8 +230,8 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
   if (b.hora < J.horaIni || b.hora > J.horaFim) throw new Error(`Os horários vão das ${J.horaIni.replace(":00", "h")} às ${J.horaFim.replace(":00", "h")}.`);
   let modo = "", modoNome = "", horas = 0;
   if (sv.cobranca === "hora") {
-    const op = sv.opcoes.find(o => o.id === b.modo); if (!op) throw new Error(`Escolha uma das opções de ${sv.nome}.`);
-    modo = op.id; modoNome = op.nome;
+    const op = umaOpcao(sv) ? sv.opcoes[0] : sv.opcoes.find(o => o.id === b.modo); if (!op) throw new Error(`Escolha uma das opções de ${sv.nome}.`);
+    modo = op.id; modoNome = umaOpcao(sv) ? "" : op.nome;
     horas = Math.round(Number(b.horas)); if (!(horas >= HORAS.min && horas <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas de ${sv.nome}.`);
   }
   const { edicao, videos } = escolhas(sv, b);
@@ -222,8 +244,8 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
     const item = itemCatalogo(b.tipo, cfg, pacotes);
     if (!item) throw new Error(`Este pedido passa do que o seu plano permite em ${mesNome(mes)} e ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`);
     let preco = item.preco, nome = item.nome;
-    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = ph * horas; nome = `${brlInt(ph)} por hora ${modoNome}, ${horas}h`;
-      if (edicao === true) { preco += sv.edicao * videos; nome += `, com edição de ${nVid(videos)} (${brlInt(sv.edicao)} por vídeo)`; } else if (edicao === false) nome += ", sem edição (só a captação)"; }
+    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = ph * horas; nome = `${brlInt(ph)} por hora${modoNome ? " " + modoNome : ""}, ${horas}h`;
+      if (edicao === true) { preco += sv.edicao * videos; nome += `, ${sv.edSempre ? "edição" : "com edição"} de ${nVid(videos)} (${brlInt(sv.edicao)} por vídeo)`; } else if (edicao === false) nome += ", sem edição (só a captação)"; }
     else if (sv.cobranca === "fixo" && videos) { preco = item.preco * videos; nome += ` (${nVid(videos)})`; }
     const dw = diaSemana(b.data), fator = FIM_DE_SEMANA[dw] || 1;
     if (fator !== 1) { preco *= fator; nome += dw === 0 ? ", domingo (em dobro)" : ", sábado (50% a mais)"; }
