@@ -958,6 +958,8 @@ function applyZ(p, zp) {
 function settleZ(p) {
   const rs = p.retryState || {};
   if (Array.isArray(p.platforms)) p.platforms = p.platforms.map(x => rs[x.accountId] ? { ...x, ...rs[x.accountId] } : x);
+  // conta desconectada do cliente: a rede sai do post e não segura mais o status (a Zernio pode continuar listando)
+  if (Array.isArray(p.platforms) && p.semContas?.length) p.platforms = p.platforms.filter(x => !p.semContas.includes(x.accountId) || x.status === "published");
   const pl = allPlats(p);
   if (!pl.length || !["agendada", "ressalva", "falhou", "publicada"].includes(p.status)) return;
   if (pl.every(x => x.status === "published")) p.status = "publicada";
@@ -6736,6 +6738,23 @@ async function route(req, parts) {
       await z(`/accounts/${encodeURIComponent(acc.id)}`, { method: "DELETE" });
       await mutItem("clients", cl.id, x => { x.paused = (x.paused || []).filter(i => i !== acc.id); }, "Cliente não encontrado.");
       return json({ ok: true });
+    }
+    // desconecta uma conta do cliente (só administrador): sai da Zernio e dos posts que ainda esperavam por ela
+    if (c === "accounts" && d && e === "desconectar" && m === "POST") {
+      needAdmin(me);
+      const acc = (await activeAccounts(cl)).find(x => x.id === d);
+      if (!acc) fail(404, "Conta não encontrada neste cliente.");
+      await z(`/accounts/${encodeURIComponent(acc.id)}`, { method: "DELETE" });
+      await mutItem("clients", cl.id, x => { x.paused = (x.paused || []).filter(i => i !== acc.id); }, "Cliente não encontrado.");
+      const key = "posts/" + cl.id, posts = await getJ(key, []), orig = snap(posts); let n = 0;
+      for (const p of posts) {
+        if (!(p.platforms || []).some(x => x.accountId === acc.id && x.status !== "published")) continue;
+        p.semContas = [...new Set([...(p.semContas || []), acc.id])];
+        const antes = p.status; settleZ(p); n++;
+        if (p.cardId && antes !== p.status) await syncCard(cl, p).catch(() => {});
+      }
+      if (n) await patchList(key, orig, posts);
+      return json({ ok: true, posts: n });
     }
     // o @ do X mudou no X e a Zernio continua mostrando o antigo: grava o @ novo na mesma conexão (só administrador; não troca o acesso nem a fila)
     if (c === "accounts" && d && m === "PUT") {
