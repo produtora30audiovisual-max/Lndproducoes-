@@ -170,6 +170,9 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 .acc button.desc:hover,.acc button.desc:focus-visible{background:var(--bad);color:#fff;border-color:var(--bad);box-shadow:0 4px 14px color-mix(in srgb,var(--bad) 30%,transparent);outline:none}
 .acc button.desc:active{transform:scale(.97)}
 .acc button.desc:disabled{opacity:.5;cursor:default}
+button.tirarede{display:inline-flex;align-items:center;margin-left:6px;min-height:26px;padding:0 10px;border-radius:999px;border:1px solid color-mix(in srgb,var(--bad) 28%,transparent);background:color-mix(in srgb,var(--bad) 8%,var(--card));color:var(--bad);font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .25s ease,color .25s ease,border-color .25s ease}
+button.tirarede:hover,button.tirarede:focus-visible{background:var(--bad);color:#fff;border-color:var(--bad);outline:none}
+@media (prefers-reduced-motion:reduce){button.tirarede{transition:none}}
 @media (prefers-reduced-motion:reduce){.acc button.desc{transition:none}.acc button.desc:active{transform:none}}
 .acc span{font-size:13px;border-radius:8px;border:1px solid var(--line);min-height:34px;padding:6px 8px;overflow-wrap:anywhere}
 .acc button{overflow-wrap:anywhere;text-align:left}
@@ -1013,7 +1016,7 @@ function postHTML(p,inSheet){
    ${['publicada','ressalva'].includes(p.status)&&S.me?.role!=='cliente'?`<button class="link" data-boost="${esc(p.id)}">Impulsionar${p.boosts?.length?' ('+p.boosts.length+')':''}</button>`:''}
    ${p.kind==='video'&&p.mediaUrl&&S.me?.role!=='cliente'?`<button class="link" data-vidpost="${esc(p.id)}">Revisar com o Gemini</button>`:''}
    <button class="link" data-a="det" data-id="${esc(p.id)}" aria-expanded="false">Detalhes ▾</button></div>
-   <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}${p.versoes?' · legenda do Instagram':''}</div></div>${S.me?.role!=='cliente'?vsResumo(p):''}${AP.map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${netName(d)} · ${d.status==='published'||d.url?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}</span>`}).join('')}</div></article>`;
+   <div class="dest" id="d-${esc(p.id)}" hidden><div style="flex-basis:100%;white-space:pre-wrap;font-size:14px;overflow-wrap:anywhere">${esc(p.caption)}<div class="mut" style="margin-top:4px">${p.captionBy==='ia'?'Legenda escrita pela IA':p.captionBy==='padrao'?'Legenda padrão do cadastro':'Legenda digitada'}${p.versoes?' · legenda do Instagram':''}</div></div>${S.me?.role!=='cliente'?vsResumo(p):''}${AP.map(d=>{const bad=/fail|error/.test(d.status||'');const lbl=`${netName(d)} · ${d.status==='published'||d.url?'ok':bad?'falhou'+(d.error?': '+d.error:''):'aguardando'}`;const tira=S.me?.role==='admin'&&p.status==='agendada'&&!d.url&&!bad&&d.status!=='published'&&!d.story&&d.accountId&&S.now&&(p.date+' '+p.time)<(S.now.date+' '+S.now.time);return d.url?`<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>`:`<span class="${bad?'x':''}">${esc(lbl)}${tira?` <button type="button" class="tirarede" data-a="tirar" data-id="${esc(p.id)}" data-rede="${esc(d.accountId)}" data-nome="${esc(netName(d))}">Tirar do post</button>`:''}</span>`}).join('')}</div></article>`;
 }
 const fmtN=n=>Number(n||0).toLocaleString('pt-BR');
 const pct=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
@@ -3682,6 +3685,7 @@ document.addEventListener('click',async e=>{
     if(ds.a==='det'){const el=$('d-'+p.id);el.hidden=!el.hidden;b.setAttribute('aria-expanded',!el.hidden);return}
     b.disabled=true;
     if(ds.a==='del'){if(!await segure('Remover esta publicação da fila? Ela não vai ao ar.','Segure para remover')){b.disabled=false;return}await api(`clients/${S.cur}/posts/${p.id}`,{method:'DELETE'});S.posts=S.posts.filter(x=>x!==p);toast('Publicação removida da fila')}
+    if(ds.a==='tirar'){if(!await segure(`Tirar ${ds.nome} deste post? Ele para de esperar por essa rede e o que já saiu nas outras continua no ar.`,'Segure para tirar')){b.disabled=false;return}const j=await api(`clients/${S.cur}/posts/${p.id}/tirar-rede`,{method:'POST',body:{accountId:ds.rede}});Object.assign(p,j.post);toast(`${ds.nome} saiu deste post`)}
     if(ds.a==='retry'){const j=await api(`clients/${S.cur}/posts/${p.id}/retry`,{method:'POST'});Object.assign(p,j.post);toast(j.aviso||'Reenvio solicitado',7000)}
     render()}
   else if(ds.acc){const id=ds.acc,acc=(S.accounts||[]).find(a=>a.id===id),nm=acc?accLabel(acc):'esta conta',vai=!S.paused.includes(id);

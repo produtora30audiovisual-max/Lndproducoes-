@@ -7552,6 +7552,19 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         if (me.role === "cliente") await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${me.name} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${me.name} aprovou pelo sistema. Publicação em ${brDate(p.date)} às ${p.time}.` });
         return json({ post: p });
       }
+      // rede presa em "aguardando" num post que já passou do horário: o administrador tira só essa rede do post (o que já saiu fica)
+      if (e === "tirar-rede" && m === "POST") {
+        needAdmin(me);
+        const acc = String(body.accountId || "");
+        if (!acc || !(p.platforms || []).some(x => x.accountId === acc && x.status !== "published")) fail(400, "Essa rede não está esperando neste post.");
+        if (p.status !== "agendada") fail(400, "Só dá para tirar uma rede de post que ainda está publicando.");
+        const before = snap(p);
+        p.semContas = [...new Set([...(p.semContas || []), acc])];
+        settleZ(p);
+        await patchItem(key, before, p);
+        if (p.cardId) await syncCard(cl, p).catch(() => {});
+        return json({ post: p });
+      }
       if (m === "DELETE" || (e === "retry" && m === "POST")) needOperate(me, cl, "remover ou reenviar publicações");
       if (!e && m === "DELETE" && ["aprovacao", "ajuste"].includes(p.status)) {
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada."); await syncCard(cl, { ...p, status: "cancelada" }); return json({ ok: true });
