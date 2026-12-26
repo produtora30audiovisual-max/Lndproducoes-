@@ -72,6 +72,7 @@ const brl=v=>'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,max
 const brD=d=>d?d.split('-').reverse().join('/'):'';
 const WD=['dom','seg','ter','qua','qui','sex','sáb'];
 const tk=(location.hash.match(/p=([\w-]{20,40})/)||[])[1]||'';
+addEventListener('hashchange',()=>location.reload());
 let S=null,disp={},sel=new Set(),aceito=null;
 const api=async(body)=>{const r=await fetch('/api/parceiro-painel/'+tk,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu agora. Tente de novo.');return j};
 const add=(k,n)=>{const d=new Date(k+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
