@@ -30,7 +30,8 @@ export const AFTERMOVIE = { celular: { nome: "com celular", hora: 175 }, camera:
 export const HORAS_AFTER = { min: 1, max: 12 };
 export const HORAS = HORAS_AFTER;
 // Nome do que foi pedido: o pedido guarda o nome do serviço do dia em que foi feito (o admin pode mudar ou tirar o serviço depois)
-export const nomeTipo = p => (p.tipoNome || TIPOS[p.tipo] || "Gravação") + (p.modo && p.horas ? ` ${p.modoNome || AFTERMOVIE[p.modo]?.nome || ""}, ${p.horas}h`.replace(/^ ,/, ",") : "");
+export const nomeTipo = p => (p.tipoNome || TIPOS[p.tipo] || "Gravação") + (p.modo && p.horas ? ` ${p.modoNome || AFTERMOVIE[p.modo]?.nome || ""}, ${p.horas}h`.replace(/^ ,/, ",") : "")
+  + (p.edicao === true ? `, com edição${p.videos ? " de " + (p.videos === 1 ? "1 vídeo" : p.videos + " vídeos") : ""}` : p.edicao === false ? ", sem edição" : p.videos ? ` (${p.videos === 1 ? "1 vídeo" : p.videos + " vídeos"})` : "");
 export const categoria = tipo => tipo === "foto" ? "foto" : "video"; // vídeo gasta diária do plano de vídeo; foto, do plano de foto
 const catDe = p => p.cat === "foto" || p.cat === "video" ? p.cat : categoria(p.tipo);
 
@@ -74,6 +75,9 @@ export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
 const CFG_VER = 4; // 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
+// Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
+// valor que já é" ("Só no serviço"). No Pedir gravação vale só para o valor fora do plano; dentro do plano não tem valor.
+export const FIM_DE_SEMANA = { 6: 1.5, 0: 2 };
 // Pedido do Léo (26/12/2026): "vídeo de produto... a nomenclatura é vídeo avulso"; AfterMovie com edição (R$ 200, com
 // 3 alterações grátis) ou sem edição (só a captação); quantidade de vídeos no Vídeo avulso e no AfterMovie; Depoimento sai
 // ("vídeo avulso se enquadra no depoimento"). Só muda o que ainda está como veio: o que o admin já editou fica como está.
@@ -153,8 +157,9 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
     const p = pacotes.find(x => x.id === s.pacote && x.active !== false && Number(x.price) > 0);
     return p ? { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) } : null;
   }
-  if (s.cobranca === "fixo") return { id: "svc-" + s.id, nome: s.itemNome, preco: s.preco, desc: s.itemDesc, ...(s.aPartir ? { aPartir: true } : {}) };
-  if (s.cobranca === "hora") return { id: "svc-" + s.id, nome: s.itemNome, preco: null, desc: s.itemDesc, aPartir: !!s.aPartir, porHora: Object.fromEntries(s.opcoes.map(o => [o.id, o.hora])) };
+  const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao } : {}) };
+  if (s.cobranca === "fixo") return { id: "svc-" + s.id, nome: s.itemNome, preco: s.preco, desc: s.itemDesc, ...(s.aPartir ? { aPartir: true } : {}), ...qe };
+  if (s.cobranca === "hora") return { id: "svc-" + s.id, nome: s.itemNome, preco: null, desc: s.itemDesc, aPartir: !!s.aPartir, porHora: Object.fromEntries(s.opcoes.map(o => [o.id, o.hora])), ...qe };
   return null;
 }
 
@@ -178,14 +183,27 @@ export function publicoSite(cfg, pacotes = []) {
 /* ---------- quando pode pedir ---------- */
 // Padrão: de 2 dias a 90 dias à frente, segunda a sábado, das 8h às 18h, de meia em meia hora.
 export const REGRAS = { antecedencia: 2, ate: 90, horaIni: "08:00", horaFim: "18:00" };
-export function janela(hoje) { return { de: addDays(hoje, REGRAS.antecedencia), ate: addDays(hoje, REGRAS.ate), horaIni: REGRAS.horaIni, horaFim: REGRAS.horaFim, domingo: false }; }
+// Domingo abriu em 26/12/2026 (regra do Léo: no domingo o serviço sai pelo dobro, no sábado com 50% a mais).
+export function janela(hoje) { return { de: addDays(hoje, REGRAS.antecedencia), ate: addDays(hoje, REGRAS.ate), horaIni: REGRAS.horaIni, horaFim: REGRAS.horaFim, domingo: true, fimDeSemana: FIM_DE_SEMANA }; }
+const nVid = n => n === 1 ? "1 vídeo" : `${n} vídeos`;
+// Edição e quantidade de vídeos (pedido do Léo, 26/12/2026), iguais ao orçamento do site: o serviço por hora com edição
+// pede com ou sem edição; com edição, ou no serviço de valor fixo com quantidade, o cliente escolhe de 1 a 10 vídeos.
+function escolhas(sv, b) {
+  const temEd = sv.cobranca === "hora" && sv.edicao > 0;
+  let edicao = null;
+  if (temEd) { if (b.edicao !== true && b.edicao !== false) throw new Error(`Escolha com ou sem edição em ${sv.nome}.`); edicao = b.edicao; }
+  const pede = sv.qtd && (sv.cobranca === "fixo" || (temEd ? edicao === true : false));
+  let videos = 0;
+  if (pede) { videos = Math.round(Number(b.videos ?? 1)); if (!(videos >= QTD_VIDEOS.min && videos <= QTD_VIDEOS.max)) throw new Error(`Escolha de ${QTD_VIDEOS.min} a ${QTD_VIDEOS.max} vídeos.`); }
+  else if (edicao === true) videos = 1;
+  return { edicao, videos };
+}
 export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, pacotes = [] }) {
   const sv = ativos(cfg).find(x => x.id === b.tipo); if (!sv) throw new Error("Escolha o tipo de gravação.");
   const J = janela(hoje);
   if (!isDate(b.data)) throw new Error("Escolha o dia da gravação.");
   if (b.data < J.de) throw new Error(`O pedido precisa de pelo menos ${REGRAS.antecedencia} dias de antecedência. O primeiro dia livre é ${brData(J.de)}.`);
   if (b.data > J.ate) throw new Error(`Dá para pedir até ${brData(J.ate)}.`);
-  if (diaSemana(b.data) === 0) throw new Error("A LND não grava aos domingos. Escolha outro dia.");
   if (!isTime(b.hora) || !/:(00|30)$/.test(b.hora)) throw new Error("Escolha o horário.");
   if (b.hora < J.horaIni || b.hora > J.horaFim) throw new Error(`Os horários vão das ${J.horaIni.replace(":00", "h")} às ${J.horaFim.replace(":00", "h")}.`);
   let modo = "", modoNome = "", horas = 0;
@@ -194,6 +212,7 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
     modo = op.id; modoNome = op.nome;
     horas = Math.round(Number(b.horas)); if (!(horas >= HORAS.min && horas <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas de ${sv.nome}.`);
   }
+  const { edicao, videos } = escolhas(sv, b);
   const local = txt(b.local, 200);
   if (local.length < 5) throw new Error("Informe o endereço da gravação.");
   const mes = b.data.slice(0, 7), s = saldo(cl, mes, { pedidos, agenda }), cat = sv.cat;
@@ -203,11 +222,16 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
     const item = itemCatalogo(b.tipo, cfg, pacotes);
     if (!item) throw new Error(`Este pedido passa do que o seu plano permite em ${mesNome(mes)} e ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`);
     let preco = item.preco, nome = item.nome;
-    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = Math.round(ph * horas * 100) / 100; nome = `${brlInt(ph)} por hora ${modoNome}, ${horas}h`; }
+    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = ph * horas; nome = `${brlInt(ph)} por hora ${modoNome}, ${horas}h`;
+      if (edicao === true) { preco += sv.edicao * videos; nome += `, com edição de ${nVid(videos)} (${brlInt(sv.edicao)} por vídeo)`; } else if (edicao === false) nome += ", sem edição (só a captação)"; }
+    else if (sv.cobranca === "fixo" && videos) { preco = item.preco * videos; nome += ` (${nVid(videos)})`; }
+    const dw = diaSemana(b.data), fator = FIM_DE_SEMANA[dw] || 1;
+    if (fator !== 1) { preco *= fator; nome += dw === 0 ? ", domingo (em dobro)" : ", sábado (50% a mais)"; }
+    preco = Math.round(preco * 100) / 100;
     if (b.aceito !== true || Number(b.valorAceito) !== preco) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
-    foraPlano = { pacote: item.id, nome, preco, ...(item.aPartir ? { aPartir: true } : {}) };
+    foraPlano = { pacote: item.id, nome, preco, ...(item.aPartir ? { aPartir: true } : {}), ...(fator !== 1 ? { fator } : {}) };
   }
-  return { cid: cl.id, tipo: sv.id, tipoNome: sv.nome, cat, ...(sv.drone ? { drone: true } : {}), ...(modo ? { modo, modoNome, horas } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
+  return { cid: cl.id, tipo: sv.id, tipoNome: sv.nome, cat, ...(sv.drone ? { drone: true } : {}), ...(modo ? { modo, modoNome, horas } : {}), ...(edicao !== null ? { edicao } : {}), ...(videos ? { videos } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
 }
 const brlInt = n => "R$ " + Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];

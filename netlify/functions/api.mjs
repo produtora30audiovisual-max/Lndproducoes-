@@ -4670,11 +4670,11 @@ async function pedRota(req, me, m, body, b, c) {
     const [todos, agenda, posts, pacotes] = await Promise.all([getJ(PED, []), getJ("agenda", []), getJ("posts/" + cl.id, []), getPackages()]);
     const meses = [...new Set([0, 1, 2, 3].map(n => addMonthsKey(hoje.slice(0, 7) + "-01", n).slice(0, 7)))];
     const SV = PD.ativos(cfg);
-    const catalogo = Object.fromEntries(SV.map(x => { const i = PD.itemCatalogo(x.id, cfg, pacotes); return [x.id, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.aPartir ? { aPartir: true } : {}), ...(i.porHora ? { porHora: i.porHora } : {}) } : null]; }));
+    const catalogo = Object.fromEntries(SV.map(x => { const i = PD.itemCatalogo(x.id, cfg, pacotes); return [x.id, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.aPartir ? { aPartir: true } : {}), ...(i.porHora ? { porHora: i.porHora } : {}), ...(i.qtd ? { qtd: true } : {}), ...(i.edicao ? { edicao: i.edicao } : {}) } : null]; }));
     return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
       saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
       opcoes: { tipos: Object.fromEntries(SV.map(x => [x.id, x.nome])), desc: Object.fromEntries(SV.map(x => [x.id, x.desc])), janela: PD.janela(hoje), catalogo,
-        cats: Object.fromEntries(SV.map(x => [x.id, x.cat])), porHora: Object.fromEntries(SV.filter(x => x.cobranca === "hora").map(x => [x.id, x.opcoes.map(o => ({ id: o.id, nome: o.nome }))])), horas: PD.HORAS, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
+        cats: Object.fromEntries(SV.map(x => [x.id, x.cat])), porHora: Object.fromEntries(SV.filter(x => x.cobranca === "hora").map(x => [x.id, x.opcoes.map(o => ({ id: o.id, nome: o.nome }))])), horas: PD.HORAS, videos: PD.QTD_VIDEOS, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
   }
   if (!b && m === "POST") {
     const cl = await getClient(me, String(body.cid || ""));
