@@ -66,12 +66,14 @@ async function rota(path,method,body){
   if(a==='orcamento'&&b==='catalogo')return BASE.catalogo;
   if(a==='orcamento'&&b==='solicitar'){const L=OA.catalogo(cfg,BASE.pacotes),x=L.find(y=>y.id===body.item);if(!x)fail(400,'Escolha o serviço ou o plano.');
     tryE(()=>OA.cleanSolicitacao(body));const id='ORC-PREVIA-'+rid('').slice(0,5).toUpperCase(),wa='https://wa.me/5521970131471?text='+encodeURIComponent('Olá! Pedi pelo site o orçamento '+id+' da LND.');
-    if(x.handoff){S.orc.push({id,status:'equipe',origem:body.origem});save(S);return {ok:true,status:'equipe',id,msg:OA.FRASE_EQUIPE,whatsapp:wa}}
+    const cli0={empresa:body.empresa||'',nome:body.nome||'',email:body.email||'',whatsapp:body.whatsapp||''},orig=String(body.origem||'').toLowerCase().replace(/[^a-z0-9/#_-]/g,'').slice(0,60)||'direto';
+    if(x.handoff){S.orc.push({id,status:'equipe',criado:Date.now(),cliente:cli0,itemPedido:{nome:x.nome},paginaOrigem:orig});save(S);return {ok:true,status:'equipe',id,msg:OA.FRASE_EQUIPE,whatsapp:wa}}
     const sel={modo:body.modo,horas:Number(body.horas),videos:Number(body.videos)||1,edicao:body.edicao,data:body.data};
     const hojeModo=Q.get('modo')==='hoje',logi=OA.precisaLogistica(x)&&!hojeModo?{transporte:88,alimentacao:35,total:123}:null;
-    const k=tryE(()=>OA.calcular(x,sel,{},0,logi));S.orc.push({id,status:hojeModo?'travada':'enviada',origem:body.origem,valor:k.total});save(S);
+    const k=tryE(()=>OA.calcular(x,sel,{},0,logi));S.orc.push({id,status:hojeModo?'travada':'enviada',criado:Date.now(),cliente:cli0,item:{nome:k.item.nome},total:k.total,validoAte:hojeModo?null:Date.now()+7*864e5,paginaOrigem:orig,tela:{at:Date.now(),valor:k.total,proposta:!hojeModo}});save(S);
     if(hojeModo)return {ok:true,status:'equipe',id,msg:OA.FRASE_EQUIPE,catalogo:{servico:k.item.nome,inclui:k.item.desc,total:k.total,mensal:k.item.kind==='mensal',pagamento:k.pagamento,logistica:OA.precisaLogistica(x)},whatsapp:wa};
     return {ok:true,status:'enviada',id,email:body.email,validoAte:Date.now()+7*864e5,proposta:{servico:k.item.nome,inclui:k.item.desc,total:k.total,mensal:k.item.kind==='mensal',pagamento:k.pagamento,validoAte:Date.now()+7*864e5,link:'#previa-fechar-e-pagar',validadeDias:7},whatsapp:wa}}
+  if(a==='orc-auto'&&!b&&method==='GET'){const ST={enviada:'Proposta enviada',equipe:'Com a equipe',travada:'Com a equipe (travada)'};return {cfg:{ligado:true,margem:30,teto:10,alerta:null,limiteDia:20,itens:{}},itens:[],pendencias:[],registros:S.orc.slice().reverse().map(r=>({...r,dia:new Date(r.criado||Date.now()).toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'}),statusNome:ST[r.status]||r.status,waCliente:''})),status:ST,tetoMax:30,validadeDias:7}}
   // ----- porta do parceiro -----
   if(a==='parceiro-candidato'){const k=tryE(()=>PC.cleanCandidato(body));S.cand.unshift({id:rid('pk'),at:Date.now(),...k,status:'novo'});notify({title:'Candidato à Rede de Parceiros: '+k.nome,text:`${k.nome} · ${PC.FAZ[k.faz]} · ${k.cidade}`});save(S);return {ok:true}}
   // ----- painel do parceiro -----
