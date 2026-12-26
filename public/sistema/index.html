@@ -713,6 +713,9 @@ async function upload(files){
   if(S.busy)return;const T=types();if(!T.length){toast('Crie um tipo de conteúdo em Horários.');return}
   const sel=$('ctype').value,cap=$('capin').value.trim(),hint=$('hint').value.trim(),now=$('pubnow').checked,fc=S.fromCard,story=!!$('pubstory')?.checked;
   if(fc&&files.length>1){toast('Um card vira um post: escolha só um arquivo.');return}
+  const qd=$('pubdata')?.value||'',qh=$('pubhora')?.value||'',quando=!now&&qd&&qh?{date:qd,time:qh.slice(0,5)}:null;
+  if(!now&&(qd||qh)&&!quando){toast('Para marcar o dia, preencha o dia e o horário.');return}
+  if(quando){const agoraQ=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());if((quando.date+' '+quando.time)<=agoraQ){toast('Esse dia e horário já passaram. Escolha um momento no futuro.');return}if(files.length>1){toast('Com dia marcado, envie um arquivo por vez.');return}}
   S.busy=true;render();let ok=0;
   for(const [i,f] of files.entries()){
     try{
@@ -739,14 +742,14 @@ async function upload(files){
       const up=await upPut(pre.uploadUrl,f.type,f,q=>toast(lab,600000,{p:q}));
       if(!up.ok)throw new Error('Falha ao enviar '+f.name);
       const pinMedia=await pinSobe(pin,vs);
-      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(vs?{versoes:vs}:{}),...(pinMedia?{pinMedia}:{}),...(story&&f.type.startsWith('video')?{story:true,dur:img?.dur||null}:{}),...(fc?{cardId:fc.id}:{})}});
+      const j=await api(`clients/${S.cur}/posts`,{method:'POST',body:{type:t.id,caption,captionBy:by,mediaUrl:pre.publicUrl,kind:f.type.startsWith('video')?'video':'image',thumb:img?.thumb||null,publishNow:now,...(quando?{quando}:{}),...(vs?{versoes:vs}:{}),...(pinMedia?{pinMedia}:{}),...(story&&f.type.startsWith('video')?{story:true,dur:img?.dur||null}:{}),...(fc?{cardId:fc.id}:{})}});
       S.posts.push(j.post);ok++;if(fc){S.fromCard=null;if(j.card&&S.board){const k=S.board.find(x=>x.id===j.card.id);if(k)Object.assign(k,j.card)}}
       if(j.quota)S.quota=j.quota;
       const stw=(j.post.warnings||[]).find(w=>/Story/.test(w));
       toast((j.post.status==='aprovacao'?'Enviado para aprovação. Toque em "Enviar p/ aprovação" no post para mandar o link ao cliente.':now?`Publicando agora: ${f.name}`:`Agendada: ${tname(j.post.type)} ${br(j.post.date)} ${j.post.time}`)+(j.post.story?' · também nos Stories':'')+(stw?' · '+stw:''),stw?10000:7000,{ok:!stw});
     }catch(e){toast(e.message,8000);break}
   }
-  S.busy=false;$('capin').value='';$('hint').value='';$('pubnow').checked=false;
+  S.busy=false;$('capin').value='';$('hint').value='';$('pubnow').checked=false;if($('pubdata'))$('pubdata').value='';if($('pubhora'))$('pubhora').value='';
   if(ok>1)toast(ok+' mídias agendadas.',4500,{ok:true});
   render();
 }
@@ -1970,6 +1973,7 @@ function vCal(){
    <label class="f" style="grid-column:1/-1">Legenda pronta (opcional)<textarea id="capin" maxlength="2200" placeholder="Deixe em branco: a IA escreve uma legenda para cada post, no tom e no nicho do cliente">${esc(S.fromCard?.caption||'')}</textarea></label></div>
    ${S.fromCard?`<div class="p16" style="padding-top:0"><div class="qbar"><b>Post da pauta "${esc(S.fromCard.title)}"</b> · escolha o vídeo abaixo; a legenda do card já está no campo. <button class="link" data-cancelcard="1">Cancelar</button></div></div>`:''}
    <label class="chk"><input type="checkbox" id="pubnow"> Publicar agora, sem esperar o horário</label>
+   <div class="opts"><label class="f">Dia marcado (opcional)<input type="date" id="pubdata" min="${esc(S.now?.date||key(new Date()))}"></label><label class="f">Horário marcado<input type="time" id="pubhora" step="300"></label><div class="mut" style="grid-column:1/-1;font-size:.85rem">Em branco: entra no próximo horário livre do tipo. Com dia e horário: o post sai exatamente nessa data (um arquivo por vez).</div></div>
    <label class="chk"><input type="checkbox" id="pubstory" ${storyPref()?'checked':''}> Vídeo também nos Stories do Instagram <span class="mut">(o mesmo vídeo do Reels, sem legenda, até 60 s)</span></label>
    <label class="drop" id="drop" for="file" ${S.busy?'style="pointer-events:none;opacity:.6"':''}><i>↑</i><strong>${S.busy?'Enviando…':'Toque para escolher fotos e vídeos'}</strong><span class="mut">JPG, PNG, WebP, MP4 e MOV · ou arraste aqui</span></label>
    ${isCli()?'':`<div class="p16" style="padding-top:0"><button class="btn red" data-carousel="1" style="width:100%">✨ Criar carrossel com IA</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você dá o tema: a IA escreve as lâminas e a legenda, o sistema monta as artes com a identidade do cliente e agenda.</div><button class="btn" data-genimg="1" style="width:100%;margin-top:10px">🖼️ Criar imagem com o ChatGPT</button><div class="mut" style="font-size:.85rem;margin-top:6px">Você descreve a cena: o ChatGPT gera a imagem nas cores da marca, o sistema põe a logo original por cima, o Claude escreve a legenda e o post é agendado.${S.imagem?'':' <b>Falta colocar a chave da OpenAI no Netlify.</b>'}</div><button class="btn" data-genvid="1" style="width:100%;margin-top:10px">🎬 Revisar vídeo com o Gemini</button><div class="mut" style="font-size:.85rem;margin-top:6px">Antes de publicar: o Gemini assiste ao vídeo e aponta gancho fraco, trechos arrastados e o que ajustar.${S.gemini?'':' <b>Falta colocar a chave do Gemini no Netlify.</b>'}</div></div>`}</section>`}
