@@ -959,7 +959,7 @@ function settleZ(p) {
   const rs = p.retryState || {};
   if (Array.isArray(p.platforms)) p.platforms = p.platforms.map(x => rs[x.accountId] ? { ...x, ...rs[x.accountId] } : x);
   // conta desconectada do cliente: a rede sai do post e não segura mais o status (a Zernio pode continuar listando)
-  if (Array.isArray(p.platforms) && p.semContas?.length) p.platforms = p.platforms.filter(x => !p.semContas.includes(x.accountId) || x.status === "published");
+  if (Array.isArray(p.platforms) && p.semContas?.length) p.platforms = p.platforms.filter(x => !p.semContas.includes(x.accountId ?? null) || x.status === "published");
   const pl = allPlats(p);
   if (!pl.length || !["agendada", "ressalva", "falhou", "publicada"].includes(p.status)) return;
   if (pl.every(x => x.status === "published")) p.status = "publicada";
@@ -7555,8 +7555,9 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       // rede presa em "aguardando" num post que já passou do horário: o administrador tira só essa rede do post (o que já saiu fica)
       if (e === "tirar-rede" && m === "POST") {
         needAdmin(me);
-        const acc = String(body.accountId || "");
-        if (!acc || !(p.platforms || []).some(x => x.accountId === acc && x.status !== "published")) fail(400, "Essa rede não está esperando neste post.");
+        // sem accountId: a Zernio perdeu a conta (ex.: página desconectada) e a rede ficou presa sem conta
+        const acc = body.accountId ? String(body.accountId) : null;
+        if (!(p.platforms || []).some(x => (x.accountId ?? null) === acc && x.status !== "published")) fail(400, "Essa rede não está esperando neste post.");
         if (p.status !== "agendada") fail(400, "Só dá para tirar uma rede de post que ainda está publicando.");
         const before = snap(p);
         p.semContas = [...new Set([...(p.semContas || []), acc])];
