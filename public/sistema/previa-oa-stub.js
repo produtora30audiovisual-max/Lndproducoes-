@@ -4,7 +4,7 @@
    Custos de exemplo: drone R$ 300, vídeo de produto R$ 1.200 (para testar o piso), LND Presença R$ 3.000.
    Transporte de exemplo: 20 km e 30 min de ida e de volta, McOferta R$ 35, 1 pessoa. */
 (function(){
-const OAL=new URL('./previa-oa-lib.mjs',location.href).href,B=window.OA_BASE,KEY='lnd-previa-orc-v1',H=3600e3;
+const OAL=new URL('./previa-oa-lib.mjs',location.href).href,B=window.OA_BASE,KEY='lnd-previa-orc-v2',H=3600e3;
 const ver=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 const save=S=>localStorage.setItem(KEY,JSON.stringify(S));
 function seed(){return {cfg:{ligado:true,margem:30,teto:5,alerta:5000,limiteDia:3,itens:{'svc:drone':{custo:300},'svc:produto':{custo:1200},'svc:depoimento':{custo:400},'pk:presenca':{custo:3000},'pk:foto-essencial':{custo:700}}},regs:[],mails:[],kt:{}}}
