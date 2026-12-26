@@ -73,7 +73,7 @@ export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
 const CFG_VER = 3; // 3 (26/12/2026): lista de serviços editável. 2: valores do Léo para produto, depoimento, drone e AfterMovie.
 const slug = (v, n = 30) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n);
-const num = v => { const x = typeof v === "number" ? v : Number(String(v ?? "").trim().replace(/\./g, "").replace(",", ".")); return Number.isFinite(x) ? Math.round(x * 100) / 100 : NaN; };
+const num = v => { let x; if (typeof v === "number") x = v; else { const t = String(v ?? "").trim().replace(/[^\d,.-]/g, ""); x = t === "" ? NaN : Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t); } return Number.isFinite(x) ? Math.round(x * 100) / 100 : NaN; };
 // Serviço a partir do item que valia na versão 2 (um item do catálogo por tipo)
 function deItem(id, cat) {
   const base = { id, nome: TIPOS[id], desc: DESC[id], cat: categoria(id), ativo: true, ...(id === "drone" ? { drone: true } : {}) };
