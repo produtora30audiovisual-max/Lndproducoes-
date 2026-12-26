@@ -3144,22 +3144,22 @@ function vOrc(){
     <h2 style="margin:6px 0 0">Custo interno de cada serviço</h2><div style="display:grid;gap:8px">${O.itens.map(item).join('')}</div>
     <button class="btn red">Salvar travas e custos</button></div></form>
    <form class="card" id="oaSim"><div class="p16" style="display:grid;gap:10px"><h2 style="margin:0">Simular um pedido</h2><p class="mut">Mostra o que sairia, sem registrar e sem mandar nada para ninguém.</p>
-    <div class="row" style="flex-wrap:wrap;gap:8px"><label class="f" style="flex:2;min-width:200px">Serviço<select name="item">${sel.map(x=>`<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}</select></label>
+    <div class="row" style="flex-wrap:wrap;gap:8px"><label class="f" style="flex:2;min-width:200px">Serviço<select name="servico">${sel.map(x=>`<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}</select></label>
      <label class="f" style="flex:1;min-width:120px">Desconto (%)<input name="desconto" inputmode="decimal" placeholder="0"></label></div>
     <div class="row" style="flex-wrap:wrap;gap:8px" id="oaSimH"></div>
     <label class="f">Endereço da gravação (para o transporte)<input name="local" maxlength="200" placeholder="Rua, número, bairro e cidade"></label>
     <button class="btn">Simular</button><div id="oaSimR"></div></div></form>
    <section class="card"><div class="p16"><h2 style="margin:0">Registro (${R.length})</h2><p class="mut">Cada pedido do site fica aqui, com a proposta, o motivo de cada trava e o pagamento. Desconto e reenvio trocam o link: o anterior para de valer.</p></div>${R.map(reg).join('')||'<div class="empty">Nenhum pedido ainda.</div>'}</section>`;
 }
-function oaSimHoras(){const f=$('oaSim');if(!f)return;const x=S.oa.itens.find(y=>y.id===f.elements.item.value),H=$('oaSimH');
+function oaSimHoras(){const f=$('oaSim');if(!f)return;const x=S.oa.itens.find(y=>y.id===f.elements.servico.value),H=$('oaSimH');
   H.innerHTML=x&&x.tipo==='hora'?`<label class="f" style="flex:1">Opção<select name="modo">${x.opcoes.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)}</option>`).join('')}</select></label><label class="f" style="flex:1">Horas<input name="horas" inputmode="numeric" value="2"></label>`:''}
-document.addEventListener('change',e=>{if(e.target.closest?.('#oaSim')&&e.target.name==='item')oaSimHoras()});
+document.addEventListener('change',e=>{if(e.target.closest?.('#oaSim')&&e.target.name==='servico')oaSimHoras()});
 document.addEventListener('submit',async e=>{
   const f=e.target;if(f.id!=='oaCfg'&&f.id!=='oaSim')return;e.preventDefault();const b=f.querySelector('button:not([type=button])');b.disabled=true;
   try{
     if(f.id==='oaCfg'){const itens={};f.querySelectorAll('[data-oait]').forEach(d=>{const g=k=>d.querySelector(`[data-k="${k}"]`);if(!g('custo'))return;itens[d.dataset.oait]={custo:g('custo').value,pessoas:g('pessoas')?.value||'',aPartirAuto:!!g('aPartirAuto')?.checked}});
       const j=await api('orc-auto/config',{method:'PUT',body:{ligado:f.elements.ligado.checked,margem:f.elements.margem.value,teto:f.elements.teto.value,alerta:f.elements.alerta.value,limiteDia:f.elements.limiteDia.value,itens}});await oaCarregar();render();toast('Travas salvas');return}
-    const v=k=>f.elements[k]?.value||'';const j=await api('orc-auto/simular',{method:'POST',body:{item:v('item'),modo:v('modo'),horas:v('horas'),desconto:v('desconto'),local:v('local')}});
+    const v=k=>f.elements[k]?.value||'';const j=await api('orc-auto/simular',{method:'POST',body:{item:v('servico'),modo:v('modo'),horas:v('horas'),desconto:v('desconto'),local:v('local')}});
     const C=j.calc;$('oaSimR').innerHTML=`<div class="warnbox" style="margin-top:6px;${j.resultado==='enviada'?'color:var(--ok);border-color:var(--ok)':''}"><b>${esc(j.texto)}</b>${C?`<div class="mut" style="font-size:13px;margin-top:6px">Serviço ${brl2(C.servico)}${C.logistica?` · transporte ${brl2(C.logistica.transporte)} (${oaNum(C.logistica.ida.km)} km ida, ${oaNum(C.logistica.volta.km)} km volta) · alimentação ${brl2(C.logistica.alimentacao)}`:''}${C.desconto?` · desconto ${brl2(C.desconto)}`:''} · total ${brl2(C.total)}${C.piso!=null?` · piso ${brl2(C.piso)}`:' · sem custo interno'}. O cliente vê só o total.</div>`:''}</div>`}
   catch(err){toast(err.message)}finally{b.disabled=false}
 });
