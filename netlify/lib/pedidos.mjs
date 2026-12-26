@@ -50,19 +50,31 @@ export function saldo(cl, mes, { pedidos = [], agenda = [] } = {}) {
 }
 
 /* ---------- catálogo para pedido fora do plano (o admin escolhe qual item do catálogo vale para cada tipo) ---------- */
-// Padrão: gravação na empresa = LND Dia de Conteúdo; foto = LND Foto de Produto Essencial. Os outros começam sem item:
-// fora do plano, sem item do catálogo, o pedido não sai e o cliente fala com a LND (nunca inventar preço).
-export const CATALOGO_PADRAO = { empresa: "dia", produto: "", depoimento: "", drone: "", foto: "foto-essencial" };
+// Valores do catálogo oficial do Léo (26/12/2026) para os tipos que não têm pacote no site. Ficam só nos pedidos de
+// gravação: não entram na lista de pacotes do site nem no pagamento online.
+export const ITENS_PEDIDO = {
+  "ped-drone": { nome: "Filmagem com drone", preco: 700, desc: "Filmagem com drone, com piloto certificado: captação aérea e fotos de drone." },
+  "ped-avulso": { nome: "Vídeo avulso padrão", preco: 900, desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
+};
+// Padrão: gravação na empresa = LND Dia de Conteúdo; foto = LND Foto de Produto Essencial; vídeo de produto e
+// depoimento = vídeo avulso padrão; drone = filmagem com drone. Sem item, o pedido fora do plano não sai e o cliente
+// fala com a LND (nunca inventar preço).
+export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", foto: "foto-essencial" };
+const CFG_VER = 2; // versão 2 (26/12/2026): valores de produto, depoimento e drone e o aviso por e-mail ligado (pedido do Léo)
 export function cleanConfig(b, old = {}) {
-  const cat = { ...CATALOGO_PADRAO, ...(old.catalogo || {}) };
+  const antiga = old.ver !== CFG_VER, cat = { ...CATALOGO_PADRAO, ...(old.catalogo || {}) };
+  if (antiga) for (const k of ["produto", "depoimento", "drone"]) if (!cat[k]) cat[k] = CATALOGO_PADRAO[k];
   if (b?.catalogo) for (const k of Object.keys(TIPOS)) if (b.catalogo[k] !== undefined) cat[k] = txt(b.catalogo[k], 40).replace(/[^\w-]/g, "");
-  return { catalogo: cat, avisoEmail: b?.avisoEmail !== undefined ? b.avisoEmail === true : old.avisoEmail === true };
+  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : antiga ? true : old.avisoEmail === true;
+  return { catalogo: cat, avisoEmail, ver: CFG_VER };
 }
-// Item do catálogo para o tipo: só ativo e com preço
+// Item do catálogo para o tipo: só ativo e com preço (pacote do catálogo ou valor oficial dos pedidos)
 export function itemCatalogo(tipo, cfg, pacotes = []) {
   const id = cleanConfig({}, cfg).catalogo[tipo]; if (!id) return null;
   const p = pacotes.find(x => x.id === id && x.active !== false && Number(x.price) > 0);
-  return p ? { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) } : null;
+  if (p) return { id: p.id, nome: p.name, preco: Number(p.price), desc: txt(p.desc, 300) };
+  const q = ITENS_PEDIDO[id];
+  return q ? { id, nome: q.nome, preco: q.preco, desc: q.desc } : null;
 }
 
 /* ---------- quando pode pedir ---------- */
@@ -141,18 +153,29 @@ export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = nu
 /* ---------- alerta: pedido sem parceiro há 24h ---------- */
 export const semParceiroHa24h = (p, atual, agora = Date.now()) => atual === "recebido" && !p.alerta24 && agora - (p.criado || agora) >= 24 * 3600e3;
 
-/* ---------- aviso ao cliente por e-mail (desligado por padrão) ---------- */
+/* ---------- aviso ao cliente por e-mail (ligado a pedido do Léo em 26/12/2026; o admin desliga na fila) ---------- */
+// Só status, próximo passo e link do painel: sem cachê, valor, observação da equipe nem dado do parceiro além do nome.
 export function emailStatus(p, atual, { nomeCliente, link, prof }) {
   const quando = `${brData(p.data)} às ${p.hora}`;
   const frase = {
-    recebido: `Recebemos o seu pedido de ${TIPOS[p.tipo].toLowerCase()} para ${quando}. Assim que o profissional for confirmado, você vê aqui quem vai.`,
+    recebido: `Recebemos o seu pedido de ${TIPOS[p.tipo].toLowerCase()} para ${quando}.`,
     confirmado: `O profissional da sua gravação de ${quando} está confirmado${prof ? ": " + prof.nome + (prof.chegada ? ", chegando às " + prof.chegada : "") : ""}.`,
     a_caminho: `O profissional está a caminho da gravação de ${quando}.`,
     gravando: "A gravação começou.",
     edicao: "A gravação terminou e o material está em edição.",
-    aprovacao: "O vídeo editado está pronto para você aprovar ou pedir ajuste pelo celular.",
-    publicado: "O vídeo foi publicado nas suas redes. Conte para a gente como foi: a sua nota ajuda a manter a qualidade.",
+    aprovacao: "O vídeo editado está pronto para você ver.",
+    publicado: "O vídeo foi publicado nas suas redes.",
     cancelado: `O pedido de ${quando} foi cancelado.`,
   }[atual];
-  return { subject: `Seu pedido de gravação: ${STATUS[atual].toLowerCase()}`, text: `Olá, ${nomeCliente}!\n\n${frase}\n\nAcompanhe ao vivo no painel: ${link}\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` };
+  const proximo = {
+    recebido: "a LND confirma o profissional, e você vê no painel quem vai.",
+    confirmado: "no dia, receber o profissional no local e no horário marcados.",
+    a_caminho: "receber o profissional no local da gravação.",
+    gravando: "terminada a gravação, o material vai para a edição.",
+    edicao: "quando o vídeo ficar pronto, ele chega no painel para você aprovar.",
+    aprovacao: "abrir o painel e aprovar o vídeo ou pedir ajuste. Aprovado, ele sai no horário programado.",
+    publicado: "dar a sua nota de 1 a 5 para o profissional e para a entrega, no painel.",
+    cancelado: "se quiser, fazer um novo pedido pelo painel.",
+  }[atual];
+  return { subject: `Seu pedido de gravação: ${STATUS[atual].toLowerCase()}`, text: `Olá, ${nomeCliente}!\n\nStatus: ${STATUS[atual]}.\n${frase}\n\nPróximo passo: ${proximo}\n\nAcompanhe no painel: ${link}\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` };
 }

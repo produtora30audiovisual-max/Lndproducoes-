@@ -4595,7 +4595,7 @@ async function parcRota(req, me, m, body, b, c, d) {
 // ---------- Pedir gravação (cliente pede pelo painel, acompanha até publicar; admin atribui o parceiro) ----------
 // Lista própria. O cliente só recebe PD.paraCliente (do parceiro: nome, foto e nota). A fila do admin sugere parceiros
 // ativos da região ordenados por nota, mas nada é atribuído sozinho: o admin escolhe no "Chamar parceiro" e confirma.
-// Aviso por e-mail ao cliente: desligado por padrão (pedidos-config.avisoEmail). Fora do plano: preço só do catálogo,
+// Aviso por e-mail ao cliente: ligado (pedidos-config.avisoEmail, o admin desliga na fila). Fora do plano: preço só do catálogo,
 // aceito pelo cliente; nenhuma cobrança sai sozinha (o Leonardo cobra pelo caminho de sempre, com contrato).
 const PED = "pedidos-gravacao", PED_CFG = "pedidos-config", PED_FOTO = pid => "parceiro-foto/" + pid;
 const pedCfg = async () => PD.cleanConfig({}, await getJ(PED_CFG, {}));
@@ -4620,7 +4620,7 @@ async function pedCarrega(filtro = () => true) {
   }
   return { itens, P, E, cfg, clients };
 }
-async function pedAvisa(it, cfg, clients) { // e-mail ao cliente: só com o aviso ligado pelo Leonardo
+async function pedAvisa(it, cfg, clients) { // e-mail ao cliente: só com o aviso ligado
   if (!cfg.avisoEmail) return;
   const cl = clients.find(c => c.id === it.p.cid); if (!cl || !isEmail(cl.info?.email)) return;
   const prof = it.ent && it.parceiro ? { nome: it.parceiro.nome, chegada: it.ent.hora || it.p.hora } : null;
@@ -4646,7 +4646,8 @@ async function pedRota(req, me, m, body, b, c) {
   if (b === "fila" && m === "GET") {
     needAdmin(me);
     const { itens, P, E, cfg, clients } = await pedCarrega();
-    const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0 && (x.kind === "avulso" || Object.values(cfg.catalogo).includes(x.id))).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }));
+    const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0 && (x.kind === "avulso" || Object.values(cfg.catalogo).includes(x.id))).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }))
+      .concat(Object.entries(PD.ITENS_PEDIDO).map(([id, x]) => ({ id, nome: x.nome, preco: x.preco, cat: "pedido" })));
     const nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name])), agora = Date.now();
     const out = await Promise.all(itens.sort((x, y) => (x.p.data + x.p.hora).localeCompare(y.p.data + y.p.hora)).map(async it => {
       const cli = await pedParaCliente(it, E);
