@@ -522,7 +522,10 @@ async function start(silent){
   else if(S.me.role==='cliente')S.view='portal';
   else if(S.me.role==='equipe'&&!q.get('conectado')&&!q.get('anuncios'))S.view='hoje';
   {const m=location.hash.match(/^#ligacao(?:=([\d\s()+-]{8,20}))?/);if(m&&['admin','equipe'].includes(S.me.role)){S.view='hoje';S.ligNum=(m[1]||'').replace(/\D/g,'');history.replaceState(null,'','/sistema/');setTimeout(()=>{const i=$('ligNum');if(i){i.scrollIntoView({block:'center'});i.focus()}},600)}}
-  if(/^#pedir-gravacao\b/.test(location.hash)){if(S.me.role==='cliente'&&S.cur||S.me.role==='admin')S.view='ped';history.replaceState(null,'','/sistema/')} // botão Solicitar gravação do site
+  if(/^#pedir-gravacao\b/.test(location.hash)){if(S.me.role==='cliente'&&S.cur||S.me.role==='admin')S.view='ped';
+    // pedido rápido da home (26/12): o tipo e o bairro/cidade já vêm preenchidos no Pedir gravação (#pedir-gravacao=tipo&local=...)
+    {const q=new URLSearchParams(location.hash.replace(/^#pedir-gravacao=?/,''));const t=(location.hash.match(/^#pedir-gravacao=([a-z0-9-]{1,30})/)||[])[1]||'';if(S.me.role==='cliente'&&(t||q.get('local')))S.pedPre={tipo:t,local:String(q.get('local')||'').slice(0,200)}}
+    history.replaceState(null,'','/sistema/')} // botão Solicitar gravação do site
   if(S.me.role==='admin')recMontar(); // REC: só administrador
   else{$('recFab')?.remove();$('recP')?.remove()}
   await refresh();
@@ -545,7 +548,7 @@ async function refresh(){
   if(S.view==='prosp'&&S.me?.role==='admin'){S.pr=null;render();try{await prCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='parc'&&S.me?.role==='admin'){S.pc=null;render();try{await pcCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='orc'&&S.me?.role==='admin'){S.oa=null;render();try{await oaCarregar()}catch(e){toast(e.message)}render();return}
-  if(S.view==='ped'&&(S.me?.role==='admin'||(S.me?.role==='cliente'&&S.cur))){if(S.me.role==='admin')S.pedF=null;render();try{await pedCarregar()}catch(e){toast(e.message)}render();pedVisto();pedVivo();return}
+  if(S.view==='ped'&&(S.me?.role==='admin'||(S.me?.role==='cliente'&&S.cur))){if(S.me.role==='admin')S.pedF=null;render();try{await pedCarregar()}catch(e){toast(e.message)}render();pedVisto();pedVivo();if(S.pedPre&&isCli()&&S.ped?.opcoes){pedNovoDialog().catch(e=>toast(e.message))}return}
   if(S.view==='muse'&&S.me?.role==='admin'){S.mu=null;render();try{await muCarregar()}catch(e){S.mu={escopos:{},chaves:[],error:e.message};toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hojeComOk=false;S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}
@@ -2877,6 +2880,19 @@ const pcVinc=async()=>{if(S.me?.role!=='admin')return;try{S.pcVinc=await api('pa
 const pcNota=n=>n==null?'sem nota':n.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
 const pcSit=(p,O)=>{const t=O.situacoes[p.situacao]||p.situacao,c={ativo:'var(--ok)',teste:'var(--warn)',pausado:'',fora:'var(--bad)'}[p.situacao];return `<span class="role" style="${c?`color:${c};border-color:currentColor`:''}">${esc(t)}</span>`};
 const pcVincHTML=(L,curto)=>L&&L.length?`<div class="mut" style="font-size:13px">${curto?'':'🤝 Rede de Parceiros (só admin): '}${L.map(x=>esc(x.nome)+' · '+esc(x.tipo.toLowerCase())+' · '+esc(x.statusNome.toLowerCase())).join('; ')}</div>`:'';
+// candidatos que vieram pela porta do parceiro no site (/seja-parceiro/): ficam fora da rede até o admin levar (entra em teste)
+function pcCandHTML(P){
+  const O=P.opcoes,L=(P.candidatos||[]),ab=L.filter(k=>k.status==='novo'||k.status==='conversado'),out=L.filter(k=>k.status==='rede'||k.status==='descartado').slice(0,30);
+  if(!L.length)return `<section class="card"><div class="p16"><h2>Candidatos pelo site</h2><p class="mut">Quem se candidata pela página Seja parceiro do site aparece aqui. Ninguém entra na rede sem a entrega teste aprovada.</p></div><div class="empty">Nenhum candidato ainda.</div></section>`;
+  const eq=k=>[...(k.equipamento||[]).map(x=>O.equip?.[x]||x),k.equipObs].filter(Boolean).join(', ')||'não informado';
+  const linha=(k,acoes)=>`<div class="cli"><div class="row"><b style="flex:1">${esc(k.nome)}</b><span class="role">${esc(O.candSit?.[k.status]||k.status)}</span></div>
+    <div class="mut">${esc(O.faz?.[k.faz]||k.faz)} · ${esc(k.cidade)} · ${new Date(k.at).toLocaleDateString('pt-BR')}</div>
+    <div class="mut">Equipamento: ${esc(eq(k))}</div>
+    <div class="row" style="flex-wrap:wrap">${acoes}</div></div>`;
+  return `<section class="card"><div class="p16"><h2>Candidatos pelo site (${ab.length})</h2><p class="mut">Vieram pela página Seja parceiro. Converse, veja o portfólio e leve para a rede: o candidato entra em teste e só fica ativo depois da entrega teste aprovada no checklist REC 3.0.</p></div>
+   ${ab.map(k=>linha(k,`<button class="btn red" data-pc="candrede" data-id="${esc(k.id)}">Levar para a rede (em teste)</button>${linkBtn('https://wa.me/'+waNum(k.whatsapp),'WhatsApp')}${k.portfolio?linkBtn(k.portfolio,'Portfólio'):''}${k.status==='novo'?`<button class="btn" data-pc="candconv" data-id="${esc(k.id)}">Marcar como conversado</button>`:''}<button class="link del" data-pc="canddesc" data-id="${esc(k.id)}">Descartar</button>`)).join('')||'<div class="empty">Nenhum candidato esperando.</div>'}
+   ${out.length?`<details class="typ" style="margin:0;padding:16px"><summary>Já resolvidos (${out.length})</summary>${out.map(k=>linha(k,k.status==='descartado'?`<button class="link" data-pc="candvolta" data-id="${esc(k.id)}">Voltar para a lista</button>`:'')).join('')}</details>`:''}</section>`;
+}
 function vParc(){
   const P=S.pc;
   if(!P)return '<section class="card"><div class="p16"><h1 class="t">Rede de Parceiros</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
@@ -2892,6 +2908,7 @@ function vParc(){
     <p class="mut">Videomakers e editores pagos por entrega. O sistema sugere, você confirma. Só admin vê esta aba.</p>
     <div class="row" style="flex-wrap:wrap;margin-top:12px"><button class="btn" style="flex:1 1 140px" data-pc="novo">+ Parceiro</button><button class="btn red" style="flex:1 1 180px" data-pc="chamar">🤝 Chamar parceiro</button></div></div>
     <div class="tiles"><div class="tile"><b class="num">${P.parceiros.filter(p=>p.situacao==='ativo').length}</b><span>ativos</span></div><div class="tile"><b class="num">${P.parceiros.filter(p=>p.situacao==='teste').length}</b><span>em teste</span></div><div class="tile"><b class="num">${revisar.length}</b><span>para revisar</span></div><div class="tile"><b class="num">${brl2(aPagar.reduce((n,e)=>n+e.valor,0))}</b><span>a pagar</span></div></div></section>
+   ${pcCandHTML(P)}
    ${revisar.length?`<section class="card"><div class="p16"><h2>Para revisar (${revisar.length})</h2><p class="mut">O parceiro subiu o material. Abra, confira no checklist REC 3.0 e aprove ou peça ajuste. Cada revisão entra na nota dele.</p></div>${revisar.map(e=>entLinha(e,`<button class="btn red" data-pc="revisar" data-id="${esc(e.id)}">Revisar com o checklist</button>`)).join('')}</section>`:''}
    <section class="card"><div class="p16"><h2>Entregas em andamento</h2></div>${abertas.map(e=>entLinha(e,`<button class="btn" data-pc="msg" data-id="${esc(e.id)}">Mensagem para o parceiro</button><a class="btn" style="display:grid;place-items:center;text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(e.link)}">Ver página dele</a><button class="btn" data-pc="editent" data-id="${esc(e.id)}">Editar</button><button class="link del" data-pc="cancelar" data-id="${esc(e.id)}">Cancelar</button>`)).join('')||'<div class="empty">Nenhuma entrega em andamento.</div>'}</section>
    <section class="card"><div class="p16"><h2>A pagar aos parceiros</h2><p class="mut">Entrega aprovada entra aqui e no Financeiro como custo interno. Pague pelo Pix do parceiro e marque como pago.</p></div>${aPagar.map(e=>entLinha(e,`<button class="btn red" data-pc="pago" data-id="${esc(e.id)}">Marcar como pago</button>`)).join('')||'<div class="empty">Nada a pagar.</div>'}</section>
@@ -3023,6 +3040,10 @@ document.addEventListener('click',async e=>{
     if(!S.pc)await pcCarregar();
     const ent=id&&S.pc.entregas.find(x=>x.id===id),par=pid&&S.pc.parceiros.find(x=>x.id===pid);
     if(a==='novo')return pcParcDialog();
+    if(['candrede','candconv','canddesc','candvolta'].includes(a)){const k=(S.pc.candidatos||[]).find(x=>x.id===id);if(!k)throw new Error('Candidato não encontrado.');
+      if(a==='candrede'){if(!await segure(`Levar ${k.nome} para a Rede de Parceiros? Entra em teste e só fica ativo depois da entrega teste aprovada.`,'Segure para levar'))return;await api(`parceiros/candidatos/${id}/rede`,{method:'POST',body:{}});await pcCarregar();render();toast('Na rede, em teste. Chame para a entrega teste.');return}
+      if(a==='canddesc'&&!await segure(`Descartar a candidatura de ${k.nome}?`,'Segure para descartar'))return;
+      await api(`parceiros/candidatos/${id}`,{method:'PUT',body:{status:a==='candconv'?'conversado':a==='canddesc'?'descartado':'novo'}});await pcCarregar();render();toast('Candidato atualizado');return}
     if(a==='edit')return pcParcDialog(par);
     if(a==='hist')return pcHistDialog(par);
     if(a==='revisar')return pcRevisarDialog(ent);
@@ -3079,15 +3100,16 @@ function pedPortalCard(){
 // com edição, ou no valor fixo com quantidade, o cliente escolhe quantos vídeos
 function pedExtra(tipo){const it=S.ped?.opcoes?.catalogo?.[tipo],temEd=!!(it&&it.porHora&&it.edicao>0),sempre=temEd&&!!it.edSempre,ed=temEd&&!sempre,v=$('pdEd')?.value,comEd=sempre||(ed&&v==='sim');return{it,ed,sempre,vid:!!(it&&it.qtd&&(it.porHora?comEd:true)),comEd,semEd:ed&&v==='nao'}}
 async function pedNovoDialog(){
+  const pre=S.pedPre||{};S.pedPre=null; // pedido rápido da home: tipo e bairro/cidade já preenchidos
   const J=S.ped,O=J.opcoes,Jn=O.janela,horas=[];for(let h=+Jn.horaIni.slice(0,2);h<=+Jn.horaFim.slice(0,2);h++){horas.push(String(h).padStart(2,'0')+':00');if(h<+Jn.horaFim.slice(0,2))horas.push(String(h).padStart(2,'0')+':30')}
   dialog(`<h2>Pedir gravação</h2>
-   <div class="f"><span>O que você quer gravar?</span><div style="display:grid;gap:6px">${Object.entries(O.tipos).map(([k,l],i)=>`<label class="kc" style="display:flex;gap:10px;align-items:center"><input type="radio" name="tipo" value="${k}" ${i===0?'checked':''}><span style="flex:1"><b>${esc(l)}</b><br><span class="mut" style="font-size:13px">${esc(O.desc[k])}</span></span></label>`).join('')}</div></div>
+   <div class="f"><span>O que você quer gravar?</span><div style="display:grid;gap:6px">${Object.entries(O.tipos).map(([k,l],i)=>`<label class="kc" style="display:flex;gap:10px;align-items:center"><input type="radio" name="tipo" value="${k}" ${(pre.tipo&&O.tipos[pre.tipo]?k===pre.tipo:i===0)?'checked':''}><span style="flex:1"><b>${esc(l)}</b><br><span class="mut" style="font-size:13px">${esc(O.desc[k])}</span></span></label>`).join('')}</div></div>
    <div class="opts" style="padding:0;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"><label class="f">Dia<input type="date" name="data" id="pdData" required min="${esc(Jn.de)}" max="${esc(Jn.ate)}"></label><label class="f">Horário<select name="hora" id="pdHora" required><option value="">Escolha</option>${horas.map(h=>`<option>${h}</option>`).join('')}</select></label></div>
    <div id="pdAfter" class="opts" style="padding:0;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));display:none"><label class="f">Opção<select name="modo" id="pdModo"></select></label><label class="f">Horas<select name="horas" id="pdHoras">${Array.from({length:(O.horas?.max||10)-(O.horas?.min||1)+1},(_,i)=>i+(O.horas?.min||1)).map(h=>`<option value="${h}">${h} ${h===1?'hora':'horas'}</option>`).join('')}</select></label></div>
    <div id="pdExtra" class="opts" style="padding:0;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));display:none"><label class="f" id="pdEdL">Edição<select name="edicao" id="pdEd"><option value="">Escolha</option><option value="sim">Com edição</option><option value="nao">Sem edição (só a captação)</option></select></label><label class="f" id="pdVidL">Quantidade de vídeos<select name="videos" id="pdVid">${Array.from({length:(O.videos?.max||10)-(O.videos?.min||1)+1},(_,i)=>i+(O.videos?.min||1)).map(v=>`<option value="${v}">${v} ${v===1?'vídeo':'vídeos'}</option>`).join('')}</select></label></div>
    <p class="mut" id="pdEdN" style="margin:-6px 0 0;display:none"></p>
    <p class="mut" style="margin:-6px 0 0">De ${brD(Jn.de)} a ${brD(Jn.ate)}, ${Jn.domingo?'todos os dias':'de segunda a sábado'}, das ${esc(Jn.horaIni.replace(':00','h'))} às ${esc(Jn.horaFim.replace(':00','h'))}.${Jn.fimDeSemana?' Fora do plano, no sábado o serviço tem 50% a mais e no domingo sai pelo dobro.':''}</p>
-   <label class="f">Endereço da gravação<input name="local" required maxlength="200" value="${esc(O.enderecoPadrao||'')}" placeholder="Rua, número e bairro"></label>
+   <label class="f">Endereço da gravação<input name="local" required maxlength="200" value="${esc(pre.local||O.enderecoPadrao||'')}" placeholder="Rua, número e bairro"></label>
    <label class="f">Recado para a equipe (opcional)<textarea name="obs" maxlength="600" placeholder="Ex.: falar com a recepção, produtos que vão aparecer"></textarea></label>
    <div id="pdPlano" class="qbar"><span class="mut">Escolha o dia para ver o seu plano.</span></div>`,
   async fd=>{const st=S.pedSim;if(!st)throw new Error('Escolha o dia.');if(st.bloqueia)throw new Error(st.bloqueia);
@@ -3141,8 +3163,10 @@ function vOrc(){
      ${x.logistica?`<label class="f" style="flex:1;min-width:120px">Pessoas na gravação<input data-k="pessoas" inputmode="numeric" value="${esc(oaNum(x.pessoas))}" placeholder="1"></label>`:''}</div>
      ${x.aPartir?`<label class="chk" style="padding:0"><input type="checkbox" data-k="aPartirAuto" ${x.aPartirAuto?'checked':''}> Gerar sozinho com o valor "a partir de" do catálogo</label>`:''}
      <div class="mut" style="font-size:13px">${x.trava?`<b style="color:var(--warn)">Não sai sozinho:</b> ${esc(x.trava)}`:'<b style="color:var(--ok)">Sai sozinho</b>'}${x.logistica?' · transporte e alimentação somados ao valor, sem aparecer para o cliente':''}</div>`}</div>`;
+  const oaOrigemNome=o=>({'home-pedido-rapido':'Home, pedido rápido','home-servicos':'Home, serviços','home':'Home','direto':'Direto no Solicitar gravação'}[o]||o);
   const reg=r=>`<div class="cli"><div class="row"><b style="flex:1">${esc(r.cliente.empresa)} · ${esc(r.item?.nome||r.itemPedido?.nome||'')}</b><span style="font-size:13px;font-weight:800;color:${OA_TOM[r.status]||'inherit'}">${esc(r.statusNome)}</span></div>
     <div class="mut" style="font-size:13px">${esc(r.id)} · ${new Date(r.criado).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})} · ${esc(r.cliente.nome)} · ${esc(r.cliente.email)} · ${esc(r.cliente.whatsapp)}</div>
+    ${r.paginaOrigem||r.tela?`<div class="mut" style="font-size:13px">${r.paginaOrigem?'Página de origem: '+esc(oaOrigemNome(r.paginaOrigem)):''}${r.paginaOrigem&&r.tela?' · ':''}${r.tela?`Valor mostrado na tela: <b class="num">${brl2(r.tela.valor)}</b>${r.tela.proposta?' (proposta com botão de fechar)':' (valor do catálogo, a equipe confirma)'}`:''}</div>`:''}
     ${r.total!=null&&r.status!=='equipe'?`<div class="mut" style="font-size:13px">Total ${brl2(r.total)}${r.descontoPct?` (desconto de ${oaNum(r.descontoPct)}%${r.autorizacao?' autorizado por '+esc(r.autorizacao.por):''})`:''}${r.logistica?` · serviço ${brl2(r.servico)} + transporte ${brl2(r.logistica.transporte)} + alimentação ${brl2(r.logistica.alimentacao)}`:''}${r.piso!=null?` · piso ${brl2(r.piso)}`:''}${r.pagamento?.forma==='sinal'?` · entrada ${brl2(r.pagamento.agora)}`:''}${r.validoAte?` · vale até ${new Date(r.validoAte).toLocaleDateString('pt-BR')}`:''}</div>`:''}
     ${r.motivo&&!['enviada','aceita','entrada','paga'].includes(r.status)?`<div class="mut" style="font-size:13px"><b>Motivo:</b> ${esc(r.motivo)}</div>`:''}
     ${r.envio&&!r.envio.ok?`<div class="mut" style="font-size:13px;color:var(--bad)">O e-mail não saiu: ${esc(r.envio.why||'')}</div>`:''}

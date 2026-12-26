@@ -4688,7 +4688,7 @@ async function postsSync(cl, limite = 15) {
 // ---------- Rede de Parceiros (só administrador; parceiro entra só pelo link da pauta) ----------
 // Listas próprias, fora de tudo o que o cliente lê: cadastro, entregas, tabela e aviso. O Financeiro lê as entregas
 // aprovadas como custo interno (CX.caixa). O cliente nunca recebe nada daqui; o parceiro só recebe PC.paraParceiro.
-const PARC = "parceiros", PARC_ENT = "parceiros-entregas", PARC_CFG = "parceiros-config";
+const PARC = "parceiros", PARC_ENT = "parceiros-entregas", PARC_CFG = "parceiros-config", PARC_CAND = "parceiros-candidatos";
 const WHATS_LND = "(21) 97013-1471";
 const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: c.avisoEmail === true }; };
 const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/#t=" + tk;
@@ -4724,7 +4724,24 @@ async function parcRota(req, me, m, body, b, c, d) {
   if (!b && m === "GET") {
     const cfg = await parcCfg(), clients = await getJ("clients", []), nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name]));
     return json({ parceiros: P.map(p => PC.resumo(p, E)).sort((x, y) => x.nome.localeCompare(y.nome)), entregas: E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300).map(e => ({ ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "" })), cfg, padrao: PC.TABELA_PADRAO,
-      opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS }, whatsLnd: WHATS_LND });
+      opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
+      candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200) });
+  }
+  // candidatos que vieram pela porta do parceiro no site: o admin marca como conversado, descarta ou leva para a rede (em teste)
+  if (b === "candidatos" && c && m === "PUT") {
+    if (!["novo", "conversado", "descartado"].includes(body.status)) fail(400, "Situação inválida.");
+    const x = await mutItem(PARC_CAND, c, k => { if (k.status === "rede") throw new HttpError(409, "Este candidato já está na Rede de Parceiros."); k.status = body.status; k.por = me.name; k.atualizado = Date.now(); }, "Candidato não encontrado.");
+    return json({ candidato: x });
+  }
+  if (b === "candidatos" && c && d === "rede" && m === "POST") {
+    const k = (await getJ(PARC_CAND, [])).find(x => x.id === c); if (!k) fail(404, "Candidato não encontrado.");
+    if (k.status === "rede" || P.some(x => x.candSite === k.id)) fail(409, "Este candidato já está na Rede de Parceiros.");
+    if (P.some(x => PC.telOk(x.whatsapp) === PC.telOk(k.whatsapp) && x.situacao !== "fora")) fail(409, "Já existe um parceiro com este WhatsApp.");
+    let p; try { p = PC.cleanParceiro({ nome: k.nome, whatsapp: k.whatsapp, tipo: PC.FAZ_TIPO[k.faz], portfolio: k.portfolio, bairros: k.cidade, regioes: [PC.regiaoDoLocal(k.cidade)].filter(Boolean), equipamento: k.equipamento, equipObs: k.equipObs }); } catch (err) { fail(400, err.message); }
+    p.id = "pc" + uid(8); p.criado = Date.now(); p.por = me.name; p.candSite = k.id; // entra em teste (cleanParceiro): só fica ativo com a entrega teste aprovada
+    await addItem(PARC, p, 2000);
+    await mutItem(PARC_CAND, k.id, x => { x.status = "rede"; x.pid = p.id; x.por = me.name; x.atualizado = Date.now(); }).catch(() => {});
+    return json({ parceiro: PC.resumo(p, E) });
   }
   if (b === "config" && m === "PUT") {
     const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; cfg.por = me.name; cfg.at = Date.now(); });
@@ -5064,7 +5081,7 @@ async function oaLead(r) {
     await mutJ("leads", [], arr => {
       if (arr.some(x => x.orc === r.id)) return;
       arr.push({ id: "ld" + uid(8), at: r.criado, tipo: "orcamento", orc: r.id, nome: r.cliente.nome, empresa: r.cliente.empresa, whatsapp: r.cliente.whatsapp, email: r.cliente.email,
-        mensagem: `Orçamento ${r.id} pelo site: ${r.item?.nome || r.itemPedido?.nome || ""}${r.total ? " · " + brl(r.total) : ""} · ${OA.STATUS[r.status] || r.status}`, status: "novo", origem: "orcamento-site", termsVersion: TERMS_VERSION });
+        mensagem: `Orçamento ${r.id} pelo site: ${r.item?.nome || r.itemPedido?.nome || ""}${r.total ? " · " + brl(r.total) : ""}${r.tela ? " (valor mostrado na tela)" : ""} · ${OA.STATUS[r.status] || r.status} · página de origem: ${r.paginaOrigem || "direto"}`, status: "novo", origem: "orcamento-site", paginaOrigem: r.paginaOrigem || "direto", ...(r.tela ? { valorTela: r.tela.valor } : {}), termsVersion: TERMS_VERSION });
       if (arr.length > 500) arr.splice(0, arr.length - 500);
     });
   } catch (err) { console.error("oaLead", err); }
@@ -5102,7 +5119,9 @@ async function oaSolicitar(req, body) {
     }
     try { calc = OA.calcular(it, s, cfg); } catch (err) { fail(400, err.message); }
   }
-  const r = { id: oaId(), criado: agora, dia: hoje, origem: "site", cliente: s.cliente, data: s.data, local: s.local, obs: s.obs, itemPedido: { id: it.id, nome: it.nome }, ...oaDoCalc(calc), termsVersion: TERMS_VERSION, historico: [] };
+  // página de origem (home 26/12/2026: pedido rápido, serviços ou o próprio /solicitar/): só o caminho e a seção, sem código nem dado
+  const paginaOrigem = String(body.origem || "").toLowerCase().replace(/[^a-z0-9/#_-]/g, "").slice(0, 60) || "direto";
+  const r = { id: oaId(), criado: agora, dia: hoje, origem: "site", paginaOrigem, cliente: s.cliente, data: s.data, local: s.local, obs: s.obs, itemPedido: { id: it.id, nome: it.nome }, ...oaDoCalc(calc), termsVersion: TERMS_VERSION, historico: [] };
   const sus = OA.suspeito(body, agora), rep = OA.repetido(regs, s.cliente, it.id, agora);
   if (sus) { r.status = "bloqueada"; r.motivo = "Pedido suspeito (" + sus + ")."; }
   else if (cfg.limiteDia != null && OA.contaDoDia(regs, s.cliente, hoje) >= cfg.limiteDia) { r.status = "bloqueada"; r.motivo = `Passou do limite de ${cfg.limiteDia} ${cfg.limiteDia === 1 ? "pedido" : "pedidos"} no dia para o mesmo e-mail ou WhatsApp.`; }
@@ -5127,17 +5146,25 @@ async function oaSolicitar(req, body) {
     t = crypto.randomBytes(32).toString("base64url"); r.tkH = tokHash(t); r.validoAte = agora + OA.VALIDADE_DIAS * 864e5; r.alerta = r.total > cfg.alerta;
     r.historico.push({ at: agora, o: "Proposta gerada e enviada pelo sistema." });
   } else r.historico.push({ at: agora, o: "Sem proposta automática: " + r.motivo });
+  // Preço na tela (Léo, 26/12/2026: "a tela é o espelho imediato, não substitui o registro"): a proposta enviada aparece inteira,
+  // com o botão de fechar e pagar (o mesmo link do e-mail); sem proposta automática ainda (travada), aparece o valor do catálogo do
+  // serviço e a equipe confirma. Pedido suspeito, repetido ou acima do limite do dia não mostra valor. Fica registrado o que foi mostrado.
+  const naTela = () => r.item && (r.status === "enviada" || r.status === "travada") ? { at: Date.now(), valor: r.total, proposta: r.status === "enviada" } : null;
+  r.tela = naTela() || undefined;
   await addItem(OA_LIST, r, OA_MAX);
   if (t) {
     r.envio = await oaEnvia(r, t);
     if (!r.envio.ok) { await emailFail("orcamento", "Proposta automática não saiu por e-mail", `${r.id} (${r.cliente.empresa}): ${r.envio.why}`); r.status = "equipe"; r.motivo = "O e-mail da proposta não saiu: " + r.envio.why; r.tkH = null; r.historico.push({ at: Date.now(), o: r.motivo }); }
-    await mutItem(OA_LIST, r.id, x => { x.envio = r.envio; x.status = r.status; x.motivo = r.motivo; x.tkH = r.tkH; x.historico = r.historico; }).catch(() => {});
+    r.tela = naTela() || undefined;
+    await mutItem(OA_LIST, r.id, x => { x.envio = r.envio; x.status = r.status; x.motivo = r.motivo; x.tkH = r.tkH; x.historico = r.historico; x.tela = r.tela; }).catch(() => {});
   }
+  const tela = r.tela;
   await oaLead(r);
   await oaAviso(r);
   const nomeSv = r.item?.base || it.nome;
-  if (r.status === "enviada") return json({ ok: true, status: "enviada", id: r.id, email: r.cliente.email, validoAte: r.validoAte, whatsapp: oaWaLnd(`Olá! Pedi pelo site o orçamento ${r.id} da LND (${nomeSv}). Quero falar sobre ele.`) });
-  return json({ ok: true, status: "equipe", id: r.id, msg: OA.FRASE_EQUIPE, whatsapp: oaWaLnd(`Olá! Pedi pelo site um orçamento de ${nomeSv} (pedido ${r.id}).`) });
+  const espelho = tela ? { servico: r.item.nome, inclui: r.item.desc || "", total: r.total, mensal: r.item.kind === "mensal", pagamento: r.pagamento, ...(r.status === "enviada" ? { validoAte: r.validoAte, link: oaLink(t), validadeDias: OA.VALIDADE_DIAS } : { logistica: OA.precisaLogistica(it) }) } : null;
+  if (r.status === "enviada") return json({ ok: true, status: "enviada", id: r.id, email: r.cliente.email, validoAte: r.validoAte, proposta: espelho, whatsapp: oaWaLnd(`Olá! Pedi pelo site o orçamento ${r.id} da LND (${nomeSv}). Quero falar sobre ele.`) });
+  return json({ ok: true, status: "equipe", id: r.id, msg: OA.FRASE_EQUIPE, ...(espelho ? { catalogo: espelho } : {}), whatsapp: oaWaLnd(`Olá! Pedi pelo site um orçamento de ${nomeSv} (pedido ${r.id}).`) });
 }
 
 async function oaPorToken(t) {
@@ -5550,6 +5577,30 @@ async function route(req, parts) {
   // arquivos do card pela página do parceiro (só os cards da chamada dele) e o link assinado de baixar/assistir
   if (a === "parceiro" && b && c === "arquivos") return parcArqRota(req, m, body, b, parts.slice(3));
   if (a === "arq" && b && !c && m === "GET") return arqServe(req, b, new URL(req.url).searchParams);
+
+  // Porta do parceiro (home, 26/12/2026): candidatura de videomaker ou editor pela página /seja-parceiro/. Cai na lista de
+  // candidatos da Rede de Parceiros (fora da rede) com aviso para a equipe. Sem CPF nem dado bancário. Só o admin leva para a rede.
+  if (a === "parceiro-candidato" && !b && m === "POST") {
+    if (String(body.site || "")) return json({ ok: true }); // campo armadilha: robô
+    const t0 = Number(body.t || 0);
+    if (t0 && Date.now() - t0 < 4000) return json({ ok: true }); // preenchido rápido demais: robô
+    let c; try { c = PC.cleanCandidato(body); } catch (err) { fail(400, err.message); }
+    const cand = await mutJ(PARC_CAND, [], arr => {
+      if (arr.filter(x => x.at > Date.now() - 3600e3).length >= 20) throw new HttpError(429, "Muitas candidaturas agora. Tente de novo mais tarde.");
+      const dup = arr.find(x => PC.telOk(x.whatsapp) === PC.telOk(c.whatsapp) && x.at > Date.now() - 86400e3);
+      if (dup) return { ...dup, repetido: true };
+      const it = { id: "pk" + uid(8), at: Date.now(), ...c, status: "novo", termsVersion: TERMS_VERSION };
+      arr.push(it); if (arr.length > 1000) arr.splice(0, arr.length - 1000); return it;
+    });
+    if (!cand.repetido) {
+      const resumo = `${cand.nome} · ${PC.FAZ[cand.faz]} · ${cand.cidade} · WhatsApp ${cand.whatsapp}`;
+      await notify({ kind: "parceiro", view: "parc", noEmail: true, title: "Candidato à Rede de Parceiros: " + cand.nome, text: resumo + ". Veja em Rede de Parceiros → Candidatos." });
+      const r = await sendEmail({ to: candEmailTo(), idem: "parceiro-cand-" + cand.id, subject: `[LND] Candidato à Rede de Parceiros: ${cand.nome}`,
+        text: `Nova candidatura à Rede de Parceiros pelo site (É videomaker ou editor no Rio?).\n\nNome: ${cand.nome}\nWhatsApp: ${cand.whatsapp}\nOnde atua: ${cand.cidade}\nO que faz: ${PC.FAZ[cand.faz]}\nEquipamento: ${[...cand.equipamento.map(k => PC.EQUIP[k]), cand.equipObs].filter(Boolean).join(", ")}\nPortfólio: ${cand.portfolio}\n\nNinguém entra na rede sem a entrega teste aprovada. Para levar para a rede (em teste): ${(env("URL") || "") + "/sistema/"} → Rede de Parceiros → Candidatos.` });
+      if (!r.ok && !r.semEmail) await emailFail("parceiro", "E-mail de candidato à Rede de Parceiros não saiu", `${r.why} (${cand.nome})`);
+    }
+    return json({ ok: true });
+  }
 
   // Página "Trabalhe Conosco" (segue a Ficha de Candidato da LND): a candidatura entra no sistema (Equipe → Candidaturas)
   // e chega por e-mail ao administrador

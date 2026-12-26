@@ -116,6 +116,15 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
   .sys-band h3{margin:0 0 6px;font-size:clamp(1.3rem,2.4vw,1.7rem);}
   .sys-band p{margin:0;opacity:.8;}
 
+  /* ---------- pedido rápido no topo (26/12) ---------- */
+  .prq{margin:clamp(22px,3vw,32px) 0 0;max-width:760px;}
+  .prq-f{display:grid;gap:10px;grid-template-columns:1fr;padding:12px;border:1px solid var(--linha);border-radius:18px;background:#fff;box-shadow:0 18px 40px -30px rgba(13,11,12,.45);}
+  .prq-c{display:grid;gap:4px;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--texto-2);}
+  .prq-c select,.prq-c input{font:500 1rem/1.3 var(--corpo);color:var(--preto);background:var(--branco);border:1px solid var(--linha);border-radius:12px;min-height:50px;padding:0 14px;width:100%;text-transform:none;letter-spacing:0;}
+  .prq-c select:focus,.prq-c input:focus{outline:none;border-color:var(--vermelho);}
+  .prq-b{width:100%;min-height:52px;padding:0 22px;}
+  .prq-n{margin:8px 2px 0;font-size:.85rem;color:var(--texto-2);}
+  @media (min-width:760px){.prq-f{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) auto;align-items:end;}.prq-b{width:auto;}}
   /* ---------- hero ---------- */
   .hero{position:relative;padding-block:clamp(40px,6vw,88px) clamp(56px,8vw,104px);}
   .hero-grid{display:grid;gap:clamp(40px,6vw,72px);align-items:center;}
@@ -1015,6 +1024,26 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
     <div class="hero-copy">
       <h1 class="rec-line"><span class="rec-dot" aria-hidden="true"></span>Produtora de vídeo para empresas no Rio de Janeiro</h1>
       <p class="h-display hero-slogan"><span class="ln"><span>Apareça.</span></span><span class="ln"><span>Ou <span class="red" id="dust">desapareça.</span></span></span></p>
+      <!-- Pedido rápido (26/12, Léo, "home estilo Uber"): pede primeiro, identifica depois. Cliente logado vai ao Pedir gravação do
+           painel com o tipo preenchido; visitante vai ao orçamento automático (/solicitar/) com o tipo e o bairro/cidade preenchidos.
+           Sem JavaScript, o formulário abre o /solicitar/ do mesmo jeito. O botão dispara o evento solicitar_gravacao do GA4. -->
+      <section id="pedido-rapido" class="prq" aria-labelledby="prq-tit">
+        <h2 id="prq-tit" class="sr">Pedir gravação</h2>
+        <form class="prq-f" id="prqForm" action="/solicitar/" method="get" novalidate>
+          <input type="hidden" name="o" value="home-pedido-rapido">
+          <label class="prq-c"><span>O que você precisa gravar?</span>
+            <select name="s" id="prqTipo">
+              <option value="svc:empresa">Vídeo para as redes</option>
+              <option value="svc:produto">Vídeo avulso</option>
+              <option value="svc:drone">Drone</option>
+              <option value="svc:aftermovie">Evento (AfterMovie)</option>
+              <option value="">Outro</option>
+            </select></label>
+          <label class="prq-c"><span>Bairro ou cidade da gravação</span><input name="local" id="prqLocal" maxlength="120" autocomplete="address-level2" placeholder="Ex.: Barra da Tijuca, Rio"></label>
+          <button class="btn btn--red prq-b" type="submit">Solicitar gravação</button>
+        </form>
+        <p class="prq-n" data-prq-dica>Sem cadastro: você pede e vê o preço do catálogo na hora.</p>
+      </section>
       <p class="lead">Empresas que aparecem faturam mais. A LND transforma vídeo em percepção, autoridade e vendas — não em mais um arquivo guardado no celular.</p>
       <div class="ctas">
         <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20minha%20produ%C3%A7%C3%A3o%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Quero minha produção</a>
@@ -1535,6 +1564,35 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
     </div>
   </div>
 </section>
+
+<!-- Porta do parceiro (26/12, Léo): videomakers e editores do Rio entram pela rede de parceiros. Sem valor de cachê na página pública:
+     o valor combinado aparece só para o parceiro aprovado, dentro do chamado dele. -->
+<section id="parceiros" class="sec sec--dark pcx" aria-labelledby="pcx-tit">
+  <div class="wrap">
+    <p class="pcx-k"><span aria-hidden="true"></span>Rede de parceiros LND</p>
+    <h2 id="pcx-tit" class="h-display h2">É videomaker ou editor <span class="red">no Rio?</span></h2>
+    <p class="lead pcx-lead">Entre para a rede de parceiros da LND e receba chamados de gravação e edição para marcas do Rio de Janeiro.</p>
+    <ol class="pcx-p">
+      <li><b>1</b><h3>Cadastra</h3><p>Conte o que você faz, onde atua, o seu equipamento e mande o portfólio.</p></li>
+      <li><b>2</b><h3>Entrega teste</h3><p>Faz uma entrega teste no padrão REC 3.0, o checklist de qualidade da LND.</p></li>
+      <li><b>3</b><h3>Recebe chamados</h3><p>Aprovado, você recebe os chamados com o valor combinado antes de cada trabalho.</p></li>
+    </ol>
+    <div class="pcx-cta"><a class="btn btn--red" href="/seja-parceiro/">Entrar pra rede</a><small>Sem CPF e sem dado bancário nesta etapa.</small></div>
+  </div>
+</section>
+<style>
+.pcx-k{display:flex;align-items:center;gap:10px;margin:0 0 16px;font:700 .75rem/1.3 var(--corpo);letter-spacing:.16em;text-transform:uppercase;color:rgba(247,245,242,.7)}
+.pcx-k span{width:10px;height:10px;border-radius:50%;background:var(--vermelho)}
+.pcx-lead{color:rgba(247,245,242,.78);margin:20px 0 0;max-width:40em}
+.pcx-p{list-style:none;margin:clamp(28px,4vw,44px) 0 0;padding:0;display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:760px){.pcx-p{grid-template-columns:repeat(3,1fr)}}
+.pcx-p li{border:1px solid var(--linha-escura);border-radius:16px;padding:20px;background:rgba(255,255,255,.03)}
+.pcx-p b{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--vermelho);color:#fff;font-weight:800}
+.pcx-p h3{margin:14px 0 6px;font-size:1.15rem}
+.pcx-p p{margin:0;color:rgba(247,245,242,.72);font-size:.95rem;line-height:1.55}
+.pcx-cta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:clamp(28px,4vw,40px)}
+.pcx-cta small{color:rgba(247,245,242,.6);font-size:.85rem}
+</style>
 
 <section class="sec--red manifesto" data-cine-video="/assets/home/video-2c99e187e6.mp4" data-cine-foto="/assets/cine/poster-caf6ee6ab4.jpg">
   <div class="wave" id="wave" aria-hidden="true"></div>
@@ -2366,8 +2424,9 @@ els.forEach(function(el){io.observe(el);});})();</script>
     D.querySelectorAll('[data-solicitar]').forEach(function(a){
       if(!a.dataset.wa) a.dataset.wa=a.getAttribute('href');
       a.removeAttribute('target');a.removeAttribute('rel');
-      a.href=logado?PAINEL:PEDIDO+(a.dataset.s?'?s='+encodeURIComponent(a.dataset.s):'');
+      a.href=logado?PAINEL:PEDIDO+'?o='+(a.dataset.s?'home-servicos&s='+encodeURIComponent(a.dataset.s):'home');
     });
+    var pd=D.querySelector('[data-prq-dica]'); if(pd) pd.textContent=logado?'Você já está logado: o pedido abre no Pedir gravação do seu painel, com o tipo preenchido.':'Sem cadastro: você pede e vê o preço do catálogo na hora.';
     D.querySelectorAll('[data-sg-dica]').forEach(function(x){x.textContent=logado?'Tu já está logado: o botão abre o Pedir gravação do teu painel.':'Já é cliente? O botão abre o Pedir gravação do teu painel. Ainda não é? Ele abre o pedido: tu escolhe o serviço e recebe a proposta no teu e-mail na hora.';});
   }
   function preco(p){
@@ -2377,7 +2436,22 @@ els.forEach(function(el){io.observe(el);});})();</script>
     return '';
   }
   var G=D.getElementById('pedir-gravacao'), grid=D.getElementById('pgGrid');
-  if(G&&grid) fetch('/api/pedidos-servicos',{credentials:'omit'}).then(function(r){if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json();}).then(function(j){
+  // pedido rápido do topo: logado vai ao painel com o tipo; visitante vai ao /solicitar/ (o próprio formulário, sem JavaScript)
+  var PF=D.getElementById('prqForm');
+  if(PF) PF.addEventListener('submit',function(e){
+    var s=PF.elements.s.value||'', loc=(PF.elements.local.value||'').trim().slice(0,120);
+    if(!logado){ if(!s) PF.elements.s.disabled=true; if(!loc) PF.elements.local.disabled=true; setTimeout(function(){PF.elements.s.disabled=false;PF.elements.local.disabled=false;},800); return; }
+    e.preventDefault();
+    var t=s.indexOf('svc:')===0?s.slice(4):'';
+    location.href='/sistema/#pedir-gravacao'+(t?'='+encodeURIComponent(t):'')+(loc?(t?'&':'=&')+'local='+encodeURIComponent(loc):'');
+  });
+  var servicosP=fetch('/api/pedidos-servicos',{credentials:'omit'}).then(function(r){if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json();});
+  // as opções do pedido rápido seguem o cardápio: serviço tirado do cardápio some da lista; os nomes seguem os do catálogo
+  servicosP.then(function(j){
+    var L=(j&&j.servicos)||[]; if(!L.length||!PF) return; var ids={}; L.forEach(function(s){ids[s.id]=s;});
+    Array.prototype.slice.call(PF.elements.s.options).forEach(function(o){ var v=o.value; if(!v) return; var id=v.slice(4); if(!ids[id]){o.remove();return;} if(id==='produto'||id==='drone') o.textContent=ids[id].nome; });
+  }).catch(function(){});
+  if(G&&grid) servicosP.then(function(j){
     var L=(j&&j.servicos)||[]; if(!L.length) return;
     grid.innerHTML=L.map(function(s){
       var tem=!!preco(s.preco);

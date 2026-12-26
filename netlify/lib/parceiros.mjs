@@ -56,6 +56,28 @@ export function cleanParceiro(b, old = {}) {
     obs: area(b.obs ?? old.obs, 1000), // observação interna: só admin
     cand: txt(b.cand ?? old.cand, 24), testeAprovado: old.testeAprovado || null, atualizado: Date.now() };
 }
+/* ---------- porta do parceiro no site (Léo, 26/12/2026) ---------- */
+// "É videomaker ou editor no Rio?": a pessoa se candidata pela página pública /seja-parceiro/. Sem CPF nem dado bancário.
+// A candidatura entra numa lista própria de candidatos (fora da rede). Só o admin leva para a rede, e quem entra fica "em teste":
+// ninguém fica ativo sem a entrega teste aprovada no checklist REC 3.0. Valor de cachê nunca aparece na página pública.
+export const FAZ = { captacao: "Captação", edicao: "Edição", ambos: "Captação e edição" };
+export const FAZ_TIPO = { captacao: "videomaker", edicao: "editor", ambos: "ambos" };
+export const CAND_SIT = { novo: "Novo", conversado: "Conversado", descartado: "Descartado", rede: "Levado para a rede (em teste)" };
+export function cleanCandidato(b = {}) {
+  const nome = txt(b.nome, 80);
+  if (nome.length < 3 || !/\S+\s+\S+/.test(nome)) throw new Error("Escreva o seu nome completo.");
+  const whatsapp = txt(b.whatsapp, 30);
+  if (!telOk(whatsapp)) throw new Error("Confira o WhatsApp, com DDD.");
+  const cidade = txt(b.cidade, 100);
+  if (cidade.length < 2) throw new Error("Informe o bairro e a cidade onde você atua.");
+  if (!Object.hasOwn(FAZ, b.faz)) throw new Error("Escolha o que você faz: captação, edição ou os dois.");
+  const equipamento = lista(b.equipamento, EQUIP), equipObs = txt(b.equipObs, 300);
+  if (!equipamento.length && equipObs.length < 2) throw new Error("Conte qual equipamento você usa.");
+  const portfolio = url(b.portfolio);
+  if (!portfolio) throw new Error("Cole o link do seu portfólio (Instagram, YouTube, Drive ou site).");
+  if (b.aceite !== true) throw new Error("Para enviar, autorize o uso dos seus dados para a candidatura.");
+  return { nome, whatsapp, cidade, faz: b.faz, equipamento, equipObs, portfolio };
+}
 export const fazCaptacao = p => p.tipo === "videomaker" || p.tipo === "ambos";
 export const fazEdicao = p => p.tipo === "editor" || p.tipo === "ambos";
 

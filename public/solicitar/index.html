@@ -78,7 +78,9 @@ const brl=v=>'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,max
 const WA='https://wa.me/5521970131471?text=';
 const FRASE='Vou passar você para a nossa equipe, que te responde em seguida.';
 const t0=Date.now();let C=null;
-const pre=new URLSearchParams(location.search).get('s')||'';
+const Q=new URLSearchParams(location.search),pre=Q.get('s')||'';
+// pedido rápido da home (26/12): o bairro/cidade da gravação já vem preenchido, e a página de origem fica registrada no orçamento
+const preLocal=(Q.get('local')||'').slice(0,200),origem=(Q.get('o')||'').replace(/[^a-z0-9-]/g,'').slice(0,40)||(()=>{try{const r=document.referrer&&new URL(document.referrer);return r&&r.origin===location.origin?(r.pathname==='/'?'home':r.pathname.replace(/[^a-z0-9-]/gi,'').slice(0,40)||'home'):'direto'}catch(_){return 'direto'}})();
 function preco(x){
   if(x.equipe)return 'Valor com a nossa equipe';
   if(x.tipo==='hora')return x.opcoes.map(o=>`${x.opcoes.length>1?esc(o.nome)+': ':''}${x.aPartir?'a partir de ':''}<b>${esc(brl(o.hora))}</b> por hora`).join(' · ')+(x.edicao?` · edição: <b>${esc(brl(x.edicao))}</b> por vídeo`:'');
@@ -102,9 +104,9 @@ function tela(){
       <label class="f"><span class="l">CNPJ <small>(se tiver)</small></span><input name="cnpj" maxlength="18" inputmode="numeric" placeholder="00.000.000/0000-00"></label>
       <label class="f"><span class="l">E-mail * <small>(a proposta chega aqui)</small></span><input name="email" type="email" required maxlength="120" autocomplete="email"></label>
       <label class="f"><span class="l">WhatsApp com DDD *</span><input name="whatsapp" type="tel" required maxlength="20" autocomplete="tel" placeholder="(21) 90000-0000"></label>
-      <label class="f"><span class="l">Cidade</span><input name="cidade" maxlength="80" autocomplete="address-level2"></label>
+      <label class="f"><span class="l">Cidade</span><input name="cidade" maxlength="80" autocomplete="address-level2" value="${esc(preLocal)}"></label>
       <label class="f"><span class="l" id="dataL">Data que você prefere <small>(opcional)</small></span><input name="data" type="date"></label>
-      <label class="f full"><span class="l">Endereço da gravação <small id="locL">(opcional)</small></span><input name="local" maxlength="200" autocomplete="street-address" placeholder="Rua, número, bairro e cidade"></label>
+      <label class="f full"><span class="l">Endereço da gravação <small id="locL">(opcional)</small></span><input name="local" maxlength="200" autocomplete="street-address" placeholder="Rua, número, bairro e cidade" value="${esc(preLocal)}"></label>
       <label class="f full"><span class="l">Conte o que você precisa <small>(opcional)</small></span><textarea name="obs" maxlength="800"></textarea></label>
     </div>
     <div class="hp" aria-hidden="true"><label>Site<input name="site" tabindex="-1" autocomplete="off"></label></div>
@@ -133,16 +135,30 @@ function tela(){
     if(atual()?.local&&g('local').length<8){$('err').textContent='Informe o endereço completo da gravação, com rua, número, bairro e cidade.';f.elements.local.focus();return}
     if(!f.elements.aceite.checked){$('err').textContent='Para continuar, aceite os Termos de Uso e a Política de Privacidade.';return}
     b.disabled=true;b.textContent='Enviando…';
-    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:g('horas'),videos:g('videos')||1,...(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre?{edicao:g('edicao')==='sim'}:{}),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0})});
+    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:g('horas'),videos:g('videos')||1,...(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre?{edicao:g('edicao')==='sim'}:{}),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0,origem})});
       const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
       const ok=j.status==='enviada';
       try{window.lndEvento&&window.lndEvento('pedido_orcamento',{formulario:'solicitar-gravacao',status:ok?'proposta-enviada':'com-a-equipe'})}catch(_){}
-      $('m').innerHTML=`<div class="card done fade">${ok?`<b class="i">✓</b><h1>Proposta enviada</h1><p class="mut">Mandamos a proposta para <b>${esc(j.email)}</b>. Confira a caixa de entrada e o spam. Ela vale até ${esc(new Date(j.validoAte).toLocaleDateString('pt-BR'))}.</p><p class="mut">No link do e-mail você assina o contrato e paga, tudo pelo celular.</p>`
-        :`<h1>Recebemos o seu pedido</h1><p class="mut">${esc(j.msg||FRASE)}</p>`}
-        <a class="btn ${ok?'sec':''}" href="${esc(j.whatsapp||WA)}" target="_blank" rel="noopener">${ok?'Falar sobre a proposta no WhatsApp':'Falar agora no WhatsApp'}</a><p class="mut">WhatsApp oficial da LND: (21) 97013-1471</p></div>`;scrollTo(0,0)}
+      $('m').innerHTML=(ok&&j.proposta?espelho(j):`<div class="card done fade">${ok?`<b class="i">✓</b><h1>Proposta enviada</h1><p class="mut">Mandamos a proposta para <b>${esc(j.email)}</b>. Confira a caixa de entrada e o spam. Ela vale até ${esc(new Date(j.validoAte).toLocaleDateString('pt-BR'))}.</p><p class="mut">No link do e-mail você assina o contrato e paga, tudo pelo celular.</p>`
+        :`<h1>Recebemos o seu pedido</h1>${j.catalogo?valorCat(j.catalogo):''}<p class="mut">${esc(j.msg||FRASE)}</p>`}
+        <a class="btn ${ok?'sec':''}" href="${esc(j.whatsapp||WA)}" target="_blank" rel="noopener">${ok?'Falar sobre a proposta no WhatsApp':'Falar agora no WhatsApp'}</a><p class="mut">WhatsApp oficial da LND: (21) 97013-1471</p></div>`);scrollTo(0,0)}
     catch(err){$('err').textContent=err.message;b.disabled=false;b.textContent='Receber a proposta'}};
   if(pre&&f.elements.servico.value)setTimeout(()=>f.querySelector('input[name=servico]:checked')?.scrollIntoView({block:'center'}),60);
 }
+// Preço na tela (Léo, 26/12): a proposta aparece aqui na hora, igual à do e-mail, com o botão de fechar e pagar.
+// O e-mail continua saindo: a tela é o espelho imediato, não substitui o registro.
+function pagTxt(P,mensal){return P.forma==='sinal'?`50% na entrada (${esc(brl(P.agora))}) e 50% na entrega (${esc(brl(P.depois))})`:mensal?`${esc(brl(P.agora))} por mês, pago de uma vez (sem parcelar)`:`${esc(brl(P.agora))} de uma vez`}
+function espelho(j){const p=j.proposta,ate=new Date(p.validoAte).toLocaleDateString('pt-BR');
+  return `<div class="card fade"><p class="gt" style="margin:0">Sua proposta · ${esc(j.id)}</p><h1>${esc(p.servico)}</h1>
+    ${p.inclui?`<p class="mut"><b style="color:var(--ink)">O que inclui:</b> ${esc(p.inclui)}</p>`:''}
+    <div class="tot"><span class="mut">${p.mensal?'Valor por mês':'Valor'}</span><b>${esc(brl(p.total))}</b></div>
+    <p class="mut"><b style="color:var(--ink)">Pagamento:</b> ${pagTxt(p.pagamento,p.mensal)}, por Pix ou cartão, pelo Mercado Pago.</p>
+    <p class="mut"><b style="color:var(--ink)">Validade:</b> ${p.validadeDias} dias, até ${esc(ate)}.</p>
+    <p class="nota">Tudo na LND é com contrato: no próximo passo você confere a proposta, assina o contrato pelo celular e só depois paga. A mesma proposta foi para <b>${esc(j.email)}</b>.</p>
+    <a class="btn" href="${esc(p.link)}">Fechar e pagar</a>
+    <a class="btn sec" href="${esc(j.whatsapp||WA)}" target="_blank" rel="noopener">Falar sobre a proposta no WhatsApp</a><p class="mut" style="text-align:center">WhatsApp oficial da LND: (21) 97013-1471</p></div>`}
+// sem proposta automática ainda: o valor do catálogo do serviço aparece, e a equipe confirma
+function valorCat(c){return `<div style="text-align:left;display:grid;gap:8px;margin:8px 0"><p class="mut" style="margin:0"><b style="color:var(--ink)">${esc(c.servico)}</b></p>${c.inclui?`<p class="mut" style="margin:0">${esc(c.inclui)}</p>`:''}<div class="tot"><span class="mut">${c.mensal?'Valor do catálogo por mês':'Valor do catálogo'}</span><b>${esc(brl(c.total))}</b></div>${c.logistica?'<p class="mut" style="margin:0">O valor final, conforme o endereço da gravação, chega na proposta.</p>':''}</div>`}
 function semSistema(){$('carrega').outerHTML=`<div class="card"><p class="mut">${FRASE}</p><a class="btn" href="${WA+encodeURIComponent('Olá! Quero um orçamento com a LND.')}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`}
 fetch('/api/orcamento/catalogo',{credentials:'omit'}).then(r=>{if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json()}).then(j=>{C=j;if(!j.ligado||!j.itens?.length)return semSistema();tela()}).catch(semSistema);
 }
