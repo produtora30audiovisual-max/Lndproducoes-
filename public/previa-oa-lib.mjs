@@ -1,0 +1,253 @@
+// Orçamento 100% automático pelo site (decisão do Léo, 26/12/2026): o visitante pede o serviço ou o plano pelo site, o sistema
+// calcula pelo catálogo oficial e manda a proposta sozinho, sem aprovação manual. A segurança vem das travas, não de alguém aprovar:
+// - preço só do catálogo (cardápio dos Pedidos de gravação e pacotes do site), sem arredondar e sem inventar;
+// - piso: nunca abaixo do custo interno + margem mínima que o admin define (item sem custo cadastrado não sai sozinho);
+// - desconto: só com autorização da equipe registrada no sistema e no máximo o teto do admin (Léo: "somente 5%, em último caso");
+// - validade de 7 dias; registro de tudo; alerta ao Léo acima do valor que ele define; limite de pedidos por e-mail/WhatsApp por dia.
+// Social Media e Videocast (e serviço sem valor, ou "a partir de" sem liberação) nunca ganham valor automático: vão para a equipe.
+// Regra de 23/12 continua: "Tudo tem que ter contrato." A proposta leva ao contrato (assinatura eletrônica) e só depois ao pagamento.
+// O cliente nunca vê custo, margem, piso, cachê, diária de parceiro, observação interna nem o motivo interno de uma trava.
+// Funções puras: recebem as listas já lidas e devolvem dados limpos.
+
+import * as PD from "./previa-oa-pd.mjs";
+import * as ORC from "./previa-oa-orc.mjs";
+
+export const FRASE_EQUIPE = "Vou passar você para a nossa equipe, que te responde em seguida.";
+export const WHATS = "(21) 97013-1471", WHATS_NUM = "5521970131471";
+export const VALIDADE_DIAS = 7, ARREPENDIMENTO_DIAS = 7, TETO_MAX = 5, HORAS = { min: 1, max: 12 };
+
+const txt = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
+const area = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "").replace(/\r/g, "").trim().slice(0, n);
+const r2 = v => Math.round(v * 100) / 100;
+export const brl = n => "R$ " + Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const brData = ms => new Date(ms).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+const semAc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// número digitado pelo admin: "1.200,50", "1200.5", "15" → número; vazio → null (campo não preenchido)
+export const numOuNull = v => {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? r2(v) : null;
+  const t = String(v).trim().replace(/[^\d,.-]/g, ""); if (!t) return null;
+  const x = Number(t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t);
+  return Number.isFinite(x) ? r2(x) : null;
+};
+const isEmail = s => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]{2,}$/.test(String(s || "").trim());
+export const soDigitos = s => String(s || "").replace(/\D/g, "");
+export const whatsOk = w => { let d = soDigitos(w); if (d.length === 10 || d.length === 11) d = "55" + d; return d.length >= 12 && d.length <= 13 ? d : ""; };
+
+/* ---------- o que nunca ganha valor automático ---------- */
+export const ehHandoff = nome => /social\s*m[ei]dia|videocast|podcast/.test(semAc(nome));
+
+/* ---------- catálogo do orçamento automático ---------- */
+// Um item por serviço do cardápio dos Pedidos de gravação (com o valor que o admin pôs lá) e um por pacote do site que o cardápio
+// ainda não usa. Item "a partir de" só sai sozinho se o admin liberar (o valor final pode ser maior: na dúvida, equipe).
+export function catalogo(cfgPed, pacotes = []) {
+  const L = [], usados = new Set();
+  const ativoP = p => p && p.active !== false && Number(p.price) > 0;
+  for (const s of PD.ativos(cfgPed)) {
+    const base = { id: "svc:" + s.id, nome: s.nome, desc: s.desc || "", grupo: "gravacao", cat: s.cat === "foto" ? "foto" : "video", kind: "avulso" };
+    if (ehHandoff(s.nome)) { L.push({ ...base, handoff: "social_videocast" }); continue; }
+    if (s.cobranca === "fixo") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "fixo", preco: s.preco, ...(s.aPartir ? { aPartir: true } : {}) });
+    else if (s.cobranca === "hora") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "hora", ...(s.aPartir ? { aPartir: true } : {}), opcoes: s.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) });
+    else if (s.cobranca === "pacote") {
+      const p = pacotes.find(x => x.id === s.pacote);
+      if (ativoP(p)) { usados.add(p.id); L.push({ ...base, desc: p.desc || s.desc || "", tipo: "fixo", preco: Number(p.price), kind: p.kind === "mensal" ? "mensal" : "avulso", pacote: p.id, ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) }); }
+      else L.push({ ...base, handoff: "sem_valor" });
+    } else L.push({ ...base, handoff: "sem_valor" });
+  }
+  for (const p of pacotes) {
+    if (!ativoP(p) || usados.has(p.id)) continue;
+    const cat = p.cat === "foto" ? "foto" : p.cat === "producao" ? "video" : "outro", kind = p.kind === "mensal" ? "mensal" : "avulso";
+    const it = { id: "pk:" + p.id, nome: p.name, desc: p.desc || "", grupo: kind === "mensal" ? "plano" : "servico", cat, kind, pacote: p.id };
+    if (ehHandoff(p.name) || ["social-media", "videocast"].includes(p.id)) L.push({ ...it, handoff: "social_videocast" });
+    else L.push({ ...it, tipo: "fixo", preco: Number(p.price), ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) });
+  }
+  return L;
+}
+// o que o site mostra no formulário: nada de custo nem do motivo de cada trava
+export function catalogoPublico(L) {
+  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}) }) }));
+}
+
+/* ---------- configuração (só admin) ---------- */
+// Os números do Léo começam vazios: sem eles a geração automática fica travada (nada de número inventado).
+// O teto de desconto começa nos 5% que ele disse e não passa disso.
+export const CONFIG_PADRAO = () => ({ ligado: true, margem: null, teto: TETO_MAX, alerta: null, limiteDia: null, itens: {} });
+export function cleanConfig(b = {}, old = {}) {
+  const o = { ...CONFIG_PADRAO(), ...old, itens: { ...(old.itens || {}) } };
+  if (b.ligado !== undefined) o.ligado = b.ligado === true;
+  const campo = (k, min, max, nome, inteiro) => {
+    if (b[k] === undefined) return;
+    const v = numOuNull(b[k]);
+    if (v === null) { o[k] = null; return; }
+    if (v < min || v > max || (inteiro && !Number.isInteger(v))) throw new Error(`${nome}: use ${inteiro ? "um número inteiro " : "um valor "}de ${min} a ${max}.`);
+    o[k] = v;
+  };
+  campo("margem", 0, 500, "Margem mínima (%)");
+  campo("teto", 0, TETO_MAX, "Teto de desconto (%)");
+  campo("alerta", 1, 1e7, "Alerta acima de (R$)");
+  campo("limiteDia", 1, 50, "Limite de pedidos por dia", true);
+  if (b.itens && typeof b.itens === "object") {
+    const novos = {};
+    for (const [id, x] of Object.entries(b.itens).slice(0, 80)) {
+      if (!/^(svc|pk):[a-z0-9-]{1,40}$/.test(id)) continue;
+      const custo = numOuNull(x?.custo);
+      if (custo !== null && (custo < 0 || custo > 1e7)) throw new Error("Custo interno: use um valor de 0 a 10.000.000.");
+      const pessoas = numOuNull(x?.pessoas);
+      if (pessoas !== null && !(Number.isInteger(pessoas) && pessoas >= 1 && pessoas <= 20)) throw new Error("Pessoas na gravação: use um número inteiro de 1 a 20.");
+      novos[id] = { custo, ...(pessoas !== null ? { pessoas } : {}), ...(x?.aPartirAuto === true ? { aPartirAuto: true } : {}) };
+    }
+    o.itens = novos;
+  }
+  return o;
+}
+
+/* ---------- o que falta para a geração automática sair ---------- */
+// geral: o que trava tudo · doItem: o que trava só aquele item
+export function pendenciasGerais(cfg, { emailOn, mpOn, contratoOk }) {
+  const P = [];
+  if (!cfg.ligado) P.push("O orçamento automático está desligado.");
+  if (cfg.margem === null || cfg.margem === undefined) P.push("Preencha a margem mínima (%).");
+  if (cfg.alerta === null || cfg.alerta === undefined) P.push("Preencha o valor do alerta (R$).");
+  if (cfg.limiteDia === null || cfg.limiteDia === undefined) P.push("Preencha o limite de pedidos por e-mail/WhatsApp por dia.");
+  if (!emailOn) P.push("O envio de e-mail não está configurado (Resend).");
+  if (!mpOn) P.push("O Mercado Pago não está configurado (MP_ACCESS_TOKEN).");
+  if (contratoOk !== true) P.push(contratoOk || "Contratos: preencha os Dados da LND e ligue a assinatura eletrônica.");
+  return P;
+}
+export function travaDoItem(it, cfg) {
+  if (!it) return "serviço fora do catálogo";
+  if (it.handoff === "social_videocast") return "Social Media e Videocast não têm preço de tabela";
+  if (it.handoff) return "serviço sem valor no catálogo";
+  if (it.aPartir && !cfg.itens?.[it.id]?.aPartirAuto) return "valor \"a partir de\" (o final pode ser maior)";
+  const c = cfg.itens?.[it.id]?.custo;
+  if (c === null || c === undefined) return "sem custo interno cadastrado";
+  return "";
+}
+
+/* ---------- transporte e alimentação (Léo, 26/12/2026: "Somar no valor") ---------- */
+// Quem grava fora de um plano mensal (vídeo ou foto) leva o transporte (rota de carro com a tarifa estilo Uber) e a alimentação
+// (McOferta) da aba Vídeos avulsos → Valores, somados ao valor que o cliente paga. O cliente nunca vê essas linhas, só o total.
+// Sem arredondar. Pessoas por gravação: o admin define em cada serviço (1 se não definir, como nos vídeos avulsos).
+export const precisaLogistica = it => !!it && !it.handoff && it.kind !== "mensal" && (it.cat === "video" || it.cat === "foto");
+export function travaLogistica(valores, { mapas }) {
+  const f = [!String(valores?.origem || "").trim() && "o endereço de onde a equipe sai", !(Number(valores?.bigMac) > 0) && "o preço do McOferta"].filter(Boolean);
+  if (f.length) return `Vídeos avulsos → Valores: preencha ${f.join(" e ")} (o transporte e a alimentação entram no valor).`;
+  if (!mapas) return "A estimativa automática da rota não está ligada (ORS_API_KEY).";
+  return "";
+}
+export function logistica(rota, valores, { pessoas = 1 } = {}) {
+  const ppc = Math.max(1, Math.min(4, Number(valores.pessoasPorCarro) || 4)), refeicoes = Number(valores.refeicoes ?? 1);
+  const o = { ida: rota.ida, volta: rota.volta, carros: Math.ceil(pessoas / ppc), diarias: 1, pessoas, refeicoes, opcoes: [] };
+  const c = ORC.calcular(o, { tarifa: valores.tarifa, bigMac: Number(valores.bigMac) || 0 });
+  return { transporte: c.transporte, alimentacao: c.alimentacao, total: r2(c.transporte + c.alimentacao), ida: rota.ida, volta: rota.volta, pessoas, carros: o.carros, refeicoes };
+}
+
+/* ---------- cálculo ---------- */
+// Sem arredondar: o valor é o do catálogo (vezes as horas, no item por hora). Só os centavos são acertados.
+// Pagamento: planos e o resto em uma vez; vídeo avulso (vídeo fora de plano mensal) 50% na entrada e 50% na entrega.
+export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
+  let unit, qtd = 1, opcao = null, nome = it.nome;
+  if (it.tipo === "hora") {
+    opcao = it.opcoes.find(o => o.id === sel.modo); if (!opcao) throw new Error(`Escolha uma das opções de ${it.nome}.`);
+    qtd = Math.round(Number(sel.horas)); if (!(qtd >= HORAS.min && qtd <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas.`);
+    unit = opcao.hora; nome = `${it.nome} ${opcao.nome}, ${qtd}h`;
+  } else if (it.tipo === "fixo") unit = it.preco;
+  else throw new Error("Este serviço não tem valor no catálogo.");
+  if (!(unit > 0)) throw new Error("Este serviço não tem valor no catálogo.");
+  const servico = r2(unit * qtd), log = logi ? r2(logi.total) : 0, subtotal = r2(servico + log), pct = Number(descontoPct) || 0;
+  const total = r2(subtotal * (1 - pct / 100)), desconto = r2(subtotal - total);
+  const custoUn = cfg.itens?.[it.id]?.custo, margem = Number(cfg.margem) || 0;
+  // piso: custo interno do serviço mais a margem mínima, mais o transporte e a alimentação (repassados a preço de custo)
+  const piso = custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
+  const sinal = it.cat === "video" && it.kind !== "mensal";
+  const agora = sinal ? r2(total / 2) : total;
+  return { item: { id: it.id, nome, base: it.nome, desc: it.desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true } : {}), cat: it.cat, kind: it.kind, ...(it.pacote ? { pacote: it.pacote } : {}) },
+    servico, ...(logi ? { logistica: logi } : {}), subtotal, descontoPct: pct, desconto, total, piso, pagamento: { forma: sinal ? "sinal" : "integral", agora, depois: r2(total - agora) } };
+}
+
+/* ---------- pedido do site ---------- */
+export function cleanSolicitacao(b = {}) {
+  const nome = txt(b.nome, 80), empresa = txt(b.empresa, 100), email = txt(b.email, 120).toLowerCase(), whatsapp = txt(b.whatsapp, 30), cidade = txt(b.cidade, 80);
+  if (nome.length < 3 || !/\S+\s+\S+/.test(nome)) throw new Error("Escreva o seu nome completo.");
+  if (empresa.length < 2) throw new Error("Informe o nome da empresa.");
+  if (!isEmail(email)) throw new Error("Confira o e-mail: é por ele que a proposta chega.");
+  if (!whatsOk(whatsapp)) throw new Error("Confira o WhatsApp, com DDD.");
+  if (b.aceite !== true) throw new Error("Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(b.data || "") ? b.data : "";
+  return { item: txt(b.item, 50), modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
+    data, local: txt(b.local, 200), obs: area(b.obs, 800) };
+}
+// sinais de robô ou de abuso (o visitante não fica sabendo do motivo: recebe a frase da equipe)
+export function suspeito(b = {}, agora = Date.now()) {
+  if (String(b.site || "")) return "campo armadilha preenchido";
+  const t0 = Number(b.t || 0); if (t0 && agora - t0 < 4000) return "formulário preenchido rápido demais";
+  if (/https?:\/\/|www\./i.test([b.nome, b.empresa, b.cidade].join(" "))) return "link no nome ou na empresa";
+  return "";
+}
+// mesmo e-mail ou mesmo WhatsApp no mesmo dia (todos os pedidos contam, saiu proposta ou não)
+export function contaDoDia(regs, cli, dia) {
+  const w = whatsOk(cli.whatsapp);
+  return regs.filter(r => r.dia === dia && r.origem === "site" && (r.cliente?.email === cli.email || (w && whatsOk(r.cliente?.whatsapp) === w))).length;
+}
+// já tem proposta valendo para o mesmo serviço (pedido repetido): não gera outra
+export function repetido(regs, cli, itemId, agora = Date.now()) {
+  const w = whatsOk(cli.whatsapp);
+  return regs.find(r => r.item?.id && r.item.id.split("|")[0] === itemId && ["enviada", "aceita"].includes(statusAtual(r, agora)) && (r.cliente?.email === cli.email || (w && whatsOk(r.cliente?.whatsapp) === w))) || null;
+}
+
+/* ---------- situação ---------- */
+export const STATUS = { enviada: "Proposta enviada", aceita: "Contrato assinado, esperando pagamento", entrada: "Entrada paga", paga: "Paga", vencida: "Vencida", equipe: "Com a equipe", travada: "Travada (falta configuração)", bloqueada: "Bloqueada pela trava", cancelada: "Cancelada", substituida: "Substituída por outra proposta" };
+export function statusAtual(r, agora = Date.now()) {
+  if (["enviada", "aceita"].includes(r.status) && r.validoAte && agora > r.validoAte) return "vencida";
+  return r.status;
+}
+export const pagou = r => ["entrada", "paga"].includes(r.status);
+
+/* ---------- o que o cliente vê (lista fechada) ---------- */
+export function paraCliente(r, agora = Date.now()) {
+  const st = statusAtual(r, agora);
+  const out = { id: r.id, status: st, statusNome: STATUS[st] || "", criado: r.criado, validoAte: r.validoAte, cliente: { nome: r.cliente.nome, empresa: r.cliente.empresa, email: r.cliente.email },
+    item: r.item ? { nome: r.item.nome, desc: r.item.desc, kind: r.item.kind } : null,
+    subtotal: r.subtotal, desconto: r.desconto || 0, descontoPct: r.descontoPct || 0, total: r.total, pagamento: r.pagamento,
+    data: r.data || "", local: r.local || "", arrependimentoDias: ARREPENDIMENTO_DIAS, whatsapp: WHATS,
+    contrato: r.kt ? { assinado: !!r.ktAssinado } : null, pago: pagou(r), pagoTudo: r.status === "paga" };
+  return out;
+}
+
+/* ---------- e-mail da proposta (sem custo, margem ou dado interno) ---------- */
+export function emailProposta(r, link) {
+  const it = r.item, P = r.pagamento, mensal = it.kind === "mensal";
+  const cond = P.forma === "sinal" ? `50% na entrada (${brl(P.agora)}) e 50% na entrega (${brl(P.depois)})` : mensal ? `${brl(P.agora)} por mês, pago de uma vez (sem parcelar)` : `${brl(P.agora)} de uma vez`;
+  const linhas = [
+    `Olá, ${r.cliente.nome.split(" ")[0]}!`, "",
+    `Aqui está a proposta da LND Produções para ${r.cliente.empresa}.`, "",
+    `*Serviço:* ${it.nome}`,
+    it.desc ? `*O que inclui:* ${it.desc}` : "",
+    r.desconto ? `*Valor:* ${brl(r.subtotal)} com ${String(r.descontoPct).replace(".", ",")}% de desconto: *${brl(r.total)}*` : `*Valor:* *${brl(r.total)}*${mensal ? " por mês" : ""}`,
+    `*Pagamento:* ${cond}, por Pix ou cartão, pelo Mercado Pago.`,
+    `*Validade:* até ${brData(r.validoAte)} (${VALIDADE_DIAS} dias). Depois disso o valor não vale mais e é só pedir de novo pelo site.`, "",
+    "Tudo na LND é com contrato: no link você confere a proposta, assina o contrato pelo próprio link e só depois paga.",
+    `Você pode desistir em até ${ARREPENDIMENTO_DIAS} dias depois da contratação (direito de arrependimento).`, "",
+    `Ver a proposta, assinar e pagar: ${link}`, "",
+    `Dúvidas? Fale com a LND no WhatsApp ${WHATS}.`, "", "LND Produções",
+  ].filter(x => x !== "");
+  return { subject: `Sua proposta LND Produções · ${it.base || it.nome} · ${r.id}`, text: linhas.join("\n").replace(/\n(?=\*Serviço)/, "\n\n") };
+}
+// texto pronto para o WhatsApp oficial (o cliente toca e manda; a Gabi atende o WhatsApp da LND)
+export const textoWhats = (r, link) => `Olá! Recebi a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || "serviço"}, ${brl(r.total)}) e quero falar sobre ela: ${link}`;
+
+/* ---------- desconto autorizado pela equipe ---------- */
+export function checaDesconto(pct, cfg) {
+  const p = numOuNull(pct);
+  if (p === null || !(p > 0)) throw new Error("Informe o desconto em %.");
+  const teto = Math.min(TETO_MAX, Number(cfg.teto ?? TETO_MAX));
+  if (p > teto) throw new Error(`Acima do teto de ${String(teto).replace(".", ",")}%: o sistema não gera orçamento com esse desconto. Negocie direto com o cliente.`);
+  return p;
+}
+
+/* ---------- campos do contrato (aba Contratos) ---------- */
+export function camposContrato(r, hoje) {
+  const it = r.item, P = r.pagamento;
+  const escopo = [it.desc, r.data ? `Data desejada pelo cliente: ${r.data.split("-").reverse().join("/")} (a confirmar com a LND)` : "", r.local ? `Local: ${r.local}` : "", `Proposta automática ${r.id}, válida até ${brData(r.validoAte)}.`].filter(Boolean).join("\n");
+  return { servicoNome: (it.nome || "").slice(0, 100), escopo, valor: r.total, cobranca: it.kind === "mensal" ? "mensal" : P.forma === "sinal" ? "sinal" : "unico", sinalPct: P.forma === "sinal" ? 50 : 0, inicio: hoje, dia: Math.min(28, Number(hoje.slice(8, 10)) || 10) };
+}
