@@ -5266,6 +5266,11 @@ async function route(req, parts) {
     return json({ ok: true, google: nota >= 9 && conf.googleReview ? conf.googleReview : null });
   }
 
+  // Site público: serviços do Pedir gravação que o cliente vê (nome, descrição e preço só do cardápio), para a seção de serviços
+  if (a === "pedidos-servicos" && !b && m === "GET") {
+    const [cfg, pacotes] = await Promise.all([pedCfg(), getPackages()]);
+    return json({ servicos: PD.publicoSite(cfg, pacotes), whatsLnd: WHATS_LND }, 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" });
+  }
   // Site público: conteúdo da aba Site (só o que está marcado para aparecer) e os arquivos que subiram por lá
   if (a === "site" && !b && m === "GET") { const { cfg, L } = await siteTudo(); return json(SITE.publico(cfg, L), 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" }); }
   if (a === "site" && b === "midia" && c && !d && m === "GET") return siteMidia(req, c);

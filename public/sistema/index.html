@@ -511,6 +511,7 @@ async function start(silent){
   else if(S.me.role==='cliente')S.view='portal';
   else if(S.me.role==='equipe'&&!q.get('conectado')&&!q.get('anuncios'))S.view='hoje';
   {const m=location.hash.match(/^#ligacao(?:=([\d\s()+-]{8,20}))?/);if(m&&['admin','equipe'].includes(S.me.role)){S.view='hoje';S.ligNum=(m[1]||'').replace(/\D/g,'');history.replaceState(null,'','/sistema/');setTimeout(()=>{const i=$('ligNum');if(i){i.scrollIntoView({block:'center'});i.focus()}},600)}}
+  if(/^#pedir-gravacao\b/.test(location.hash)){if(S.me.role==='cliente'&&S.cur||S.me.role==='admin')S.view='ped';history.replaceState(null,'','/sistema/')} // botão Solicitar gravação do site
   if(S.me.role==='admin')recMontar(); // REC: só administrador
   else{$('recFab')?.remove();$('recP')?.remove()}
   await refresh();

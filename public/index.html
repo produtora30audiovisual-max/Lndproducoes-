@@ -676,6 +676,42 @@ window.lndConversaoContato=function(origem){try{if(window.gtag&&window.LND_GADS_
     .btn-prog::before{transition:none;}
   }
 
+
+  /* ---------- Solicitar gravação e Como funciona (26/12) ---------- */
+  @media (max-width:520px){.nav{gap:10px;}.nav .btn{min-height:40px;padding:0 14px;font-size:.7rem;letter-spacing:.04em;}}
+  @media (max-width:389px){.nav .nav-fa{display:none;}}
+  .cf{background:var(--preto);color:#fff;padding-block:clamp(64px,9vw,120px);}
+  .cf-k{font:500 .78rem/1.4 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:#cfcfcf;margin:0 0 18px;display:flex;align-items:center;gap:10px;}
+  .cf-k b{width:10px;height:10px;border-radius:50%;background:var(--vermelho);display:inline-block;}
+  .cf-t{font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:clamp(2.2rem,6vw,4.6rem);line-height:1;margin:0;max-width:16ch;}
+  .cf-t span{color:var(--vermelho);}
+  .cf-passos{list-style:none;margin:clamp(32px,5vw,52px) 0 0;padding:0;display:grid;gap:12px;grid-template-columns:1fr;counter-reset:cf;}
+  @media (min-width:700px){.cf-passos{grid-template-columns:repeat(2,1fr);}}
+  @media (min-width:1040px){.cf-passos{grid-template-columns:repeat(4,1fr);}}
+  .cf-p{border:1px solid #2a2a2a;border-radius:16px;padding:20px 20px 22px;background:#0b0b0b;counter-increment:cf;}
+  .cf-p::before{content:counter(cf,decimal-leading-zero);display:block;font:800 .8rem/1 var(--corpo);letter-spacing:.14em;color:var(--vermelho);margin-bottom:14px;}
+  .cf-p p{margin:0;font-size:1.08rem;line-height:1.4;font-weight:600;color:#fff;}
+  .cf-apoio{margin:clamp(28px,4vw,44px) 0 0;font-family:var(--display);text-transform:uppercase;font-size:clamp(1.5rem,3.4vw,2.4rem);line-height:1.1;}
+  .cf-apoio span{color:var(--vermelho);}
+  .cf-frase{margin:22px 0 0;max-width:44em;color:#d6d6d6;font-size:1.02rem;}
+  .cf-frase b{color:#fff;}
+  .cf-cta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:clamp(28px,4vw,40px);}
+  .cf-cta small{font:500 .8rem/1.4 'IBM Plex Mono',ui-monospace,monospace;color:#bdbdbd;letter-spacing:.04em;max-width:34em;}
+  .cf-rv{opacity:0;transform:translateY(16px);transition:opacity .7s var(--ease),transform .7s var(--ease);}
+  .cf-rv.on{opacity:1;transform:none;}
+  @media (prefers-reduced-motion:reduce){.cf-rv{opacity:1;transform:none;transition:none;}}
+  .pg-sub{margin:-4px 0 14px;color:var(--texto-2);font-size:.95rem;max-width:44em;}
+  .pg-grid{display:grid;gap:12px;grid-template-columns:1fr;}
+  @media (min-width:700px){.pg-grid{grid-template-columns:repeat(2,1fr);}}
+  @media (min-width:1040px){.pg-grid{grid-template-columns:repeat(3,1fr);}}
+  .pg-c{background:#fff;border:1px solid var(--linha);border-left:4px solid var(--vermelho);border-radius:16px;padding:18px 18px 16px;display:flex;flex-direction:column;}
+  .pg-c h4{font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:1.4rem;line-height:1.05;margin:0 0 6px;}
+  .pg-c p{margin:0;color:var(--texto-2);font-size:.95rem;line-height:1.45;}
+  .pg-c .pg-p{margin:10px 0 0;color:var(--preto);font-size:.85rem;}
+  .pg-p b{font-size:1.05rem;white-space:nowrap;}
+  .pg-c .pg-a{margin-top:auto;padding-top:14px;}
+  .pg-nota{margin:14px 0 0;color:var(--texto-2);font-size:.85rem;}
+  .pg-cta{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0 0;}
 </style>
 <link rel="stylesheet" href="/assets/cine/cine-abbdfdbcbf.css">
 <link rel="stylesheet" href="/assets/motion/motion-39ebbcd36e.css">
@@ -947,7 +983,8 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
       <li><a href="#contato">Contato</a></li>
       <li><a href="/trabalhe-conosco/">Trabalhe conosco</a></li>
     </ul>
-    <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Falar agora</a>
+    <a class="btn btn--red nav-sg" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar>Solicitar gravação</a>
+    <a class="btn btn--dark nav-fa" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Falar agora</a>
   </div>
   <div class="mnav-box"><nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#planos">Preços</a><a href="#trabalhos">Trabalhos</a><a href="#contato">Contato</a><a href="#sobre">Quem somos</a><a href="/trabalhe-conosco/">Trabalhe conosco</a></nav><button type="button" class="mnav-seta" aria-label="Ver mais itens do menu">›</button></div>
 <div class="progress" aria-hidden="true"><i></i></div>
@@ -1138,6 +1175,27 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
   </div>
 </section>
 
+<!-- Como funciona (26/12): modelo plataforma, igual pedir um Uber, só que de vídeo -->
+<section id="como-funciona" class="cf" aria-labelledby="cf-tit">
+  <div class="wrap">
+    <p class="cf-k cf-rv"><b aria-hidden="true"></b>REC 3.0 · Vídeo + sistema</p>
+    <h2 class="cf-t cf-rv" id="cf-tit">Como <span>funciona.</span></h2>
+    <ol class="cf-passos">
+      <li class="cf-p cf-rv"><p>Tu pede a gravação pelo painel ou WhatsApp</p></li>
+      <li class="cf-p cf-rv"><p>A LND confirma quem vai e que horas chega</p></li>
+      <li class="cf-p cf-rv"><p>A gente grava na tua empresa e edita</p></li>
+      <li class="cf-p cf-rv"><p>Tu aprova pelo celular e o sistema publica nas tuas redes</p></li>
+    </ol>
+    <p class="cf-apoio cf-rv">É igual pedir um Uber, só que de vídeo. <span>Tu só aprova.</span></p>
+    <p class="cf-frase cf-rv"><b>A LND não só faz a empresa aparecer. Ela faz o contato não se perder.</b> A gente grava, e o sistema publica, responde e organiza cada contato. A atendente é tua: tu escolhe o nome, o jeito de falar e o que ela sabe da tua empresa. Na LND, a nossa se chama Gabi.</p>
+    <div class="cf-cta cf-rv">
+      <a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar data-ima>Solicitar gravação</a>
+      <small data-sg-dica>Já é cliente? O botão abre o Pedir gravação do teu painel. Ainda não é? Ele abre o WhatsApp (21) 97013-1471 para conhecer os planos.</small>
+    </div>
+  </div>
+</section>
+<script>(function(){var E=document.querySelectorAll('#como-funciona .cf-rv');if(!('IntersectionObserver' in window)){E.forEach(function(e){e.classList.add('on')});return;}var o=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('on');o.unobserve(x.target);}})},{rootMargin:'0px 0px -8% 0px'});E.forEach(function(e){o.observe(e)});})();</script>
+
 <section id="servicos" class="sec">
   <div class="wrap">
     <div class="sec-head">
@@ -1145,6 +1203,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
       <p class="lead muted">Vídeo, foto, drone e marketing com a mesma equipe. Toque no serviço e fale com a gente no WhatsApp.</p>
     </div>
     <div class="svx">
+      <div class="svx-g" id="pedir-gravacao" hidden><h3 class="svx-gt">Solicitar gravação</h3><p class="pg-sub">Os mesmos serviços que o cliente da LND pede pelo painel.</p><div class="pg-grid" id="pgGrid"></div><p class="pg-nota">Para quem tem plano, a gravação usa as diárias do plano. Os valores valem para o que passa do plano.</p><p class="pg-cta"><a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar>Solicitar gravação</a></p></div>
       <div class="svx-g"><h3 class="svx-gt">Vídeo</h3><div class="svx-grid svx-grid--v">
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/video-8129c333f6.webp" alt="Celular da LND gravando dentro de uma loja de móveis" width="800" height="640" loading="lazy" decoding="async"><h4>Reels e vídeos para redes</h4><p>Planos mensais com roteiro, gravação e edição. Até 45 vídeos por mês.</p><p class="svx-p">a partir de <b data-apartir="producao:presenca">R$ 5.900</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20reels%20e%20v%C3%ADdeos%20para%20redes%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="#planos">Ver planos</a></div></article>
         <article class="svx-c svx-c--foto"><button type="button" class="svx-yt" data-yt="MsWAt8giKYU" aria-label="Tocar o vídeo institucional da Estrela Móveis com Maurício Mattar"><img src="/assets/servicos/institucional-7fb0909a7f.webp" alt="" width="960" height="540" loading="lazy" decoding="async"><span class="svx-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button><h4>Vídeo institucional</h4><p>Apresente a empresa com a seriedade que ela tem. Este a LND fez para a Estrela Móveis, com Maurício Mattar.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20institucional%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="https://youtu.be/MsWAt8giKYU" target="_blank" rel="noopener">Ver no YouTube</a></div></article>
@@ -2285,6 +2344,48 @@ els.forEach(function(el){io.observe(el);});})();</script>
     // depoimentos
     var dp=D.getElementById('depoimentos');
     if(dp&&S.depoimentos&&S.depoimentos.length){dp.querySelector('.depo-grid').innerHTML=S.depoimentos.slice(0,6).map(function(x){var f=u(x.foto);return '<figure class="depo"><blockquote>'+esc(x.texto)+'</blockquote><figcaption>'+(f?'<img src="'+esc(f)+'" alt="" loading="lazy" decoding="async">':'')+'<span><b>'+esc(x.nome)+'</b>'+(x.empresa?'<small>'+esc(x.empresa)+'</small>':'')+'</span></figcaption></figure>';}).join('');dp.hidden=false;}
+  }).catch(function(){});
+})();
+</script>
+<script>
+/* Solicitar gravação (26/12): cliente logado neste aparelho vai direto ao Pedir gravação do painel; visitante vai ao
+   WhatsApp oficial com a mensagem pronta (visitante não pede gravação aberta pelo site: conhece o plano primeiro).
+   Os serviços vêm do cardápio do sistema (/api/pedidos-servicos): mesmo nome, mesma descrição e preço só do cardápio. */
+(function(){
+  if(!window.fetch) return;
+  var D=document, WA='https://wa.me/5521970131471?text=', PAINEL='/sistema/#pedir-gravacao', logado=false;
+  function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function brl(v){v=Number(v);return 'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2});}
+  function aplica(){
+    D.querySelectorAll('[data-solicitar]').forEach(function(a){
+      if(!a.dataset.wa) a.dataset.wa=a.getAttribute('href');
+      if(logado){a.href=PAINEL;a.removeAttribute('target');a.removeAttribute('rel');}
+      else{a.href=a.dataset.wa;a.target='_blank';a.rel='noopener';}
+    });
+    if(logado) D.querySelectorAll('[data-sg-dica]').forEach(function(x){x.textContent='Tu já está logado: o botão abre o Pedir gravação do teu painel.';});
+  }
+  function preco(p){
+    if(!p) return '';
+    if(p.tipo==='fixo') return '<p class="pg-p">'+(p.faixa?'<b>'+esc(p.faixa)+'</b>':(p.aPartir?'a partir de ':'')+'<b>'+esc(brl(p.valor))+'</b>')+'</p>';
+    if(p.tipo==='hora'&&p.opcoes&&p.opcoes.length) return '<p class="pg-p">'+p.opcoes.map(function(o){return esc(o.nome)+': '+(p.aPartir?'a partir de ':'')+'<b>'+esc(brl(o.hora))+'</b> por hora';}).join('<br>')+'</p>';
+    return '';
+  }
+  var G=D.getElementById('pedir-gravacao'), grid=D.getElementById('pgGrid');
+  if(G&&grid) fetch('/api/pedidos-servicos',{credentials:'omit'}).then(function(r){if(!r.ok||!/json/.test(r.headers.get('content-type')||''))throw 0;return r.json();}).then(function(j){
+    var L=(j&&j.servicos)||[]; if(!L.length) return;
+    grid.innerHTML=L.map(function(s){
+      var tem=!!preco(s.preco);
+      var msg=tem?'Olá! Tenho interesse em solicitar gravação de '+s.nome+' com a LND. Pode me mostrar como funciona o plano?':'Olá! Quero saber o valor de '+s.nome+' com a LND.';
+      var bt=tem?'<a class="svx-b" href="'+esc(WA+encodeURIComponent(msg))+'" target="_blank" rel="noopener" data-solicitar>Solicitar gravação</a>':'<a class="svx-b" href="'+esc(WA+encodeURIComponent(msg))+'" target="_blank" rel="noopener">Pedir no WhatsApp</a>';
+      return '<article class="pg-c"><h4>'+esc(s.nome)+'</h4>'+(s.desc?'<p>'+esc(s.desc)+'</p>':'')+preco(s.preco)+'<div class="pg-a">'+bt+'</div></article>';
+    }).join('');
+    G.hidden=false; aplica();
+  }).catch(function(){});
+  // só pergunta ao sistema se alguém já entrou no painel neste aparelho (o login guarda o usuário)
+  var lembra=null; try{lembra=localStorage.getItem('lnd-user');}catch(e){}
+  aplica();
+  if(lembra) fetch('/api/me',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+    var r=j&&j.user&&j.user.role; if(r==='cliente'||r==='admin'){logado=true;aplica();}
   }).catch(function(){});
 })();
 </script>

@@ -137,6 +137,23 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
   return null;
 }
 
+// Site público (pedido do Léo, 26/12/2026): a seção de serviços do site mostra os mesmos serviços que o cliente vê no
+// Pedir gravação, com o mesmo nome e a mesma descrição. Preço só o do cardápio (valor fixo, por hora ou o item do catálogo
+// do site, com a faixa quando o catálogo tem); serviço sem valor sai sem preço (o site põe o botão do WhatsApp).
+// Nada de cachê, item interno ou serviço escondido.
+export function publicoSite(cfg, pacotes = []) {
+  return ativos(cfg).map(s => {
+    const o = { id: s.id, nome: s.nome, desc: s.desc || "" };
+    if (s.cobranca === "pacote") {
+      const p = pacotes.find(x => x.id === s.pacote && x.active !== false && Number(x.price) > 0);
+      o.preco = p ? { tipo: "fixo", valor: Number(p.price), ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) } : null;
+    } else if (s.cobranca === "fixo") o.preco = { tipo: "fixo", valor: s.preco, ...(s.aPartir ? { aPartir: true } : {}) };
+    else if (s.cobranca === "hora") o.preco = { tipo: "hora", aPartir: !!s.aPartir, opcoes: s.opcoes.map(x => ({ nome: x.nome, hora: x.hora })) };
+    else o.preco = null;
+    return o;
+  });
+}
+
 /* ---------- quando pode pedir ---------- */
 // Padrão: de 2 dias a 90 dias à frente, segunda a sábado, das 8h às 18h, de meia em meia hora.
 export const REGRAS = { antecedencia: 2, ate: 90, horaIni: "08:00", horaFim: "18:00" };
