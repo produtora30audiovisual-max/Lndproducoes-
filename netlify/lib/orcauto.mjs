@@ -14,7 +14,7 @@ import * as ORC from "./orcamento.mjs";
 
 export const FRASE_EQUIPE = "Vou passar você para a nossa equipe, que te responde em seguida.";
 export const WHATS = "(21) 97013-1471", WHATS_NUM = "5521970131471";
-export const VALIDADE_DIAS = 7, ARREPENDIMENTO_DIAS = 7, TETO_MAX = 5, HORAS = { min: 1, max: 12 }, VIDEOS = PD.QTD_VIDEOS;
+export const VALIDADE_DIAS = 7, ARREPENDIMENTO_DIAS = 7, TETO_MAX = 5, HORAS = PD.HORAS, VIDEOS = PD.QTD_VIDEOS;
 
 const txt = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
 const area = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "").replace(/\r/g, "").trim().slice(0, n);
@@ -46,7 +46,7 @@ export function catalogo(cfgPed, pacotes = []) {
   for (const s of PD.ativos(cfgPed)) {
     const base = { id: "svc:" + s.id, nome: s.nome, desc: s.desc || "", grupo: "gravacao", cat: s.cat === "foto" ? "foto" : "video", kind: "avulso" };
     if (ehHandoff(s.nome)) { L.push({ ...base, handoff: "social_videocast" }); continue; }
-    const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao } : {}) };
+    const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao, ...(s.edSempre ? { edSempre: true } : {}) } : {}) };
     if (s.cobranca === "fixo") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "fixo", preco: s.preco, ...(s.aPartir ? { aPartir: true } : {}), ...qe });
     else if (s.cobranca === "hora") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "hora", ...(s.aPartir ? { aPartir: true } : {}), opcoes: s.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...qe });
     else if (s.cobranca === "pacote") {
@@ -66,7 +66,7 @@ export function catalogo(cfgPed, pacotes = []) {
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
 export function catalogoPublico(L) {
-  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}) }) }));
+  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
 }
 
 /* ---------- configuração (só admin) ---------- */
@@ -154,13 +154,16 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
   let unit, qtd = 1, opcao = null, nome = it.nome, videos = 0, comEd = null, extra = 0, desc = it.desc;
   const pedeVideos = () => { const v = Math.round(Number(sel.videos ?? 1)); if (!(v >= VIDEOS.min && v <= VIDEOS.max)) throw new Error(`Escolha de ${VIDEOS.min} a ${VIDEOS.max} vídeos.`); return v; };
   if (it.tipo === "hora") {
-    opcao = it.opcoes.find(o => o.id === sel.modo); if (!opcao) throw new Error(`Escolha uma das opções de ${it.nome}.`);
+    // uma opção só (o Drone): o cliente não escolhe a opção e o nome dela não aparece
+    const uma = it.opcoes.length === 1;
+    opcao = uma ? it.opcoes[0] : it.opcoes.find(o => o.id === sel.modo); if (!opcao) throw new Error(`Escolha uma das opções de ${it.nome}.`);
     qtd = Math.round(Number(sel.horas)); if (!(qtd >= HORAS.min && qtd <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas.`);
-    unit = opcao.hora; nome = `${it.nome} ${opcao.nome}, ${qtd}h`;
+    unit = opcao.hora; nome = uma ? `${it.nome}, ${qtd}h` : `${it.nome} ${opcao.nome}, ${qtd}h`;
     if (it.edicao > 0) {
-      if (sel.edicao !== true && sel.edicao !== false) throw new Error(`Escolha com ou sem edição em ${it.nome}.`);
-      comEd = sel.edicao;
-      if (comEd) { videos = it.qtd ? pedeVideos() : 1; extra = r2(it.edicao * videos); nome += `, com edição de ${nVid(videos)}`;
+      // Vídeo avulso: a edição vem sempre (pedido do Léo, 26/12/2026); nos outros, o cliente escolhe com ou sem edição
+      if (!it.edSempre && sel.edicao !== true && sel.edicao !== false) throw new Error(`Escolha com ou sem edição em ${it.nome}.`);
+      comEd = it.edSempre ? true : sel.edicao;
+      if (comEd) { videos = it.qtd ? pedeVideos() : 1; extra = r2(it.edicao * videos); nome += `, ${it.edSempre ? "edição" : "com edição"} de ${nVid(videos)}`;
         desc = [it.desc, `Edição: ${brl(it.edicao)} por vídeo, com 3 alterações grátis; as alterações seguintes são cobradas à parte.`].filter(Boolean).join(" "); }
       else { nome += ", sem edição (só a captação)"; desc = [it.desc, "Sem edição: só a captação."].filter(Boolean).join(" "); }
     }

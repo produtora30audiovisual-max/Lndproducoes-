@@ -4670,7 +4670,7 @@ async function pedRota(req, me, m, body, b, c) {
     const [todos, agenda, posts, pacotes] = await Promise.all([getJ(PED, []), getJ("agenda", []), getJ("posts/" + cl.id, []), getPackages()]);
     const meses = [...new Set([0, 1, 2, 3].map(n => addMonthsKey(hoje.slice(0, 7) + "-01", n).slice(0, 7)))];
     const SV = PD.ativos(cfg);
-    const catalogo = Object.fromEntries(SV.map(x => { const i = PD.itemCatalogo(x.id, cfg, pacotes); return [x.id, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.aPartir ? { aPartir: true } : {}), ...(i.porHora ? { porHora: i.porHora } : {}), ...(i.qtd ? { qtd: true } : {}), ...(i.edicao ? { edicao: i.edicao } : {}) } : null]; }));
+    const catalogo = Object.fromEntries(SV.map(x => { const i = PD.itemCatalogo(x.id, cfg, pacotes); return [x.id, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.aPartir ? { aPartir: true } : {}), ...(i.porHora ? { porHora: i.porHora } : {}), ...(i.qtd ? { qtd: true } : {}), ...(i.edicao ? { edicao: i.edicao } : {}), ...(i.edSempre ? { edSempre: true } : {}) } : null]; }));
     return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
       saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
       opcoes: { tipos: Object.fromEntries(SV.map(x => [x.id, x.nome])), desc: Object.fromEntries(SV.map(x => [x.id, x.desc])), janela: PD.janela(hoje), catalogo,
@@ -5025,7 +5025,7 @@ async function oaAdmin(req, m, body, b, c, me) {
   needAdmin(me);
   if (!b && m === "GET") {
     const [cfg, L, regs, vAv] = await Promise.all([oaCfg(), oaCatalogo(), getJ(OA_LIST, []), oaValoresAv()]), pend = await oaPendencias(cfg), agora = Date.now(), logT = OA.travaLogistica(vAv, { mapas: oaMapas() });
-    const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "", qtd: !!x.qtd, edicao: x.edicao || null,
+    const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "", qtd: !!x.qtd, edicao: x.edicao || null, edSempre: !!x.edSempre,
       custo: cfg.itens[x.id]?.custo ?? null, pessoas: cfg.itens[x.id]?.pessoas ?? null, aPartirAuto: !!cfg.itens[x.id]?.aPartirAuto, logistica: OA.precisaLogistica(x), trava: OA.travaDoItem(x, cfg) || (OA.precisaLogistica(x) ? logT : "") }));
     return json({ cfg, itens, pendencias: pend, registros: regs.slice().reverse().slice(0, 300).map(r => oaPubAdmin(r, agora)), status: OA.STATUS, tetoMax: OA.TETO_MAX, validadeDias: OA.VALIDADE_DIAS });
   }

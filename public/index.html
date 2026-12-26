@@ -2368,7 +2368,7 @@ els.forEach(function(el){io.observe(el);});})();</script>
   function preco(p){
     if(!p) return '';
     if(p.tipo==='fixo') return '<p class="pg-p">'+(p.faixa?'<b>'+esc(p.faixa)+'</b>':(p.aPartir?'a partir de ':'')+'<b>'+esc(brl(p.valor))+'</b>')+'</p>';
-    if(p.tipo==='hora'&&p.opcoes&&p.opcoes.length) return '<p class="pg-p">'+p.opcoes.map(function(o){return esc(o.nome)+': '+(p.aPartir?'a partir de ':'')+'<b>'+esc(brl(o.hora))+'</b> por hora';}).join('<br>')+'</p>';
+    if(p.tipo==='hora'&&p.opcoes&&p.opcoes.length) return '<p class="pg-p">'+p.opcoes.map(function(o){return (p.opcoes.length>1?esc(o.nome)+': ':'')+(p.aPartir?'a partir de ':'')+'<b>'+esc(brl(o.hora))+'</b> por hora';}).join('<br>')+'</p>';
     return '';
   }
   var G=D.getElementById('pedir-gravacao'), grid=D.getElementById('pgGrid');
