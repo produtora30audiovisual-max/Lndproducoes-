@@ -54,7 +54,7 @@ export function cleanParceiro(b, old = {}) {
     equipamento: lista(b.equipamento ?? old.equipamento, EQUIP), equipObs: txt(b.equipObs ?? old.equipObs, 200),
     portfolio: b.portfolio !== undefined ? url(b.portfolio) : (old.portfolio || ""), situacao,
     obs: area(b.obs ?? old.obs, 1000), // observação interna: só admin
-    cand: txt(b.cand ?? old.cand, 24), testeAprovado: old.testeAprovado || null, atualizado: Date.now() };
+    cand: txt(b.cand ?? old.cand, 24), testeAprovado: old.testeAprovado || null, ...(old.disp ? { disp: old.disp } : {}), ...(old.tkp ? { tkp: old.tkp } : {}), atualizado: Date.now() };
 }
 /* ---------- porta do parceiro no site (Léo, 26/12/2026) ---------- */
 // "É videomaker ou editor no Rio?": a pessoa se candidata pela página pública /seja-parceiro/. Sem CPF nem dado bancário.
@@ -95,22 +95,25 @@ export function cleanTabela(b, old = TABELA_PADRAO) {
 
 /* ---------- entregas ---------- */
 export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada" };
-export const ENT_STATUS = { atribuida: "Aguardando material", entregue: "Material entregue, falta revisar", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada" };
+export const ENT_STATUS = { oferta: "Chamado enviado, esperando o aceite", atribuida: "Aguardando material", entregue: "Material entregue, falta revisar", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada", recusada: "Recusado pelo parceiro", expirada: "Sem resposta no prazo" };
 const ABERTA = ["atribuida", "entregue", "ajuste"];
 export const aberta = e => ABERTA.includes(e.status);
+// chamado que não virou trabalho (Airbnb 8, Léo 26/12/2026): oferta esperando o aceite, recusada ou sem resposta no prazo
+export const SEM_ACEITE = ["oferta", "recusada", "expirada", "cancelada"];
+export const confirmada = e => !!e && !SEM_ACEITE.includes(e.status);
 const mins = t => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
 export const horasExtrasDe = (ini, fim, horasDiaria = 4) => isTime(ini) && isTime(fim) && mins(fim) > mins(ini) ? Math.max(0, Math.ceil((mins(fim) - mins(ini)) / 60 - horasDiaria)) : 0;
 const semanaDe = d => { const x = new Date((isDate(d) ? d : "2000-01-03") + "T12:00:00Z"); const dia = (x.getUTCDay() + 6) % 7; x.setUTCDate(x.getUTCDate() - dia); return x.toISOString().slice(0, 10); };
 // quantas edições o parceiro já tem na semana do prazo (sem contar canceladas nem esta)
 export function edicoesNaSemana(entregas, pid, data, menosId = "") {
   const s = semanaDe(data);
-  return entregas.filter(e => e.pid === pid && e.tipo === "edicao" && e.status !== "cancelada" && e.id !== menosId && semanaDe(e.prazo || e.data) === s).length;
+  return entregas.filter(e => e.pid === pid && e.tipo === "edicao" && !["recusada", "expirada", "cancelada"].includes(e.status) && e.id !== menosId && semanaDe(e.prazo || e.data) === s).length;
 }
 // desconto do teste de entrada: R$ do teste aprovado sai da 1ª entrega real (uma vez só)
 export function descontoTestePendente(entregas, pid) {
   const teste = entregas.find(e => e.pid === pid && e.tipo === "teste" && e.status === "aprovada" && e.valor > 0);
   if (!teste) return 0;
-  const usado = entregas.some(e => e.pid === pid && e.tipo !== "teste" && e.status !== "cancelada" && e.descontoTeste > 0);
+  const usado = entregas.some(e => e.pid === pid && e.tipo !== "teste" && !["recusada", "expirada", "cancelada"].includes(e.status) && e.descontoTeste > 0);
   return usado ? 0 : teste.valor;
 }
 // Valor que vem preenchido da tabela. O admin pode ajustar antes de confirmar.
@@ -160,7 +163,7 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
     cid: txt(b.cid ?? old.cid, 40), card: txt(b.card ?? old.card, 40).replace(/[^\w-]/g, ""), ev: txt(b.ev ?? old.ev, 40).replace(/[^\w-]/g, ""),
     ped: txt(b.ped ?? old.ped, 40).replace(/[^\w-]/g, ""), // pedido de gravação do cliente (Pedir gravação no painel)
     obs: area(b.obs ?? old.obs, 1000), // observação interna: nunca vai para o parceiro nem para o cliente
-    status: old.status || "atribuida", criado: old.criado || Date.now(), atualizado: Date.now() };
+    status: old.status || (b.oferta ? "oferta" : "atribuida"), criado: old.criado || Date.now(), atualizado: Date.now() };
 }
 
 /* ---------- checklist REC 3.0 e nota ---------- */
@@ -207,18 +210,116 @@ export function resumo(p, entregas) {
     aPagar: r2(E.filter(e => e.status === "aprovada" && e.pagamento?.situacao !== "pago").reduce((n, e) => n + e.valor, 0)) };
 }
 
+/* ---------- Airbnb 1, 7 e 8 (Léo, 26/12/2026): perfil, disponibilidade e chamado com valor ---------- */
+// Perfil: foto, nome, o que faz, onde atua, equipamento, nota média e entregas concluídas. Sem nota inventada: quem ainda não
+// teve entrega avaliada aparece como "novo na rede". Concluída = aprovada no checklist REC 3.0.
+export const concluidas = (pid, entregas) => entregas.filter(e => e.pid === pid && e.status === "aprovada" && e.tipo !== "teste").length;
+export function perfilPublico(p, entregas, foto = "") { // o que o cliente vê de quem vem: foto, nome, nota e entregas. Nada além.
+  const nota = notaMedia(p.id, entregas);
+  return { nome: p.nome, foto: foto || "", nota, novo: nota == null, entregas: concluidas(p.id, entregas) };
+}
+// Histórico do admin: chamados recebidos, aceites, recusas, sem resposta, atrasos e avaliações
+const fimDoDia = d => new Date(d + "T23:59:59-03:00").getTime();
+export function atrasada(e, agora = Date.now()) {
+  if (!confirmada(e) || e.tipo === "teste" && !e.prazo) return false;
+  const lim = e.tipo === "captacao" ? (e.data ? fimDoDia(e.data) + 864e5 : null) : (e.prazo ? fimDoDia(e.prazo) : null); // captação: material até o dia seguinte
+  if (!lim) return false;
+  const quando = e.entregueEm || (e.materiais || [])[0]?.at || null;
+  return quando ? quando > lim : (aberta(e) && agora > lim);
+}
+export function historico(pid, entregas, agora = Date.now()) {
+  const E = entregas.filter(e => e.pid === pid), ch = E.filter(e => e.ofertadoEm);
+  return { chamados: ch.length, aceites: ch.filter(e => e.aceitoEm).length, recusas: E.filter(e => e.status === "recusada").length, semResposta: E.filter(e => e.status === "expirada").length,
+    atrasos: E.filter(e => atrasada(e, agora)).length, concluidas: concluidas(pid, entregas),
+    avaliacoes: E.flatMap(e => [...(e.revisoes || []).map(r => ({ at: r.at, de: "Equipe (checklist REC 3.0)", nota: r.nota, comentario: r.comentario || "", titulo: e.titulo })), ...(e.avaliacaoCliente?.prof ? [{ at: e.avaliacaoCliente.at, de: "Cliente", nota: e.avaliacaoCliente.prof * 2, comentario: "", titulo: e.titulo }] : [])]).filter(x => x.nota != null).sort((a, b) => b.at - a.at).slice(0, 30) };
+}
+
+// Disponibilidade (Airbnb 7): o parceiro marca os dias e horários em que está livre. Dia sem marcação = não disponível.
+// Chamado aceito bloqueia aquele horário sozinho (o sistema conta os trabalhos aceitos na hora de oferecer).
+export const DISP_DIAS = 120;
+const minDe = t => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
+const hhmm = n => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+const somaDias = (k, n) => { const d = new Date(k + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export function cleanDisp(b, hoje) {
+  const fim = somaDias(hoje, DISP_DIAS), out = {};
+  for (const [d, v] of Object.entries(b && typeof b === "object" ? b : {}).slice(0, 400)) {
+    if (!isDate(d) || d < hoje || d > fim || !v) continue;
+    const ini = isTime(v.ini) ? v.ini : "08:00", f = isTime(v.fim) ? v.fim : "18:00";
+    if (minDe(f) <= minDe(ini)) throw new Error(`Em ${d.split("-").reverse().join("/")}, o horário final precisa ser depois do inicial.`);
+    out[d] = { ini, fim: f };
+  }
+  return out;
+}
+// horário do trabalho: captação usa hora e fim (sem fim, as horas da diária); edição não tem horário
+export function janelaDe(e, horasDiaria = 4) {
+  if (!isDate(e.data) || !isTime(e.hora)) return null;
+  const a = minDe(e.hora), b = isTime(e.fim) && minDe(e.fim) > a ? minDe(e.fim) : a + horasDiaria * 60;
+  return { data: e.data, ini: a, fim: b };
+}
+// livre para este chamado? captação: o dia marcado cobre o horário e nenhum trabalho aceito bate; edição: algum dia livre até o prazo
+export function livrePara(p, entregas, o, { hoje, horasDiaria = 4, menosId = "" } = {}) {
+  const D = p.disp || {};
+  if (o.tipo === "edicao") {
+    const ate = isDate(o.prazo) ? o.prazo : somaDias(hoje, 7);
+    return Object.keys(D).some(d => d >= hoje && d <= ate);
+  }
+  const j = janelaDe(o, horasDiaria); if (!j) return false;
+  const dia = D[j.data]; if (!dia || minDe(dia.ini) > j.ini || minDe(dia.fim) < j.fim) return false;
+  return !entregas.some(e => e.pid === p.id && e.id !== menosId && confirmada(e) && e.status !== "aprovada" && e.tipo !== "edicao" && e.data === j.data && (() => { const k = janelaDe(e, horasDiaria); return !k || (k.ini < j.fim && j.ini < k.fim); })());
+}
+// o que fica bloqueado na agenda do parceiro pelos trabalhos aceitos
+export function ocupados(pid, entregas, hoje, horasDiaria = 4) {
+  return entregas.filter(e => e.pid === pid && confirmada(e) && e.tipo !== "edicao" && e.status !== "aprovada" && isDate(e.data) && e.data >= hoje)
+    .map(e => { const k = janelaDe(e, horasDiaria); return { data: e.data, ini: k ? hhmm(k.ini) : "", fim: k ? hhmm(k.fim) : "", titulo: e.titulo }; });
+}
+// quem pode receber o chamado (Airbnb 8): ativo, faz o tipo, atua na região da gravação, está livre e (no drone) tem drone.
+// Ordem: nota (quem ainda não tem nota depois), menos trabalhos abertos, nome. Nunca leilão: o valor é o da tabela.
+export function elegiveis(parceiros, entregas, o, { hoje, horasDiaria = 4, excluir = [] } = {}) {
+  return parceiros.filter(p => p.situacao === "ativo" && !excluir.includes(p.id) && (o.tipo === "edicao" ? fazEdicao(p) : fazCaptacao(p))
+    && (o.tipo === "edicao" || !o.regiao || (p.regioes || []).includes(o.regiao) || (p.regioes || []).includes("todo"))
+    && (!o.drone || (p.equipamento || []).includes("drone")) && livrePara(p, entregas, o, { hoje, horasDiaria }))
+    .map(p => ({ p, nota: notaMedia(p.id, entregas), abertas: entregas.filter(e => e.pid === p.id && aberta(e)).length }))
+    .sort((a, b) => ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.p.nome.localeCompare(b.p.nome)).map(x => x.p);
+}
+// grade da rede por dia (admin): quem está livre em cada dia, por região
+export function grade(parceiros, entregas, hoje, dias = 14, horasDiaria = 4) {
+  const A = parceiros.filter(p => p.situacao === "ativo");
+  return Array.from({ length: dias }, (_, i) => {
+    const d = somaDias(hoje, i);
+    const L = A.filter(p => p.disp?.[d]).map(p => ({ id: p.id, nome: p.nome, tipo: p.tipo, regioes: p.regioes || [], ini: p.disp[d].ini, fim: p.disp[d].fim, ocupado: ocupados(p.id, entregas, hoje, horasDiaria).filter(x => x.data === d).map(x => x.ini + "-" + x.fim) }));
+    const porRegiao = {}; for (const r of Object.keys(REGIOES)) porRegiao[r] = L.filter(x => fazCaptacao(x) && (x.regioes.includes(r) || x.regioes.includes("todo"))).length;
+    return { data: d, livres: L, captacao: L.filter(x => fazCaptacao(x)).length, edicao: L.filter(x => fazEdicao(x)).length, porRegiao };
+  });
+}
+// bairro do local para o chamado (o endereço completo só depois do aceite)
+export function bairroDoLocal(local) {
+  const t = " " + semAcento(local).replace(/[^a-z0-9]+/g, " ") + " ";
+  let melhor = "", tam = 0;
+  for (const L of Object.values(BAIRROS)) for (const b of L) { const k = " " + semAcento(b) + " "; if (t.includes(k) && b.length > tam) { melhor = b; tam = b.length; } }
+  return melhor ? melhor.replace(/(^|\s)\S/g, c => c.toUpperCase()) : "";
+}
+// O chamado na tela do parceiro (lista fechada): o que gravar ou editar, cliente e bairro, dia e horário, distância e o valor DELE.
+// Endereço completo, pauta e contato só depois do aceite. Nunca preço do cliente, plano, contrato, Financeiro ou outro cliente.
+export function paraParceiroOferta(e, { cliente = "" } = {}) {
+  const bairro = bairroDoLocal(e.local), reg = REGIOES[e.regiao || regiaoDoLocal(e.local)] || "";
+  return { id: e.id, tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, cliente, bairro: [bairro, reg].filter(Boolean).join(" · ") || (e.tipo === "edicao" ? "" : "Rio de Janeiro"),
+    data: e.data, hora: e.hora, fim: e.fim, prazo: e.prazo, distKm: e.distKm ?? null, valor: e.valor, expira: e.expira, status: e.status, statusNome: ENT_STATUS[e.status] };
+}
+
 /* ---------- sugestão automática (o admin sempre confirma) ---------- */
 // ativos (ou em teste, para a entrega teste) que fazem o tipo pedido; mesma região primeiro, depois livres na data, nota e menos entregas abertas
-export function sugerir(parceiros, entregas, { tipo, regiao, data, drone, menosId = "" }) {
+export function sugerir(parceiros, entregas, { tipo, regiao, data, hora = "", fim = "", prazo = "", drone, menosId = "", hoje = "", horasDiaria = 4 }) {
   const quer = tipo === "teste" ? "teste" : "ativo";
   return parceiros.filter(p => p.situacao === quer && (tipo === "captacao" ? fazCaptacao(p) : tipo === "edicao" ? fazEdicao(p) : true)).map(p => {
     const E = entregas.filter(e => e.pid === p.id && e.id !== menosId && aberta(e));
     const ocupado = !!data && E.some(e => e.tipo !== "edicao" && e.data === data);
     const mesmaRegiao = !regiao || (p.regioes || []).includes(regiao) || (p.regioes || []).includes("todo");
     const nota = notaMedia(p.id, entregas), temDrone = (p.equipamento || []).includes("drone");
-    const motivo = [mesmaRegiao ? (regiao ? "atende " + REGIOES[regiao] : "") : "fora da região", ocupado ? "já tem captação neste dia" : data ? "livre neste dia" : "", nota != null ? "nota " + nota.toLocaleString("pt-BR") : "sem nota ainda", E.length ? E.length + (E.length === 1 ? " entrega aberta" : " entregas abertas") : "sem entrega aberta", drone && !temDrone ? "sem drone" : ""].filter(Boolean);
-    return { id: p.id, nome: p.nome, tipo: p.tipo, situacao: p.situacao, regioes: p.regioes, mesmaRegiao, ocupado, nota, abertas: E.length, temDrone, motivo: motivo.join(" · ") };
-  }).sort((a, b) => (b.mesmaRegiao - a.mesmaRegiao) || (a.ocupado - b.ocupado) || ((drone ? b.temDrone - a.temDrone : 0)) || ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.nome.localeCompare(b.nome));
+    // agenda (Airbnb 7): só recebe o chamado quem marcou o dia e o horário como livres (edição: algum dia livre até o prazo)
+    const agenda = tipo === "teste" || !hoje ? null : livrePara(p, entregas, { tipo, data, hora, fim, prazo }, { hoje, horasDiaria, menosId });
+    const motivo = [agenda === true ? "livre na agenda" : agenda === false ? "não marcou livre na agenda" : "", mesmaRegiao ? (regiao ? "atende " + REGIOES[regiao] : "") : "fora da região", ocupado ? "já tem captação neste dia" : "", nota != null ? "nota " + nota.toLocaleString("pt-BR") : "sem nota ainda", E.length ? E.length + (E.length === 1 ? " entrega aberta" : " entregas abertas") : "sem entrega aberta", drone && !temDrone ? "sem drone" : ""].filter(Boolean);
+    return { id: p.id, nome: p.nome, tipo: p.tipo, situacao: p.situacao, regioes: p.regioes, mesmaRegiao, ocupado, nota, novo: nota == null, abertas: E.length, temDrone, livre: agenda !== false, motivo: motivo.join(" · ") };
+  }).sort((a, b) => (b.livre - a.livre) || (b.mesmaRegiao - a.mesmaRegiao) || (a.ocupado - b.ocupado) || ((drone ? b.temDrone - a.temDrone : 0)) || ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.nome.localeCompare(b.nome));
 }
 
 /* ---------- o que o parceiro vê (página do link da pauta) ---------- */
