@@ -136,6 +136,7 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
     titulo: txt(b.titulo ?? old.titulo, 120) || ENT_TIPOS[tipo], pauta,
     // de onde veio: pauta da Produção (cid + card) ou diária da Agenda (ev). Só para o admin ligar as pontas.
     cid: txt(b.cid ?? old.cid, 40), card: txt(b.card ?? old.card, 40).replace(/[^\w-]/g, ""), ev: txt(b.ev ?? old.ev, 40).replace(/[^\w-]/g, ""),
+    ped: txt(b.ped ?? old.ped, 40).replace(/[^\w-]/g, ""), // pedido de gravação do cliente (Pedir gravação no painel)
     obs: area(b.obs ?? old.obs, 1000), // observação interna: nunca vai para o parceiro nem para o cliente
     status: old.status || "atribuida", criado: old.criado || Date.now(), atualizado: Date.now() };
 }
@@ -164,9 +165,18 @@ export function revisar(e, { decisao, check, comentario, por, agora = Date.now()
   e.atualizado = agora;
   return rev;
 }
+// nota do cliente (1 a 5 estrelas, no Pedir gravação) entra na média em escala de 0 a 10
+const notaCliente = e => e.avaliacaoCliente?.prof ? e.avaliacaoCliente.prof * 2 : null;
 export function notaMedia(pid, entregas) {
-  const N = entregas.filter(e => e.pid === pid).flatMap(e => (e.revisoes || []).map(r => r.nota)).filter(n => n != null);
+  const N = entregas.filter(e => e.pid === pid).flatMap(e => [...(e.revisoes || []).map(r => r.nota), notaCliente(e)]).filter(n => n != null);
   return N.length ? Math.round(N.reduce((a, b) => a + b, 0) / N.length * 10) / 10 : null;
+}
+// Nota baixa repetida do cliente: as 2 últimas notas do cliente para o profissional, as duas de 1 ou 2 estrelas.
+// Quem chama pausa o parceiro (situação "pausado") para o admin revisar; nada mais muda sozinho.
+export const NOTA_BAIXA = 2, NOTAS_SEGUIDAS = 2;
+export function notaBaixaRepetida(pid, entregas) {
+  const L = entregas.filter(e => e.pid === pid && e.avaliacaoCliente?.prof).sort((a, b) => a.avaliacaoCliente.at - b.avaliacaoCliente.at).slice(-NOTAS_SEGUIDAS);
+  return L.length === NOTAS_SEGUIDAS && L.every(e => e.avaliacaoCliente.prof <= NOTA_BAIXA);
 }
 export function resumo(p, entregas) {
   const E = entregas.filter(e => e.pid === p.id);

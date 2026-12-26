@@ -532,6 +532,7 @@ async function refresh(){
   if(S.view==='conv'&&S.me?.role==='admin'){S.cv=null;render();try{await cvCarregar()}catch(e){S.cv={error:e.message};toast(e.message)}render();return}
   if(S.view==='prosp'&&S.me?.role==='admin'){S.pr=null;render();try{await prCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='parc'&&S.me?.role==='admin'){S.pc=null;render();try{await pcCarregar()}catch(e){toast(e.message)}render();return}
+  if(S.view==='ped'&&(S.me?.role==='admin'||(S.me?.role==='cliente'&&S.cur))){if(S.me.role==='admin')S.pedF=null;render();try{await pedCarregar()}catch(e){toast(e.message)}render();pedVisto();pedVivo();return}
   if(S.view==='muse'&&S.me?.role==='admin'){S.mu=null;render();try{await muCarregar()}catch(e){S.mu={escopos:{},chaves:[],error:e.message};toast(e.message)}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hojeComOk=false;S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}
@@ -550,7 +551,7 @@ async function refresh(){
     if(['cal','hist'].includes(S.view)){const cur=S.cur;const j=await api(`clients/${cur}/posts?month=all`);if(S.cur===cur){S.posts=j.posts;S.now=j.now;S.quota=j.quota;S.postsCli=cur}}
     if(S.view==='board'){S.board=null;S.ideias=null;render();const cur=S.cur;api(`clients/${cur}/ideias`).then(j=>{if(S.cur===cur){S.ideias=j.ideias;if(S.view==='board')render()}}).catch(()=>{});S.board=(await api(`clients/${S.cur}/board`)).cards;pcVinc()}
     if(S.view==='inbox'){const t=S.inbox?.tab||'comentarios';S.inbox={tab:t,list:null,err:null};render();api(`clients/${S.cur}/autoreply`).then(j=>{S.autoR=j;if(S.view==='inbox')render()}).catch(()=>{});if(S.me.role==='admin'||S.me.role==='equipe'){S.dmb=null;api(`clients/${S.cur}/dmbot`).then(j=>{S.dmb=j;S.dmbCli=S.cur;if(S.view==='inbox')render()}).catch(()=>{})}if(!S.accounts||S.accCli!==S.cur)api(`clients/${S.cur}/accounts`).then(j=>{S.accounts=j.accounts;S.paused=j.paused;S.accCli=S.cur;if(S.view==='inbox')render()}).catch(()=>{});try{S.inbox.list=t==='comentarios'?(await api(`clients/${S.cur}/inbox/comments`)).posts:(await api(`clients/${S.cur}/inbox/conversations`)).conversations}catch(e){S.inbox.err=e.message}}
-    if(S.view==='portal'){S.portal=null;render();S.portal=await api(`clients/${S.cur}/portal`)}
+    if(S.view==='portal'){S.portal=null;render();if(isCli())pedCarregar().then(()=>{if(S.view==='portal')render()}).catch(()=>{});S.portal=await api(`clients/${S.cur}/portal`)}
     if(S.view==='res'){S.res=null;render();try{S.res=await api(`clients/${S.cur}/results?days=${S.days}&cache=1`)}catch(e){S.res={error:e.message}}
       if(S.res?.results?.stale){const cur=S.cur,d=S.days,same=()=>S.view==='res'&&S.cur===cur&&S.days===d&&S.res&&!S.res.error;S.res.atualizando=true;
         Promise.race([api(`clients/${cur}/results?days=${d}&fresh=1`),new Promise((_,no)=>setTimeout(()=>no(new Error('demorou')),45000))]).then(j=>{if(same()){S.res={...j,feedback:j.feedback||S.res.feedback,padroes:j.padroes||S.res.padroes};render()}}).catch(()=>{if(same()){S.res.atualizando=false;S.res.semAtualizar=true;render()}})}}
@@ -1489,6 +1490,7 @@ function vPortal(){
   return `<section class="card"><div class="p16"><div class="row"><h1 class="t" style="flex:1">${esc(c.name)}</h1>${isCli()?linkBtn('https://wa.me/5521970131471?text='+encodeURIComponent('Olá! Sou da '+c.name+' e queria falar com a LND.'),'💬 Falar com a LND'):''}<button class="btn" data-v="tut">▶ Como usar</button></div><p class="mut">Resumo do mês com a LND Produções.</p></div>
    <div class="tiles"><div class="tile"><b>${q.limite?q.usados+'/'+q.limite:q.usados}</b><span>vídeos ${q.limite?'do plano':''} no mês</span></div><div class="tile"><b>${P.publicadasMes}</b><span>publicados pela LND no mês</span></div><div class="tile"><b>${P.pendentes.length}</b><span>aguardando sua aprovação</span></div><div class="tile"><b>${P.events.length}</b><span>próximas captações</span></div></div>
    ${q.limite?`<div class="qbar"><b>${esc(q.plano||'Plano')}</b> · ${q.usados} de ${q.limite} vídeos<div class="btrack"><i style="width:${Math.min(100,Math.round(q.usados/q.limite*100))}%"></i></div>${q.usados/q.limite>=0.8?`<div style="margin-top:8px"><b style="color:var(--warn)">${q.usados>=q.limite?'Você usou todos os vídeos do plano neste mês.':'Você já usou mais de 80% dos vídeos do plano neste mês.'}</b> Precisa de mais? ${linkBtn('https://wa.me/5521970131471?text='+encodeURIComponent('Olá! Sou da '+c.name+' e quero mais vídeos este mês.'),'Pedir mais vídeos')}</div>`:''}</div>`:''}</section>
+  ${pedPortalCard()}
   ${P.pendentes.length?`<section class="card"><div class="p16"><h2>Para aprovar</h2><p class="mut">Veja o vídeo e a legenda. Aprovado, ele entra na fila de publicação.</p>${P.pendentes.filter(p=>p.status==='aprovacao').length>1?`<div class="row" style="margin-top:8px"><button class="btn red" data-pdecall>Aprovar todos (${P.pendentes.filter(p=>p.status==='aprovacao').length})</button></div>`:''}</div><div class="list">${P.pendentes.map(p=>`<article class="post"><div class="p16" style="display:grid;gap:10px">${p.kind==='video'?`<video src="${esc(p.mediaUrl)}" controls playsinline preload="metadata" style="width:100%;max-height:420px;border-radius:12px;background:#000"></video>`:`<img src="${esc(p.mediaUrl)}" alt="" style="width:100%;border-radius:12px">`}
      <div style="white-space:pre-wrap">${esc(p.caption)}</div><div class="mut">Previsto para ${esc(br(p.date))} às ${esc(p.time)}</div>${p.status==='ajuste'?`<div class="mut">Ajuste pedido:<br>${opNota(p.note,p.mediaUrl,p.kind)}</div>`:''}${p.status==='aprovacao'?prazoAprov(p):''}
      ${p.status==='aprovacao'?`<div class="row"><button class="btn red" data-pdec="ok" data-id="${esc(p.id)}">Aprovar</button><button class="btn" data-pdec="adj" data-id="${esc(p.id)}">Pedir ajuste</button></div>`:'<div class="mut">A equipe está fazendo o ajuste.</div>'}</div></article>`).join('')}</div></section>`:''}
@@ -2163,6 +2165,7 @@ function vClients(){
 }
 /* ícones das abas do menu: traço simples, cor herdada do texto */
 const TAB_ICO={
+  ped:'<path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2"/>',
   panel:'<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
   hoje:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   agenda:'<path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5M16 2v4M8 2v4M3 10h5M17.5 17.5 16 16.3V14"/><circle cx="16" cy="16" r="6"/>',
@@ -2882,6 +2885,7 @@ function vParc(){
      <div class="mut">${esc(O.tipos[p.tipo])} · ${(p.regioes||[]).map(r=>esc(O.regioes[r])).join(', ')||'região não informada'}${p.bairros?' · '+esc(p.bairros):''}</div>
      <div class="mut">Equipamento: ${(p.equipamento||[]).map(k=>esc(O.equip[k])).join(', ')||'não informado'}${p.equipObs?' · '+esc(p.equipObs):''}</div>
      <div class="mut">${p.nota==null?'Ainda sem nota':`Nota <b class="num">${pcNota(p.nota)}</b>`} · ${p.entregas} ${p.entregas===1?'entrega':'entregas'} (${p.aprovadas} ${p.aprovadas===1?'aprovada':'aprovadas'}${p.ajustes?`, ${p.ajustes} ${p.ajustes===1?'ajuste pedido':'ajustes pedidos'}`:''})${p.abertas?' · '+p.abertas+' em andamento':''}${p.aPagar?' · a pagar <b class="num">'+brl2(p.aPagar)+'</b>':''}</div>
+     ${p.situacao==='pausado'&&p.pausaAuto?`<div class="warnbox" style="margin:0">Pausado sozinho em ${new Date(p.pausaAuto.at).toLocaleDateString('pt-BR')}: ${esc(p.pausaAuto.motivo)}. Revise e, se estiver tudo certo, volte para Ativo em Editar.</div>`:''}
      ${p.obs?`<div class="mut" style="font-size:13px">Obs. interna: ${esc(p.obs)}</div>`:''}
      <div class="row" style="flex-wrap:wrap">${p.situacao==='ativo'||(p.situacao==='teste'&&!p.abertas)?`<button class="btn red" data-pc="chamar" data-pid="${esc(p.id)}">${p.situacao==='teste'?'Chamar para a entrega teste':'Chamar para uma entrega'}</button>`:''}${linkBtn('https://wa.me/'+waNum(p.whatsapp),'WhatsApp')}${p.portfolio?linkBtn(p.portfolio,'Portfólio'):''}<button class="btn" data-pc="edit" data-pid="${esc(p.id)}">Editar</button><button class="btn" data-pc="hist" data-pid="${esc(p.id)}">Histórico</button></div></div>`).join('')||'<div class="empty">Nenhum parceiro ainda. Toque em + Parceiro, ou leve uma candidatura de Videomaker ou Editor em Equipe → Candidaturas.</div>'}</section>
    ${hist.length?`<section class="card"><details class="typ" style="margin:0;padding:16px"><summary>Pagas e canceladas (${hist.length})</summary>${hist.map(e=>entLinha(e,e.status==='aprovada'?`<span class="mut">Pago em ${esc(brD(e.pagamento.data))}</span><button class="link" data-pc="despago" data-id="${esc(e.id)}">Desfazer pagamento</button>`:'')).join('')}</details></section>`:''}
@@ -2891,6 +2895,15 @@ function vParc(){
     <div class="p16" style="padding-top:0"><p class="mut">O teste de entrada (${brl2(t.teste)}) é descontado da primeira entrega real do parceiro, se ele passar. Edição recorrente vale a partir da ${t.recorrenteMin}ª edição dele na mesma semana.</p></div></section>
    <section class="card"><div class="p16"><h2>Aviso ao parceiro</h2><p class="mut">Ao chamar, o sistema monta a mensagem com data, hora, local, pauta e o link para ele subir o material. Você manda pelo WhatsApp com um toque. O aviso automático por e-mail está <b>${P.cfg.avisoEmail?'ligado':'desligado'}</b>${P.cfg.avisoEmail?'':' até o Leonardo dar o ok'}.</p>
     <div class="row"><button class="btn" data-pc="aviso">${P.cfg.avisoEmail?'Desligar o aviso por e-mail':'Ligar o aviso por e-mail'}</button></div></div></section>`;
+}
+// foto do parceiro: reduzida no aparelho (até 320 px, JPEG) antes de subir
+function pcFotoLiga(p){
+  const img=$('pcFotoImg'),tira=$('pcFotoTira'),mostra=d=>{img.hidden=!d;tira.hidden=!d;if(d)img.src=d};
+  api(`parceiros/${p.id}/foto`).then(j=>mostra(j.foto)).catch(()=>{});
+  $('pcFoto').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const url=URL.createObjectURL(f),im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(new Error('Não consegui abrir a imagem.'));im.src=url});
+    const k=Math.min(1,320/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(url);
+    let d=cv.toDataURL('image/jpeg',.82);if(d.length>115000)d=cv.toDataURL('image/jpeg',.6);await api(`parceiros/${p.id}/foto`,{method:'PUT',body:{foto:d}});mostra(d);toast('Foto salva')}catch(err){toast(err.message)}};
+  tira.onclick=async()=>{try{await api(`parceiros/${p.id}/foto`,{method:'DELETE'});mostra('');$('pcFoto').value='';toast('Foto tirada')}catch(err){toast(err.message)}};
 }
 function pcParcDialog(p){
   const O=S.pc.opcoes,v=p||{situacao:'teste',tipo:'videomaker',regioes:[],equipamento:[]};
@@ -2905,10 +2918,12 @@ function pcParcDialog(p){
    <div class="f"><span>Equipamento que tem</span><div class="chips">${Object.entries(O.equip).map(([k,l])=>`<label class="chk" style="padding:0"><input type="checkbox" name="equipamento" value="${k}" ${(v.equipamento||[]).includes(k)?'checked':''}> ${esc(l)}</label>`).join('')}</div></div>
    <label class="f">Detalhes do equipamento (opcional)<input name="equipObs" maxlength="200" value="${esc(v.equipObs||'')}" placeholder="Ex.: Sony A7 III, DJI Mini 4, lapela Rode"></label>
    <label class="f">Link do portfólio<input name="portfolio" maxlength="300" value="${esc(v.portfolio||'')}" placeholder="https://"></label>
+   ${p?`<div class="f"><span>Foto (o cliente vê no pedido de gravação, junto com o nome e a nota)</span><div class="row" style="align-items:center;gap:12px"><img id="pcFotoImg" alt="" hidden style="width:56px;height:56px;border-radius:50%;object-fit:cover"><input type="file" id="pcFoto" accept="image/jpeg,image/png,image/webp" style="flex:1"><button type="button" class="link del" id="pcFotoTira" hidden>Tirar foto</button></div></div>`:'<p class="mut" style="margin:0">A foto (que o cliente vê no pedido de gravação) entra depois de salvar o cadastro, em Editar.</p>'}
    <label class="f">Observação interna (só admin)<textarea name="obs" maxlength="1000">${esc(v.obs||'')}</textarea></label>
    ${p?`<div class="row"><button type="button" class="link del" id="pcDel">Excluir parceiro</button></div>`:''}`,
   async fd=>{const body={nome:fd.get('nome'),whatsapp:fd.get('whatsapp'),email:fd.get('email'),tipo:fd.get('tipo'),regioes:fd.getAll('regioes'),bairros:fd.get('bairros'),equipamento:fd.getAll('equipamento'),equipObs:fd.get('equipObs'),portfolio:fd.get('portfolio'),obs:fd.get('obs')};if(p)body.situacao=fd.get('situacao');
     await api(p?'parceiros/'+p.id:'parceiros',{method:p?'PUT':'POST',body});await pcCarregar();toast(p?'Parceiro salvo':'Parceiro cadastrado em teste')});
+  if(p)pcFotoLiga(p);
   if(p)$('pcDel').onclick=async()=>{if(!await segure(`Excluir ${p.nome} da Rede de Parceiros?`,'Segure para excluir'))return;try{await api('parceiros/'+p.id,{method:'DELETE'});await pcCarregar();closeSheet();render();toast('Parceiro excluído')}catch(e){$('dErr').textContent=e.message}};
 }
 /* chamar parceiro: origem (pauta ou diária) preenche data, local e pauta; a sugestão ordena por região, dia livre e nota; o valor vem da tabela */
@@ -2928,12 +2943,12 @@ async function pcChamar(orig={},ent=null){
    <label class="f">Pauta para o parceiro (é o que ele vê)<textarea name="pauta" maxlength="4000" style="height:160px" required>${esc(v.pauta||'')}</textarea></label>
    <p class="mut" style="margin:-6px 0 0">O parceiro vê só a data, a hora, o local, a pauta, o prazo e o valor dele. Nunca o preço do cliente, plano, contrato nem Financeiro.</p>
    <label class="f">Observação interna (só admin)<textarea name="obs" maxlength="1000">${esc(v.obs||'')}</textarea></label>`,
-  async fd=>{const body={tipo:ent?ent.tipo:fd.get('tipo'),titulo:fd.get('titulo'),data:fd.get('data'),hora:fd.get('hora'),fim:fd.get('fim'),prazo:fd.get('prazo'),local:fd.get('local'),regiao:fd.get('regiao'),pid:fd.get('pid'),horasExtras:fd.get('horasExtras'),drone:!!fd.get('drone'),motion:!!fd.get('motion'),recorrente:S.pcRecMexeu?!!fd.get('recorrente'):undefined,valor:fd.get('valor'),pauta:fd.get('pauta'),obs:fd.get('obs'),cid:v.cid||'',card:v.card||'',ev:v.ev||''};
+  async fd=>{const body={tipo:ent?ent.tipo:fd.get('tipo'),titulo:fd.get('titulo'),data:fd.get('data'),hora:fd.get('hora'),fim:fd.get('fim'),prazo:fd.get('prazo'),local:fd.get('local'),regiao:fd.get('regiao'),pid:fd.get('pid'),horasExtras:fd.get('horasExtras'),drone:!!fd.get('drone'),motion:!!fd.get('motion'),recorrente:S.pcRecMexeu?!!fd.get('recorrente'):undefined,valor:fd.get('valor'),pauta:fd.get('pauta'),obs:fd.get('obs'),cid:v.cid||'',card:v.card||'',ev:v.ev||'',ped:v.ped||''};
     if(!body.pid)throw new Error('Escolha o parceiro.');
     if(ent){await api('parceiros/entregas/'+ent.id,{method:'PUT',body});await pcCarregar();await pcVinc();toast('Entrega salva');return}
     const p=S.pc.parceiros.find(x=>x.id===body.pid);
     if(!await segure(`Atribuir "${body.titulo}" a ${p?.nome||'este parceiro'} por ${brl2(onum(body.valor)||S.pcSugVal||0)}?`,'Segure para confirmar'))throw new Error('Nada foi atribuído.');
-    const j=await api('parceiros/entregas',{method:'POST',body:{...body,confirmado:true}});await pcCarregar();await pcVinc();
+    const j=await api('parceiros/entregas',{method:'POST',body:{...body,confirmado:true}});await pcCarregar();await pcVinc();if(body.ped&&S.view==='ped')await pedCarregar().catch(()=>{});
     setTimeout(()=>pcMsgDialog(j.entrega,j.mensagem,j.aviso),80)});
   $('dlg').querySelector('.red').textContent=ent?'Salvar':'Confirmar';S.pcRecMexeu=!!ent;S.pcSugVal=0;
   const f=$('dlg'),tipo=()=>ent?ent.tipo:$('pcTipo').value,pidSel=()=>ent?ent.pid:(f.querySelector('input[name=pid]:checked')?.value||'');
@@ -3007,26 +3022,146 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 });
 
-const GRUPOS=[['Dia a dia',['panel','hoje','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','sales','prosp','conv','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
+/* ---------- Pedir gravação (cliente pede pelo painel e acompanha ao vivo; admin atribui o parceiro na fila) ---------- */
+const pedEhAdmin=()=>S.me?.role==='admin';
+const pedCarregar=async()=>{if(pedEhAdmin())S.pedF=await api('pedidos/fila');else if(S.cur){const cur=S.cur,j=await api('pedidos?cid='+encodeURIComponent(cur));if(S.cur===cur){S.ped=j;S.pedCli=cur}}};
+const pedEstrelas=n=>n==null?'<span class="mut">Ainda sem nota</span>':`<span title="${esc(n.toLocaleString('pt-BR'))} de 5" style="color:var(--warn);letter-spacing:1px">${'★'.repeat(Math.round(n))}${'☆'.repeat(5-Math.round(n))}</span> <b class="num">${n.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})}</b>`;
+const pedQuando=p=>`${brD(p.data)} às ${esc(p.hora)}`;
+const pedHora=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+const pedSt=p=>`<span class="role" style="${p.status==='cancelado'?'color:var(--bad);border-color:currentColor':p.status==='publicado'?'color:var(--ok);border-color:currentColor':p.status==='recebido'?'':'color:var(--warn);border-color:currentColor'}">${esc(p.statusNome)}</span>`;
+// linha do tempo das etapas, igual ao acompanhamento de um carro chamado pelo app
+const pedLinha=p=>p.status==='cancelado'?'':`<ol style="list-style:none;margin:0;padding:0;display:grid;gap:2px">${p.etapas.map(e=>`<li style="display:flex;gap:10px;align-items:center;padding:3px 0;${e.feito?'':'opacity:.5'}"><span aria-hidden="true" style="width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;flex:none;${e.atual?'background:var(--red,#c00);color:#fff':e.feito?'background:var(--ok);color:#fff':'border:2px solid var(--line)'}">${e.feito&&!e.atual?'✓':''}</span><span style="flex:1">${e.atual?'<b>'+esc(e.nome)+'</b>':esc(e.nome)}</span>${e.at?`<span class="mut" style="font-size:12px">${pedHora(e.at)}</span>`:''}</li>`).join('')}</ol>`;
+const pedProf=p=>{const x=p.profissional;if(!x)return p.status==='recebido'?'<div class="mut">Estamos escolhendo o profissional. Assim que ele for confirmado, você vê aqui quem vai.</div>':'';
+  return `<div class="row" style="gap:12px;align-items:center">${x.foto?`<img src="${esc(x.foto)}" alt="Foto de ${esc(x.nome)}" style="width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none">`:`<span aria-hidden="true" style="width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--soft);border:1px solid var(--line);font-weight:700;flex:none">${esc((x.nome||'?').slice(0,1).toUpperCase())}</span>`}
+   <div style="flex:1;min-width:0"><div class="mut" style="font-size:12px">Quem vem</div><b>${esc(x.nome)}</b><div>${pedEstrelas(x.nota)}</div><div class="mut" style="font-size:13px">Chegada: ${brD(x.data)} às ${esc(x.chegada||p.hora)}</div></div></div>`};
+const pedVideos=p=>p.videos.length?`<div style="display:grid;gap:6px">${p.videos.map(v=>`<div class="row" style="gap:10px;align-items:center">${v.thumb?`<img src="${esc(v.thumb)}" alt="" style="width:44px;height:44px;border-radius:8px;object-fit:cover">`:'<span aria-hidden="true">🎬</span>'}<div style="flex:1"><div>${esc(v.statusNome||'Vídeo')}</div><div class="mut" style="font-size:13px">${esc(br(v.date))} às ${esc(v.time)}</div></div></div>`).join('')}${p.videos.some(v=>['aprovacao','ajuste'].includes(v.status))&&isCli()?`<button class="btn red" data-v="portal">Ver e aprovar</button>`:''}</div>`:'';
+function vPed(){
+  if(pedEhAdmin())return vPedFila();
+  const J=S.ped&&S.pedCli===S.cur?S.ped:null;
+  if(!J)return '<section class="card"><div class="p16"><h1 class="t">Pedir gravação</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
+  const mes=Object.keys(J.saldos)[0],s=J.saldos[mes],q=J.quota,ab=J.pedidos.filter(p=>!['publicado','cancelado'].includes(p.status)||p.podeAvaliar),fim=J.pedidos.filter(p=>!ab.includes(p));
+  return `<section class="card"><div class="p16"><h1 class="t">Pedir gravação</h1><p class="mut">Escolha o tipo, o dia e o horário. Você acompanha tudo por aqui, ao vivo, até o vídeo sair publicado.</p>
+    <div class="row" style="margin-top:12px"><button class="btn red" style="flex:1" data-ped="novo">🎬 Pedir gravação</button></div></div>
+    <div class="tiles">${s.video.limite?`<div class="tile"><b class="num">${s.video.restam} de ${s.video.limite}</b><span>diárias livres em ${esc(mesNomeCli(mes))}</span></div>`:''}${s.foto.limite?`<div class="tile"><b class="num">${s.foto.restam} de ${s.foto.limite}</b><span>diárias de foto livres em ${esc(mesNomeCli(mes))}</span></div>`:''}${q.limite?`<div class="tile"><b class="num">${q.usados}/${q.limite}</b><span>vídeos do plano no mês</span></div>`:''}<div class="tile"><b class="num">${ab.length}</b><span>pedidos em andamento</span></div></div>
+    ${!s.video.limite&&!s.foto.limite?`<div class="warnbox">O seu plano não tem diárias de gravação. Você ainda pode pedir: o sistema mostra o valor do catálogo antes de confirmar.</div>`:''}</section>
+   ${ab.map(p=>`<section class="card"><div class="p16" style="display:grid;gap:12px"><div class="row"><div style="flex:1"><h2 style="margin:0">${esc(p.tipoNome)}</h2><div class="mut">${pedQuando(p)} · ${esc(p.local)}</div>${p.foraPlano?`<div class="mut" style="font-size:13px">Fora do plano: ${esc(p.foraPlano.nome)}, ${brl2(p.foraPlano.preco)} (valor do catálogo)</div>`:'<div class="mut" style="font-size:13px">Dentro do plano</div>'}</div>${pedSt(p)}</div>
+     ${pedProf(p)}${pedLinha(p)}${pedVideos(p)}
+     ${p.podeAvaliar?`<div class="warnbox" style="margin:0">O vídeo foi publicado. Conte como foi: a sua nota ajuda a manter a qualidade.<div class="row" style="margin-top:8px"><button class="btn red" data-ped="avaliar" data-id="${esc(p.id)}">Avaliar</button></div></div>`:''}
+     ${p.podeCancelar?`<div class="row"><button class="link del" data-ped="cancelar" data-id="${esc(p.id)}">Cancelar pedido</button></div>`:''}</div></section>`).join('')}
+   ${fim.length?`<section class="card"><details class="typ" style="margin:0;padding:16px"><summary>Pedidos anteriores (${fim.length})</summary>${fim.map(p=>`<div class="typ" style="padding:8px 0;border-top:1px solid var(--line)"><div class="row"><b style="flex:1">${esc(p.tipoNome)}</b>${pedSt(p)}</div><div class="mut">${pedQuando(p)} · ${esc(p.local)}</div>${p.profissional?`<div class="mut" style="font-size:13px">${esc(p.profissional.nome)}</div>`:''}${p.avaliacao?`<div class="mut" style="font-size:13px">Sua nota: entrega ${p.avaliacao.entrega}/5${p.avaliacao.prof?` · profissional ${p.avaliacao.prof}/5`:''}</div>`:''}</div>`).join('')}</details></section>`:''}
+   <section class="card"><div class="p16"><p class="mut">Dúvida ou mudança de última hora? Fale com a LND no WhatsApp ${esc(J.whatsLnd)}.</p>${linkBtn('https://wa.me/5521970131471?text='+encodeURIComponent('Olá! Sou da '+(client()?.name||'')+' e queria falar sobre um pedido de gravação.'),'💬 Falar com a LND')}</div></section>`;
+}
+const mesNomeCli=mes=>(MES[+String(mes).slice(5,7)-1]||'').toLowerCase();
+// cartão no Meu plano: atalho para pedir e aviso do que mudou nos pedidos
+function pedPortalCard(){
+  if(!isCli())return '';
+  const J=S.ped&&S.pedCli===S.cur?S.ped:null,ab=J?J.pedidos.filter(p=>!['publicado','cancelado'].includes(p.status)||p.podeAvaliar):[],nov=ab.filter(p=>p.novidade);
+  return `<section class="card"><div class="p16"><div class="row" style="align-items:center"><div style="flex:1"><h2 style="margin:0">Pedir gravação</h2><p class="mut" style="margin:4px 0 0">${ab.length?`${ab.length} ${ab.length===1?'pedido em andamento':'pedidos em andamento'}${ab[0]?': '+esc(ab[0].tipoNome)+' · '+esc(ab[0].statusNome.toLowerCase()):''}`:'Peça a gravação pelo painel e acompanhe até publicar.'}</p></div><button class="btn red" data-v="ped">${ab.length?'Acompanhar':'🎬 Pedir'}</button></div>
+   ${nov.length?`<div class="warnbox" style="margin:10px 0 0">${nov.length===1?'Um pedido mudou':'Pedidos mudaram'}: ${nov.map(p=>esc(p.tipoNome)+' · '+esc(p.statusNome.toLowerCase())).join('; ')}.</div>`:''}</div></section>`;
+}
+async function pedNovoDialog(){
+  const J=S.ped,O=J.opcoes,Jn=O.janela,horas=[];for(let h=+Jn.horaIni.slice(0,2);h<=+Jn.horaFim.slice(0,2);h++){horas.push(String(h).padStart(2,'0')+':00');if(h<+Jn.horaFim.slice(0,2))horas.push(String(h).padStart(2,'0')+':30')}
+  dialog(`<h2>Pedir gravação</h2>
+   <div class="f"><span>O que você quer gravar?</span><div style="display:grid;gap:6px">${Object.entries(O.tipos).map(([k,l],i)=>`<label class="kc" style="display:flex;gap:10px;align-items:center"><input type="radio" name="tipo" value="${k}" ${i===0?'checked':''}><span style="flex:1"><b>${esc(l)}</b><br><span class="mut" style="font-size:13px">${esc(O.desc[k])}</span></span></label>`).join('')}</div></div>
+   <div class="opts" style="padding:0;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"><label class="f">Dia<input type="date" name="data" id="pdData" required min="${esc(Jn.de)}" max="${esc(Jn.ate)}"></label><label class="f">Horário<select name="hora" id="pdHora" required><option value="">Escolha</option>${horas.map(h=>`<option>${h}</option>`).join('')}</select></label></div>
+   <p class="mut" style="margin:-6px 0 0">De ${brD(Jn.de)} a ${brD(Jn.ate)}, de segunda a sábado, das ${esc(Jn.horaIni.replace(':00','h'))} às ${esc(Jn.horaFim.replace(':00','h'))}.</p>
+   <label class="f">Endereço da gravação<input name="local" required maxlength="200" value="${esc(O.enderecoPadrao||'')}" placeholder="Rua, número e bairro"></label>
+   <label class="f">Recado para a equipe (opcional)<textarea name="obs" maxlength="600" placeholder="Ex.: falar com a recepção, produtos que vão aparecer"></textarea></label>
+   <div id="pdPlano" class="qbar"><span class="mut">Escolha o dia para ver o seu plano.</span></div>`,
+  async fd=>{const st=S.pedSim;if(!st)throw new Error('Escolha o dia.');if(st.bloqueia)throw new Error(st.bloqueia);
+    const body={cid:S.cur,tipo:fd.get('tipo'),data:fd.get('data'),hora:fd.get('hora'),local:fd.get('local'),obs:fd.get('obs')};
+    if(!st.dentro){if(!$('pdAceito')?.checked)throw new Error('Marque que concorda com o valor do catálogo para continuar.');body.aceito=true;body.valorAceito=st.item.preco}
+    await api('pedidos',{method:'POST',body});await pedCarregar();toast('Pedido enviado. Acompanhe por aqui.')});
+  $('dlg').querySelector('.red').textContent='Confirmar pedido';
+  const f=$('dlg'),mostra=()=>{const tipo=f.querySelector('input[name=tipo]:checked')?.value,data=$('pdData').value,box=$('pdPlano');S.pedSim=null;if(!data){box.innerHTML='<span class="mut">Escolha o dia para ver o seu plano.</span>';return}
+    const mes=data.slice(0,7),s=J.saldos[mes],cat=tipo==='foto'?'foto':'video',it=O.catalogo[tipo];
+    if(!s){S.pedSim={bloqueia:'Escolha um dia dentro do prazo.'};box.innerHTML='<span class="mut">Escolha um dia dentro do prazo.</span>';return}
+    const sc=s[cat],nm=mesNomeCli(mes);
+    if(sc.restam>0){S.pedSim={dentro:true};box.innerHTML=`<b>Dentro do plano</b><div class="mut" style="font-size:13px">Usa 1 das ${sc.limite} ${sc.limite===1?'diária':'diárias'}${cat==='foto'?' de foto':''} de ${esc(nm)}. ${sc.restam-1===0?'Depois deste, não sobra diária no mês.':`Depois deste, ${sc.restam-1===1?'sobra 1 diária':'sobram '+(sc.restam-1)+' diárias'}.`}</div>`;return}
+    if(!it){S.pedSim={bloqueia:`Este pedido passa do seu plano em ${nm} e ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${J.whatsLnd}.`};box.innerHTML=`<b style="color:var(--warn)">Fora do plano</b><div class="mut" style="font-size:13px">${sc.limite?`As ${sc.limite} ${sc.limite===1?'diária':'diárias'} de ${esc(nm)} já estão usadas.`:'O seu plano não inclui este tipo de gravação.'} Este tipo ainda não tem valor no catálogo, então o pedido não sai por aqui. Fale com a LND no WhatsApp ${esc(J.whatsLnd)}.</div>`;return}
+    S.pedSim={dentro:false,item:it};box.innerHTML=`<b style="color:var(--warn)">Fora do plano</b><div class="mut" style="font-size:13px">${sc.limite?`As ${sc.limite} ${sc.limite===1?'diária':'diárias'} de ${esc(nm)} já estão usadas.`:'O seu plano não inclui este tipo de gravação.'} Valor do catálogo: <b>${esc(it.nome)}, ${brl2(it.preco)}</b>.${it.desc?' '+esc(it.desc):''}</div><label class="chk" style="padding:8px 0 0"><input type="checkbox" id="pdAceito"> Concordo com o valor de ${brl2(it.preco)} para este pedido. A LND confirma antes de cobrar.</label>`};
+  f.querySelectorAll('input[name=tipo]').forEach(r=>r.onchange=mostra);$('pdData').onchange=mostra;$('pdData').oninput=mostra;
+}
+function pedAvaliarDialog(p){
+  const est=(n,l)=>`<div class="f"><span>${l}</span><div class="chips">${[1,2,3,4,5].map(i=>`<label class="chk" style="padding:0"><input type="radio" name="${n}" value="${i}" required> ${'★'.repeat(i)}</label>`).join('')}</div></div>`;
+  dialog(`<h2>Avaliar: ${esc(p.tipoNome)}</h2><p class="mut">${pedQuando(p)}</p>
+   ${p.profissional?est('prof','Nota para o profissional ('+esc(p.profissional.nome)+')'):''}${est('entrega','Nota para a entrega (o vídeo publicado)')}
+   <label class="f">Comentário (opcional)<textarea name="comentario" maxlength="600"></textarea></label>`,
+  async fd=>{await api(`pedidos/${p.id}/avaliar`,{method:'POST',body:{prof:fd.get('prof'),entrega:fd.get('entrega'),comentario:fd.get('comentario')}});await pedCarregar();toast('Obrigado pela avaliação!')});
+  $('dlg').querySelector('.red').textContent='Enviar avaliação';
+}
+// marca como visto o que mudou, quando o cliente abre a tela
+async function pedVisto(){if(!isCli()||!S.ped)return;const L=S.ped.pedidos.filter(p=>p.novidade);for(const p of L){try{await api(`pedidos/${p.id}/visto`,{method:'POST',body:{}});p.novidade=false}catch(e){}}}
+// acompanhamento ao vivo: com a tela aberta, confere a cada 20 segundos
+function pedVivo(){clearInterval(S.pedTimer);S.pedTimer=setInterval(async()=>{if(S.view!=='ped'||document.hidden||$('sheet').classList.contains('open'))return;const antes=JSON.stringify(pedEhAdmin()?S.pedF:S.ped);try{await pedCarregar()}catch(e){return}if(S.view==='ped'&&JSON.stringify(pedEhAdmin()?S.pedF:S.ped)!==antes){render();pedVisto()}},20000)}
+
+/* fila do admin: pedido sem parceiro primeiro, com sugestão da Rede de Parceiros (mesma região, maior nota); o admin confirma */
+function vPedFila(){
+  const F=S.pedF;
+  if(!F)return '<section class="card"><div class="p16"><h1 class="t">Pedidos de gravação</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
+  const O=F.opcoes,L=F.pedidos,sem=L.filter(p=>p.status==='recebido'),and=L.filter(p=>!['recebido','publicado','cancelado'].includes(p.status)),fim=L.filter(p=>['publicado','cancelado'].includes(p.status)).slice().reverse().slice(0,40),al=sem.filter(p=>p.semParceiro24h);
+  const cab=p=>`<div class="row"><b style="flex:1">${esc(p.cliente)} · ${esc(p.tipoNome)}</b>${pedSt(p)}</div>
+    <div class="mut">${pedQuando(p)} · ${esc(p.local)}${p.regiao?' · '+esc(O.regioes[p.regiao]||''):''}</div>
+    <div class="mut" style="font-size:13px">${p.foraPlano?`<b style="color:var(--warn)">Fora do plano:</b> o cliente aceitou ${esc(p.foraPlano.nome)}, ${brl2(p.foraPlano.preco)} (catálogo). Nenhuma cobrança saiu: cobre pelo caminho de sempre, com contrato.`:'Dentro do plano'} · pedido em ${pedHora(p.criado)}${p.por&&p.por!=='cliente'?' por '+esc(p.por):''}</div>
+    ${p.obs?`<div class="mut" style="font-size:13px">Recado do cliente: ${esc(p.obs)}</div>`:''}`;
+  return `<section class="card"><div class="p16"><h1 class="t">Pedidos de gravação</h1><p class="mut">O cliente pede pelo painel. O sistema sugere o parceiro ativo da mesma região com maior nota, e você confirma: nada é atribuído sozinho.</p></div>
+    <div class="tiles"><div class="tile"><b class="num">${sem.length}</b><span>sem parceiro</span></div><div class="tile"><b class="num" ${al.length?'style="color:var(--bad)"':''}>${al.length}</b><span>há mais de 24h</span></div><div class="tile"><b class="num">${and.length}</b><span>em andamento</span></div><div class="tile"><b class="num">${fim.filter(p=>p.status==='publicado'&&!p.avaliacao).length}</b><span>publicados sem nota</span></div></div></section>
+   <section class="card"><div class="p16"><h2>Sem parceiro (${sem.length})</h2></div>${sem.map(p=>`<div class="cli">${cab(p)}${p.semParceiro24h?'<div class="warnbox" style="margin:0;color:var(--bad);border-color:var(--bad)">Sem parceiro há mais de 24h.</div>':''}
+     <div style="display:grid;gap:4px"><span class="mut" style="font-size:13px">Sugestão da Rede de Parceiros:</span>${p.sugestoes.length?p.sugestoes.map((s,i)=>`<div class="mut" style="font-size:13px">${i+1}. <b>${esc(s.nome)}</b> · ${esc(s.motivo)}</div>`).join(''):'<div class="mut" style="font-size:13px">Nenhum parceiro ativo para captação. Parceiro novo precisa passar na entrega teste.</div>'}</div>
+     <div class="row" style="flex-wrap:wrap"><button class="btn red" data-ped="atribuir" data-id="${esc(p.id)}" ${p.sugestoes[0]?`data-pid="${esc(p.sugestoes[0].id)}"`:''}>🤝 Escolher parceiro</button><button class="link del" data-ped="cancelar" data-id="${esc(p.id)}">Cancelar pedido</button></div></div>`).join('')||'<div class="empty">Nenhum pedido esperando parceiro.</div>'}</section>
+   <section class="card"><div class="p16"><h2>Em andamento (${and.length})</h2><p class="mut">Marque as etapas conforme a gravação anda. O cliente vê na hora. Quando o vídeo editado estiver no Calendário, ligue ao pedido: a aprovação e a publicação seguem sozinhas.</p></div>${and.map(p=>`<div class="cli">${cab(p)}
+     <div class="mut" style="font-size:13px">Parceiro: <b>${esc(p.entrega?.parceiro?.nome||'')}</b> · ${esc(p.entrega?.statusNome||'')} · chegada ${esc(p.profissional?.chegada||p.hora)}${p.videos.length?` · ${p.videos.length} ${p.videos.length===1?'vídeo ligado':'vídeos ligados'}`:''}${p.ev?' · na Agenda':''}</div>
+     <div class="row" style="flex-wrap:wrap">${p.status==='aprovacao'?'':O.manuais.map(k=>`<button class="btn ${p.status===k?'red':''}" data-ped="etapa" data-st="${k}" data-id="${esc(p.id)}" ${p.status===k?'disabled':''}>${esc(O.status[k])}</button>`).join('')}<button class="btn" data-ped="videos" data-id="${esc(p.id)}">🎞️ Ligar vídeos do Calendário</button>${p.ev?'':`<button class="btn" data-ped="agenda" data-id="${esc(p.id)}">📅 Pôr na Agenda</button>`}${['confirmado','a_caminho'].includes(p.status)?`<button class="link del" data-ped="cancelar" data-id="${esc(p.id)}">Cancelar</button>`:''}</div></div>`).join('')||'<div class="empty">Nenhum pedido em andamento.</div>'}</section>
+   ${fim.length?`<section class="card"><details class="typ" style="margin:0;padding:16px"><summary>Publicados e cancelados (${fim.length})</summary>${fim.map(p=>`<div class="typ" style="padding:8px 0;border-top:1px solid var(--line)">${cab(p)}${p.entrega?.parceiro?`<div class="mut" style="font-size:13px">Parceiro: ${esc(p.entrega.parceiro.nome)}</div>`:''}${p.avaliacao?`<div class="mut" style="font-size:13px">Nota do cliente: entrega ${p.avaliacao.entrega}/5${p.avaliacao.prof?` · profissional ${p.avaliacao.prof}/5`:''}${p.avaliacao.comentario?' · '+esc(p.avaliacao.comentario):''}</div>`:p.status==='publicado'?'<div class="mut" style="font-size:13px">Cliente ainda não avaliou.</div>':''}</div>`).join('')}</details></section>`:''}
+   <section class="card"><div class="p16"><h2>Valor fora do plano</h2><p class="mut">Quando o cliente pede além do plano, o sistema mostra o valor deste item do catálogo e só deixa pedir com o ok dele. Sem item, o pedido fora do plano não sai e o cliente fala com a LND.</p></div>
+    <form id="pedCat" class="opts" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">${Object.entries(O.tipos).map(([k,l])=>`<label class="f">${esc(l)}<select name="${k}"><option value="">Sem valor (falar com a LND)</option>${F.pacotes.map(x=>`<option value="${esc(x.id)}" ${F.cfg.catalogo[k]===x.id?'selected':''}>${esc(x.nome)} · ${brl2(x.preco)}</option>`).join('')}</select></label>`).join('')}
+     <div class="row" style="grid-column:1/-1"><button class="btn red">Salvar</button></div></form></section>
+   <section class="card"><div class="p16"><h2>Aviso ao cliente</h2><p class="mut">Cada mudança de etapa aparece no painel do cliente na hora. O aviso por e-mail está <b>${F.cfg.avisoEmail?'ligado':'desligado'}</b>${F.cfg.avisoEmail?'':' até o Leonardo dar o ok'}.</p>
+    <div class="row"><button class="btn" data-ped="aviso">${F.cfg.avisoEmail?'Desligar o aviso por e-mail':'Ligar o aviso por e-mail'}</button></div></div></section>`;
+}
+async function pedVideosDialog(p){
+  const j=await api(`pedidos/${p.id}/videos`),lig=new Set(j.ligados);
+  dialog(`<h2>Vídeos do pedido</h2><p class="mut">${esc(p.cliente)} · ${esc(p.tipoNome)} · ${pedQuando(p)}. Marque os vídeos do Calendário que saíram desta gravação. O cliente aprova pelo celular e a etapa anda sozinha até Publicado.</p>
+   <div style="display:grid;gap:6px">${j.posts.map(x=>`<label class="kc" style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="posts" value="${esc(x.id)}" ${lig.has(x.id)?'checked':''}>${x.thumb?`<img src="${esc(x.thumb)}" alt="" style="width:40px;height:40px;border-radius:6px;object-fit:cover">`:''}<span style="flex:1"><b>${esc(br(x.date))} às ${esc(x.time)}</b> · ${esc(x.status)}<br><span class="mut" style="font-size:13px">${esc(x.caption||'(sem legenda)')}</span></span></label>`).join('')||'<div class="empty">Nenhum vídeo no Calendário deste cliente nos últimos 60 dias.</div>'}</div>`,
+  async fd=>{const r=await api(`pedidos/${p.id}/videos`,{method:'POST',body:{posts:fd.getAll('posts')}});await pedCarregar();toast(r.ligados?`${r.ligados} ${r.ligados===1?'vídeo ligado':'vídeos ligados'}`:'Nenhum vídeo ligado')});
+}
+document.addEventListener('submit',async e=>{if(e.target.id!=='pedCat')return;e.preventDefault();try{const j=await api('pedidos/config',{method:'PUT',body:{catalogo:Object.fromEntries(new FormData(e.target))}});S.pedF.cfg=j.cfg;render();toast('Valores salvos')}catch(err){toast(err.message)}});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-ped]');if(!b)return;e.preventDefault();const a=b.dataset.ped,id=b.dataset.id;
+  try{
+    if(a==='novo'){if(!S.ped)await pedCarregar();return pedNovoDialog()}
+    if(a==='avaliar')return pedAvaliarDialog(S.ped.pedidos.find(p=>p.id===id));
+    const p=(pedEhAdmin()?S.pedF?.pedidos:S.ped?.pedidos||[]).find(x=>x.id===id);
+    if(a==='cancelar'){if(!await segure(pedEhAdmin()?`Cancelar o pedido de ${p.cliente}? O cliente vê o cancelamento no painel.`:'Cancelar este pedido de gravação?','Segure para cancelar'))return;const r=await api(`pedidos/${id}/cancelar`,{method:'POST',body:{}});await pedCarregar();render();toast(r.avisarParceiro?`Pedido cancelado. A entrega de ${r.avisarParceiro} também: avise o parceiro.`:'Pedido cancelado');return}
+    if(a==='atribuir'){if(!S.pc)await pcCarregar();const t=p.tipoNome+' · '+p.cliente;
+      await pcChamar({tipo:'captacao',titulo:t,data:p.data,hora:p.hora,local:p.local,regiao:p.regiao||'',cid:p.cid,ped:p.id,pid:b.dataset.pid||'',drone:p.tipo==='drone',origem:'Pedido de gravação do cliente',pauta:`${p.tipoNome} · ${p.cliente}\nQuando: ${brD(p.data)} às ${p.hora}\nOnde: ${p.local}${p.obs?'\n\nRecado do cliente:\n'+p.obs:''}`});return}
+    if(a==='etapa'){const st=b.dataset.st;if(!await segure(`Marcar "${S.pedF.opcoes.status[st]}" no pedido de ${p.cliente}? O cliente vê na hora.`,'Segure para marcar'))return;await api(`pedidos/${id}/status`,{method:'POST',body:{status:st}});await pedCarregar();render();toast('Etapa marcada');return}
+    if(a==='videos')return pedVideosDialog(p);
+    if(a==='agenda'){if(!await segure(`Pôr o pedido de ${p.cliente} na Agenda como diária confirmada em ${brD(p.data)}?`,'Segure para pôr'))return;await api(`pedidos/${id}/agenda`,{method:'POST',body:{}});await pedCarregar();render();toast('Na Agenda');return}
+    if(a==='aviso'){const liga=!S.pedF.cfg.avisoEmail;if(liga&&!await segure('Ligar o aviso por e-mail? A partir de agora, cada mudança de etapa manda um e-mail para o cliente (o do cadastro).','Segure para ligar'))return;const j=await api('pedidos/config',{method:'PUT',body:{avisoEmail:liga}});S.pedF.cfg=j.cfg;render();toast(liga?'Aviso por e-mail ligado':'Aviso por e-mail desligado');return}
+  }catch(err){toast(err.message)}
+});
+
+const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','sales','prosp','conv','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
-  const T=[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
+  const T=[['portal','Meu plano'],...(S.me?.role==='cliente'?[['ped','Pedir gravação']]:[]),['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]),['entregas','Entregas']);T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(isLeit()){T.unshift(['panel','Painel']);const i=T.findIndex(t=>t[0]==='inbox');if(i>=0)T.splice(i,1)}
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
   if(S.me?.site)T.push(['site','Site']);
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0]));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&t[0]==='ped'));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=S.me?.role==='cliente'?['portal','cal','res','inbox']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
   const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
-  if(!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{fin:vFin,parc:vParc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&S.view==='ped')){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{fin:vFin,parc:vParc,ped:vPed,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
   grafSobe();
 }
@@ -3549,7 +3684,7 @@ document.addEventListener('input',e=>thHint(e.target));document.addEventListener
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');if(n){n.focus();n.setSelectionRange(pos,pos)}}});
 $('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
-$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','parc','sales','prosp','conv','team','clients','agenda','avulsos','entregas','site','tut'].includes(S.view))S.view='cal';await refresh()};
+$('client').onchange=async e=>{S.cur=e.target.value;S.fromCard=null;try{localStorage.setItem('lnd-cur',S.cur)}catch(x){}S.filter='all';closeSheet();if(['panel','hoje','fin','parc','sales','prosp','conv','team','clients','agenda','avulsos','entregas','site','tut'].includes(S.view)||(S.view==='ped'&&S.me?.role==='admin'))S.view='cal';await refresh()};
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)upload(fs)};
 document.addEventListener('change',e=>{if(e.target?.id==='pubstory')try{localStorage.setItem('lndStory:'+S.cur,e.target.checked?'1':'0')}catch(x){}});
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('on',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])}));

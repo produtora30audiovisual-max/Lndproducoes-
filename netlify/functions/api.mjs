@@ -38,6 +38,7 @@ import * as LG from "../lib/linguagem.mjs";
 import * as MU from "../lib/muse.mjs";
 import * as REC from "../lib/rec.mjs";
 import * as PC from "../lib/parceiros.mjs";
+import * as PD from "../lib/pedidos.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -185,7 +186,7 @@ async function notify(n) {
   await museDeAviso(n); // webhook do Muse (só o tipo, o horário e um resumo sem dado sensível)
   return item;
 }
-const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao", "parceiro"].includes(n.kind));
+const canSeeNotif = (u, n) => u.role === "admin" || (u.role === "equipe" && (!n.cid || (u.clients || []).includes(n.cid)) && !["muse", "venda", "lead", "financeiro", "email", "candidatura", "contrato", "pesquisa", "prospeccao", "parceiro", "pedido"].includes(n.kind));
 // Perfil "Só leitura": a ficha do cliente sai só com o que identifica a marca (sem telefone, e-mail, CNPJ, endereço, valor ou plano)
 const INFO_LEITOR = ["cidade", "segmento", "instagram", "site"];
 const infoPara = (me, info) => isLeitor(me) ? Object.fromEntries(INFO_LEITOR.filter(k => info?.[k]).map(k => [k, info[k]])) : (info || {});
@@ -4562,6 +4563,16 @@ async function parcRota(req, me, m, body, b, c, d) {
       return json({ entrega: parcEntPub(e, P), mensagem: p0 ? parcMsg(e, p0) : null });
     }
   }
+  if (b && c === "foto") { // foto do parceiro: o cliente vê no "quem vem" do pedido de gravação (nome, foto e nota)
+    if (!P.some(x => x.id === b)) fail(404, "Parceiro não encontrado.");
+    if (m === "GET") return json({ foto: await pedFoto(b) });
+    if (m === "DELETE") { await store().delete(PED_FOTO(b)); return json({ ok: true }); }
+    if (m === "PUT") {
+      const f = String(body.foto || "");
+      if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 120000) fail(400, "Foto inválida ou grande demais. Use JPG ou PNG.");
+      await setJ(PED_FOTO(b), { d: f, at: Date.now(), por: me.name }); return json({ ok: true });
+    }
+  }
   if (!b && m === "POST") {
     let p; try { p = PC.cleanParceiro(body, {}); } catch (err) { fail(400, err.message); }
     if (P.some(x => PC.telOk(x.whatsapp) === PC.telOk(p.whatsapp) && x.situacao !== "fora")) fail(409, "Já existe um parceiro com este WhatsApp.");
@@ -4581,6 +4592,178 @@ async function parcRota(req, me, m, body, b, c, d) {
   }
   fail(404, "Rota não encontrada.");
 }
+// ---------- Pedir gravação (cliente pede pelo painel, acompanha até publicar; admin atribui o parceiro) ----------
+// Lista própria. O cliente só recebe PD.paraCliente (do parceiro: nome, foto e nota). A fila do admin sugere parceiros
+// ativos da região ordenados por nota, mas nada é atribuído sozinho: o admin escolhe no "Chamar parceiro" e confirma.
+// Aviso por e-mail ao cliente: desligado por padrão (pedidos-config.avisoEmail). Fora do plano: preço só do catálogo,
+// aceito pelo cliente; nenhuma cobrança sai sozinha (o Leonardo cobra pelo caminho de sempre, com contrato).
+const PED = "pedidos-gravacao", PED_CFG = "pedidos-config", PED_FOTO = pid => "parceiro-foto/" + pid;
+const pedCfg = async () => PD.cleanConfig({}, await getJ(PED_CFG, {}));
+const pedLink = () => (env("URL") || "https://producoeslnd.com.br") + "/sistema/";
+const pedEnt = (p, E) => E.filter(e => e.ped === p.id && e.status !== "cancelada").sort((x, y) => (x.criado || 0) - (y.criado || 0)).pop() || null;
+// Lê as listas, calcula a etapa de cada pedido e grava as que mudaram (com histórico e aviso no painel do cliente)
+async function pedCarrega(filtro = () => true) {
+  const [L0, P, E, cfg, clients] = await Promise.all([getJ(PED, []), getJ(PARC, []), getJ(PARC_ENT, []), pedCfg(), getJ("clients", [])]);
+  const L = L0.filter(filtro), postsDe = {};
+  for (const cid of [...new Set(L.filter(p => (p.posts || []).length).map(p => p.cid))]) postsDe[cid] = await getJ("posts/" + cid, []);
+  const mudou = [];
+  const itens = L.map(p => {
+    const ent = pedEnt(p, E), posts = (p.posts || []).map(id => (postsDe[p.cid] || []).find(x => x.id === id)).filter(Boolean);
+    const atual = PD.statusAtual(p, { ent, posts });
+    if (atual !== p.status) mudou.push([p.id, atual]);
+    return { p, ent, posts, atual, parceiro: ent ? P.find(x => x.id === ent.pid) || null : null };
+  });
+  if (mudou.length) {
+    const agora = Date.now();
+    await mutJ(PED, [], arr => { for (const [id, st] of mudou) { const x = arr.find(y => y.id === id); if (!x || x.status === st || x.status === "cancelado") continue; x.status = st; x.historico = [...(x.historico || []), { status: st, at: agora, por: "sistema" }].slice(-40); x.novidade = true; x.atualizado = agora; } });
+    for (const it of itens) if (mudou.some(([id]) => id === it.p.id)) { it.p.status = it.atual; it.p.novidade = true; await pedAvisa(it, cfg, clients); }
+  }
+  return { itens, P, E, cfg, clients };
+}
+async function pedAvisa(it, cfg, clients) { // e-mail ao cliente: só com o aviso ligado pelo Leonardo
+  if (!cfg.avisoEmail) return;
+  const cl = clients.find(c => c.id === it.p.cid); if (!cl || !isEmail(cl.info?.email)) return;
+  const prof = it.ent && it.parceiro ? { nome: it.parceiro.nome, chegada: it.ent.hora || it.p.hora } : null;
+  const m = PD.emailStatus(it.p, it.atual, { nomeCliente: cl.info?.responsavel || cl.name, link: pedLink(), prof });
+  const r = await sendEmail({ to: cl.info.email.trim(), subject: m.subject, text: m.text, idem: "ped-" + it.p.id + "-" + it.atual });
+  if (!r.ok && !r.off) await emailFail("pedido", "Aviso de pedido de gravação não saiu", `${cl.name}: ${r.why}`);
+}
+async function pedFoto(pid) { try { const f = await getJ(PED_FOTO(pid), null); return typeof f?.d === "string" && f.d.startsWith("data:image/") ? f.d : ""; } catch { return ""; } }
+async function pedParaCliente(it, E) {
+  return PD.paraCliente(it.p, { atual: it.atual, ent: it.ent, parceiro: it.parceiro, nota10: it.parceiro ? PC.notaMedia(it.parceiro.id, E) : null, foto: it.parceiro ? await pedFoto(it.parceiro.id) : "", posts: it.posts });
+}
+async function pedMuda(id, fn) { return mutItem(PED, id, x => { fn(x); x.atualizado = Date.now(); }, "Pedido não encontrado."); }
+async function pedRota(req, me, m, body, b, c) {
+  const q = new URL(req.url).searchParams, admin = isAdmin(me);
+  if (!admin && me.role !== "cliente") fail(403, "Os pedidos de gravação são do cliente e do administrador.");
+  const hoje = spNow().date;
+  // ----- configuração e fila (só admin) -----
+  if (b === "config" && m === "PUT") {
+    needAdmin(me);
+    const out = await mutJ(PED_CFG, {}, cfg => { const nx = PD.cleanConfig(body, cfg); Object.assign(cfg, nx, { por: me.name, at: Date.now() }); });
+    return json({ cfg: PD.cleanConfig({}, out) });
+  }
+  if (b === "fila" && m === "GET") {
+    needAdmin(me);
+    const { itens, P, E, cfg, clients } = await pedCarrega();
+    const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }));
+    const nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name])), agora = Date.now();
+    const out = await Promise.all(itens.sort((x, y) => (x.p.data + x.p.hora).localeCompare(y.p.data + y.p.hora)).map(async it => {
+      const cli = await pedParaCliente(it, E);
+      const sug = it.atual === "recebido" ? PC.sugerir(P, E, { tipo: "captacao", regiao: PC.regiaoDoLocal(it.p.local), data: it.p.data, drone: it.p.tipo === "drone" }).slice(0, 3) : [];
+      return { ...cli, cliente: nomeCli[it.p.cid] || "", por: it.p.por || "", posts: it.p.posts || [], ev: it.p.ev || "", regiao: PC.regiaoDoLocal(it.p.local),
+        entrega: it.ent ? { id: it.ent.id, status: it.ent.status, statusNome: PC.ENT_STATUS[it.ent.status], valor: it.ent.valor, parceiro: it.parceiro ? { id: it.parceiro.id, nome: it.parceiro.nome, situacao: it.parceiro.situacao } : null } : null,
+        sugestoes: sug, semParceiro24h: it.atual === "recebido" && agora - (it.p.criado || agora) >= 24 * 3600e3, historico: it.p.historico || [] };
+    }));
+    return json({ pedidos: out, cfg, pacotes, opcoes: { tipos: PD.TIPOS, status: PD.STATUS, etapas: PD.ETAPAS, manuais: PD.MANUAIS, regioes: PC.REGIOES }, whatsLnd: WHATS_LND });
+  }
+  // ----- lista e pedido do cliente -----
+  if (!b && m === "GET") {
+    const cl = await getClient(me, String(q.get("cid") || ""));
+    const { itens, E, cfg } = await pedCarrega(p => p.cid === cl.id);
+    const [todos, agenda, posts, pacotes] = await Promise.all([getJ(PED, []), getJ("agenda", []), getJ("posts/" + cl.id, []), getPackages()]);
+    const meses = [...new Set([0, 1, 2, 3].map(n => addMonthsKey(hoje.slice(0, 7) + "-01", n).slice(0, 7)))];
+    const catalogo = Object.fromEntries(Object.keys(PD.TIPOS).map(t => { const i = PD.itemCatalogo(t, cfg, pacotes); return [t, i ? { nome: i.nome, preco: i.preco, desc: i.desc } : null]; }));
+    return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
+      saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
+      opcoes: { tipos: PD.TIPOS, desc: PD.DESC, janela: PD.janela(hoje), catalogo, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
+  }
+  if (!b && m === "POST") {
+    const cl = await getClient(me, String(body.cid || ""));
+    if (cl.status === "encerrado" || cl.status === "pausado") fail(409, "Este cadastro está " + cl.status + ". Fale com a LND no WhatsApp " + WHATS_LND + ".");
+    const [agenda, cfg, pacotes] = await Promise.all([getJ("agenda", []), pedCfg(), getPackages()]);
+    let novo;
+    await mutJ(PED, [], arr => {
+      if (arr.filter(x => x.cid === cl.id && !["cancelado", "publicado"].includes(x.status)).length >= 10) throw new HttpError(429, "Você já tem 10 pedidos em andamento. Espere algum terminar ou fale com a LND.");
+      let p; try { p = PD.cleanPedido(body, { cl, hoje, pedidos: arr, agenda, cfg, pacotes }); } catch (err) { throw new HttpError(400, err.message); }
+      const agora = Date.now();
+      novo = { ...p, id: "pd" + uid(8), criado: agora, atualizado: agora, por: me.role === "cliente" ? "cliente" : me.name, historico: [{ status: "recebido", at: agora, por: me.role === "cliente" ? "cliente" : me.name }], novidade: false, posts: [] };
+      arr.push(novo); if (arr.length > 3000) arr.splice(0, arr.length - 3000);
+    });
+    await notify({ kind: "pedido", cid: cl.id, view: "ped", noEmail: true, title: `Pedido de gravação: ${cl.name}`, text: `${PD.TIPOS[novo.tipo]} em ${brDate(novo.data)} às ${novo.hora} · ${novo.local}${novo.foraPlano ? ` · fora do plano: o cliente aceitou ${brl(novo.foraPlano.preco)} do catálogo (${novo.foraPlano.nome}). Nenhuma cobrança saiu.` : " · dentro do plano"}. Escolha o parceiro na fila Pedidos de gravação.` });
+    await pedAvisa({ p: novo, atual: "recebido", ent: null, parceiro: null }, cfg, await getJ("clients", []));
+    return json({ pedido: PD.paraCliente(novo, { atual: "recebido" }) });
+  }
+  const p0 = (await getJ(PED, [])).find(x => x.id === b); if (!p0) fail(404, "Pedido não encontrado.");
+  if (!canClient(me, p0.cid)) fail(403, "Você não tem acesso a este pedido.");
+  const { itens, P, E, cfg, clients } = await pedCarrega(x => x.id === b), it = itens[0];
+  if (c === "visto" && m === "POST") { if (me.role === "cliente" && it.p.novidade) await pedMuda(b, x => { x.novidade = false; }); return json({ ok: true }); }
+  if (c === "cancelar" && m === "POST") {
+    const pode = admin ? ["recebido", "confirmado", "a_caminho"] : ["recebido"];
+    if (!pode.includes(it.atual)) fail(409, admin ? "Depois que a gravação começou, o pedido não é cancelado por aqui." : "O profissional já foi confirmado. Para cancelar, fale com a LND no WhatsApp " + WHATS_LND + ".");
+    const agora = Date.now();
+    await pedMuda(b, x => { x.status = "cancelado"; x.canceladoPor = admin ? me.name : "cliente"; x.historico = [...(x.historico || []), { status: "cancelado", at: agora, por: admin ? me.name : "cliente" }].slice(-40); x.novidade = admin; });
+    let entCancelada = false;
+    if (it.ent && it.ent.status === "atribuida") { await mutItem(PARC_ENT, it.ent.id, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (pedido cancelado)"; x.atualizado = Date.now(); }); entCancelada = true; }
+    if (!admin) await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: "Pedido de gravação cancelado pelo cliente", text: `${clients.find(x => x.id === it.p.cid)?.name || "Cliente"}: ${PD.TIPOS[it.p.tipo]} em ${brDate(it.p.data)} às ${it.p.hora}.` });
+    await pedAvisa({ ...it, atual: "cancelado" }, cfg, clients);
+    return json({ ok: true, entCancelada, avisarParceiro: entCancelada && it.parceiro ? it.parceiro.nome : "" });
+  }
+  if (c === "avaliar" && m === "POST") {
+    if (me.role !== "cliente") fail(403, "Quem avalia é o cliente.");
+    if (it.atual !== "publicado") fail(409, "A avaliação abre quando o vídeo for publicado.");
+    if (it.p.avaliacao) fail(409, "Este pedido já foi avaliado. Obrigado!");
+    let av; try { av = PD.cleanAvaliacao(body, !!it.ent); } catch (err) { fail(400, err.message); }
+    await pedMuda(b, x => { if (x.avaliacao) throw new HttpError(409, "Este pedido já foi avaliado. Obrigado!"); x.avaliacao = av; });
+    let pausou = false;
+    if (it.ent && av.prof) {
+      await mutItem(PARC_ENT, it.ent.id, x => { x.avaliacaoCliente = { prof: av.prof, entrega: av.entrega, at: av.at, ped: b }; });
+      const E2 = await getJ(PARC_ENT, []), par = (await getJ(PARC, [])).find(x => x.id === it.ent.pid);
+      if (par && par.situacao === "ativo" && PC.notaBaixaRepetida(par.id, E2)) {
+        await mutItem(PARC, par.id, x => { if (x.situacao !== "ativo") return; x.situacao = "pausado"; x.pausaAuto = { at: Date.now(), motivo: `Nota baixa do cliente ${PC.NOTAS_SEGUIDAS} vezes seguidas (${PC.NOTA_BAIXA} estrelas ou menos)` }; x.atualizado = Date.now(); });
+        pausou = true;
+        await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Parceiro pausado: ${par.nome}`, text: `Recebeu nota baixa do cliente ${PC.NOTAS_SEGUIDAS} vezes seguidas. Ficou pausado e não aparece nas sugestões até você revisar na Rede de Parceiros.` });
+      }
+    }
+    await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: `Avaliação do cliente: ${clients.find(x => x.id === it.p.cid)?.name || ""}`, text: `Entrega ${av.entrega}/5${av.prof ? ` · profissional ${av.prof}/5 (${it.parceiro?.nome || ""})` : ""}${av.comentario ? " · " + av.comentario.slice(0, 200) : ""}${pausou ? " · parceiro pausado por nota baixa repetida" : ""}` });
+    return json({ ok: true });
+  }
+  // ----- ações do admin num pedido -----
+  needAdmin(me);
+  if (c === "status" && m === "POST") {
+    if (!PD.MANUAIS.includes(body.status)) fail(400, "Etapa inválida.");
+    if (["cancelado", "publicado", "aprovacao"].includes(it.atual)) fail(409, it.atual === "cancelado" ? "Pedido cancelado." : "Os vídeos já estão no Calendário: a etapa segue a aprovação de lá.");
+    if (!it.ent) fail(409, "Atribua o parceiro antes (Escolher parceiro).");
+    const agora = Date.now();
+    await pedMuda(b, x => { x.status = body.status; x.historico = [...(x.historico || []), { status: body.status, at: agora, por: me.name }].slice(-40); x.novidade = true; });
+    await pedAvisa({ ...it, atual: body.status, p: { ...it.p, status: body.status } }, cfg, clients);
+    return json({ ok: true });
+  }
+  if (c === "videos" && m === "GET") {
+    const posts = await getJ("posts/" + it.p.cid, []), de = addDays(hoje, -60);
+    return json({ posts: posts.filter(x => x.status !== "cancelada" && (x.date >= de || (it.p.posts || []).includes(x.id))).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 80)
+      .map(x => ({ id: x.id, date: x.date, time: x.time, status: x.status, caption: String(x.caption || "").split("\n")[0].slice(0, 90), thumb: x.thumb || "", kind: x.kind || "" })), ligados: it.p.posts || [] });
+  }
+  if (c === "videos" && m === "POST") {
+    if (it.atual === "cancelado") fail(409, "Pedido cancelado.");
+    const posts = await getJ("posts/" + it.p.cid, []), ids = [...new Set((Array.isArray(body.posts) ? body.posts : []).map(String))].filter(id => posts.some(x => x.id === id)).slice(0, 20);
+    if (ids.length && !it.ent) fail(409, "Atribua o parceiro antes de ligar os vídeos.");
+    await pedMuda(b, x => { x.posts = ids; });
+    await pedCarrega(x => x.id === b); // recalcula a etapa (aguardando aprovação / publicado) e avisa o cliente
+    return json({ ok: true, ligados: ids.length });
+  }
+  if (c === "agenda" && m === "POST") {
+    if (it.atual === "cancelado") fail(409, "Pedido cancelado.");
+    if (it.p.ev && (await getJ("agenda", [])).some(x => x.id === it.p.ev)) fail(409, "Este pedido já está na Agenda.");
+    const cl = clients.find(x => x.id === it.p.cid);
+    const ev = cleanEvent({ cid: it.p.cid, date: it.p.data, time: it.ent?.hora || it.p.hora, end: it.ent?.fim || "", title: PD.TIPOS[it.p.tipo] + " · pedido do cliente", local: it.p.local, equipe: it.parceiro ? it.parceiro.nome + " (parceiro)" : "", status: "confirmada", recado: it.p.obs ? "Seu pedido: " + it.p.obs.slice(0, 500) : "" });
+    await addItem("agenda", ev);
+    await pedMuda(b, x => { x.ev = ev.id; });
+    await notify({ kind: "agenda", cid: it.p.cid, view: "agenda", noEmail: true, title: "Nova diária: " + ev.title + (cl ? " · " + cl.name : ""), text: `${brDate(ev.date)} às ${ev.time} · ${ev.local} · veio do pedido de gravação do cliente.` });
+    return json({ ok: true, ev: ev.id });
+  }
+  fail(404, "Rota não encontrada.");
+}
+// Alerta de pedido sem parceiro há 24h (de hora em hora; 1 aviso por pedido)
+async function pedAlerta24h() {
+  const { itens, clients } = await pedCarrega(p => !["cancelado", "publicado"].includes(p.status) && !p.alerta24);
+  const L = itens.filter(it => PD.semParceiroHa24h(it.p, it.atual));
+  if (!L.length) return { alertas: 0 };
+  await mutJ(PED, [], arr => { for (const it of L) { const x = arr.find(y => y.id === it.p.id); if (x) x.alerta24 = Date.now(); } });
+  for (const it of L) await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: `Pedido sem parceiro há 24h: ${clients.find(x => x.id === it.p.cid)?.name || "cliente"}`, text: `${PD.TIPOS[it.p.tipo]} em ${brDate(it.p.data)} às ${it.p.hora} · ${it.p.local}. Escolha o parceiro na fila Pedidos de gravação.` });
+  return { alertas: L.length };
+}
+
 // Página do parceiro (sem login): abre pelo link da pauta. Mostra só PC.paraParceiro e recebe o link do material.
 async function parcPublico(req, m, body, tk) {
   if (!/^[\w-]{20,40}$/.test(tk || "")) fail(404, "Link inválido.");
@@ -4891,6 +5074,10 @@ async function route(req, parts) {
     if (!(await cronOk(req, "cron-prospeccao"))) fail(403, "Proibido.");
     return json(await prospEmailStep());
   }
+  if (a === "internal" && b === "pedidos" && m === "POST") {
+    if (!(await cronOk(req, "cron-pedidos"))) fail(403, "Proibido.");
+    return json(await pedAlerta24h());
+  }
   if (a === "internal" && b === "fila" && m === "POST") {
     if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");
     return json(await filaWatch());
@@ -5107,6 +5294,7 @@ async function route(req, parts) {
 
   if (a === "site") return siteRota(req, me, m, body, b, c, d);
   if (a === "parceiros") return parcRota(req, me, m, body, b, c, d);
+  if (a === "pedidos") return pedRota(req, me, m, body, b, c);
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
