@@ -53,7 +53,7 @@ export function saldo(cl, mes, { pedidos = [], agenda = [] } = {}) {
 // Valores do catálogo oficial do Léo (26/12/2026) para os tipos que não têm pacote no site. Ficam só nos pedidos de
 // gravação: não entram na lista de pacotes do site nem no pagamento online.
 export const ITENS_PEDIDO = {
-  "ped-drone": { nome: "Filmagem com drone", preco: 700, desc: "Filmagem com drone, com piloto certificado: captação aérea e fotos de drone." },
+  "ped-drone": { nome: "Filmagem com drone", preco: 700, desc: "Piloto certificado, captação aérea e fotos de drone." },
   "ped-avulso": { nome: "Vídeo avulso padrão", preco: 900, desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
 };
 // Padrão: gravação na empresa = LND Dia de Conteúdo; foto = LND Foto de Produto Essencial; vídeo de produto e
