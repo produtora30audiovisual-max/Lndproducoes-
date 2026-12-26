@@ -2442,10 +2442,40 @@ function recMontar(){
 .rec-in button.mic{background:#1a1a1a;border:1px solid #333}.rec-in button.mic.on{background:#FB0101;animation:recPulso 1.4s infinite}
 .rec-dig{color:#9a9a9a;font-size:13px;padding:0 14px}
 @media(max-width:560px){.rec{width:100vw}.rec-fab{width:60px;height:60px;left:10px;bottom:10px}}
-@media print{.rec,.rec-fab{display:none!important}}`;document.head.appendChild(st);
-  const fab=document.createElement('button');fab.type='button';fab.id='recFab';fab.className='rec-fab';fab.setAttribute('aria-label','Abrir o REC, assistente da LND');fab.innerHTML=recOvelha(72)+'<span class="rec-pt"></span>';fab.onclick=()=>recAbrir();document.body.appendChild(fab);
+@media print{.rec,.rec-fab{display:none!important}}
+.rec-fab{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:filter .18s ease}.rec-fab>*{pointer-events:none}.rec-fab>svg{transition:transform .18s ease}
+.rec-fab.arrasta{animation:none;cursor:grabbing;filter:drop-shadow(0 16px 26px rgba(0,0,0,.4))}.rec-fab.arrasta>svg{transform:scale(1.08)}
+.rec-fab.assenta{transition:left .24s ease,top .24s ease,filter .18s ease}
+@media(prefers-reduced-motion:reduce){.rec-fab.assenta{transition:none}}`;document.head.appendChild(st);
+  const fab=document.createElement('button');fab.type='button';fab.id='recFab';fab.className='rec-fab';fab.setAttribute('aria-label','Abrir o REC, assistente da LND');fab.innerHTML=recOvelha(72)+'<span class="rec-pt"></span>';fab.onclick=()=>{if(fab._arrastou){fab._arrastou=false;return}recAbrir()};document.body.appendChild(fab);recArrastar(fab);
   const p=document.createElement('aside');p.id='recP';p.className='rec';p.setAttribute('aria-label','REC, assistente da LND');p.setAttribute('aria-hidden','true');document.body.appendChild(p);
   recEstado();setInterval(()=>{if(!document.hidden)recEstado()},180000);
+}
+/* ovelhinha arrastável: o Léo escolhe onde ela fica; a posição fica guardada neste aparelho. Toque/clique abre o REC; arrastar não abre. */
+function recArrastar(fab){
+  const K='recPos',M=8,vw=()=>document.documentElement.clientWidth||innerWidth,vh=()=>innerHeight;
+  const lim=(x,y)=>[Math.min(Math.max(x,M),Math.max(M,vw()-fab.offsetWidth-M)),Math.min(Math.max(y,M),Math.max(M,vh()-fab.offsetHeight-M))];
+  // não deixa a ovelhinha parar em cima do botão Ajuda: sobe para logo acima dele
+  const livreAjuda=(x,y)=>{const a=$('ajBtn');if(!a||a.hidden)return[x,y];const r=a.getBoundingClientRect(),w=fab.offsetWidth,h=fab.offsetHeight;
+    if(r.width&&x<r.right+6&&x+w>r.left-6&&y<r.bottom+6&&y+h>r.top-6)y=r.top-h-10;return[x,y]};
+  const pos=(x,y)=>{fab.style.left=x+'px';fab.style.top=y+'px';fab.style.right='auto';fab.style.bottom='auto'};
+  const assenta=(x,y,anima)=>{[x,y]=lim(...livreAjuda(...lim(x,y)));if(anima){fab.classList.add('assenta');clearTimeout(fab._tA);fab._tA=setTimeout(()=>fab.classList.remove('assenta'),300)}pos(x,y);return[x,y]};
+  const aplica=()=>{let p=null;try{p=JSON.parse(localStorage.getItem(K)||'null')}catch(e){}
+    if(!p||!isFinite(p.fx)||!isFinite(p.fy))return;assenta(p.fx*vw()-fab.offsetWidth/2,p.fy*vh()-fab.offsetHeight/2)};
+  let d=null;
+  fab.addEventListener('pointerdown',e=>{if(e.button!==0)return;const r=fab.getBoundingClientRect();fab._arrastou=false;
+    d={id:e.pointerId,sx:e.clientX,sy:e.clientY,ox:e.clientX-r.left,oy:e.clientY-r.top,ok:false};try{fab.setPointerCapture(e.pointerId)}catch(_){}});
+  fab.addEventListener('pointermove',e=>{if(!d||e.pointerId!==d.id)return;
+    if(!d.ok){if(Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<8)return;d.ok=true;fab._arrastou=true;fab.classList.add('arrasta')}
+    e.preventDefault();pos(...lim(e.clientX-d.ox,e.clientY-d.oy))});
+  const fim=e=>{if(!d||e.pointerId!==d.id)return;const ok=d.ok;d=null;if(!ok)return;fab.classList.remove('arrasta');
+    const[x,y]=assenta(parseFloat(fab.style.left),parseFloat(fab.style.top),true);
+    try{localStorage.setItem(K,JSON.stringify({fx:(x+fab.offsetWidth/2)/vw(),fy:(y+fab.offsetHeight/2)/vh()}))}catch(_){}
+    setTimeout(()=>{fab._arrastou=false},400)};
+  fab.addEventListener('pointerup',fim);fab.addEventListener('pointercancel',fim);
+  fab.addEventListener('dragstart',e=>e.preventDefault());
+  addEventListener('resize',()=>{clearTimeout(fab._tR);fab._tR=setTimeout(aplica,120)});
+  aplica();
 }
 S.rec={hist:[],voz:localStorage.getItem('recVoz')!=='0'};
 async function recEstado(){try{const j=await api('rec/estado');S.rec.estado=j;$('recFab')?.classList.toggle('alerta',(j.alertas||[]).some(a=>a.nivel===1));if($('recP')?.classList.contains('open'))recRender()}catch(e){}}
