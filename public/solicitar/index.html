@@ -76,8 +76,8 @@ const t0=Date.now();let C=null;
 const pre=new URLSearchParams(location.search).get('s')||'';
 function preco(x){
   if(x.equipe)return 'Valor com a nossa equipe';
-  if(x.tipo==='hora')return x.opcoes.map(o=>`${esc(o.nome)}: ${x.aPartir?'a partir de ':''}<b>${esc(brl(o.hora))}</b> por hora`).join(' · ');
-  return `${x.aPartir?'a partir de ':''}<b>${esc(brl(x.preco))}</b>${x.kind==='mensal'?' por mês':''}`;
+  if(x.tipo==='hora')return x.opcoes.map(o=>`${esc(o.nome)}: ${x.aPartir?'a partir de ':''}<b>${esc(brl(o.hora))}</b> por hora`).join(' · ')+(x.edicao?` · edição: <b>${esc(brl(x.edicao))}</b> por vídeo`:'');
+  return `${x.aPartir?'a partir de ':''}<b>${esc(brl(x.preco))}</b>${x.kind==='mensal'?' por mês':x.qtd?' por vídeo':''}`;
 }
 function op(x){return `<label class="op"><input type="radio" name="servico" value="${esc(x.id)}" ${x.id===pre?'checked':''}><span><b>${esc(x.nome)}</b>${x.desc?`<small>${esc(x.desc)}</small>`:''}<span class="pr">${preco(x)}</span></span></label>`}
 function tela(){
@@ -86,8 +86,10 @@ function tela(){
     <h2>1. O que você quer contratar</h2>
     ${G.map(([g,n])=>{const I=L.filter(x=>x.grupo===g);return I.length?`<p class="gt">${n}</p><div class="gr">${I.map(op).join('')}</div>`:''}).join('')}
     <div id="horas" hidden class="grid"><label class="f"><span class="l">Opção</span><select name="modo"></select></label><label class="f"><span class="l">Horas</span><select name="horas">${Array.from({length:C.horas.max-C.horas.min+1},(_,i)=>i+C.horas.min).map(h=>`<option value="${h}">${h} ${h===1?'hora':'horas'}</option>`).join('')}</select></label></div>
+    <div id="extra" hidden class="grid"><label class="f" id="edW"><span class="l">Edição</span><select name="edicao"><option value="">Escolha</option><option value="sim">Com edição</option><option value="nao">Sem edição (só a captação)</option></select></label><label class="f" id="qtW"><span class="l">Quantidade de vídeos</span><select name="videos">${Array.from({length:(C.videos?.max||10)-(C.videos?.min||1)+1},(_,i)=>i+(C.videos?.min||1)).map(n=>`<option value="${n}">${n} ${n===1?'vídeo':'vídeos'}</option>`).join('')}</select></label></div>
+    <p class="mut" id="edN" hidden></p>
     <div class="tot" id="tot" hidden><span class="mut" id="totL">Valor do catálogo</span><b id="totV"></b></div>
-    <p class="mut" id="totN" hidden>O valor final, conforme o endereço da gravação, chega na proposta.</p>
+    <p class="mut" id="totN" hidden>O valor final, conforme o endereço da gravação, chega na proposta. Sábado: serviço com 50% a mais. Domingo: serviço pelo dobro.</p>
     <h2 style="margin-top:8px">2. Dados da empresa</h2>
     <div class="grid">
       <label class="f full"><span class="l">Seu nome completo *</span><input name="nome" required minlength="5" maxlength="80" autocomplete="name"></label>
@@ -96,7 +98,7 @@ function tela(){
       <label class="f"><span class="l">E-mail * <small>(a proposta chega aqui)</small></span><input name="email" type="email" required maxlength="120" autocomplete="email"></label>
       <label class="f"><span class="l">WhatsApp com DDD *</span><input name="whatsapp" type="tel" required maxlength="20" autocomplete="tel" placeholder="(21) 90000-0000"></label>
       <label class="f"><span class="l">Cidade</span><input name="cidade" maxlength="80" autocomplete="address-level2"></label>
-      <label class="f"><span class="l">Data que você prefere <small>(opcional)</small></span><input name="data" type="date"></label>
+      <label class="f"><span class="l" id="dataL">Data que você prefere <small>(opcional)</small></span><input name="data" type="date"></label>
       <label class="f full"><span class="l">Endereço da gravação <small id="locL">(opcional)</small></span><input name="local" maxlength="200" autocomplete="street-address" placeholder="Rua, número, bairro e cidade"></label>
       <label class="f full"><span class="l">Conte o que você precisa <small>(opcional)</small></span><textarea name="obs" maxlength="800"></textarea></label>
     </div>
@@ -106,18 +108,27 @@ function tela(){
     <button type="submit">Receber a proposta</button><p class="err" id="err" role="alert"></p></form>`;
   const f=$('f');
   const atual=()=>L.find(x=>x.id===(f.elements.servico.value||''));
-  const conta=()=>{const x=atual(),H=$('horas'),T=$('tot');$('totN').hidden=!(x&&x.local);$('locL').textContent=x&&x.local?'*':'(opcional)';if(!x){H.hidden=T.hidden=true;return}
+  const hj=new Date(Date.now()-3*36e5).toISOString().slice(0,10);f.elements.data.min=hj;
+  const fds=d=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return 1;const w=new Date(d+'T12:00:00Z').getUTCDay();return w===0?2:w===6?1.5:1};
+  const conta=()=>{const x=atual(),H=$('horas'),T=$('tot');$('totN').hidden=!(x&&x.local);$('locL').textContent=x&&x.local?'*':'(opcional)';$('dataL').innerHTML=x&&x.local?'Data da gravação *':'Data que você prefere <small>(opcional)</small>';if(!x){H.hidden=T.hidden=true;return}
     if(x.tipo==='hora'){const sel=f.elements.modo;if(!sel.dataset.for||sel.dataset.for!==x.id){sel.innerHTML=x.opcoes.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)} · ${esc(brl(o.hora))} por hora</option>`).join('');sel.dataset.for=x.id}H.hidden=false}else H.hidden=true;
+    const ed=!x.equipe&&x.tipo==='hora'&&x.edicao>0,comEd=ed&&f.elements.edicao.value==='sim',qt=!x.equipe&&x.qtd&&(x.tipo==='fixo'||comEd);
+    $('edW').hidden=!ed;$('qtW').hidden=!qt;$('extra').hidden=!(ed||qt);
+    $('edN').hidden=!ed;$('edN').textContent=ed?(f.elements.edicao.value==='nao'?'Sem edição: só a captação.':`Com edição: ${brl(x.edicao)} por vídeo, com 3 alterações grátis. As alterações seguintes são cobradas à parte.`):'';
     if(x.equipe){T.hidden=false;$('totL').textContent='O valor deste serviço vem da nossa equipe, depois do pedido.';$('totV').textContent='';return}
-    let v=x.preco;if(x.tipo==='hora'){const o=x.opcoes.find(o=>o.id===f.elements.modo.value)||x.opcoes[0];v=o.hora*Number(f.elements.horas.value||1)}
-    T.hidden=false;$('totL').textContent=x.aPartir?'A partir de':x.kind==='mensal'?'Valor por mês':'Valor do catálogo';$('totV').textContent=brl(v)};
+    const nv=qt?Number(f.elements.videos.value||1):1;
+    let v=x.preco*nv;if(x.tipo==='hora'){const o=x.opcoes.find(o=>o.id===f.elements.modo.value)||x.opcoes[0];v=o.hora*Number(f.elements.horas.value||1)+(comEd?x.edicao*nv:0)}
+    const fa=x.local?fds(f.elements.data.value):1;v=v*fa;
+    T.hidden=false;$('totL').textContent=(x.aPartir?'A partir de':x.kind==='mensal'?'Valor por mês':'Valor do catálogo')+(fa===2?' (domingo)':fa===1.5?' (sábado)':'');$('totV').textContent=brl(v)};
   f.addEventListener('change',conta);conta();
   f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||'').trim(),b=f.querySelector('button[type=submit]');$('err').textContent='';
     if(!f.elements.servico.value){$('err').textContent='Escolha o serviço ou o plano.';return}
+    const xa=atual();if(xa?.tipo==='hora'&&xa.edicao>0&&!g('edicao')){$('err').textContent='Escolha com ou sem edição.';f.elements.edicao.focus();return}
+    if(xa?.local&&!g('data')){$('err').textContent='Escolha a data da gravação.';f.elements.data.focus();return}
     if(atual()?.local&&g('local').length<8){$('err').textContent='Informe o endereço completo da gravação, com rua, número, bairro e cidade.';f.elements.local.focus();return}
     if(!f.elements.aceite.checked){$('err').textContent='Para continuar, aceite os Termos de Uso e a Política de Privacidade.';return}
     b.disabled=true;b.textContent='Enviando…';
-    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:g('horas'),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0})});
+    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:g('horas'),videos:g('videos')||1,...(xa?.tipo==='hora'&&xa.edicao>0?{edicao:g('edicao')==='sim'}:{}),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0})});
       const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
       const ok=j.status==='enviada';
       $('m').innerHTML=`<div class="card done fade">${ok?`<b class="i">✓</b><h1>Proposta enviada</h1><p class="mut">Mandamos a proposta para <b>${esc(j.email)}</b>. Confira a caixa de entrada e o spam. Ela vale até ${esc(new Date(j.validoAte).toLocaleDateString('pt-BR'))}.</p><p class="mut">No link do e-mail você assina o contrato e paga, tudo pelo celular.</p>`
