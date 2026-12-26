@@ -222,7 +222,7 @@ export function emailProposta(r, link) {
     `Olá, ${r.cliente.nome.split(" ")[0]}!`, "",
     `Aqui está a proposta da LND Produções para ${r.cliente.empresa}.`, "",
     `*Serviço:* ${it.nome}`,
-    it.desc ? `*O que inclui:* ${it.desc}` : "",
+    it.desc ? `*O que inclui:* ${it.desc}` : null,
     r.desconto ? `*Valor:* ${brl(r.subtotal)} com ${String(r.descontoPct).replace(".", ",")}% de desconto: *${brl(r.total)}*` : `*Valor:* *${brl(r.total)}*${mensal ? " por mês" : ""}`,
     `*Pagamento:* ${cond}, por Pix ou cartão, pelo Mercado Pago.`,
     `*Validade:* até ${brData(r.validoAte)} (${VALIDADE_DIAS} dias). Depois disso o valor não vale mais e é só pedir de novo pelo site.`, "",
@@ -230,8 +230,8 @@ export function emailProposta(r, link) {
     `Você pode desistir em até ${ARREPENDIMENTO_DIAS} dias depois da contratação (direito de arrependimento).`, "",
     `Ver a proposta, assinar e pagar: ${link}`, "",
     `Dúvidas? Fale com a LND no WhatsApp ${WHATS}.`, "", "LND Produções",
-  ].filter(x => x !== "");
-  return { subject: `Sua proposta LND Produções · ${it.base || it.nome} · ${r.id}`, text: linhas.join("\n").replace(/\n(?=\*Serviço)/, "\n\n") };
+  ].filter(x => x !== null);
+  return { subject: `Sua proposta LND Produções · ${it.base || it.nome} · ${r.id}`, text: linhas.join("\n") };
 }
 // texto pronto para o WhatsApp oficial (o cliente toca e manda; a Gabi atende o WhatsApp da LND)
 export const textoWhats = (r, link) => `Olá! Recebi a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || "serviço"}, ${brl(r.total)}) e quero falar sobre ela: ${link}`;
@@ -249,5 +249,8 @@ export function checaDesconto(pct, cfg) {
 export function camposContrato(r, hoje) {
   const it = r.item, P = r.pagamento;
   const escopo = [it.desc, r.data ? `Data desejada pelo cliente: ${r.data.split("-").reverse().join("/")} (a confirmar com a LND)` : "", r.local ? `Local: ${r.local}` : "", `Proposta automática ${r.id}, válida até ${brData(r.validoAte)}.`].filter(Boolean).join("\n");
-  return { servicoNome: (it.nome || "").slice(0, 100), escopo, valor: r.total, cobranca: it.kind === "mensal" ? "mensal" : P.forma === "sinal" ? "sinal" : "unico", sinalPct: P.forma === "sinal" ? 50 : 0, inicio: hoje, dia: Math.min(28, Number(hoje.slice(8, 10)) || 10) };
+  // regra do Léo (26/12/2026): arrependimento em 7 dias; planos pagos de uma vez; vídeo avulso 50% na entrada e 50% na entrega
+  const extras = [`Direito de arrependimento: nesta contratação feita pela internet, o CONTRATANTE pode desistir em até ${ARREPENDIMENTO_DIAS} (sete) dias corridos depois da assinatura, com devolução do valor pago.`,
+    `Pagamento pelo Mercado Pago, por Pix ou cartão, ${P.forma === "sinal" ? "com 50% na contratação e 50% na entrega" : it.kind === "mensal" ? "com cada mês pago de uma vez, sem parcelamento" : "de uma vez, sem parcelamento"}.`].join("\n");
+  return { servicoNome: (it.nome || "").slice(0, 100), escopo, extras, valor: r.total, cobranca: it.kind === "mensal" ? "mensal" : P.forma === "sinal" ? "sinal" : "unico", sinalPct: P.forma === "sinal" ? 50 : 0, inicio: hoje, dia: Math.min(28, Number(hoje.slice(8, 10)) || 10) };
 }
