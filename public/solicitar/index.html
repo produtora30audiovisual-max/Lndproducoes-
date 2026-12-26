@@ -30,6 +30,7 @@ h2{font-size:18px;margin:0}
 .op b{display:block;font-size:16px}
 .op small{display:block;color:var(--mut);font-size:13px;line-height:1.4;margin-top:2px}
 .op .pr{display:block;font-size:14px;margin-top:6px}
+.op .pr b{display:inline;font-size:14px}
 .op:has(input:checked){border-color:var(--red);background:#fff7f6}
 label.f{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:600}
 label.f>span.l{display:block}
@@ -107,7 +108,7 @@ function tela(){
   const atual=()=>L.find(x=>x.id===(f.elements.servico.value||''));
   const conta=()=>{const x=atual(),H=$('horas'),T=$('tot');$('totN').hidden=!(x&&x.local);$('locL').textContent=x&&x.local?'*':'(opcional)';if(!x){H.hidden=T.hidden=true;return}
     if(x.tipo==='hora'){const sel=f.elements.modo;if(!sel.dataset.for||sel.dataset.for!==x.id){sel.innerHTML=x.opcoes.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)} · ${esc(brl(o.hora))} por hora</option>`).join('');sel.dataset.for=x.id}H.hidden=false}else H.hidden=true;
-    if(x.equipe){T.hidden=false;$('totL').textContent='Valor';$('totV').textContent='com a nossa equipe';return}
+    if(x.equipe){T.hidden=false;$('totL').textContent='O valor deste serviço vem da nossa equipe, depois do pedido.';$('totV').textContent='';return}
     let v=x.preco;if(x.tipo==='hora'){const o=x.opcoes.find(o=>o.id===f.elements.modo.value)||x.opcoes[0];v=o.hora*Number(f.elements.horas.value||1)}
     T.hidden=false;$('totL').textContent=x.aPartir?'A partir de':x.kind==='mensal'?'Valor por mês':'Valor do catálogo';$('totV').textContent=brl(v)};
   f.addEventListener('change',conta);conta();
