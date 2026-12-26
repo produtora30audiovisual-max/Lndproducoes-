@@ -9,3 +9,5 @@ const F=window.fetch;window.fetch=async(u,o={})=>{u=String(u);if(!u.startsWith('
  const j=R[p]||(p.startsWith('clients/')?{posts:[],now:{date:hoje,time:'08:00'},quota:{}}:{});return new Response(JSON.stringify(j),{status:200,headers:{'content-type':'application/json'}})};
 window.recPreviaZerar=()=>{localStorage.removeItem('recPos');location.reload()};
 })();
+/* só para o teste automático: ?parado tira a flutuação (o robô de teste não consegue pegar algo em movimento) */
+if(/[?&]parado/.test(location.search))document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='.rec-fab{animation:none!important}';document.head.appendChild(s)});
