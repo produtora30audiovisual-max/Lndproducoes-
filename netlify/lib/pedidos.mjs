@@ -111,7 +111,7 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
     const item = itemCatalogo(b.tipo, cfg, pacotes);
     if (!item) throw new Error(`Este pedido passa do que o seu plano permite em ${mesNome(mes)} e ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`);
     let preco = item.preco, nome = item.nome;
-    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = ph * horas; nome = `AfterMovie ${AFTERMOVIE[modo].nome}, ${horas}h (a partir de ${brlInt(ph)} por hora)`; }
+    if (item.porHora) { const ph = item.porHora[modo]; if (!(ph > 0)) throw new Error(`Este tipo ainda não tem valor no catálogo. Fale com a LND no WhatsApp ${WHATS_LND}.`); preco = ph * horas; nome = `${brlInt(ph)} por hora ${AFTERMOVIE[modo].nome}, ${horas}h`; }
     if (b.aceito !== true || Number(b.valorAceito) !== preco) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
     foraPlano = { pacote: item.id, nome, preco, ...(item.porHora ? { aPartir: true } : {}) };
   }
