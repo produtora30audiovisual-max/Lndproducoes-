@@ -80,6 +80,7 @@ Resposta (201):
 
 - Campo `versoes`: um objeto por rede. Chaves aceitas: `instagram`, `tiktok`, `youtube` (ou "youtube shorts"), `threads`, `facebook`, `linkedin`, `pinterest`, `google` (ou `googlebusiness`, "google meu negocio") e `x` (ou `twitter`).
 - Valor: o texto direto (`"x": "texto"`) ou `{ "texto": "...", "titulo": "..." }` (título no YouTube e no Pinterest). Também aceita uma lista `[{ "rede": "instagram", "texto": "..." }]`.
+- **Post de foto (imagem ou carrossel) sempre leva a versão do Google** (`"google": { "texto": "...", "botao": "site" }`) quando o cliente tem o Google Meu Negócio conectado. Sem ela o conteúdo é recusado (400) e nada é salvo. Texto curto, sem hashtags, até 1.500 caracteres. Se o post não combina com o Google, mande o texto mesmo assim com `"usar": false`. Vídeo não precisa (o Google não aceita vídeo).
 - A resposta diz `versoesSalvas` (as redes gravadas) e `versoesIgnoradas` (rede e motivo: rede desconhecida, sem texto ou repetida). As ignoradas também aparecem em `avisos`. Nada some em silêncio.
 
 ```json

@@ -213,6 +213,7 @@ button.tirarede:hover,button.tirarede:focus-visible{background:var(--bad);color:
 .d-aprovacao{background:#7c4dff}.d-ajuste{background:var(--warn)}
 .qbar{margin:0 16px 14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
 .qbar .btrack{margin-top:6px}
+.arqA{display:grid;gap:8px;border:1px solid var(--line);border-radius:14px;padding:12px}.arqA .qbar{margin:0}.arqL{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.arqL .btn{min-height:40px}
 .kan{display:flex;gap:10px;overflow-x:auto;padding:0 16px 16px;scroll-snap-type:x mandatory}
 .col{flex:0 0 min(78vw,260px);scroll-snap-align:start;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;gap:8px;align-content:start}
 .col h3{margin:0;font-size:14px;display:flex;justify-content:space-between}
@@ -354,6 +355,7 @@ button.tirarede:hover,button.tirarede:focus-visible{background:var(--bad);color:
 <div class="toast" id="toast" role="status"><span class="tok" id="tok" aria-hidden="true" hidden>✓</span><span class="tmain"><span id="tmsg"></span><span class="tbar" id="tbar" hidden><i></i></span></span><b class="tpct" id="tpct" hidden></b></div>
 <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden>
 
+<script src="/assets/sistema/arquivos.js?v=1" defer></script>
 <script>
 {
 const NETP_X={metaads:['Meta Ads','#0866ff','MA'],googleads:['Google Ads','#34a853','GA']};
@@ -1336,7 +1338,7 @@ function vBoard(){
   const B=S.board,c=client(),edit=S.me?.role!=='cliente';
   if(!B)return '<section class="card"><div class="p16"><h1 class="t">Produção</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
   return `<section class="card"><div class="p16"><h1 class="t">Produção</h1>${edit?'<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px"><button class="btn" data-ideas style="flex:1 1 140px">✨ Sugerir pautas</button><button class="btn red" data-newcard style="flex:1 1 140px">+ Nova pauta</button></div>':''}<p class="mut">${edit?`Esteira de ${esc(c.name)}: da pauta à publicação. Toque num card para abrir, mover de etapa ou gerar o roteiro com IA. Os vídeos do mês que subiram direto pelo Calendário aparecem como "vídeo do mês".`:`Seus vídeos com a LND, da pauta à publicação. Os vídeos deste mês aparecem nas etapas Aprovação, Agendado e Publicado. Toque num card para ver.`}</p></div>
-   <div class="kan">${STG.map(([k,l])=>{const dk=x=>(x.post?.date||x.due||'')+' '+(x.post?.time||''),T=B.filter(x=>x.stage===k).sort((a,b)=>k==='publicado'?dk(b).localeCompare(dk(a)):dk(a).localeCompare(dk(b))),corta=k==='publicado'&&!S.boardTodos&&T.length>5,L=corta?T.slice(0,5):T;return `<div class="col"><h3>${l}<span class="mut">${T.length}</span></h3>${L.map(x=>`<button class="kc" ${x.auto?`data-gopost="${esc(x.post.date)}"`:`data-card="${esc(x.id)}"`}><b>${esc(x.title)}</b><span class="mut">${esc([x.owner,x.due&&x.due.split('-').reverse().slice(0,2).join('/')].filter(Boolean).join(' · ')||(x.auto?'vídeo do mês':edit?'sem responsável':'pauta'))}${x.script?' · roteiro ✓':''}${x.post?' · post '+esc(x.post.date.split('-').reverse().slice(0,2).join('/'))+' '+esc(x.post.time):''}</span></button>`).join('')||'<span class="mut">—</span>'}${corta?`<button class="link" data-boardtodos style="margin-top:6px">Ver todos os ${T.length}</button>`:k==='publicado'&&S.boardTodos&&T.length>5?`<button class="link" data-boardtodos style="margin-top:6px">Mostrar só os 5 últimos</button>`:''}</div>`}).join('')}</div></section>${opIdeias()}`;
+   <div class="kan">${STG.map(([k,l])=>{const dk=x=>(x.post?.date||x.due||'')+' '+(x.post?.time||''),T=B.filter(x=>x.stage===k).sort((a,b)=>k==='publicado'?dk(b).localeCompare(dk(a)):dk(a).localeCompare(dk(b))),corta=k==='publicado'&&!S.boardTodos&&T.length>5,L=corta?T.slice(0,5):T;return `<div class="col"><h3>${l}<span class="mut">${T.length}</span></h3>${L.map(x=>`<button class="kc" ${x.auto?(edit?`data-autocard="${esc(x.id)}"`:`data-gopost="${esc(x.post.date)}"`):`data-card="${esc(x.id)}"`}><b>${esc(x.title)}</b><span class="mut">${esc([x.owner,x.due&&x.due.split('-').reverse().slice(0,2).join('/')].filter(Boolean).join(' · ')||(x.auto?'vídeo do mês':edit?'sem responsável':'pauta'))}${x.script?' · roteiro ✓':''}${x.post?' · post '+esc(x.post.date.split('-').reverse().slice(0,2).join('/'))+' '+esc(x.post.time):''}</span></button>`).join('')||'<span class="mut">—</span>'}${corta?`<button class="link" data-boardtodos style="margin-top:6px">Ver todos os ${T.length}</button>`:k==='publicado'&&S.boardTodos&&T.length>5?`<button class="link" data-boardtodos style="margin-top:6px">Mostrar só os 5 últimos</button>`:''}</div>`}).join('')}</div></section>${opIdeias()}`;
 }
 function cardDialog(cd){
   const edit=S.me?.role!=='cliente';const v=cd||{stage:'pauta'};
@@ -1349,7 +1351,7 @@ function cardDialog(cd){
    <label class="f">Roteiro<textarea name="script" maxlength="6000" style="height:220px">${esc(v.script||'')}</textarea></label>
    ${cd&&edit?`<div class="row"><button type="button" class="btn" id="cdAI">✨ ${v.script?'Reescrever':'Gerar'} roteiro com IA</button><button type="button" class="link del" id="cdDel">Excluir pauta</button></div>`:''}
    <label class="f">Legenda do post<textarea name="caption" maxlength="2200" style="height:140px" placeholder="Gere a partir do roteiro ou escreva aqui">${esc(v.caption||'')}</textarea></label>
-   ${cd?`<div id="opBrBox">${opBrutos(v)}</div>`:''}
+   ${cd?`<div id="arqBox" data-card="${esc(cd.id)}"><span class="mut">Carregando arquivos…</span></div><div id="opBrBox">${opBrutos(v)}</div>`:''}
    ${cd&&(v.midias||[]).length?`<div class="f"><span>Mídias do Muse (${v.midias.length})</span>${muMidias(v.midias)}${edit&&v.museId&&!v.postId?`${versoesOn(client())?`<div id="cdVsInfo" style="margin-top:6px">${cdVsInfo(v)}</div><div class="row" style="margin-top:6px"><button type="button" class="btn${v.versoes?'':' red'}" id="cdVs">📝 ${v.versoes?'Editar versões por rede':'Gerar versões por rede'}</button></div>`:''}<div class="row" style="margin-top:6px"><button type="button" class="btn${!versoesOn(client())||v.versoes?' red':''}" id="cdMuse" ${versoesOn(client())&&!v.versoes?'disabled':''}>📅 Agendar com estas mídias</button></div><div class="aerr" id="cdMuseErr"></div>`:''}</div>`:''}
    ${cd?cardPostBox(v):''}
    ${cd&&S.me?.role==='admin'?`<div class="f"><span>Rede de Parceiros (só admin)</span><div id="cdPcV">${pcVincHTML(S.pcVinc?.card?.[S.cur+':'+cd.id],true)}</div><div class="row"><button type="button" class="btn" data-pc="chamar" data-cid="${esc(S.cur)}" data-card="${esc(cd.id)}">🤝 Chamar parceiro</button></div></div>`:''}
@@ -1359,6 +1361,7 @@ function cardDialog(cd){
   if(!edit)$('dlg').querySelector('.red').hidden=true;
   if(edit)nomesChips('owner','um');
   if(cd)opBrutosLiga(cd);
+  if(cd)arqCarrega(cd);
   if(cd&&$('cdVs'))$('cdVs').onclick=async()=>{const b=$('cdVs'),f=$('dlg'),er=$('cdMuseErr');b.disabled=true;er.textContent='';try{
       const j0=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body:Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]))});Object.assign(cd,j0.card);
       const mu=await api(`clients/${S.cur}/board/${cd.id}/muse`);
@@ -2881,7 +2884,7 @@ function vParc(){
   const entLinha=(e,acoes)=>`<div class="cli"><div class="row"><b style="flex:1">${esc(e.titulo)}</b><span class="role">${esc(O.entTipos[e.tipo])}</span></div>
     <div class="mut">${esc(e.parceiro?.nome||'Parceiro')}${e.cliente?' · '+esc(e.cliente):''}${quando(e)?' · '+esc(quando(e)):''}${e.local?' · '+esc(e.local):''} · <b class="num">${brl2(e.valor)}</b>${e.descontoTeste?' <span class="mut">(com desconto do teste)</span>':''}</div>
     <div class="mut" style="font-size:13px">${esc(O.entStatus[e.status])}${(e.revisoes||[]).length?' · última nota '+pcNota(e.revisoes.slice(-1)[0].nota):''}</div>
-    ${(e.materiais||[]).length&&['entregue','ajuste','aprovada'].includes(e.status)?`<div class="row" style="flex-wrap:wrap">${e.materiais.slice(-4).map((x,i)=>linkBtn(x.url,'🎞️ Material '+(e.materiais.length>4?e.materiais.length-4+i+1:i+1))).join('')}</div>${e.notaParceiro?`<div class="mut" style="font-size:13px">Recado do parceiro: ${esc(e.notaParceiro)}</div>`:''}`:''}
+    ${(e.materiais||[]).length&&['entregue','ajuste','aprovada'].includes(e.status)?`<div class="row" style="flex-wrap:wrap">${e.materiais.slice(-4).map((x,i)=>x.arq?`<span class="role">📎 ${esc(x.nome)} · no card da Produção</span>`:linkBtn(x.url,'🎞️ Material '+(e.materiais.length>4?e.materiais.length-4+i+1:i+1))).join('')}</div>${e.notaParceiro?`<div class="mut" style="font-size:13px">Recado do parceiro: ${esc(e.notaParceiro)}</div>`:''}`:''}
     <div class="row" style="flex-wrap:wrap">${acoes}</div></div>`;
   const revisar=E.filter(e=>e.status==='entregue'),abertas=E.filter(e=>['atribuida','ajuste'].includes(e.status)),aPagar=E.filter(e=>e.status==='aprovada'&&e.pagamento?.situacao!=='pago'),hist=E.filter(e=>e.status==='cancelada'||(e.status==='aprovada'&&e.pagamento?.situacao==='pago')).slice(0,30);
   const t=P.cfg.tabela;
@@ -2995,7 +2998,7 @@ function pcMsgDialog(e,M,aviso){
 function pcRevisarDialog(e){
   const O=S.pc.opcoes;const op=[['ok','Ok'],['falha','Falhou'],['na','Não se aplica']];
   dialog(`<h2>Revisar: ${esc(e.titulo)}</h2><p class="mut">${esc(e.parceiro?.nome||'')} · ${esc(O.entTipos[e.tipo])} · ${brl2(e.valor)}</p>
-   <div class="row" style="flex-wrap:wrap">${(e.materiais||[]).map((x,i)=>linkBtn(x.url,'🎞️ Abrir material '+(i+1))).join('')}</div>${e.notaParceiro?`<p class="mut">Recado do parceiro: ${esc(e.notaParceiro)}</p>`:''}
+   <div class="row" style="flex-wrap:wrap">${(e.materiais||[]).map((x,i)=>x.arq?`<span class="role">📎 ${esc(x.nome)} · no card da Produção</span>`:linkBtn(x.url,'🎞️ Abrir material '+(i+1))).join('')}</div>${e.notaParceiro?`<p class="mut">Recado do parceiro: ${esc(e.notaParceiro)}</p>`:''}
    <div class="f"><span>Checklist REC 3.0</span>${O.check.map(([k,l])=>`<div class="typ" style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(l)}</b><div class="chips" style="margin-top:6px">${op.map(([v,t])=>`<label class="chk" style="padding:0"><input type="radio" name="ck_${k}" value="${v}" ${e.tipo==='captacao'&&['logo','legenda'].includes(k)&&v==='na'?'checked':''}> ${t}</label>`).join('')}</div></div>`).join('')}</div>
    <label class="f">Comentário para o parceiro (aparece na página dele se pedir ajuste)<textarea name="comentario" maxlength="600"></textarea></label>
    <input type="hidden" name="decisao" id="pcDec" value="aprovar">
@@ -3768,6 +3771,7 @@ document.addEventListener('click',async e=>{
   else if(ds.pdec){if(ds.pdec==='ok'){b.disabled=true;await api(`clients/${S.cur}/posts/${ds.id}/decide`,{method:'POST',body:{decision:'aprovar'}});toast('Aprovado! Entrou na fila de publicação.');await refresh()}else opAjuste(ds.id)}
   else if('newcard' in ds)cardDialog(null);
   else if(ds.card)cardDialog(S.board.find(x=>x.id===ds.card));
+  else if(ds.autocard)autoCardDialog(S.board.find(x=>x.id===ds.autocard));
   else if('ideas' in ds)ideasDialog();
   else if('newev' in ds)evDialog(null);
   else if(ds.evedit)evDialog(S.agenda.find(x=>x.id===ds.evedit));
@@ -3898,6 +3902,47 @@ function opIdeias(){const I=S.ideias,cli=S.me?.role==='cliente';if(!I)return '';
   return `<section class="card"><div class="p16"><h2>💡 Banco de ideias</h2><p class="mut">${cli?'Teve uma ideia de vídeo? Anote aqui e a equipe da LND vê na hora de montar as pautas.':'Anote ideias de pauta durante o mês. Na hora do roteiro, toque em "Virar pauta".'}</p>
    <form class="row" id="opIdeiaF" style="margin-top:8px"><input name="txt" maxlength="500" placeholder="Ex.: bastidores da montagem do sofá" style="flex:1;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit"><button class="btn red">Anotar</button></form></div>
    ${I.map(x=>`<div class="p16" style="border-top:1px solid var(--line)"><div style="white-space:pre-wrap">${esc(x.txt)}</div><div class="row" style="align-items:center;margin-top:6px"><span class="mut" style="flex:1">${esc(x.por)}${x.origem==='cliente'?' · cliente':''} · ${new Date(x.at).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})}${x.cardId?' · virou pauta ✓':''}</span>${!cli&&!x.cardId?`<button class="btn" data-opideiapauta="${esc(x.id)}">Virar pauta</button>`:''}${!cli||x.uid===S.me?.id?`<button class="link del" data-opideiadel="${esc(x.id)}">Apagar</button>`:''}</div></div>`).join('')||'<div class="empty">Nenhuma ideia anotada ainda.</div>'}</section>`}
+// Arquivos do card (MATERIAL BRUTO e VÍDEO PRONTO): o servidor diz o que cada perfil pode (V.pode); a tela só mostra isso
+const AQ_ST={esperando:['Esperando aprovação','var(--warn)'],aprovado:['Aprovado','var(--ok)'],ajuste:['Ajuste pedido','var(--bad)']};
+const AQ_H={bruto:'subiu bruto',baixou:'baixou',pronto:'subiu vídeo pronto',aprovou:'aprovou',ajuste:'pediu ajuste',apagou:'apagou'};
+const arqBase=cd=>`/api/clients/${encodeURIComponent(S.cur)}/board/${encodeURIComponent(cd.id)}/arquivos`;
+const arqDt=t=>new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+function arqHTML(cd,V){
+  const P=V.pode,cli=S.me?.role==='cliente',tm=n=>window.LNDArq?LNDArq.tam(n):Math.round(n/1048576)+' MB';
+  const linha=(f,area)=>`<div class="arqL"><div style="flex:1;min-width:0"><b style="overflow-wrap:anywhere">${f.tipo==='video'?'🎞️':f.tipo==='foto'?'🖼️':'🎧'} ${esc(f.nome)}</b><div class="mut" style="font-size:13px">${tm(f.tamanho)}${f.por?' · '+esc(f.por):''}${f.at&&!cli?' · '+arqDt(f.at):''}</div></div>${area==='pronto'&&f.baixar&&/\.(mp4|m4v|mov|jpe?g|png)$/i.test(f.nome)?`<button type="button" class="btn" data-arqver="${esc(f.id)}">▶ Assistir</button>`:''}${f.baixar&&!cli?`<button type="button" class="btn" data-arqbx="${esc(f.id)}" data-nome="${esc(f.nome)}" data-tam="${f.tamanho}">Baixar</button>`:''}${P.apagar?`<button type="button" class="link del" data-arqdel="${esc(f.id)}" data-nome="${esc(f.nome)}">Apagar</button>`:''}</div><div data-arqplay="${esc(f.id)}" hidden></div>`;
+  const ap=V.aprov&&AQ_ST[V.aprov.status];
+  const bruto=V.bruto?`<div class="arqA"><div class="row" style="align-items:center"><b style="flex:1">Material bruto</b>${P.subirBruto?'<button type="button" class="btn red" data-arqup="bruto">📤 Subir bruto</button>':''}</div>${V.bruto.map(f=>linha(f,'bruto')).join('')||`<span class="mut">Nenhum arquivo ainda.${P.subirBruto?' Vídeo, foto ou áudio, até 5 GB cada. Com o primeiro, o card vai para Edição e o editor recebe aviso no sino e por e-mail.':''}</span>`}</div>`:'';
+  const pronto=V.pronto?`<div class="arqA"><div class="row" style="align-items:center"><b style="flex:1">Vídeo pronto</b>${ap?`<span class="role" style="color:${ap[1]};border-color:currentColor">${ap[0]}</span>`:''}${P.subirPronto?'<button type="button" class="btn red" data-arqup="pronto">📤 Subir vídeo pronto</button>':''}</div>
+    ${V.aprov?.status==='ajuste'&&V.aprov.nota?`<div class="qbar"><b>O que ajustar${V.aprov.por&&!cli?' ('+esc(V.aprov.por)+')':''}:</b><div style="white-space:pre-wrap">${esc(V.aprov.nota)}</div></div>`:''}
+    ${V.aprov?.status==='aprovado'&&!cli?`<span class="mut">Aprovado${V.aprov.por?' por '+esc(V.aprov.por):''} em ${arqDt(V.aprov.at)}. Agora é agendar a publicação pelo Calendário.</span>`:''}
+    ${V.pronto.map(f=>linha(f,'pronto')).join('')||`<span class="mut">${P.subirPronto?'Suba aqui o vídeo editado (MP4 ou MOV). O card vai para Aprovação e o admin e o cliente recebem aviso.':'Nenhum vídeo pronto ainda.'}</span>`}
+    ${P.decidir&&V.aprov?.status!=='aprovado'?`<div class="row"><button type="button" class="btn red" data-arqdec="aprovar">✅ Aprovar vídeo</button><button type="button" class="btn" data-arqdec="ajuste">✏️ Pedir ajuste</button></div><div id="arqAj" hidden style="display:grid;gap:6px"><textarea id="arqNota" maxlength="1500" placeholder="O que precisa mudar? Ex.: tirar a música do começo" style="min-height:80px;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit"></textarea><button type="button" class="btn red" data-arqdec="ajuste-ok">Mandar pedido de ajuste</button></div>`:''}</div>`
+    :cli&&V.aprov?.status==='ajuste'?'<div class="qbar">Você pediu ajuste neste vídeo. A LND avisa quando a versão nova estiver pronta.</div>':'';
+  const hist=V.hist?.length?`<details class="arqA"><summary style="cursor:pointer;font-weight:600">Histórico do card (${V.hist.length})</summary>${V.hist.map(h=>`<div class="mut" style="font-size:13px;padding:3px 0">${arqDt(h.at)} · ${esc(h.por)} ${esc(AQ_H[h.acao]||h.acao)}${h.txt?': '+esc(h.txt.length>160?h.txt.slice(0,160)+'…':h.txt):''}</div>`).join('')}</details>`:'';
+  const uso=V.uso?`<div class="mut" style="font-size:13px" id="arqUso">Arquivos neste mês (subida e baixa): ${tm(V.uso.usado)} de ${V.uso.limiteGB} GB · cada GB baixado gasta cerca de 20 créditos do Netlify <button type="button" class="link" data-arqlim>Limite do mês</button></div>`:'';
+  if(!bruto&&!pronto&&!hist)return '';
+  return `<div class="f" style="display:grid;gap:10px"><span style="font-weight:600">Arquivos do card</span>${bruto}${pronto}${hist}${uso}</div>`;
+}
+function arqAplica(cd,V){if(V?.card){const st=cd.stage;Object.assign(cd,V.card);const sel=$('dlg')?.elements['stage'];if(sel&&cd.stage!==st)sel.value=cd.stage}if(S.view==='board')render()}
+async function arqCarrega(cd){const box=$('arqBox');if(!box)return;try{arqMostra(cd,await api(`clients/${S.cur}/board/${cd.id}/arquivos`))}catch(e){box.innerHTML=`<span class="mut">${esc(e.message)}</span>`}}
+function arqMostra(cd,V){const box=$('arqBox');if(!box||box.dataset.card!==cd.id)return;box.innerHTML=arqHTML(cd,V);const nf=()=>toast('Os arquivos ainda estão carregando. Tente em alguns segundos.');
+  const depois=v=>{arqAplica(cd,v);arqMostra(cd,v)};
+  box.querySelectorAll('[data-arqup]').forEach(b=>b.onclick=()=>{if(!window.LNDArq)return nf();LNDArq.subirVarios(arqBase(cd),b.dataset.arqup,depois)});
+  box.querySelectorAll('[data-arqbx]').forEach(b=>b.onclick=()=>{if(!window.LNDArq)return nf();LNDArq.baixar(()=>api(`clients/${S.cur}/board/${cd.id}/arquivos/link/${b.dataset.arqbx}?m=b`),b.dataset.nome,+b.dataset.tam).catch(e=>toast(e.message))});
+  box.querySelectorAll('[data-arqver]').forEach(b=>b.onclick=async()=>{const el=box.querySelector(`[data-arqplay="${b.dataset.arqver}"]`);if(!el)return;if(!el.hidden){el.hidden=true;el.innerHTML='';b.textContent='▶ Assistir';return}
+    b.disabled=true;try{const L=await api(`clients/${S.cur}/board/${cd.id}/arquivos/link/${b.dataset.arqver}?m=v`);el.innerHTML=/\.(jpe?g|png)$/i.test(L.nome)?`<img src="${esc(L.url)}" alt="${esc(L.nome)}" style="width:100%;border-radius:12px">`:`<video src="${esc(L.url)}" controls playsinline preload="metadata" style="width:100%;max-height:60vh;border-radius:12px;background:#000"></video>`;el.hidden=false;b.textContent='Fechar vídeo'}catch(e){toast(e.message)}b.disabled=false});
+  box.querySelectorAll('[data-arqdel]').forEach(b=>b.onclick=async()=>{if(!await segure(`Apagar "${b.dataset.nome}" do card? O arquivo sai do armazenamento e não dá para desfazer.`,'Segure para apagar'))return;try{depois(await api(`clients/${S.cur}/board/${cd.id}/arquivos/${b.dataset.arqdel}`,{method:'DELETE'}));toast('Arquivo apagado.')}catch(e){toast(e.message)}});
+  box.querySelectorAll('[data-arqdec]').forEach(b=>b.onclick=async()=>{const k=b.dataset.arqdec;if(k==='ajuste'){const a=$('arqAj');a.hidden=!a.hidden;if(!a.hidden)$('arqNota').focus();return}
+    b.disabled=true;try{const v=await api(`clients/${S.cur}/board/${cd.id}/arquivos/decisao`,{method:'POST',body:{decisao:k==='aprovar'?'aprovar':'ajuste',nota:$('arqNota')?.value||''}});depois(v);toast(k==='aprovar'?'Vídeo aprovado. A LND agenda a publicação.':'Pedido de ajuste enviado. O card voltou para Edição.',6000,{ok:true})}catch(e){toast(e.message);b.disabled=false}});
+  const lim=box.querySelector('[data-arqlim]');if(lim)lim.onclick=()=>{const u=$('arqUso');u.innerHTML=`<label class="f" style="max-width:260px">Limite de arquivos por mês (GB)<input id="arqLimV" type="number" min="1" max="2000" step="1" value="${V.uso.limiteGB}"></label><span class="mut" style="font-size:13px">Cada GB que passa gasta créditos do Netlify. Quando o mês chega no limite, o sistema para de subir e baixar arquivos até o mês virar.</span><div class="row"><button type="button" class="btn red" id="arqLimOk">Salvar limite</button></div>`;
+    $('arqLimOk').onclick=async()=>{try{depois(await api(`clients/${S.cur}/board/${cd.id}/arquivos/limite`,{method:'PUT',body:{limiteGB:+$('arqLimV').value}}));toast('Limite salvo.')}catch(e){toast(e.message)}}};
+}
+// "vídeo do mês" (subiu direto pelo Calendário): vira card de verdade para ganhar as áreas de arquivo
+function autoCardDialog(x){if(!x)return;
+  $('panel').innerHTML=`<div class="p16" style="display:grid;gap:12px"><div class="phead" style="padding:0"><h2>${esc(x.title)}</h2><button class="sq" data-close aria-label="Fechar">✕</button></div><p class="mut">Vídeo do mês que subiu direto pelo Calendário, sem pauta. Para anexar o material bruto ou o vídeo pronto, ele vira um card da Produção ligado a este post.</p><div class="row"><button type="button" class="btn red" id="acVirar">📎 Anexar arquivos</button><button type="button" class="btn" data-gopost="${esc(x.post.date)}">Ver post</button></div><div class="aerr" id="acErr"></div></div>`;
+  $('sheet').classList.add('open');
+  $('acVirar').onclick=async()=>{const b=$('acVirar');b.disabled=true;try{const j=await api(`clients/${S.cur}/board/${x.id}/card`,{method:'POST',body:{title:x.title}});const i=S.board.findIndex(y=>y.id===x.id);if(i>=0)S.board.splice(i,1,{...j.card,post:x.post});else S.board.push({...j.card,post:x.post});render();cardDialog(S.board.find(y=>y.id===j.card.id))}catch(e){$('acErr').textContent=e.message;b.disabled=false}};
+}
 // Brutos da gravação no card (link do Drive), na janela da pauta
 function opBrutos(cd){const L=cd.brutos||[],edit=S.me?.role!=='cliente';if(!edit&&!L.length)return '';
   return `<div class="f" style="display:grid;gap:6px"><span style="font-weight:600">Brutos da gravação</span>${L.map(x=>`<div class="row" style="align-items:center"><a href="${esc(x.url)}" target="_blank" rel="noopener" style="flex:1;overflow-wrap:anywhere">📁 ${esc(x.nome||x.url)}</a>${edit?`<span class="mut">${esc(x.por)}</span>`:''}${edit?`<button type="button" class="link" data-opbrdel="${esc(x.id)}">Tirar</button>`:''}</div>`).join('')||'<span class="mut">Nenhum bruto ainda.</span>'}

@@ -82,6 +82,10 @@ export function leVersoes(b) {
   }
   return { versoes, versoesSalvas, versoesIgnoradas };
 }
+// (26/12, pedido do Léo) post de foto sempre leva a versão do Google Meu Negócio, quando o cliente tem o Google conectado:
+// sem ela o post não sai no Google. Vídeo não entra (o Google não aceita vídeo).
+export const faltaGoogle = (kind, versoes) => ["image", "carousel"].includes(kind) && !versoes?.googlebusiness;
+export const MSG_FALTA_GOOGLE = 'Faltou a versão do Google Meu Negócio. Post de foto precisa de "google": { "texto": "post curto, sem hashtags", "botao": "site" ou "whatsapp" } dentro de "versoes" (até 1.500 caracteres). Se o post não combina com o Google, mande o texto mesmo assim com "usar": false. Nada foi salvo: mande de novo com a versão do Google.';
 export function leConteudo(b) {
   const tema = txt(b?.tema, 200), legenda = txt(b?.legenda, 2200);
   if (!tema && !legenda) throw new Error("Mande pelo menos o tema ou a legenda.");

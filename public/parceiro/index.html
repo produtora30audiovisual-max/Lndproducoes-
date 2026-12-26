@@ -45,6 +45,7 @@ a{color:inherit}
 <body>
 <header><img src="/assets/home/imagem-47ec16c45a.png" alt="LND Produções" width="36" height="36"><b>LND Produções · Rede de Parceiros</b></header>
 <main id="m"><div class="card"><p class="mut">Carregando…</p></div></main>
+<script src="/assets/sistema/arquivos.js?v=1"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -63,19 +64,36 @@ function tela(d){
   $('m').innerHTML=`<div class="card"><p class="mut">${esc(d.tipo)}${d.parceiro?' · olá, '+esc(d.parceiro):''}</p><h1>${esc(d.titulo)}</h1><span><span class="tag" style="color:${st[1]}">${esc(st[0])}</span></span>
    <div class="facts">${d.data?`<div><span>Data</span><b>${esc(brD(d.data))}</b></div>`:''}${d.hora?`<div><span>Horário</span><b>${esc(d.hora)}${d.fim?' até '+esc(d.fim):''}</b></div>`:''}${d.local?`<div style="grid-column:1/-1"><span>Local</span><b>${esc(d.local)}</b></div>`:''}${d.prazo?`<div><span>Prazo para entregar</span><b>${esc(brD(d.prazo))}</b></div>`:''}<div><span>Valor combinado</span><b>${esc(brl(d.valor))}</b></div></div></div>
   ${d.ajuste?`<div class="card"><h2>O que ajustar</h2>${d.ajuste.itens.length?`<ul>${d.ajuste.itens.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${d.ajuste.comentario?`<p class="pauta">${esc(d.ajuste.comentario)}</p>`:''}<p class="mut">Ajuste e mande o link novo aqui embaixo.</p></div>`:''}
+  <div id="arq"></div>
   <div class="card"><h2>Pauta</h2><div class="pauta">${esc(d.pauta)}</div></div>
   <div class="card"><h2>Padrão de qualidade REC 3.0</h2><p class="mut">A LND confere cada entrega nestes pontos antes de aprovar:</p><ul>${d.checklist.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
-  ${d.materiais.length?`<div class="card"><h2>Material enviado</h2>${d.materiais.map((x,i)=>`<p class="mut"><a href="${esc(x.url)}" target="_blank" rel="noopener">Link ${i+1}</a> · ${new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</p>`).join('')}</div>`:''}
-  ${pode?`<form class="card" id="f"><h2>${d.materiais.length?'Mandar mais material':'Entregar o material'}</h2><p class="mut">Suba os arquivos no Google Drive, WeTransfer ou Dropbox, libere para "qualquer pessoa com o link" e cole o link aqui.</p>
+  ${d.materiais.length?`<div class="card"><h2>Material enviado</h2>${d.materiais.map((x,i)=>`<p class="mut">${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">Link ${i+1}</a>`:'📎 '+esc(x.nome)} · ${new Date(x.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</p>`).join('')}</div>`:''}
+  ${pode?`<form class="card" id="f"><h2>${d.materiais.length?'Mandar mais material por link':'Entregar o material por link'}</h2><p class="mut">${'Se preferir, suba os arquivos no Google Drive, WeTransfer ou Dropbox, libere para "qualquer pessoa com o link" e cole o link aqui.'}</p>
    <div id="links"><label>Link do material<input name="l" type="url" required inputmode="url" placeholder="https://" maxlength="600"></label></div>
    <button type="button" class="sec" id="mais">+ Outro link</button>
    <label>Recado para a LND (opcional)<textarea name="nota" maxlength="600" placeholder="Ex.: o take 3 é o melhor"></textarea></label>
    <button id="go">Enviar para a LND</button><div class="err" id="err"></div></form>`:d.status==='aprovada'?`<div class="card ok">Entrega aprovada. Obrigado pelo capricho!</div>`:''}
   <p class="mut" style="text-align:center">Dúvidas: <a href="${WA}" target="_blank" rel="noopener">WhatsApp da LND (21) 97013-1471</a></p>`;
+  arquivos();
   if(!pode)return;
   $('mais').onclick=()=>{const n=$('links').querySelectorAll('input').length;if(n>=10)return;const l=document.createElement('label');l.innerHTML='Outro link<input name="l" type="url" inputmode="url" placeholder="https://" maxlength="600">';$('links').appendChild(l);l.querySelector('input').focus()};
   $('f').onsubmit=async e=>{e.preventDefault();const b=$('go');b.disabled=true;$('err').textContent='';
     try{const links=[...$('f').querySelectorAll('input[name=l]')].map(x=>x.value.trim()).filter(Boolean);const j=await call('POST',{links,nota:$('f').elements.nota.value});tela(j);scrollTo({top:0,behavior:'smooth'})}catch(x){$('err').textContent=x.message;b.disabled=false}};
+}
+// arquivos do card desta entrega: editor baixa o bruto e sobe o pronto; captação sobe o bruto (o servidor confere)
+const base='/api/parceiro/'+encodeURIComponent(t)+'/arquivos';
+const tamT=n=>window.LNDArq?LNDArq.tam(n):Math.round(n/1048576)+' MB';
+async function arquivos(){const box=$('arq');if(!box)return;
+  let j;try{const r=await fetch(base);j=await r.json();if(!r.ok)throw new Error(j.error||'')}catch(e){box.innerHTML='';return}
+  const P=j.pode||{};if(!(j.cards||[]).length||!(P.subirBruto||P.subirPronto||P.baixarBruto)){box.innerHTML='';return}
+  box.innerHTML=j.cards.map(c=>{const L=(arr,baixa)=>(arr||[]).map(f=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:8px"><div style="flex:1;min-width:0"><b style="overflow-wrap:anywhere;font-size:15px">${esc(f.nome)}</b><p class="mut">${tamT(f.tamanho)}</p></div>${baixa&&f.baixar?`<button type="button" class="sec" data-bx="${esc(f.id)}" data-c="${esc(c.id)}" data-n="${esc(f.nome)}" data-t="${f.tamanho}" style="width:auto;padding:0 16px">Baixar</button>`:''}</div>`).join('');
+    return `<div class="card"><p class="mut">Arquivos do card</p><h2>${esc(c.titulo)}</h2>
+     ${c.aprov&&c.aprov.status==='ajuste'&&c.aprov.nota?`<div class="aviso"><b>Pediram ajuste:</b><br>${esc(c.aprov.nota)}</div>`:''}
+     ${c.bruto?`<div style="display:grid;gap:8px"><b>Material bruto</b>${L(c.bruto,true)||`<p class="mut">${P.subirBruto?'Nenhum arquivo ainda. Vídeo, foto ou áudio, até 5 GB cada.':'O material bruto ainda não chegou. Você recebe aviso por e-mail quando chegar.'}</p>`}${P.subirBruto?`<button type="button" data-up="bruto" data-c="${esc(c.id)}">📤 Subir material bruto</button>`:''}</div>`:''}
+     ${P.subirPronto?`<div style="display:grid;gap:8px"><b>Vídeo pronto</b>${L(c.pronto,true)||'<p class="mut">Suba o vídeo editado aqui (MP4 ou MOV). Ele vai direto para a aprovação, sem precisar mandar link.</p>'}<button type="button" data-up="pronto" data-c="${esc(c.id)}">📤 Subir vídeo pronto</button></div>`:''}
+     <p class="mut">Se a internet cair, o envio espera e continua. Se a página fechar, escolha o mesmo arquivo de novo que ele continua de onde parou.</p></div>`}).join('');
+  box.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>LNDArq.subirVarios(base+'/'+encodeURIComponent(b.dataset.c),b.dataset.up,()=>{call('GET').then(tela).catch(()=>{})}));
+  box.querySelectorAll('[data-bx]').forEach(b=>b.onclick=()=>LNDArq.baixar(async()=>{const r=await fetch(base+'/'+encodeURIComponent(b.dataset.c)+'/link/'+encodeURIComponent(b.dataset.bx)+'?m=b');const x=await r.json();if(!r.ok)throw new Error(x.error||'Não deu certo.');return x},b.dataset.n,+b.dataset.t).catch(()=>{}));
 }
 if(!t)invalido('Abra pelo link que a LND mandou.');else call('GET').then(tela).catch(e=>invalido(e.message));
 }

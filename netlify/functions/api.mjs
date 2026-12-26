@@ -40,6 +40,7 @@ import * as REC from "../lib/rec.mjs";
 import * as PC from "../lib/parceiros.mjs";
 import * as PD from "../lib/pedidos.mjs";
 import * as OA from "../lib/orcauto.mjs";
+import * as AQ from "../lib/arquivos.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -198,7 +199,8 @@ const cliDoCliente = (me, cl) => { if (me?.role !== "cliente" || !cl?.info?.obs)
 const EV_CLI = ["id", "cid", "date", "time", "end", "title", "local", "recado", "status"];
 const evPara = (me, ev) => me?.role === "cliente" ? Object.fromEntries(EV_CLI.filter(k => ev[k] !== undefined).map(k => [k, ev[k]])) : ev;
 // Perfil cliente: a pauta sai sem o responsável, as observações internas e o nome de quem subiu os brutos
-const cardPara = (me, cd) => { if (me?.role !== "cliente") return cd; const { owner, notes, ...x } = cd; if (Array.isArray(x.brutos)) x.brutos = x.brutos.map(({ por, ...b }) => b); return x; };
+// (26/12) e também sem o material bruto (links e arquivos), o histórico e quem editou: do vídeo pronto o cliente só sabe que existe, na Aprovação
+const cardPara = (me, cd) => { if (me?.role !== "cliente") return cd; const { owner, notes, brutos, hist, arq, aprov, ...x } = cd; if (cd.stage === "aprovacao" && (arq?.pronto || []).length) x.prontos = arq.pronto.length; if (aprov) x.aprov = { status: aprov.status }; return x; };
 // Verificação em 2 etapas obrigatória para administradores (liga em Equipe > Revisão de acessos)
 async function exige2fa() { return !!(await getJ("settings", {})).exigir2fa; }
 async function emailTeam(item) {
@@ -2416,6 +2418,17 @@ async function decidirPeloLink(cl, key, posts, p, body) {
   await notify(p.status === "ajuste" ? { kind: "ajuste", cid: cl.id, view: "cal", title: `${cl.name}: pedido de ajuste`, text: `${who} pediu ajuste: "${p.approval.note}"` } : { kind: "aprovado", cid: cl.id, view: "cal", title: `${cl.name}: conteúdo aprovado`, text: `${who} aprovou. Publicação em ${brDate(p.date)} às ${p.time}.` });
   return pubApproval(cl, p);
 }
+// Vídeos prontos (arquivo no card) esperando o ok do cliente pelo link: só o vídeo, sem bruto, observação, quem editou ou custo
+async function apvCliVideos(cl) {
+  const out = [];
+  for (const cd of (await getJ("board/" + cl.id, [])).filter(x => AQ.podeCliente(x).decidir && x.aprov?.status !== "aprovado").slice(0, 20)) {
+    const ctx = { cl, cardId: cd.id, quem: { key: "c:" + cl.id, nome: "Cliente (link)", tipo: "cliente" }, pode: AQ.podeCliente(cd) };
+    const prontos = [];
+    for (const f of (cd.arq?.pronto || []).slice(-3)) { try { const l = await arqLink(ctx, f.id, "v"); prontos.push({ id: f.id, nome: f.nome, tamanho: f.tamanho, tipo: f.tipo, url: l.url }); } catch (err) { prontos.push({ id: f.id, nome: f.nome, tamanho: f.tamanho, tipo: f.tipo, url: "", erro: err.message }); } }
+    out.push({ id: cd.id, titulo: cd.title, status: cd.aprov?.status || "esperando", prontos });
+  }
+  return out;
+}
 // Link de aprovação da empresa: um link só, que mostra todos os conteúdos esperando o ok do cliente
 async function apvCliLink(cl) {
   let t = cl.apvToken;
@@ -2458,6 +2471,217 @@ async function aprovacaoAvisos() {
   return { enviados, semEmail };
 }
 const pubApproval = (cl, p) => ({ client: cl.name, caption: p.caption, mediaUrl: p.mediaUrl, kind: p.kind, thumb: p.thumb, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", decision: p.approval?.decision || null, type: (cl.types.find(t => t.id === p.type) || {}).name || "" });
+
+// ---------- arquivos no card da Produção (26/12): MATERIAL BRUTO e VÍDEO PRONTO ----------
+// Ficam no Netlify Blobs (store "lnd-arquivos"): m/<id> é a ficha do arquivo, p/<id>/<n> são os pedaços.
+// Quem pode o quê sai de AQ.pode* (servidor): equipe e admin sobem e baixam; parceiro só no card da chamada dele
+// (editor baixa o bruto e sobe o pronto; captação sobe o bruto); cliente só assiste ao pronto na Aprovação e decide.
+// Cada GB que passa gasta créditos do Netlify (banda), então o mês tem limite (AQ.LIMITE_PADRAO_GB, o admin muda).
+const arqStore = () => getStore({ name: "lnd-arquivos", consistency: "strong" });
+const ARQ_CFG = "arquivos-config", arqUsoK = mes => "arquivos-uso/" + mes;
+async function arqUso() {
+  const [cfg, uso] = await Promise.all([getJ(ARQ_CFG, {}), getJ(arqUsoK(AQ.mesDe()), { bytes: 0 })]);
+  const lim = AQ.limiteBytes(cfg); return { usado: uso.bytes || 0, limite: lim, limiteGB: lim / 1024 ** 3 };
+}
+async function arqConta(bytes) { // reserva no limite do mês; recusa antes de passar
+  const lim = AQ.limiteBytes(await getJ(ARQ_CFG, {}));
+  await mutJ(arqUsoK(AQ.mesDe()), { bytes: 0 }, u => {
+    if ((u.bytes || 0) + bytes > lim) throw new HttpError(429, `O limite de ${AQ.gb(lim)} de arquivos deste mês acabou (já passaram ${AQ.gb(u.bytes || 0)}). O administrador pode aumentar no card da Produção, em "Limite do mês".`);
+    u.bytes = (u.bytes || 0) + bytes;
+  });
+}
+const arqPodeSubir = (pode, area) => area === "bruto" ? pode.subirBruto : pode.subirPronto;
+const arqPodeBaixar = (pode, area) => area === "bruto" ? pode.baixarBruto : pode.baixarPronto;
+async function arqCard(cl, cardId) { const cd = (await getJ("board/" + cl.id, [])).find(x => x.id === cardId); if (!cd) fail(404, "Card não encontrado."); return cd; }
+// pessoa logada: o que ela pode neste card
+const arqCtxEu = (me, cl, cd) => ({ cl, cardId: cd.id, quem: { key: "u:" + me.id, nome: me.name, tipo: me.role === "cliente" ? "cliente" : "equipe", uid: me.id },
+  pode: me.role === "cliente" ? AQ.podeCliente(cd) : isLeitor(me) ? AQ.PODE_LEITOR : AQ.podeEquipe(isAdmin(me)), equipe: isTime(me) || isLeitor(me), admin: isAdmin(me) });
+async function arqPartesTem(fid) { const { blobs } = await arqStore().list({ prefix: "p/" + fid + "/" }); return blobs.map(b => Number(b.key.split("/").pop())).filter(Number.isInteger).sort((a, b) => a - b); }
+async function arqMetaDo(ctx, fid) {
+  if (!AQ.isId(fid)) fail(404, "Envio não encontrado.");
+  const meta = await arqStore().get("m/" + fid, { type: "json" });
+  if (!meta || meta.cid !== ctx.cl.id || meta.card !== ctx.cardId || meta.quem !== ctx.quem.key) fail(404, "Envio não encontrado. Escolha o arquivo de novo.");
+  if (!arqPodeSubir(ctx.pode, meta.area)) fail(403, "Você não pode subir arquivo nesta área.");
+  return meta;
+}
+async function arqInicio(ctx, area, body) {
+  if (!AQ.AREAS[area]) fail(404, "Área não encontrada.");
+  if (!arqPodeSubir(ctx.pode, area)) fail(403, "Você não pode subir arquivo nesta área.");
+  let ini; try { ini = AQ.cleanInicio(body, area); } catch (err) { fail(400, err.message); }
+  const cd = await arqCard(ctx.cl, ctx.cardId);
+  if ((cd.arq?.[area] || []).length >= AQ.MAX_POR_AREA) fail(400, `Este card já tem ${AQ.MAX_POR_AREA} arquivos em ${AQ.AREAS[area]}. Apague os que não servem mais.`);
+  const fid = AQ.idEnvio(ctx.cl.id, cd.id, area, ini, ctx.quem.key), st = arqStore();
+  const meta = await st.get("m/" + fid, { type: "json" });
+  if (meta?.ok) fail(409, `"${ini.nome}" já está no card.`);
+  if (!meta) { await arqConta(ini.tamanho); await st.setJSON("m/" + fid, { fid, cid: ctx.cl.id, card: cd.id, area, ...ini, quem: ctx.quem.key, quemNome: ctx.quem.nome, quemTipo: ctx.quem.tipo, at: Date.now(), ok: false }); }
+  return json({ id: fid, parte: AQ.PARTE, partes: ini.partes, recebidas: meta ? await arqPartesTem(fid) : [], retomando: !!meta });
+}
+async function arqParte(ctx, fid, n, body) {
+  const meta = await arqMetaDo(ctx, fid);
+  if (meta.ok) fail(409, "Este arquivo já terminou de subir.");
+  if (!(Number.isInteger(n) && n >= 0 && n < meta.partes)) fail(400, "Pedaço fora do arquivo.");
+  const buf = Buffer.from(String(body.dados || ""), "base64"), esperado = n === meta.partes - 1 ? meta.tamanho - n * AQ.PARTE : AQ.PARTE;
+  if (buf.length !== esperado) fail(400, "Pedaço incompleto. Tentando de novo.");
+  if (n === 0 && !AQ.confereInicio(buf)) fail(400, "Esse arquivo não parece vídeo, foto nem áudio.");
+  await arqStore().set(`p/${fid}/${n}`, buf);
+  return json({ ok: true });
+}
+async function arqFim(ctx, fid) {
+  const meta = await arqMetaDo(ctx, fid);
+  if (!meta.ok) {
+    const tem = await arqPartesTem(fid);
+    if (tem.length !== meta.partes) fail(400, meta.partes - tem.length === 1 ? "Falta 1 pedaço do arquivo. Escolha o mesmo arquivo de novo para terminar." : `Faltam ${meta.partes - tem.length} pedaços do arquivo. Escolha o mesmo arquivo de novo para terminar.`);
+    meta.ok = true; meta.fim = Date.now(); await arqStore().setJSON("m/" + fid, meta);
+  }
+  const ref = AQ.refDe(meta, ctx.quem); let cd, moveu = false, novo = false;
+  await mutJ("board/" + ctx.cl.id, [], arr => {
+    const x = arr.find(y => y.id === ctx.cardId); if (!x) throw new HttpError(404, "Card não encontrado.");
+    const antes = x.stage; x.arq = x.arq || {}; const L = x.arq[meta.area] || [];
+    novo = !L.some(f => f.id === fid); if (!novo) { cd = x; return; }
+    x.arq[meta.area] = [...L, ref];
+    if (meta.area === "bruto" && ["pauta", "roteiro", "captacao"].includes(x.stage)) { x.stage = "edicao"; moveu = true; }
+    if (meta.area === "pronto") {
+      if (["pauta", "roteiro", "captacao", "edicao"].includes(x.stage)) { x.stage = "aprovacao"; moveu = true; }
+      if (x.stage === "aprovacao") x.aprov = { status: "esperando", at: Date.now() };
+    }
+    AQ.hist(x, meta.area, ctx.quem.nome, meta.nome + " · " + AQ.tamTxt(meta.tamanho));
+    marcaEntregue(x, antes); x.updated = Date.now(); cd = x;
+  });
+  if (novo) { if (ctx.aoTerminar) await ctx.aoTerminar(meta).catch(err => console.error("arq aoTerminar", err)); await arqAvisa(ctx, cd, meta, moveu); }
+  return cd;
+}
+async function arqEditoresParceiros(cid, cardId) {
+  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
+  return E.filter(e => e.cid === cid && e.card === cardId && e.tipo === "edicao" && PC.aberta(e) && e.tk).map(e => ({ e, p: P.find(x => x.id === e.pid) })).filter(x => x.p && x.p.situacao !== "fora");
+}
+// editor responsável: quem está no campo Responsável (equipe) e o parceiro editor chamado para o card
+async function arqAvisaEditor(cl, cd, ctx, subject, text, idem) {
+  const dono = pessoaDoNome(await getJ("users", []), cd.owner);
+  if (dono && dono.id !== ctx.quem.uid) await emailPessoa(dono, subject, `${text}\n\nAbrir o sistema: ${sysLink()}`, idem + "-" + dono.id);
+  for (const { e, p } of await arqEditoresParceiros(cl.id, cd.id)) {
+    if (p.id === ctx.quem.pid || !isEmail(p.email)) continue;
+    const r = await sendEmail({ to: p.email.trim(), subject, text: `${text}\n\nAbrir a sua página da entrega: ${parcLink(e.tk)}`, idem: idem + "-" + p.id });
+    if (!r.ok) await emailFail("parceiro", "Aviso por e-mail ao parceiro não saiu", `${p.nome}: ${r.why}`);
+  }
+}
+async function arqAvisa(ctx, cd, meta, moveu) {
+  const cl = ctx.cl, arq = `${meta.nome} (${AQ.tamTxt(meta.tamanho)})`;
+  try {
+    if (meta.area === "bruto") {
+      await notify({ kind: "brutos", cid: cl.id, view: "board", noEmail: true, title: `${cl.name}: material bruto chegou`, text: `${ctx.quem.nome} subiu ${arq} em "${cd.title}"${moveu ? ". O card foi para Edição" : ""}.` });
+      await arqAvisaEditor(cl, cd, ctx, `[LND] Material bruto de "${cd.title}" chegou`, `${ctx.quem.nome} subiu o material bruto de "${cd.title}" (${cl.name}): ${arq}. Baixe e comece a edição.`, "bruto-" + meta.fid);
+      return;
+    }
+    await notify({ kind: "pronto", cid: cl.id, view: "board", noEmail: true, title: `${cl.name}: vídeo pronto para aprovar`, text: `${ctx.quem.nome} subiu ${arq} em "${cd.title}"${moveu ? ". O card foi para Aprovação" : ""}.` });
+    for (const u of (await getJ("users", [])).filter(u => u.active !== false && isAdmin(u) && u.id !== ctx.quem.uid))
+      await emailPessoa(u, `[LND] Vídeo pronto: "${cd.title}" (${cl.name})`, `${ctx.quem.nome} subiu o vídeo pronto de "${cd.title}" (${cl.name}): ${arq}.${cd.stage === "aprovacao" ? " O card está em Aprovação." : ""}\n\nAbrir o sistema: ${sysLink()}`, "pronto-" + meta.fid + "-" + u.id);
+    // cliente: só quem aprova pelo link (mesma regra dos posts: "Aprovação do cliente" ligada na ficha). Nunca diz quem editou.
+    if (cd.stage === "aprovacao" && cl.info?.aprovacao === "sim" && isEmail(cl.info?.email)) {
+      const link = await apvCliLink(cl), nome = String(cl.info?.responsavel || "").trim().split(/\s+/)[0];
+      const r = await sendEmail({ to: cl.info.email.trim(), subject: `Seu vídeo "${cd.title}" está pronto para aprovar`, idem: "pronto-cli-" + meta.fid,
+        text: `Olá${nome ? ", " + nome : ""}!\n\nO vídeo "${cd.title}" da ${cl.name} está pronto. Assista e aprove, ou peça ajuste, por este link:\n${link}\n\nA LND só publica depois da sua aprovação.\n\nLND Produções` });
+      if (!r.ok) await emailFail("aprovacao", "Aviso de vídeo pronto ao cliente não saiu", `${cl.name}: ${r.why}`);
+    }
+  } catch (err) { console.error("arqAvisa", err); }
+}
+async function arqLink(ctx, fid, modo) {
+  const cd = await arqCard(ctx.cl, ctx.cardId); let area = null, f = null;
+  for (const a of Object.keys(AQ.AREAS)) { const x = (cd.arq?.[a] || []).find(y => y.id === fid); if (x) { area = a; f = x; } }
+  if (!f) fail(404, "Arquivo não encontrado.");
+  if (!arqPodeBaixar(ctx.pode, area)) fail(403, "Você não pode baixar este arquivo.");
+  const m0 = modo === "v" ? "v" : "b";
+  if (m0 === "b") { await arqConta(f.tamanho); await mutJ("board/" + ctx.cl.id, [], arr => { const x = arr.find(y => y.id === ctx.cardId); if (x) AQ.hist(x, "baixou", ctx.quem.nome, f.nome); }).catch(() => {}); }
+  else { const k = "arquivos-vistos/" + spNow().date + "/" + crypto.createHash("sha1").update(ctx.quem.key + fid).digest("hex").slice(0, 20); if (!(await getJ(k, null))) { await arqConta(f.tamanho); await setJ(k, 1); } } // assistir conta 1 vez por dia por pessoa
+  const exp = Date.now() + AQ.LINK_HORAS * 3600e3;
+  return { url: `/api/arq/${fid}?e=${exp}&m=${m0}&s=${AQ.assina(await secret(), fid, exp, m0)}`, nome: f.nome, tamanho: f.tamanho, parte: AQ.PARTE };
+}
+async function arqApagaBlobs(fid) { const st = arqStore(); try { for (const n of await arqPartesTem(fid)) await st.delete(`p/${fid}/${n}`); await st.delete("m/" + fid); } catch (err) { console.error("arq apaga", fid, err); } }
+async function arqApaga(ctx, fid) {
+  if (!ctx.pode.apagar) fail(403, "Só administradores apagam arquivos.");
+  let cd, nome = "";
+  await mutJ("board/" + ctx.cl.id, [], arr => { const x = arr.find(y => y.id === ctx.cardId); if (!x) throw new HttpError(404, "Card não encontrado.");
+    for (const a of Object.keys(AQ.AREAS)) { const f = (x.arq?.[a] || []).find(y => y.id === fid); if (f) { nome = f.nome; x.arq[a] = x.arq[a].filter(y => y.id !== fid); } }
+    if (!nome) throw new HttpError(404, "Arquivo não encontrado."); AQ.hist(x, "apagou", ctx.quem.nome, nome); x.updated = Date.now(); cd = x; });
+  await arqApagaBlobs(fid);
+  return cd;
+}
+// card apagado: os arquivos dele saem do armazenamento
+async function arqApagaCard(cd) { for (const a of Object.keys(AQ.AREAS)) for (const f of cd?.arq?.[a] || []) await arqApagaBlobs(f.id); }
+// decisão do cliente (logado ou pelo link) ou do admin: aprovar, ou pedir ajuste (volta para Edição e avisa o editor)
+async function arqDecide(cl, cardId, decisao, nota, por, ctx) {
+  let cd; await mutJ("board/" + cl.id, [], arr => { const x = arr.find(y => y.id === cardId); if (!x) throw new HttpError(404, "Card não encontrado."); try { AQ.decidir(x, decisao, nota, por); } catch (err) { throw new HttpError(400, err.message); } marcaEntregue(x, "aprovacao"); cd = x; });
+  if (cd.aprov.status === "ajuste") {
+    await notify({ kind: "ajuste", cid: cl.id, view: "board", noEmail: true, title: `${cl.name}: ajuste pedido no vídeo`, text: `${por} pediu ajuste em "${cd.title}": "${cd.aprov.nota.slice(0, 300)}". O card voltou para Edição.` });
+    await arqAvisaEditor(cl, cd, ctx || { quem: {} }, `[LND] Ajuste pedido em "${cd.title}"`, `Pediram ajuste no vídeo "${cd.title}" (${cl.name}):\n\n"${cd.aprov.nota}"\n\nO card voltou para Edição. Ajuste e suba o vídeo pronto de novo no card.`, "ajuste-" + cd.id + "-" + cd.aprov.at);
+  } else {
+    await notify({ kind: "aprovado", cid: cl.id, view: "board", title: `${cl.name}: vídeo aprovado`, text: `${por} aprovou "${cd.title}". Agora é agendar a publicação pelo Calendário (o editor não publica direto).` });
+  }
+  return cd;
+}
+const arqVistaEu = async (ctx, cd) => ({ ...AQ.vista(cd, ctx.pode, { equipe: ctx.equipe, quemKey: ctx.quem.key }), ...(ctx.admin ? { uso: await arqUso() } : {}), parte: AQ.PARTE, maxArq: AQ.MAX_ARQ });
+// rotas comuns de arquivo (pessoa logada e parceiro): rest = [ação, id, n]
+async function arqRotas(ctx, m, body, rest, vistaFn) {
+  const [x, y, z3] = rest;
+  if (!x && m === "GET") return json(await vistaFn());
+  if (AQ.AREAS[x] && !y && m === "POST") return arqInicio(ctx, x, body);
+  if (x === "envio" && y && !z3 && m === "GET") { const meta = await arqMetaDo(ctx, y); return json({ id: y, partes: meta.partes, recebidas: await arqPartesTem(y), ok: !!meta.ok }); }
+  if (x === "envio" && y && /^\d+$/.test(z3 || "") && m === "PUT") return arqParte(ctx, y, Number(z3), body);
+  if (x === "envio" && y && z3 === "fim" && m === "POST") { await arqFim(ctx, y); return json(await vistaFn()); }
+  if (x === "link" && y && m === "GET") return json(await arqLink(ctx, y, ctx.modo || "b"));
+  fail(404, "Não encontrado.");
+}
+// Página do arquivo pelo link assinado (sem login): um pedaço por resposta; o navegador pede os outros com Range
+async function arqServe(req, fid, q) {
+  const exp = q.get("e"), modo = q.get("m"), s = q.get("s");
+  if (!AQ.confereLink(await secret(), fid, exp, modo, s)) fail(403, "Este link venceu. Abra o arquivo de novo pelo sistema.");
+  const st = arqStore(), meta = await st.get("m/" + fid, { type: "json" });
+  if (!meta?.ok) fail(404, "Arquivo não encontrado.");
+  const ver = modo === "v" && AQ.tocaNoNavegador(meta.nome);
+  const H = { "content-type": ver ? AQ.mimeDe(meta.nome) : "application/octet-stream", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff", "accept-ranges": "bytes",
+    "content-disposition": `${ver ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.nome)}`, "content-security-policy": "default-src 'none'; sandbox", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" };
+  const r = (req.headers.get("range") || "").match(/^bytes=(\d*)-(\d*)$/);
+  if (!r && meta.partes === 1) { const b = await st.get(`p/${fid}/0`, { type: "arrayBuffer" }); return new Response(b, { status: 200, headers: { ...H, "content-length": String(meta.tamanho) } }); }
+  let ini = r && r[1] !== "" ? +r[1] : 0, fim = r && r[2] !== "" ? +r[2] : meta.tamanho - 1;
+  if (r && r[1] === "" && r[2] !== "") { ini = Math.max(0, meta.tamanho - +r[2]); fim = meta.tamanho - 1; }
+  if (!(ini >= 0 && ini < meta.tamanho)) return new Response(null, { status: 416, headers: { ...H, "content-range": `bytes */${meta.tamanho}` } });
+  const n = Math.floor(ini / AQ.PARTE), base = n * AQ.PARTE;
+  fim = Math.min(fim, meta.tamanho - 1, base + AQ.PARTE - 1);
+  const b = new Uint8Array(await st.get(`p/${fid}/${n}`, { type: "arrayBuffer" }));
+  const out = b.subarray(ini - base, fim - base + 1);
+  return new Response(out, { status: 206, headers: { ...H, "content-range": `bytes ${ini}-${fim}/${meta.tamanho}`, "content-length": String(out.length) } });
+}
+// Parceiro (sem login, pelo link da entrega): cards da chamada dele. Editor baixa o bruto e sobe o pronto; captação sobe o bruto.
+async function parcArqEntrega(tk) {
+  if (!/^[\w-]{20,40}$/.test(tk || "")) fail(404, "Link inválido.");
+  const E = await getJ(PARC_ENT, []), e = E.find(x => x.tk && x.tk.length === tk.length && crypto.timingSafeEqual(Buffer.from(x.tk), Buffer.from(tk)));
+  if (!e) fail(404, "Este link não vale mais. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+  const p = (await getJ(PARC, [])).find(x => x.id === e.pid);
+  if (!p || p.situacao === "fora" || e.status === "cancelada") fail(404, "Este link não vale mais. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+  const cl = e.cid ? (await getJ("clients", [])).find(x => x.id === e.cid) : null;
+  let cards = e.card ? [e.card] : [];
+  if (!cards.length && e.ev) cards = ((await getJ("agenda", [])).find(x => x.id === e.ev)?.cards || []).slice(0, 10);
+  return { e, p, cl, cards };
+}
+async function parcArqRota(req, m, body, tk, rest) {
+  const { e, p, cl, cards } = await parcArqEntrega(tk);
+  const aberta = PC.aberta(e), pode = aberta ? AQ.podeParceiro(e.tipo) : AQ.podeParceiro("");
+  const ctxDe = cardId => ({ cl, cardId, quem: { key: "p:" + p.id, nome: p.nome + " (parceiro)", tipo: "parceiro", pid: p.id }, pode, equipe: false, admin: false, modo: new URL(req.url).searchParams.get("m") || "b",
+    aoTerminar: async meta => { // o material do parceiro chegou pelo card: a entrega fica como entregue (o admin revisa no checklist REC 3.0)
+      let primeiro = false;
+      await mutItem(PARC_ENT, e.id, x => { x.materiais = [...(x.materiais || []), { id: "mt" + uid(6), url: "", nome: `${AQ.AREAS[meta.area]}: ${meta.nome} (${AQ.tamTxt(meta.tamanho)})`, arq: meta.fid, at: Date.now() }].slice(-30); primeiro = x.status !== "entregue"; x.status = "entregue"; x.entregueEm = Date.now(); x.atualizado = Date.now(); });
+      if (primeiro) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Material entregue: ${e.titulo}`, text: `${p.nome} entregou pelo card da Produção (${AQ.AREAS[meta.area]}). Revise com o checklist REC 3.0.` });
+    } });
+  if (!rest[0] && m === "GET") { // lista: só os cards desta chamada, com o que o parceiro pode
+    if (!cl || !cards.length) return json({ cards: [], pode });
+    const board = await getJ("board/" + cl.id, []);
+    return json({ cards: board.filter(cd => cards.includes(cd.id)).map(cd => ({ id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: "p:" + p.id }) })), pode, parte: AQ.PARTE, maxArq: AQ.MAX_ARQ });
+  }
+  const cardId = rest[0];
+  if (!cl || !cards.includes(cardId)) fail(404, "Card não encontrado.");
+  if (!aberta && m !== "GET") fail(409, "Esta entrega já foi fechada. Fale com a LND.");
+  const ctx = ctxDe(cardId);
+  return arqRotas(ctx, m, body, rest.slice(1), async () => { const cd = await arqCard(cl, cardId); return { id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: ctx.quem.key }), parte: AQ.PARTE, maxArq: AQ.MAX_ARQ }; });
+}
 
 // ---------- esteira de produção ----------
 const STAGES = ["pauta", "roteiro", "captacao", "edicao", "aprovacao", "agendado", "publicado"];
@@ -4198,6 +4422,8 @@ function museCorpo(req, body) {
   if (!body || typeof body !== "object" || !Object.keys(body).length) fail(400, "O corpo veio vazio, cortado ou não é um JSON válido. Nada foi salvo.");
 }
 // /api/muse/* — tudo com a chave do Muse (Authorization: Bearer lnd_muse_...)
+// cliente com Google Meu Negócio conectado e ativo (se a Zernio não responder, não trava o envio do Muse)
+async function temGoogle(cl) { try { return (await activeAccounts(cl)).some(x => x.platform === "googlebusiness" && !(cl.paused || []).includes(x.id)); } catch { return false; } }
 async function museRota(req, m, body, [x, y, z3]) {
   const url = new URL(req.url), q = k => url.searchParams.get(k) || "";
   const rota = "/api/muse/" + [x, y, z3].filter(Boolean).join("/");
@@ -4229,6 +4455,7 @@ async function museRota(req, m, body, [x, y, z3]) {
     const avisosMidia = [];
     for (const m of ent) if (m.url) { try { const r = await MU.confereLink(m, fetch); m.tipo = r.tipo; m.bytes = r.bytes; if (/^midia-\d+\.bin$/.test(m.nome)) m.nome = `midia-${m.n}.${MU.extDaMidia(r.tipo)}`; if (r.aviso) avisosMidia.push(r.aviso); } catch (err) { fail(400, err.message); } }
     let kind; try { kind = MU.kindDe(ent); } catch (err) { fail(400, err.message); }
+    if ((versoesOn(cl) || Object.keys(it.versoes).length) && MU.faltaGoogle(kind, it.versoes) && await temGoogle(cl)) fail(400, MU.MSG_FALTA_GOOGLE); // antes de salvar as mídias
     const sub = await Promise.all(ent.map(m => m.url ? { url: m.url } : museSobe(m).then(url => ({ url })).catch(err => ({ erro: err.message || String(err) }))));
     const salvas = [];
     sub.forEach((r, i) => { const m = ent[i]; if (r.url) salvas.push({ n: m.n, nome: m.nome, tipo: m.tipo, bytes: m.bytes ?? null, url: r.url }); else avisosMidia.push(`Mídia ${m.n} (${m.nome}) não foi salva: ${String(r.erro).slice(0, 160)}`); });
@@ -4285,7 +4512,7 @@ const MUSE_MIDIAS_AJUDA = {
   regras: ["O tipo é conferido pelo arquivo de verdade, não só pelo declarado.", "Fora da regra: erro 400 dizendo qual mídia e por quê; nada é salvo.", "Falha ao salvar uma mídia: o conteúdo entra com as outras e o campo avisos diz qual e por quê.", "Carrossel é só de imagens; vídeo vai sozinho.", "Arquivo grande (vídeo, ou mais de uns 4 MB no total): POST /api/muse/midias, PUT do arquivo no uploadUrl e o link em midias."],
   exemplo: { cliente: "lnd", tema: "Carrossel de Natal", legenda: "Texto principal", versoes: { instagram: { texto: "..." } }, midias: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }, { nome: "slide-2.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }], data: "2027-01-05", hora: "18:00" },
   resposta: { ok: true, id: "mc...", status: "aprovar", midiasRecebidas: 2, midiasSalvas: 2, midias: [{ n: 1, nome: "slide-1.jpg", tipo: "image/jpeg", bytes: 182344, url: "https://..." }], versoesSalvas: ["instagram"], versoesIgnoradas: [], avisos: [] },
-  versoes: { campo: 'versoes: objeto por rede. Chaves aceitas: instagram, tiktok, youtube (ou "youtube shorts"), threads, facebook, linkedin, pinterest, google (ou googlebusiness, "google meu negocio"), x (ou twitter). Valor: o texto direto ou { "texto", "titulo" (YouTube e Pinterest) }. Também aceita lista [{ "rede", "texto" }].', resposta: "versoesSalvas (redes gravadas) e versoesIgnoradas (rede e motivo); as ignoradas também vão em avisos.", exemplo: { instagram: { texto: "..." }, x: "texto do X", google: { texto: "..." }, youtube: { titulo: "...", texto: "..." } } },
+  versoes: { campo: 'versoes: objeto por rede. Chaves aceitas: instagram, tiktok, youtube (ou "youtube shorts"), threads, facebook, linkedin, pinterest, google (ou googlebusiness, "google meu negocio"), x (ou twitter). Valor: o texto direto ou { "texto", "titulo" (YouTube e Pinterest) }. Também aceita lista [{ "rede", "texto" }]. Post de foto (imagem ou carrossel) de cliente com Google Meu Negócio conectado precisa da versão "google" com texto (até 1.500 caracteres, sem hashtags; "usar": false se não combinar com o Google); sem ela o conteúdo é recusado e nada é salvo.', resposta: "versoesSalvas (redes gravadas) e versoesIgnoradas (rede e motivo); as ignoradas também vão em avisos.", exemplo: { instagram: { texto: "..." }, x: "texto do X", google: { texto: "..." }, youtube: { titulo: "...", texto: "..." } } },
   envioGrande: { pedido: "POST /api/muse/midias { nome, tipo, tamanho }", resposta: "{ uploadUrl, metodo: PUT, cabecalhos, url }", depois: 'midias: [{ "url": "<url>", "tipo": "video/mp4" }]' },
 };
 const MUSE_ROTAS = [
@@ -5269,7 +5496,14 @@ async function route(req, parts) {
     const cl = ref && (await getJ("clients", [])).find(x => x.id === ref.cid && x.apvToken === b && !["encerrado", "excluido"].includes(x.status));
     if (!cl) fail(404, "Link de aprovação inválido. Peça um novo para a equipe da LND.");
     const key = "posts/" + cl.id, posts = await getJ(key, []);
-    if (m === "GET") return json({ client: cl.name, items: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 40).map(p => ({ id: p.id, ...pubApproval(cl, p) })) });
+    if (m === "GET") return json({ client: cl.name, items: posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 40).map(p => ({ id: p.id, ...pubApproval(cl, p) })), videos: await apvCliVideos(cl) });
+    if (m === "POST" && body.card) { // vídeo pronto do card (arquivo na Produção): aprovar ou pedir ajuste
+      const cd = (await getJ("board/" + cl.id, [])).find(x => x.id === String(body.card));
+      if (!cd || !AQ.podeCliente(cd).decidir) fail(404, "Este vídeo não está mais esperando aprovação.");
+      const who = String(body.name || "Cliente").trim().slice(0, 60) || "Cliente";
+      await arqDecide(cl, cd.id, body.decision === "aprovar" ? "aprovar" : body.decision === "ajuste" ? "ajuste" : "", body.note, who + " (link)", null);
+      return json({ ok: true, videos: await apvCliVideos(cl) });
+    }
     if (m === "POST") {
       const p = posts.find(x => x.id === String(body.pid || ""));
       if (!p) fail(404, "Publicação não encontrada.");
@@ -5313,6 +5547,9 @@ async function route(req, parts) {
 
   // Rede de Parceiros: página do parceiro pelo link da pauta (sem login)
   if (a === "parceiro" && b && !c && (m === "GET" || m === "POST")) return parcPublico(req, m, body, b);
+  // arquivos do card pela página do parceiro (só os cards da chamada dele) e o link assinado de baixar/assistir
+  if (a === "parceiro" && b && c === "arquivos") return parcArqRota(req, m, body, b, parts.slice(3));
+  if (a === "arq" && b && !c && m === "GET") return arqServe(req, b, new URL(req.url).searchParams);
 
   // Página "Trabalhe Conosco" (segue a Ficha de Candidato da LND): a candidatura entra no sistema (Equipe → Candidaturas)
   // e chega por e-mail ao administrador
@@ -7112,7 +7349,36 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
         }
         return json({ cards: out.map(cd => cardPara(me, cd)), stages: STAGES });
       }
+      // arquivos do card (MATERIAL BRUTO e VÍDEO PRONTO): a trava de quem pode o quê é aqui (AQ.pode*), não na tela
+      if (d && e === "arquivos") {
+        const cd0 = cards.find(x => x.id === d); if (!cd0) fail(404, "Card não encontrado.");
+        const ctx = { ...arqCtxEu(me, cl, cd0), modo: new URL(req.url).searchParams.get("m") || "b" }, sub = parts.slice(5);
+        const vistaDe = async () => { const cd = await arqCard(cl, d); return { ...(await arqVistaEu(arqCtxEu(me, cl, cd), cd)), card: cardPara(me, cd) }; };
+        if (sub[0] === "decisao" && !sub[1] && m === "POST") {
+          if (!ctx.pode.decidir) fail(403, cd0.stage === "aprovacao" ? "Só o cliente e o administrador aprovam o vídeo." : "Este vídeo não está esperando aprovação.");
+          await arqDecide(cl, d, String(body.decisao || ""), body.nota, me.role === "cliente" ? me.name + " (cliente)" : me.name, ctx);
+          return json(await vistaDe());
+        }
+        if (sub[0] === "limite" && !sub[1] && m === "PUT") {
+          needAdmin(me); const n = Math.round(Number(body.limiteGB));
+          if (!(n >= 1 && n <= 2000)) fail(400, "Escolha um limite de 1 a 2000 GB por mês.");
+          await mutJ(ARQ_CFG, {}, c0 => { c0.limiteGB = n; c0.por = me.name; c0.at = Date.now(); });
+          return json(await vistaDe());
+        }
+        if (AQ.isId(sub[0]) && !sub[1] && m === "DELETE") { await arqApaga(ctx, sub[0]); return json(await vistaDe()); }
+        return arqRotas(ctx, m, body, sub, vistaDe);
+      }
       if (me.role === "cliente" && m !== "GET") fail(403, "Só a equipe LND pode editar a esteira.");
+      if (d && d.startsWith("post-") && e === "card" && m === "POST") { // "vídeo do mês" (subiu direto pelo Calendário) vira card de verdade, com as áreas de arquivo
+        const pid = d.slice(5), p = (await getJ("posts/" + cl.id, [])).find(x => x.id === pid);
+        if (!p) fail(404, "Post não encontrado.");
+        const ja = cards.find(x => x.postId === pid); if (ja) return json({ card: ja });
+        const cd = cleanCard({ title: String(body.title || "").trim() || "Vídeo do mês", stage: CARD_STAGE_OF[p.status] || "aprovacao", caption: p.caption || "" });
+        cd.postId = pid; delete cd.entregue; // a ficha usa a data do post
+        await addItem(k, cd);
+        await mutItem("posts/" + cl.id, pid, x => { if (!x.cardId) x.cardId = cd.id; }).catch(err => console.error("post->card", err));
+        return json({ card: cd });
+      }
       if (d === "ideas" && m === "POST") { const n = Math.min(8, Math.max(3, parseInt(body.n, 10) || 5)); return json(await aiQueue(req, cl, "pautas", ideasPrompt(cl, n), 1400, { n })); }
       if (!d && m === "POST") { const cd = cleanCard(body); await ktChecaEscala(cd.owner); await addItem(k, cd); return json({ card: cd }); }
       const i = cards.findIndex(x => x.id === d); if (i < 0) fail(404, "Card não encontrado.");
@@ -7166,7 +7432,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       }
       if (e === "caption" && m === "POST") { if (!String(cards[i].script || "").trim()) fail(400, "Escreva ou gere o roteiro antes da legenda."); return json(await aiQueue(req, cl, "legenda-card", cardCaptionPrompt(cl, cards[i]), 1200, { cardId: cards[i].id })); }
       if (!e && m === "PUT") { await ktChecaEscala(cleanCard(body, cards[i]).owner, cards[i].owner); let cd; await mutJ(k, [], arr => { const j = arr.findIndex(x => x.id === d); if (j < 0) throw new HttpError(404, "Card não encontrado."); arr[j] = cd = cleanCard(body, arr[j]); }); return json({ card: cd }); }
-      if (!e && m === "DELETE") { await delItem(k, d); return json({ ok: true }); }
+      if (!e && m === "DELETE") { const cd0 = cards[i]; await delItem(k, d); await arqApagaCard(cd0); return json({ ok: true }); }
     }
 
     if (c === "portal" && m === "GET") {

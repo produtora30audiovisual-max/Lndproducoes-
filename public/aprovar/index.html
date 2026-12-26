@@ -82,9 +82,9 @@ const sem=['dom','seg','ter','qua','qui','sex','sáb'];
 const quando=it=>{const d=new Date(it.date+'T12:00:00');return sem[d.getDay()]+' '+br(it.date).slice(0,5)+' às '+it.time};
 let L=[];
 function lista(cli){
-  const m=$('m'),pend=L.filter(x=>x.status==='aprovacao'),aj=L.filter(x=>x.status==='ajuste'),ok=L.filter(x=>x.feito==='ok');
-  if(!pend.length){m.innerHTML=`<div class="card done"><b>✓</b><h1>${ok.length?'Tudo certo!':'Nada para aprovar agora'}</h1><p class="mut">${ok.length?`${ok.length===1?'O conteúdo aprovado entrou':'Os '+ok.length+' conteúdos aprovados entraram'} na fila de publicação. Obrigado!`:'Quando a LND preparar conteúdo novo, você recebe o aviso por e-mail.'}${aj.length?` ${aj.length===1?'1 pedido de ajuste está':aj.length+' pedidos de ajuste estão'} com a equipe.`:''}</p></div>`;return}
-  m.innerHTML=`<div class="card"><h1>${esc(cli)}</h1><p class="mut">${pend.length===1?'1 conteúdo espera':pend.length+' conteúdos esperam'} o seu ok. Confira o vídeo e a legenda de cada um.</p>
+  const m=$('m'),pend=L.filter(x=>x.status==='aprovacao'),aj=L.filter(x=>x.status==='ajuste'),ok=L.filter(x=>x.feito==='ok'),pendV=V.filter(v=>v.status==='esperando'&&!v.feito).length;
+  if(!pend.length&&!pendV){m.innerHTML=`<div class="card done"><b>✓</b><h1>${ok.length?'Tudo certo!':'Nada para aprovar agora'}</h1><p class="mut">${ok.length?`${ok.length===1?'O conteúdo aprovado entrou':'Os '+ok.length+' conteúdos aprovados entraram'} na fila de publicação. Obrigado!`:'Quando a LND preparar conteúdo novo, você recebe o aviso por e-mail.'}${aj.length?` ${aj.length===1?'1 pedido de ajuste está':aj.length+' pedidos de ajuste estão'} com a equipe.`:''}</p></div>`+vidsHTML();return}
+  m.innerHTML=`<div class="card"><h1>${esc(cli)}</h1><p class="mut">${pend.length+pendV===1?'1 conteúdo espera':pend.length+pendV+' conteúdos esperam'} o seu ok. Confira o vídeo e a legenda de cada um.</p>
     <label>Seu nome<input id="nome" required maxlength="60" value="${esc(nm)}" autocomplete="name"></label>
     ${pend.length>1?`<button class="ok" id="todos">Aprovar todos (${pend.length})</button>`:''}<div class="err" id="err0" role="alert"></div></div>
    ${L.map((it,i)=>it.feito==='ok'?`<div class="card"><b style="color:var(--ok)">✓ Aprovado</b><p class="mut">Entra na fila para ${esc(br(it.date))} às ${esc(it.time)}.</p></div>`
@@ -93,8 +93,20 @@ function lista(cli){
       ${it.kind==='video'?`<video src="${esc(it.mediaUrl)}" controls playsinline preload="metadata" poster="${esc(it.thumb||'')}"></video>`:`<img class="m" src="${esc(it.mediaUrl)}" alt="">`}
       <div class="cap">${esc(it.caption)}</div>
       <div class="row"><button class="ok" data-ap="${i}">Aprovar</button><button data-aj="${i}">Pedir ajuste</button></div>
-      ${it.kind==='video'?`<button hidden id="mk${i}" data-mk="${i}">⏱ Marcar este momento do vídeo</button>`:''}<label hidden id="nl${i}">O que precisa mudar?${it.kind==='video'?' Pause o vídeo no ponto e toque em "Marcar este momento".':''}<textarea id="nt${i}" maxlength="1500"></textarea></label><button hidden id="sa${i}" data-sa="${i}">Enviar pedido de ajuste</button><div class="err" id="er${i}" role="alert"></div></div>`).join('')}`;
+      ${it.kind==='video'?`<button hidden id="mk${i}" data-mk="${i}">⏱ Marcar este momento do vídeo</button>`:''}<label hidden id="nl${i}">O que precisa mudar?${it.kind==='video'?' Pause o vídeo no ponto e toque em "Marcar este momento".':''}<textarea id="nt${i}" maxlength="1500"></textarea></label><button hidden id="sa${i}" data-sa="${i}">Enviar pedido de ajuste</button><div class="err" id="er${i}" role="alert"></div></div>`).join('')}`+vidsHTML();
 }
+/* vídeos prontos que a equipe subiu no card da Produção: o cliente assiste, aprova ou pede ajuste */
+let V=[];
+function vidsHTML(){return V.map((v,i)=>v.feito==='ok'?`<div class="card"><b style="color:var(--ok)">✓ Vídeo aprovado: ${esc(v.titulo)}</b><p class="mut">A LND agenda a publicação.</p></div>`
+  :v.status==='ajuste'?`<div class="card"><b>Ajuste pedido: ${esc(v.titulo)}</b><p class="mut">A equipe está ajustando e avisa quando a versão nova estiver pronta.</p></div>`
+  :`<div class="card" data-v="${i}"><p class="mut">Vídeo pronto</p><h1 style="font-size:22px">${esc(v.titulo)}</h1>
+   ${v.prontos.map(f=>f.url?(/\.(jpe?g|png)$/i.test(f.nome)?`<img class="m" src="${esc(f.url)}" alt="">`:`<video src="${esc(f.url)}" controls playsinline preload="metadata"></video>`):`<p class="mut">${esc(f.erro||'Não deu para abrir este arquivo agora.')}</p>`).join('')}
+   <div class="row"><button class="ok" data-vap="${i}">Aprovar</button><button data-vaj="${i}">Pedir ajuste</button></div>
+   <button hidden id="vmk${i}" data-vmk="${i}">⏱ Marcar este momento do vídeo</button><label hidden id="vnl${i}">O que precisa mudar? Pause o vídeo no ponto e toque em "Marcar este momento".<textarea id="vnt${i}" maxlength="1500"></textarea></label><button hidden id="vsa${i}" data-vsa="${i}">Enviar pedido de ajuste</button><div class="err" id="ver${i}" role="alert"></div></div>`).join('')}
+async function decideV(i,decision,note){const v=V[i],name=($('nome')?.value||nm||'').trim();if(!name)throw new Error('Escreva seu nome lá em cima.');
+  try{localStorage.setItem('lnd-apv-nome',name);nm=name}catch(e){}
+  const r=await fetch('/api/aprovar-cli/'+encodeURIComponent(c),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({card:v.id,decision,name,note})});const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro');
+  if(decision==='aprovar')v.feito='ok';else v.status='ajuste'}
 async function decide(i,decision,note){const it=L[i],name=($('nome')?.value||'').trim();if(!name)throw new Error('Escreva seu nome lá em cima.');
   try{localStorage.setItem('lnd-apv-nome',name);nm=name}catch(e){}
   const r=await fetch('/api/aprovar-cli/'+encodeURIComponent(c),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pid:it.id,decision,name,note})});const j=await r.json();if(!r.ok)throw new Error(j.error||'Erro');
@@ -103,11 +115,15 @@ if(c){let cli='';
   const er=(i,msg)=>{const e=$(i>=0?'er'+i:'err0');if(e)e.textContent=msg};
   document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
     if(b.id==='todos'){if(!($('nome').value||'').trim()){er(-1,'Escreva seu nome.');return}b.disabled=true;let falhou='';for(let i=0;i<L.length;i++)if(L[i].status==='aprovacao'&&!L[i].feito){try{await decide(i,'aprovar')}catch(x){falhou=x.message}}lista(cli);if(falhou)er(-1,'Um não foi aprovado: '+falhou);return}
+    if(ds.vap!==undefined){b.disabled=true;try{await decideV(+ds.vap,'aprovar');lista(cli)}catch(x){const e=$('ver'+ds.vap);if(e)e.textContent=x.message;b.disabled=false}return}
+    if(ds.vaj!==undefined){const i=ds.vaj,v=document.querySelector(`[data-v="${i}"] video`);$('vnl'+i).hidden=false;$('vsa'+i).hidden=false;if(v)$('vmk'+i).hidden=false;if(v&&v.currentTime>0.5&&!$('vnt'+i).value)marca($('vnt'+i),v);$('vnt'+i).focus();return}
+    if(ds.vmk!==undefined){marca($('vnt'+ds.vmk),document.querySelector(`[data-v="${ds.vmk}"] video`));return}
+    if(ds.vsa!==undefined){const i=+ds.vsa,note=$('vnt'+i).value.trim();if(!note){$('ver'+i).textContent='Conte o que precisa ajustar.';return}b.disabled=true;try{await decideV(i,'ajuste',note);lista(cli)}catch(x){$('ver'+i).textContent=x.message;b.disabled=false}return}
     if(ds.ap!==undefined){b.disabled=true;try{await decide(+ds.ap,'aprovar');lista(cli)}catch(x){er(+ds.ap,x.message);b.disabled=false}return}
     if(ds.aj!==undefined){const i=ds.aj,v=document.querySelector(`[data-i="${i}"] video`);$('nl'+i).hidden=false;$('sa'+i).hidden=false;if($('mk'+i))$('mk'+i).hidden=false;if(v&&v.currentTime>0.5&&!$('nt'+i).value)marca($('nt'+i),v);$('nt'+i).focus();return}
     if(ds.mk!==undefined){marca($('nt'+ds.mk),document.querySelector(`[data-i="${ds.mk}"] video`));return}
     if(ds.sa!==undefined){const i=+ds.sa,note=$('nt'+i).value.trim();if(!note){er(i,'Conte o que precisa ajustar.');return}b.disabled=true;try{await decide(i,'ajuste',note);lista(cli)}catch(x){er(i,x.message);b.disabled=false}}});
-  fetch('/api/aprovar-cli/'+encodeURIComponent(c)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);cli=j.client;L=j.items;lista(cli)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});
+  fetch('/api/aprovar-cli/'+encodeURIComponent(c)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);cli=j.client;L=j.items;V=j.videos||[];lista(cli)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});
 }else fetch('/api/aprovar/'+encodeURIComponent(t)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error);show(j.item)}).catch(e=>{$('m').innerHTML=`<div class="card done"><h1>Link inválido</h1><p class="mut">${esc(e.message||'Peça um novo link para a equipe da LND.')}</p></div>`});
 }
 </script>
