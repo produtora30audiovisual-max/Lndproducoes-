@@ -3160,7 +3160,7 @@ function oaSimHoras(){const f=$('oaSim');if(!f)return;const x=S.oa.itens.find(y=
   H.innerHTML=x&&x.tipo==='hora'?`<label class="f" style="flex:1">Opção<select name="modo">${x.opcoes.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)}</option>`).join('')}</select></label><label class="f" style="flex:1">Horas<input name="horas" inputmode="numeric" value="2"></label>`:''}
 document.addEventListener('change',e=>{if(e.target.closest?.('#oaSim')&&e.target.name==='servico')oaSimHoras()});
 document.addEventListener('submit',async e=>{
-  const f=e.target;if(f.id!=='oaCfg'&&f.id!=='oaSim')return;e.preventDefault();const b=f.querySelector('button:not([type=button])');b.disabled=true;
+  const f=e.target;if(f.id!=='oaCfg'&&f.id!=='oaSim')return;e.preventDefault();e.stopImmediatePropagation();const b=f.querySelector('button:not([type=button])');b.disabled=true;
   try{
     if(f.id==='oaCfg'){const itens={};f.querySelectorAll('[data-oait]').forEach(d=>{const g=k=>d.querySelector(`[data-k="${k}"]`);if(!g('custo'))return;itens[d.dataset.oait]={custo:g('custo').value,pessoas:g('pessoas')?.value||'',aPartirAuto:!!g('aPartirAuto')?.checked}});
       const j=await api('orc-auto/config',{method:'PUT',body:{ligado:f.elements.ligado.checked,margem:f.elements.margem.value,teto:f.elements.teto.value,alerta:f.elements.alerta.value,limiteDia:f.elements.limiteDia.value,itens}});await oaCarregar();render();toast('Travas salvas');return}
