@@ -6600,7 +6600,7 @@ async function auArquivoBusca(q) {
   const out = [];
   for (const cl of await getJ("clients", [])) {
     for (const cd of await getJ("board/" + cl.id, [])) for (const area of ["bruto", "pronto"]) for (const f of cd.arq?.[area] || []) {
-      const fala = f.transcricao || f.texto || f.legenda || "";
+      const fala = f.transcricao || (cd.legendas || []).find(l => l.fid === f.id && l.texto)?.texto || f.texto || ""; // transcrição do bruto fica no card (legendas, por id do arquivo)
       const alvo = semAc([f.nome, cl.name, cd.title, fala].join(" "));
       if (!alvo.includes(termo)) continue;
       const i = semAc(fala).indexOf(termo);
