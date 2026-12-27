@@ -62,7 +62,7 @@ async function subir(base,area,file){
     await Promise.all([trab(),trab()]);
     if(it.parou()){it.fim('Envio parado. Escolha o mesmo arquivo para continuar de onde parou.',false);return null}
     const v=await teima(()=>chama(`${base}/envio/${ini.id}/fim`,{method:'POST',body:{}}),it.info);
-    it.prog(1);it.fim('Pronto: arquivo no card.',true);return v;
+    it.prog(1);it.fim('Pronto: arquivo enviado.',true);return v;
   }catch(e){it.fim(e.message+(definitivo(e)?'':' Escolha o mesmo arquivo para continuar de onde parou.'),false);throw e}
 }
 /* baixar: pede o link (função que devolve {url,nome,tamanho,parte}) e junta os pedaços */
