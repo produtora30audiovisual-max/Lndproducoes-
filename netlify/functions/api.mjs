@@ -2749,7 +2749,7 @@ async function parcArqRota(req, m, body, tk, rest) {
   const board = async () => proprio ? getJ(boardKey, []) : getJ("board/" + cl.id, []);
   if (!rest[0] && m === "GET") { // lista: só os cards desta chamada (ou o da própria entrega), com o que o parceiro pode
     if (!cl || !cards.length) return json({ cards: [], pode });
-    return json({ cards: (await board()).filter(cd => cards.includes(cd.id)).map(cd => ({ id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: "p:" + p.id }) })), pode, proprio: !!proprio, parte: AQ.PARTE, maxArq: AQ.MAX_ARQ });
+    return json({ cards: (await board()).filter(cd => cards.includes(cd.id)).map(cd => ({ id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: "p:" + p.id }) })), pode, proprio: !!proprio, revisao: !!retem, parte: AQ.PARTE, maxArq: AQ.MAX_ARQ });
   }
   const cardId = rest[0];
   if (!cl || !cards.includes(cardId)) fail(404, "Card não encontrado.");
@@ -6042,8 +6042,9 @@ async function parcRecado(eid, de, nome, texto0) {
   const e = await mutItem(PARC_ENT, eid, x => { if (!recadoAberto(x)) throw new HttpError(409, "Este trabalho não recebe mais recado. Fale com a LND no WhatsApp " + WHATS_LND + "."); x.recados = [...(x.recados || []), it].slice(-100); x.atualizado = Date.now(); }, "Trabalho não encontrado.");
   const p = await parcAcha(e.pid), quemP = String(p?.nome || "").split(" ")[0] || "O profissional";
   if (de !== "parceiro" && p) await parcEmail(p, { assunto: `[LND] Recado ${de === "cliente" ? "do cliente" : "da LND"}: ${e.titulo}`.slice(0, 200), texto: `Olá, ${quemP}! ${de === "cliente" ? "O cliente" : "A LND"} mandou um recado sobre "${e.titulo}":\n\n"${sc.texto}"\n\nPara responder, use os recados do trabalho no seu painel: ${painelOu(p)}\nA conversa fica registrada na LND. Telefone, e-mail e perfil não passam: o sistema tira do texto.\n\nLND Produções` }, "recado-" + it.id, { tipo: "outro", ent: e.id }).catch(() => {});
-  if (de !== "cliente") { const para = await parcEmailCliente(e); if (para) await sendEmail({ to: para.email, subject: `LND Produções: recado sobre a sua gravação`, idem: "recado-cli-" + it.id,
-    text: `Olá, ${para.nome}!\n\n${de === "parceiro" ? quemP + ", da Rede LND," : "A LND"} mandou um recado sobre "${e.titulo}":\n\n"${sc.texto}"\n\nPara responder, use os recados da gravação ${e.orc ? "na página da sua proposta (o link do e-mail da proposta)" : "no seu painel, em Pedir gravação"}. A conversa fica registrada na LND.\n\nLND Produções` }).catch(() => {}); }
+  if (de !== "cliente") { const para = await parcEmailCliente(e); if (para) { const rr = await sendEmail({ to: para.email, subject: `LND Produções: recado sobre a sua gravação`, idem: "recado-cli-" + it.id,
+    text: `Olá, ${para.nome}!\n\n${de === "parceiro" ? quemP + ", da Rede LND," : "A LND"} mandou um recado sobre "${e.titulo}":\n\n"${sc.texto}"\n\nPara responder, use os recados da gravação ${e.orc ? "na página da sua proposta (o link do e-mail da proposta)" : "no seu painel, em Pedir gravação"}. A conversa fica registrada na LND.\n\nLND Produções` }).catch(err => ({ ok: false, why: err.message }));
+    if (!rr.ok && !rr.semEmail) await emailFail("recado", "Recado não chegou ao cliente por e-mail", rr.why, e.titulo); } }
   await notify({ kind: e.ped ? "pedido" : "parceiro", view: e.ped ? "ped" : "parc", noEmail: true, title: `Recado ${de === "parceiro" ? "de " + (p?.nome || "parceiro") : de === "cliente" ? "do cliente" : "da LND"}: ${e.titulo}`.slice(0, 120), text: `"${sc.texto.slice(0, 300)}"${sc.tirou ? " O sistema tirou um contato direto do recado." : ""}` });
   if (p) await parcHist(p.id, "recado", `${de === "parceiro" ? "Mandou recado" : de === "cliente" ? "Recado do cliente" : "Recado da LND"}${sc.tirou ? " com contato direto: o sistema tirou" : ""}`, e.id);
   return { e, it, tirou: sc.tirou };
