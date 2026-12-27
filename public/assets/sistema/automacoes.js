@@ -2,11 +2,13 @@
    Usa o que a página principal já tem: S (estado), api(), render(), esc(), toast(). */
 (function(){
 'use strict';
+const A=window.LNDApp;if(!A)return;
+const S=A.S,api=A.api,render=A.render,esc=A.esc,toast=A.toast;
 const H=s=>esc(s);
 const dt=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
 const dBr=d=>d?String(d).slice(0,10).split('-').reverse().join('/'):'';
 const REDE={instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok',youtube:'YouTube',linkedin:'LinkedIn',threads:'Threads',pinterest:'Pinterest',googlebusiness:'Google Meu Negócio'};
-if(typeof PST==='object')PST.pausada='pausado (pagamento em aberto)';
+try{const P=A.pst();if(P)P.pausada='pausado (pagamento em aberto)'}catch(e){}
 
 // ---------- o que cada interruptor faz (agrupado pelas 4 áreas do pedido) ----------
 const AREAS=[
@@ -129,6 +131,6 @@ function mostra(){
   const v=document.getElementById('view');if(!v||v.querySelector('[data-auaviso]'))return;
   v.insertAdjacentHTML('afterbegin',avisos.map(a=>`<div class="warnbox" data-auaviso style="margin-bottom:12px">${H(a.texto)} ${a.link?`<a href="${H(a.link)}" target="_blank" rel="noopener"><b>${a.tipo==='pausa'?'Mandar o comprovante':'Ver e aprovar'}</b></a>`:''}</div>`).join(''));
 }
-if(typeof S==='object'&&S.view==='auto'&&typeof render==='function')setTimeout(()=>render(),0); // a aba já estava aberta antes deste arquivo carregar
-if(typeof render==='function'){const r0=render;render=function(){const out=r0.apply(this,arguments);if(S.me?.role==='cliente'){if(!avisos||Date.now()-quando>10*60e3)pegaAvisos();else mostra()}return out}}
+window.LNDAuto={depois(){if(S.me?.role==='cliente'){if(!avisos||Date.now()-quando>10*60e3)pegaAvisos();else mostra()}}};
+if(S.view==='auto')setTimeout(()=>render(),0); // a aba já estava aberta antes deste arquivo carregar
 })();
