@@ -42,6 +42,7 @@ import * as RP from "../lib/repasse.mjs";
 import * as PD from "../lib/pedidos.mjs";
 import * as OA from "../lib/orcauto.mjs";
 import * as AQ from "../lib/arquivos.mjs";
+import * as RD from "../lib/rede.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -4696,6 +4697,31 @@ const parcPrazo = v => { const n = Math.round(Number(v)); return n >= 1 && n <= 
 const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: c.avisoEmail === true, prazoResposta: parcPrazo(c.prazoResposta) }; };
 const parcPainel = tkp => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/painel/#p=" + tkp;
 const novoTkp = () => crypto.randomBytes(18).toString("base64url");
+// Card do parceiro, media kit e vitrine da rede (Léo, 27/12/2026). A vitrine pública fica desligada até o admin ligar
+// (só liga com 3 ou mais parceiros aprovados). Cachê, diária, margem e chave Pix nunca saem daqui: o card e o kit vêm de RD (lista fechada).
+const REDE_CFG = "rede-config", PORT_IMG = (pid, id) => `parceiro-port/${pid}/${id}`;
+const redeCfg = async () => RD.cleanVitrineCfg({}, await getJ(REDE_CFG, {}));
+async function redeGarante(P) { // card que faltou (parceiro aprovado antes desta versão): nasce agora, com a data da aprovação
+  for (const p of P) if (RD.temCard(p) && !p.card?.id) {
+    const x = await mutItem(PARC, p.id, k => { k.card ||= { id: RD.novoCardId(k.nome, uid(6)), em: k.testeAprovado?.at || Date.now() }; }).catch(() => null);
+    if (x) p.card = x.card;
+  }
+}
+async function redeImg(pid, id) { try { const f = await getJ(PORT_IMG(pid, id), null); return typeof f?.d === "string" && f.d.startsWith("data:image/") ? f.d : ""; } catch { return ""; } }
+async function redeKit(p, E) { // media kit com os trabalhos aprovados pelo admin
+  const port = await Promise.all((p.port || []).filter(x => x.status === "aprovado").slice(0, RD.PORT_MAX).map(async x => ({ ...x, img: await redeImg(p.id, x.id) })));
+  return RD.mediaKit(p, E, { foto: await pedFoto(p.id), portfolio: port });
+}
+async function redeCards(P, E) { return Promise.all(P.filter(RD.naVitrine).sort((a, b) => (a.card?.em || 0) - (b.card?.em || 0)).map(async p => RD.cardDaRede(p, E, { foto: await pedFoto(p.id) }))); }
+// vitrine pública "Quem grava na tua empresa": desligada = o público não vê nada (nem card de exemplo nem vitrine vazia)
+async function redePublica(m, b) {
+  if (m !== "GET") fail(405, "Método não permitido.");
+  const cfg = await redeCfg(); if (!cfg.publica) fail(404, "Página não encontrada.");
+  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]); await redeGarante(P);
+  if (!b) return json({ cards: await redeCards(P, E), site: RD.SITE, whats: RD.WHATS, whatsLink: RD.WHATS_LINK });
+  const p = P.find(x => RD.naVitrine(x) && x.card?.id === b); if (!p) fail(404, "Este profissional não está na vitrine.");
+  return json({ kit: await redeKit(p, E) });
+}
 const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/#t=" + tk;
 const parcEntPub = (e, P) => { const p = P.find(x => x.id === e.pid); return { ...e, repSt: RP.repStatus(e), parceiro: p ? { id: p.id, nome: p.nome, whatsapp: p.whatsapp, email: p.email, situacao: p.situacao } : null, link: e.tk ? parcLink(e.tk) : "", tk: undefined }; };
 const parcMsg = (e, p) => { const texto = e.status === "oferta" ? parcMsgOferta(e, p) : PC.mensagem(e, p, parcLink(e.tk)), w = PC.telOk(p.whatsapp); return { texto, wa: w ? `https://wa.me/${w}?text=${encodeURIComponent(texto)}` : "" }; };
@@ -4891,6 +4917,7 @@ async function parcRota(req, me, m, body, b, c, d) {
   const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
   if (!b && m === "GET" && await parcVarre()) return parcRota(req, me, m, body, b, c, d); // chamado vencido passou para o próximo: relê
   if (!b && m === "GET") {
+    await redeGarante(P);
     const cfg = await parcCfg(), clients = await getJ("clients", []), nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name]));
     const hoje = spNow().date, agora = Date.now();
     return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
@@ -4898,6 +4925,8 @@ async function parcRota(req, me, m, body, b, c, d) {
       grade: PC.grade(P, E, hoje, 14, cfg.tabela.diariaHoras),
       opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
       candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200),
+      rede: { cfg: await redeCfg(), min: RD.MIN_VITRINE, naVitrine: P.filter(RD.naVitrine).length, comCard: P.filter(RD.temCard).length,
+        pendentes: await Promise.all(P.filter(RD.temCard).flatMap(p => (p.port || []).filter(x => x.status === "pendente").map(x => ({ p, x }))).slice(0, 30).map(async ({ p, x }) => ({ pid: p.id, nome: p.nome, ...RD.portMeta(x), img: await redeImg(p.id, x.id) }))) },
       repasse: await (async () => { const rc = await repCfg(), ev = repEnv(); return { cfg: rc, pronto: Object.fromEntries(Object.keys(RP.PROVEDORES).map(k => [k, RP.provedorPronto(k, ev)])), resumo: RP.resumoRepasses(E),
         opcoes: { provedores: RP.PROVEDORES, frequencias: RP.FREQUENCIAS, dias: RP.DIAS, status: RP.REP_STATUS, pixTipos: RP.PIX_TIPOS } }; })() });
   }
@@ -4927,6 +4956,13 @@ async function parcRota(req, me, m, body, b, c, d) {
     const out = await mutJ(REP_CFG, {}, cfg => { Object.assign(cfg, nx, { por: me.name, at: Date.now() }); });
     return json({ cfg: RP.cleanCfg({}, out) });
   }
+  if (b === "rede" && c === "config" && m === "PUT") { // interruptor da vitrine pública: desligada é o padrão
+    const nx = RD.cleanVitrineCfg(body, await redeCfg()), n = P.filter(RD.naVitrine).length;
+    if (nx.publica && n < RD.MIN_VITRINE) fail(409, `A vitrine só liga com pelo menos ${RD.MIN_VITRINE} parceiros aprovados e ativos. Hoje ${n === 1 ? "é 1" : "são " + n}.`);
+    const out = await mutJ(REDE_CFG, {}, cfg => { cfg.publica = nx.publica; cfg.por = me.name; cfg.at = Date.now(); });
+    return json({ cfg: RD.cleanVitrineCfg({}, out), naVitrine: n });
+  }
+  if (b === "rede" && c === "previa" && m === "GET") { await redeGarante(P); return json({ cards: await redeCards(P, E), publica: (await redeCfg()).publica }); } // como o público vê
   if (b === "vinculos" && m === "GET") { // para a Produção e a Agenda mostrarem (só ao admin) quem foi chamado
     const card = {}, ev = {};
     for (const e of E) { if (["cancelada", "recusada", "expirada"].includes(e.status)) continue; const p = P.find(x => x.id === e.pid), it = { id: e.id, nome: p?.nome || "Parceiro", status: e.status, statusNome: PC.ENT_STATUS[e.status], tipo: PC.ENT_TIPOS[e.tipo] };
@@ -4989,7 +5025,7 @@ async function parcRota(req, me, m, body, b, c, d) {
       let rev, ativou = false;
       const e = await mutItem(PARC_ENT, c, x => { rev = PC.revisar(x, { decisao: body.decisao, check: body.check, comentario: body.comentario, por: me.name }); }, "Entrega não encontrada.").catch(err => fail(err.status || 400, err.message));
       if (e.tipo === "teste" && e.status === "aprovada" && p0 && p0.situacao === "teste") { // teste de entrada aprovado: parceiro vira ativo
-        await mutItem(PARC, p0.id, x => { x.situacao = "ativo"; x.testeAprovado = { entrega: e.id, at: Date.now(), por: me.name }; x.atualizado = Date.now(); }); ativou = true;
+        await mutItem(PARC, p0.id, x => { x.situacao = "ativo"; x.testeAprovado = { entrega: e.id, at: Date.now(), por: me.name }; x.card ||= { id: RD.novoCardId(x.nome, uid(6)), em: Date.now() }; x.atualizado = Date.now(); }); ativou = true; // card da rede nasce sozinho na aprovação
       }
       let repasse = null; // entrega aprovada libera o repasse; na frequência "na liberação", o Pix sai na hora
       if (e.status === "aprovada" && (await repCfg()).frequencia === "liberacao") repasse = await repEnviar([e.id]).catch(err => ({ erro: err.message }));
@@ -5025,6 +5061,16 @@ async function parcRota(req, me, m, body, b, c, d) {
     const p = await mutItem(PARC, b, x => { if (!x.tkp || body.novo === true) x.tkp = novoTkp(); x.atualizado = Date.now(); }, "Parceiro não encontrado.");
     const texto = `Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Este é o seu painel da Rede de Parceiros: marque os dias e horários em que você está livre e aceite ou recuse os chamados por ele. ${parcPainel(p.tkp)}`, w = PC.telOk(p.whatsapp);
     return json({ painel: parcPainel(p.tkp), texto, wa: w ? `https://wa.me/${w}?text=${encodeURIComponent(texto)}` : "" });
+  }
+  if (b && c === "kit" && m === "GET") { // card e media kit (admin vê mesmo com a vitrine desligada)
+    const p = P.find(x => x.id === b); if (!p) fail(404, "Parceiro não encontrado.");
+    if (!RD.temCard(p)) fail(404, "Este parceiro ainda não tem card. O card nasce sozinho quando a entrega teste for aprovada no padrão REC 3.0.");
+    await redeGarante([p]); return json({ kit: await redeKit(p, E) });
+  }
+  if (b && c === "port" && d && m === "POST") { // trabalho de portfólio: o admin aprova antes de aparecer no media kit
+    if (!["aprovar", "recusar"].includes(body.decisao)) fail(400, "Escolha aprovar ou recusar.");
+    const p = await mutItem(PARC, b, x => { const it = (x.port || []).find(y => y.id === d); if (!it) throw new HttpError(404, "Trabalho não encontrado."); it.status = body.decisao === "aprovar" ? "aprovado" : "recusado"; it.por = me.name; it.decididoEm = Date.now(); x.atualizado = Date.now(); }, "Parceiro não encontrado.");
+    return json({ port: (p.port || []).map(RD.portMeta) });
   }
   if (b && c === "foto") { // foto do parceiro: o cliente vê no "quem vem" do pedido de gravação (nome, foto e nota)
     if (!P.some(x => x.id === b)) fail(404, "Parceiro não encontrado.");
@@ -5094,7 +5140,7 @@ async function pedAvisa(it, cfg, clients) { // e-mail ao cliente: só com o avis
 }
 async function pedFoto(pid) { try { const f = await getJ(PED_FOTO(pid), null); return typeof f?.d === "string" && f.d.startsWith("data:image/") ? f.d : ""; } catch { return ""; } }
 async function pedParaCliente(it, E) {
-  return PD.paraCliente(it.p, { atual: it.atual, ent: it.ent, parceiro: it.parceiro, nota10: it.parceiro ? PC.notaMedia(it.parceiro.id, E) : null, concluidas: it.parceiro ? PC.concluidas(it.parceiro.id, E) : 0, foto: it.parceiro ? await pedFoto(it.parceiro.id) : "", posts: it.posts });
+  return PD.paraCliente(it.p, { atual: it.atual, ent: it.ent, parceiro: it.parceiro, nota10: it.parceiro ? (RD.avaliacao(it.parceiro.id, E)?.m10 ?? null) : null /* mesma avaliação do card da rede: a entrega teste não conta */, concluidas: it.parceiro ? PC.concluidas(it.parceiro.id, E) : 0, foto: it.parceiro ? await pedFoto(it.parceiro.id) : "", posts: it.posts });
 }
 // chamado de captação a partir do pedido do cliente: horário, região, drone e horas extras da tabela
 function pedBaseChamado(p, cl, diariaHoras = 4) {
@@ -5260,6 +5306,7 @@ async function parcPainelRota(req, m, body, tkp) {
   const hoje = spNow().date, H = cfg.tabela.diariaHoras, nomeCli = id => clients.find(x => x.id === id)?.name || "";
   const tela = async (pp, EE) => ({ hoje, dispDias: PC.DISP_DIAS, whatsLnd: WHATS_LND, situacao: pp.situacao, situacaoNome: PC.SITUACOES[pp.situacao],
     perfil: { ...PC.perfilPublico(pp, EE, await pedFoto(pp.id)), faz: PC.TIPOS[pp.tipo], bairros: pp.bairros || "", regioes: (pp.regioes || []).map(r => PC.REGIOES[r]), equipamento: [...(pp.equipamento || []).map(k => PC.EQUIP[k]), pp.equipObs].filter(Boolean) },
+    rede: RD.temCard(pp) ? { card: { ...RD.cardDaRede(pp, EE), foto: "" }, port: (pp.port || []).map(RD.portMeta), max: RD.PORT_MAX, publica: (await redeCfg()).publica, min: RD.MIN_VITRINE } : null,
     disp: pp.disp || {}, ocupados: PC.ocupados(pp.id, EE, hoje, H), pix: RP.pixDoParceiro(pp), pixTipos: RP.PIX_TIPOS,
     chamados: EE.filter(e => e.pid === pp.id && e.status === "oferta").sort((x, y) => (x.expira || 0) - (y.expira || 0)).map(e => PC.paraParceiroOferta(e, { cliente: nomeCli(e.cid) })),
     trabalhos: EE.filter(e => e.pid === pp.id && PC.confirmada(e)).sort((x, y) => String(y.data || y.prazo).localeCompare(String(x.data || x.prazo))).slice(0, 30)
@@ -5272,6 +5319,24 @@ async function parcPainelRota(req, m, body, tkp) {
   } else if (acao === "pix") { // chave Pix: o próprio parceiro cadastra, digitando duas vezes; só ele e o admin veem
     let pix; try { pix = RP.cleanPix(body); } catch (err) { fail(400, err.message); }
     await mutItem(PARC, p.id, x => { x.pix = { ...pix, em: Date.now() }; x.atualizado = Date.now(); });
+  } else if (acao === "kit") { // o próprio parceiro vê o media kit dele (mesmo com a vitrine desligada)
+    if (!RD.temCard(p)) fail(409, "O seu card nasce quando a entrega teste for aprovada no padrão REC 3.0.");
+    await redeGarante([p]); return json({ kit: await redeKit(p, E) });
+  } else if (acao === "port") { // trabalho para os slides: entra esperando a aprovação da LND
+    if (!RD.temCard(p)) fail(409, "Você sobe trabalhos de portfólio depois que o seu card nascer (entrega teste aprovada).");
+    let it; try { it = RD.cleanPort(body); } catch (err) { fail(400, err.message); }
+    if ((p.port || []).filter(x => x.status !== "recusado").length >= RD.PORT_MAX) fail(409, `Você já tem ${RD.PORT_MAX} trabalhos. Tire um para subir outro.`);
+    const id = "pt" + uid(8).replace(/[-_]/g, "x");
+    await setJ(PORT_IMG(p.id, id), { d: it.img, at: Date.now() });
+    await mutItem(PARC, p.id, x => { x.port = [...(x.port || []), { id, titulo: it.titulo, status: "pendente", em: Date.now() }].slice(-20); x.atualizado = Date.now(); });
+    await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Portfólio para aprovar: ${p.nome}`.slice(0, 120), text: `${p.nome} subiu "${it.titulo}" para o media kit. Aprove ou recuse na aba Parceiros.` });
+  } else if (acao === "porttira") {
+    const id = String(body.id || ""); if (!(p.port || []).some(x => x.id === id)) fail(404, "Trabalho não encontrado.");
+    await mutItem(PARC, p.id, x => { x.port = (x.port || []).filter(y => y.id !== id); x.atualizado = Date.now(); });
+    await store().delete(PORT_IMG(p.id, id)).catch(() => {});
+  } else if (acao === "portimg") { // miniatura de um trabalho dele (qualquer situação)
+    const id = String(body.id || ""); if (!(p.port || []).some(x => x.id === id)) fail(404, "Trabalho não encontrado.");
+    return json({ img: await redeImg(p.id, id) });
   } else if (acao === "foto") {
     const f = String(body.foto || "");
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 120000) fail(400, "Foto inválida ou grande demais. Use JPG ou PNG.");
@@ -5857,6 +5922,8 @@ async function route(req, parts) {
     return json({ ok: true });
   }
 
+  // Vitrine da rede "Quem grava na tua empresa": só responde com a vitrine pública ligada no admin
+  if (a === "rede" && !c) return redePublica(m, b);
   // Rede de Parceiros: painel do parceiro pelo link dele (agenda, perfil e chamados para aceitar ou recusar), sem login
   if (a === "parceiro-painel" && b && !c && (m === "GET" || m === "POST")) return parcPainelRota(req, m, body, b);
   // Rede de Parceiros: página do parceiro pelo link da pauta (sem login)

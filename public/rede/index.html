@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Quem grava na tua empresa · Rede LND Produções</title>
+<meta name="description" content="Profissionais da rede LND Produções no Rio de Janeiro, aprovados na entrega teste no padrão REC 3.0.">
+<link rel="canonical" href="https://producoeslnd.com.br/rede/">
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#000;color:#fff;font:16px/1.5 Archivo,system-ui,sans-serif}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #1a1a1a}
+header a{color:#fff;text-decoration:none;display:flex;align-items:center;gap:10px;font-weight:800}
+header img{width:38px;height:38px;border-radius:50%}
+main{max-width:1180px;margin:0 auto;padding:clamp(28px,6vw,64px) 18px 80px}
+.k{font:600 12px/1.4 ui-monospace,'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:#cfcfcf;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+.k b{width:10px;height:10px;border-radius:50%;background:#FB0101;display:inline-block;animation:p 1.8s ease-in-out infinite}
+@keyframes p{0%,100%{opacity:1}50%{opacity:.35}}
+h1{margin:0;font-weight:900;font-size:clamp(34px,7vw,64px);line-height:1.02;text-transform:uppercase;letter-spacing:-.02em;max-width:16ch}
+h1 em{font-style:normal;color:#FB0101;display:block}
+.lead{color:#d0d0d0;max-width:60ch;margin:18px 0 0;font-size:clamp(16px,2vw,19px)}
+.lead a{color:#fff}
+#g{margin-top:clamp(28px,5vw,48px)}
+.off{max-width:520px;margin:12vh auto 0;text-align:center;display:grid;gap:14px}
+.off h1{font-size:30px;max-width:none;text-transform:none}
+.off a{display:inline-block;margin:0 auto;color:#000;background:#fff;border-radius:999px;padding:14px 22px;font-weight:800;text-decoration:none}
+.mut{color:#9c9c9c}
+@media (prefers-reduced-motion:reduce){.k b{animation:none}}
+</style>
+</head>
+<body>
+<header><a href="/"><img src="/assets/home/imagem-47ec16c45a.png" alt="" width="38" height="38">LND Produções</a></header>
+<main id="m"><p class="mut">Carregando…</p></main>
+<script src="/assets/rede/rede-39bd527394.js"></script>
+<script>
+{
+const D=document,m=D.getElementById('m');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fora(){D.title='Página não encontrada · LND Produções';m.innerHTML='<div class="off"><h1>Página não encontrada</h1><p class="mut">Este endereço não existe ou saiu do ar.</p><a href="/">Ir para o site da LND</a></div>'}
+// Google Analytics só com a vitrine no ar (com ela desligada o público não vê nada)
+function ga(){const s=D.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=G-813GD784TP';D.head.appendChild(s);window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag('js',new Date());gtag('config','G-813GD784TP',{page_location:location.origin+location.pathname,page_title:D.title});const g=D.createElement('script');g.defer=true;g.src='/assets/ga/lnd-ga-3824e42b54.js';D.head.appendChild(g)}
+fetch('/api/rede').then(async r=>{if(!r.ok)return fora();const j=await r.json();if(!j.cards||!j.cards.length)return fora();ga();
+  m.innerHTML=`<p class="k"><b></b>Rede de parceiros LND · padrão REC 3.0</p><h1>Quem grava<em>na tua empresa</em></h1>
+  <p class="lead">Videomakers e editores do Rio aprovados na entrega teste no padrão REC 3.0. Toque no card para ver o trabalho de cada um. Para pedir, fale com a LND no <a href="${esc(j.whatsLink)}" target="_blank" rel="noopener">WhatsApp ${esc(j.whats)}</a>.</p>
+  <div id="g" class="lr-grid">${j.cards.map(c=>LNDRede.cardHTML(c)).join('')}</div>`;
+  const cache={};
+  D.getElementById('g').addEventListener('click',async e=>{const b=e.target.closest('[data-lr-card]');if(!b)return;const id=b.dataset.lrCard;
+    try{if(!cache[id]){const r=await fetch('/api/rede/'+encodeURIComponent(id));if(!r.ok)throw 0;cache[id]=(await r.json()).kit}LNDRede.abrirKit(cache[id])}catch(_){alert('Não deu para abrir agora. Tente de novo.')}});
+}).catch(fora);
+}
+</script>
+</body>
+</html>
