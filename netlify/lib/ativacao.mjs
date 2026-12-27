@@ -1,0 +1,122 @@
+// Ativação automática do parceiro na Rede LND (Léo, 27/12/2026): do "levar para a rede" até o card, sem o admin preencher nada.
+// O admin só entra para revisar a entrega teste e aprovar ou pedir ajuste. Tudo aqui é função pura (sem leitura de Blobs).
+// Lista fechada do que o parceiro recebe: pauta, dia, prazo, o valor DELE (tabela interna) e o link pessoal do painel.
+// Nunca preço do cliente, plano, contrato nem Financeiro.
+
+const area = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "").replace(/\r/g, "").trim().slice(0, n);
+const brData = d => d ? d.split("-").reverse().join("/") : "";
+const brl = v => "R$ " + (Math.round((Number(v) || 0) * 100) / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const primeiro = p => String(p?.nome || "").trim().split(/\s+/)[0] || "";
+const somaDias = (k, n) => { const d = new Date(k + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const RODAPE = ["", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471.", "", "LND Produções"];
+
+export const TITULO_TESTE = "Entrega teste rede LND";
+export const HORA_TESTE = "09:00", FIM_TESTE = "11:00", PRAZO_DIAS = 3, LOCAL_TESTE = "Remoto";
+export const LEMBRETES_H = [24, 48]; // sem Pix ou sem agenda: lembrete em 24h e em 48h depois do chamado
+
+export const PAUTA_PADRAO = `Entrega teste da Rede LND no padrão REC 3.0.
+
+Gravação livre no Rio: escolha um lugar, um negócio ou uma pessoa da cidade e grave do seu jeito.
+
+O que entregar:
+- 1 vídeo vertical (9:16), de 30 a 60 segundos, editado e pronto para postar.
+- Mande também o material bruto que você usou.
+
+O que a LND confere no checklist REC 3.0:
+- Logo original (se usar logo, sem esticar, cortar ou recriar).
+- Legenda sem cobrir rosto e tronco de quem aparece.
+- Áudio limpo, sem chiado nem vento.
+- Formato certo: vertical 9:16, boa resolução.
+
+Suba o vídeo pelo link da entrega, que chega assim que você aceitar este chamado no seu painel.`;
+
+export const REGRAS_PADRAO = `- O chamado chega no seu painel e por e-mail. Aceite ou recuse por lá, dentro do prazo para responder.
+- Mantenha a agenda do painel em dia: o sistema só chama quem marcou o dia e o horário como livres.
+- Cada chamado já vem com o seu valor. O valor combinado não muda depois do aceite.
+- Toda entrega passa pelo checklist REC 3.0: logo original, legenda sem cobrir rosto e tronco, áudio limpo e formato certo.
+- Entregue até o prazo. Atraso e ajuste pedido entram no seu histórico.
+- O repasse sai por Pix para a chave do seu painel depois da entrega aprovada.
+- Nota baixa do cliente duas vezes seguidas pausa o parceiro até a LND revisar.
+- O link do seu painel é pessoal. Não passe para ninguém. Se a LND gerar um link novo, o antigo para de funcionar.
+- Fale com o cliente só no que o chamado pedir. Qualquer outro assunto, chame a LND.`;
+
+export const cleanTexto = (v, padrao, n = 4000) => { const t = area(v, n); return t.length >= 10 ? t : padrao; };
+
+// próximo dia útil depois de hoje: pula sábado, domingo e feriado nacional fixo
+const FERIADOS = ["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"];
+export function proximoDiaUtil(hoje) {
+  let d = somaDias(hoje, 1);
+  for (let i = 0; i < 14; i++) {
+    const dw = new Date(d + "T12:00:00Z").getUTCDay();
+    if (dw !== 0 && dw !== 6 && !FERIADOS.includes(d.slice(5))) return d;
+    d = somaDias(d, 1);
+  }
+  return d;
+}
+
+// campos do chamado da entrega teste (o valor sai da tabela interna, em cleanEntrega)
+export function baseTeste({ hoje, pauta }) {
+  const data = proximoDiaUtil(hoje);
+  return { tipo: "teste", titulo: TITULO_TESTE, data, hora: HORA_TESTE, fim: FIM_TESTE, prazo: somaDias(data, PRAZO_DIAS), local: LOCAL_TESTE, regiao: "", pauta: cleanTexto(pauta, PAUTA_PADRAO) };
+}
+
+// o que falta no painel para o parceiro receber chamados e o repasse
+export function faltas(p, hoje) {
+  const F = [];
+  if (!p?.pix?.chave) F.push("cadastrar a sua chave Pix (é para onde vai o repasse)");
+  if (!Object.keys(p?.disp || {}).some(d => d >= hoje)) F.push("marcar na agenda os dias e horários em que você está livre");
+  return F;
+}
+
+// 1º aviso: chamado da entrega teste criado sozinho
+export function emailChamadoTeste(e, p, painel, { hoje } = {}) {
+  const F = faltas(p, hoje || e.data);
+  return { assunto: `[LND] Sua entrega teste na Rede LND`, texto: [
+    `Olá, ${primeiro(p)}! Que bom ter você na Rede de Parceiros da LND. O primeiro passo é a entrega teste no padrão REC 3.0.`, "",
+    `Aceite o chamado no seu painel pessoal: ${painel}`, "",
+    `${e.titulo}`, `Quando: ${brData(e.data)} das ${e.hora} às ${e.fim} (gravação livre no Rio)`, `Prazo da entrega: ${brData(e.prazo)}`, `Seu valor: ${brl(e.valor)}`, "",
+    "Pauta:", e.pauta, "",
+    F.length ? "No mesmo painel, falta:\n" + F.map(x => "- " + x).join("\n") : null, F.length ? "" : null,
+    "O link do painel é só seu. Não passe para ninguém.", ...RODAPE].filter(x => x !== null).join("\n") };
+}
+
+// lembrete de 24h e 48h: sem Pix ou sem agenda
+export function emailLembrete(p, horas, painel, F) {
+  return { assunto: `[LND] Falta pouco no seu painel da Rede LND`, texto: [
+    `Olá, ${primeiro(p)}! Passando para lembrar ${horas >= 48 ? "de novo " : ""}o que falta no seu painel da Rede de Parceiros:`, "",
+    ...F.map(x => "- " + x), "", `Abra o painel: ${painel}`, ...RODAPE].join("\n") };
+}
+
+// prazo da entrega teste venceu sem material: um aviso só
+export function emailPrazoVencido(e, p, painel) {
+  return { assunto: `[LND] O prazo da sua entrega teste passou`, texto: [
+    `Olá, ${primeiro(p)}! O prazo da sua entrega teste "${e.titulo}" era ${brData(e.prazo)} e ainda não recebemos o material.`, "",
+    "A LND foi avisada e vai falar com você sobre um novo prazo. Se você já gravou, chame a LND no WhatsApp.",
+    painel ? "" : null, painel ? `Seu painel: ${painel}` : null, ...RODAPE].filter(x => x !== null).join("\n") };
+}
+
+// boas-vindas com as regras da rede: entra no e-mail da aprovação da entrega teste (um e-mail só)
+export function boasVindas(regras) {
+  return ["", "Seja bem-vindo à Rede LND. As regras da rede:", cleanTexto(regras, REGRAS_PADRAO)].join("\n");
+}
+
+// histórico de envios do parceiro (o admin vê em Perfil e histórico)
+export const ENVIO_TIPOS = { teste: "Chamado da entrega teste", lembrete24: "Lembrete de 24h", lembrete48: "Lembrete de 48h", vencido: "Prazo da entrega teste vencido",
+  oferta: "Chamado novo", entrega: "Entrega atribuída ou chamado aceito", revisao: "Resultado da revisão", boasvindas: "Aprovação e boas-vindas", cancelada: "Cancelamento", repasse: "Repasse" };
+export const ENVIOS_MAX = 60;
+export function registro({ tipo, canal = "email", assunto = "", ok, why = "", ent = "", at = Date.now() }) {
+  return { at, tipo: Object.hasOwn(ENVIO_TIPOS, tipo) ? tipo : "outro", canal, assunto: String(assunto).slice(0, 200), ok: !!ok, why: ok ? "" : String(why || "").slice(0, 200), ent: String(ent || "").slice(0, 40) };
+}
+
+// o que a varredura faz com uma entrega teste automática (de 15 em 15 minutos)
+const SEM_ENTREGA = ["oferta", "atribuida"];
+const fimDoDia = d => new Date(d + "T23:59:59-03:00").getTime();
+export function pendencias(e, p, { agora = Date.now(), hoje }) {
+  const out = [];
+  if (!e?.auto || e.tipo !== "teste" || ["cancelada", "recusada", "aprovada"].includes(e.status) || !p || p.situacao === "fora") return out;
+  const F = faltas(p, hoje), desde = e.ofertadoEm || e.criado || agora;
+  const alc = LEMBRETES_H.filter(h => agora - desde >= h * 3600e3), h = alc[alc.length - 1]; // atrasou a varredura: manda só o mais novo
+  if (F.length && h && !e["lembrete" + h]) out.push({ acao: "lembrete", horas: h, faltas: F, marcar: alc });
+  if (SEM_ENTREGA.includes(e.status) && e.prazo && agora > fimDoDia(e.prazo) && !e.vencido) out.push({ acao: "vencido" });
+  return out;
+}

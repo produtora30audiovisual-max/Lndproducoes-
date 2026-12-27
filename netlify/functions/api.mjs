@@ -43,6 +43,7 @@ import * as PD from "../lib/pedidos.mjs";
 import * as OA from "../lib/orcauto.mjs";
 import * as AQ from "../lib/arquivos.mjs";
 import * as RD from "../lib/rede.mjs";
+import * as AT from "../lib/ativacao.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -4758,12 +4759,20 @@ const WHATS_LND = "(21) 97013-1471";
 const PARC_PRAZO = 2; // horas para o parceiro responder ao chamado (padrão meu; o admin muda na Rede de Parceiros)
 const parcPrazo = v => { const n = Math.round(Number(v)); return n >= 1 && n <= 48 ? n : PARC_PRAZO; };
 // Aviso ao parceiro por e-mail: sai sozinho, sempre (Léo, 27/12/2026: "o aviso sai sozinho"). O WhatsApp fica só de reforço manual.
-const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: true, prazoResposta: parcPrazo(c.prazoResposta) }; };
-async function parcEmail(p, { assunto, texto }, idem) { // sem e-mail no cadastro: não sai, e a tela do admin diz isso
-  if (!isEmail(p?.email)) return { enviado: false, semEmail: true, why: "O parceiro não tem e-mail no cadastro." };
+const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: true, prazoResposta: parcPrazo(c.prazoResposta),
+  pautaTeste: AT.cleanTexto(c.pautaTeste, AT.PAUTA_PADRAO), regras: AT.cleanTexto(c.regras, AT.REGRAS_PADRAO) }; }; // pauta padrão REC 3.0 e regras da rede: editáveis pelo admin
+async function parcEmail(p, { assunto, texto }, idem, { tipo = "", ent = "" } = {}) { // sem e-mail no cadastro: não sai, e a tela do admin diz isso
+  if (!isEmail(p?.email)) { await parcRegistra(p, { tipo, assunto, ok: false, why: "Sem e-mail no cadastro", ent }); return { enviado: false, semEmail: true, why: "O parceiro não tem e-mail no cadastro." }; }
   const r = await sendEmail({ to: p.email.trim(), subject: assunto, text: texto, idem });
   if (!r.ok && !r.semEmail) await emailFail("parceiro", "Aviso por e-mail ao parceiro não saiu", `${r.why} (${p.nome})`);
+  await parcRegistra(p, { tipo, assunto, ok: !!r.ok, why: r.why, ent });
   return { enviado: !!r.ok, why: r.ok ? "" : r.why };
+}
+// cada envio automático fica no histórico do parceiro (Léo, 27/12/2026). Falhar o registro nunca trava o aviso.
+async function parcRegistra(p, o) {
+  if (!p?.id) return;
+  const it = AT.registro(o);
+  await mutItem(PARC, p.id, x => { x.envios = [...(x.envios || []), it].slice(-AT.ENVIOS_MAX); }).catch(() => {});
 }
 const parcPainel = tkp => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/painel/#p=" + tkp;
 const novoTkp = () => crypto.randomBytes(18).toString("base64url");
@@ -4801,7 +4810,7 @@ const parcMsgOferta = (e, p) => [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND 
   `Valor combinado: ${brl(e.valor)}`, e.expira ? `Responda até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}.` : null, "",
   `Aceite ou recuse no seu painel: ${p.tkp ? parcPainel(p.tkp) : "(peça o link do painel à LND)"}`, "", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471."].filter(x => x !== null).join("\n");
 async function parcAvisaOferta(e, p) { // chamado novo: e-mail automático ao parceiro com o link do painel para aceitar ou recusar
-  return parcEmail(p, { assunto: `[LND] Novo chamado: ${e.titulo}`, texto: parcMsgOferta(e, p) }, "parceiro-oferta-" + e.id);
+  return parcEmail(p, { assunto: `[LND] Novo chamado: ${e.titulo}`, texto: parcMsgOferta(e, p) }, "parceiro-oferta-" + e.id, { tipo: "oferta", ent: e.id });
 }
 // distância aproximada do parceiro até a gravação (rota de carro, pelo bairro dele); sem rota, fica sem distância
 async function parcDist(p, local) {
@@ -4871,7 +4880,7 @@ async function parcProximo(e0, motivo) {
 }
 // chamado vencido sem resposta: marca e passa para o próximo (roda no aviso de hora em hora e quando alguém abre as telas)
 async function parcVarre() {
-  const agora = Date.now(), venc = (await getJ(PARC_ENT, [])).filter(e => e.status === "oferta" && e.expira && e.expira < agora);
+  const agora = Date.now(), venc = (await getJ(PARC_ENT, [])).filter(e => e.status === "oferta" && e.tipo !== "teste" && e.expira && e.expira < agora); // entrega teste não passa para outro parceiro
   for (const e of venc) {
     let mudou = false;
     await mutItem(PARC_ENT, e.id, x => { if (x.status === "oferta" && x.expira < agora) { x.status = "expirada"; x.respondidoEm = agora; x.atualizado = agora; mudou = true; } }).catch(() => {});
@@ -4898,16 +4907,18 @@ async function parcOrigem(me, q) {
   return {};
 }
 async function parcAvisaEmail(e, p, { aceito = false } = {}) { // entrega atribuída: pauta, prazo, valor dele e o link para subir o material
-  return parcEmail(p, PC.emailEntrega(e, p, parcLink(e.tk), { aceito }), "parceiro-" + e.id + "-" + (e.tk || "").slice(0, 6));
+  return parcEmail(p, PC.emailEntrega(e, p, parcLink(e.tk), { aceito }), "parceiro-" + e.id + "-" + (e.tk || "").slice(0, 6), { tipo: "entrega", ent: e.id });
 }
 async function parcAvisaRevisao(e, p, { ativou = false } = {}) { // aprovada (repasse liberado) ou ajuste pedido
   if (!p) return { enviado: false };
   const n = (e.revisoes || []).length;
-  return parcEmail(p, PC.emailRevisao(e, p, { link: e.tk ? parcLink(e.tk) : "", painel: p.tkp ? parcPainel(p.tkp) : "", ativou, repasseLiberado: e.status === "aprovada" && e.valor > 0 && RP.repStatus(e) === "liberado" }), "parceiro-rev-" + e.id + "-" + n);
+  const msg = PC.emailRevisao(e, p, { link: e.tk ? parcLink(e.tk) : "", painel: p.tkp ? parcPainel(p.tkp) : "", ativou, repasseLiberado: e.status === "aprovada" && e.valor > 0 && RP.repStatus(e) === "liberado" });
+  if (ativou) { msg.assunto = `[LND] Bem-vindo à Rede LND: entrega teste aprovada`; msg.texto = msg.texto.replace(/\n\nQualquer dúvida/, AT.boasVindas((await parcCfg()).regras) + "\n\nQualquer dúvida"); } // boas-vindas com as regras, no mesmo e-mail
+  return parcEmail(p, msg, "parceiro-rev-" + e.id + "-" + n, { tipo: ativou ? "boasvindas" : "revisao", ent: e.id });
 }
 async function parcAvisaCancelada(e, p) { // chamado ou entrega cancelada pela LND
   if (!p) return { enviado: false };
-  return parcEmail(p, PC.emailCancelada(e, p), "parceiro-cancel-" + e.id);
+  return parcEmail(p, PC.emailCancelada(e, p), "parceiro-cancel-" + e.id, { tipo: "cancelada", ent: e.id });
 }
 /* ---------- repasse ao parceiro pelo sistema (Léo, 27/12/2026) ---------- */
 // O valor do chamado aceito fica segurado; a entrega aprovada libera; o Pix sai pelo provedor só com o envio ligado pelo admin.
@@ -4916,8 +4927,9 @@ const REP_CFG = "parceiros-repasse-config";
 const repCfg = async () => RP.cleanCfg({}, await getJ(REP_CFG, {}));
 const repEnv = () => ({ REPASSE_SIMULADO: env("REPASSE_SIMULADO"), MP_ACCESS_TOKEN: env("MP_ACCESS_TOKEN"), MP_PAYOUTS_LIBERADO: env("MP_PAYOUTS_LIBERADO") });
 async function repAvisaParceiro(p, assunto, texto) { // repasse enviado ou com problema: e-mail automático ao parceiro
-  if (!isEmail(p?.email)) return;
-  await sendEmail({ to: p.email.trim(), subject: assunto, text: texto, idem: "rep-" + p.id + "-" + crypto.createHash("sha1").update(texto).digest("hex").slice(0, 10) }).catch(() => {});
+  if (!isEmail(p?.email)) { await parcRegistra(p, { tipo: "repasse", assunto, ok: false, why: "Sem e-mail no cadastro" }); return; }
+  const r = await sendEmail({ to: p.email.trim(), subject: assunto, text: texto, idem: "rep-" + p.id + "-" + crypto.createHash("sha1").update(texto).digest("hex").slice(0, 10) }).catch(err => ({ ok: false, why: err.message }));
+  await parcRegistra(p, { tipo: "repasse", assunto, ok: !!r?.ok, why: r?.why });
 }
 async function repPago(id, p, { idTx, provedor }) {
   const agora = Date.now(), data = spNow().date;
@@ -4986,6 +4998,43 @@ async function repCron() {
   if (cfg.frequencia !== "liberacao") await mutJ(REP_CFG, {}, c => { c.ultimoLote = now.date; });
   return { repasse: r };
 }
+/* ---------- ativação automática do parceiro (Léo, 27/12/2026) ---------- */
+// Levou para a rede em teste: o chamado da entrega teste nasce sozinho (valor da tabela interna, pauta padrão das configurações)
+// e o aviso sai por e-mail com o link pessoal do painel. O parceiro aceita no painel, sobe e cai em Para revisar.
+async function parcAtivarTeste(p, { por = "sistema" } = {}) {
+  const [E, cfg] = await Promise.all([getJ(PARC_ENT, []), parcCfg()]);
+  if (E.some(e => e.pid === p.id && e.tipo === "teste" && e.status !== "cancelada")) return { pulou: true };
+  const hoje = spNow().date;
+  let e; try { e = PC.cleanEntrega({ ...AT.baseTeste({ hoje, pauta: cfg.pautaTeste }), oferta: true }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { return { erro: err.message }; }
+  Object.assign(e, { id: "pe" + uid(8), tab: 2, auto: true, cadeia: "", ofertadoEm: Date.now(), por, status: "oferta" }); e.cadeia = e.id; // sem prazo para aceitar: o prazo é o da entrega
+  if (!p.tkp) p = await mutItem(PARC, p.id, x => { x.tkp ||= novoTkp(); }).catch(() => p);
+  await addItem(PARC_ENT, e, 5000);
+  const aviso = await parcEmail(p, AT.emailChamadoTeste(e, p, parcPainel(p.tkp), { hoje }), "parceiro-teste-" + e.id, { tipo: "teste", ent: e.id }).catch(err => ({ enviado: false, why: err.message }));
+  return { e, aviso };
+}
+// de 15 em 15 minutos: lembrete de 24h e 48h (sem Pix ou sem agenda) e prazo vencido sem entrega (avisa uma vez e sinaliza o admin)
+async function parcAtivacaoCron() {
+  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), agora = Date.now(), hoje = spNow().date;
+  let lembretes = 0, vencidos = 0;
+  for (const e of E.filter(x => x.auto && x.tipo === "teste")) {
+    const p = P.find(x => x.id === e.pid);
+    for (const a of AT.pendencias(e, p, { agora, hoje })) {
+      let ok = false;
+      if (a.acao === "lembrete") {
+        await mutItem(PARC_ENT, e.id, x => { if (x["lembrete" + a.horas]) return; for (const h of a.marcar) x["lembrete" + h] ||= agora; ok = true; }).catch(() => {});
+        if (ok) { await parcEmail(p, AT.emailLembrete(p, a.horas, p.tkp ? parcPainel(p.tkp) : "", a.faltas), `parceiro-lembrete${a.horas}-${e.id}`, { tipo: "lembrete" + a.horas, ent: e.id }).catch(() => {}); lembretes++; }
+      } else if (a.acao === "vencido") {
+        await mutItem(PARC_ENT, e.id, x => { if (x.vencido) return; x.vencido = agora; ok = true; }).catch(() => {});
+        if (ok) {
+          await parcEmail(p, AT.emailPrazoVencido(e, p, p.tkp ? parcPainel(p.tkp) : ""), "parceiro-vencido-" + e.id, { tipo: "vencido", ent: e.id }).catch(() => {});
+          await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Entrega teste com prazo vencido: ${p.nome}`.slice(0, 120), text: `O prazo era ${brDate(e.prazo)} e ${p.nome} não mandou o material. O parceiro foi avisado por e-mail. Ele continua na rede em teste: na aba Parceiros, cancele e chame de novo ou fale com ele.` });
+          vencidos++;
+        }
+      }
+    }
+  }
+  return { lembretes, vencidos };
+}
 async function parcRota(req, me, m, body, b, c, d) {
   needAdmin(me);
   const q = new URL(req.url).searchParams;
@@ -4996,7 +5045,7 @@ async function parcRota(req, me, m, body, b, c, d) {
     const cfg = await parcCfg(), clients = await getJ("clients", []), nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name]));
     const hoje = spNow().date, agora = Date.now();
     return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
-      entregas: E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300).map(e => ({ ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "" })), cfg, padrao: PC.TABELA_PADRAO,
+      entregas: E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300).map(e => ({ ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "" })), cfg, padrao: PC.TABELA_PADRAO, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO }, envioTipos: AT.ENVIO_TIPOS,
       grade: PC.grade(P, E, hoje, 14, cfg.tabela.diariaHoras),
       opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
       candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200),
@@ -5019,11 +5068,13 @@ async function parcRota(req, me, m, body, b, c, d) {
     p.id = "pc" + uid(8); p.criado = Date.now(); p.por = me.name; p.candSite = k.id; p.tkp = novoTkp(); // entra em teste (cleanParceiro): só fica ativo com a entrega teste aprovada
     await addItem(PARC, p, 2000);
     await mutItem(PARC_CAND, k.id, x => { x.status = "rede"; x.pid = p.id; x.por = me.name; x.atualizado = Date.now(); }).catch(() => {});
-    return json({ parceiro: PC.resumo(p, E) });
+    const ativ = await parcAtivarTeste(p, { por: me.name }).catch(err => ({ erro: err.message })); // chamado da entrega teste e aviso, sozinhos
+    return json({ parceiro: PC.resumo(p, E), ativacao: { criado: !!ativ.e, aviso: ativ.aviso || null, erro: ativ.erro || "" } });
   }
   if (b === "config" && m === "PUT") {
-    const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; if (body.prazoResposta !== undefined) cfg.prazoResposta = parcPrazo(body.prazoResposta); cfg.por = me.name; cfg.at = Date.now(); });
-    return json({ cfg: { tabela: PC.cleanTabela(out.tabela || {}), avisoEmail: out.avisoEmail === true, prazoResposta: parcPrazo(out.prazoResposta) } });
+    const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; if (body.prazoResposta !== undefined) cfg.prazoResposta = parcPrazo(body.prazoResposta);
+      if (body.pautaTeste !== undefined) cfg.pautaTeste = AT.cleanTexto(body.pautaTeste, AT.PAUTA_PADRAO); if (body.regras !== undefined) cfg.regras = AT.cleanTexto(body.regras, AT.REGRAS_PADRAO); cfg.por = me.name; cfg.at = Date.now(); });
+    return json({ cfg: { tabela: PC.cleanTabela(out.tabela || {}), avisoEmail: out.avisoEmail === true, prazoResposta: parcPrazo(out.prazoResposta), pautaTeste: AT.cleanTexto(out.pautaTeste, AT.PAUTA_PADRAO), regras: AT.cleanTexto(out.regras, AT.REGRAS_PADRAO) }, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO } });
   }
   if (b === "repasse" && c === "config" && m === "PUT") { // envio automático do Pix: só liga com o provedor pronto
     let nx; try { nx = RP.cleanCfg(body, await repCfg()); } catch (err) { fail(400, err.message); }
@@ -5064,7 +5115,8 @@ async function parcRota(req, me, m, body, b, c, d) {
     await addItem(PARC, p, 2000);
     const kc = (await getJ(PARC_CAND, [])).find(k => k.cand === cand.id && k.status !== "rede"); // a mesma pessoa na lista de candidatos sai de lá
     if (kc) await mutItem(PARC_CAND, kc.id, x => { x.status = "rede"; x.pid = p.id; x.por = me.name; x.atualizado = Date.now(); }).catch(() => {});
-    return json({ parceiro: PC.resumo(p, E) });
+    const ativ = await parcAtivarTeste(p, { por: me.name }).catch(err => ({ erro: err.message }));
+    return json({ parceiro: PC.resumo(p, E), ativacao: { criado: !!ativ.e, aviso: ativ.aviso || null, erro: ativ.erro || "" } });
   }
   if (b === "entregas") {
     if (!c && m === "POST") { // atribuir: o admin escolheu e confirmou (nada é atribuído sozinho)
@@ -5436,10 +5488,12 @@ async function parcPainelRota(req, m, body, tkp) {
     const agora = Date.now();
     if (acao === "recusar") {
       await mutItem(PARC_ENT, e.id, x => { if (x.status !== "oferta") throw new HttpError(409, "Este chamado não está mais aberto."); x.status = "recusada"; x.respondidoEm = agora; x.motivoRecusa = String(body.motivo || "").trim().slice(0, 200); x.atualizado = agora; });
-      await parcProximo(e, `${p.nome} recusou o chamado`);
+      if (e.tipo === "teste") await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Entrega teste recusada: ${p.nome}`.slice(0, 120), text: `${p.nome} recusou a entrega teste${String(body.motivo || "").trim() ? " (" + String(body.motivo).trim().slice(0, 200) + ")" : ""}. Ele continua na rede em teste.` }); // a entrega teste não passa para outro parceiro
+      else await parcProximo(e, `${p.nome} recusou o chamado`);
     } else {
-      if (p.situacao !== "ativo") fail(409, "Só parceiro ativo aceita chamado. Fale com a LND no WhatsApp " + WHATS_LND + ".");
-      if (!PC.livrePara(p, E, e, { hoje, horasDiaria: H, menosId: e.id })) fail(409, e.tipo === "edicao" ? "Marque pelo menos um dia livre até o prazo na sua agenda para aceitar." : "Este horário não está livre na sua agenda (ou já tem outro trabalho aceito). Marque o dia como livre para aceitar.");
+      const teste = e.tipo === "teste" && p.situacao === "teste"; // a entrega teste: o parceiro em teste aceita, sem depender da agenda (gravação livre)
+      if (p.situacao !== "ativo" && !teste) fail(409, "Só parceiro ativo aceita chamado. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+      if (!teste && !PC.livrePara(p, E, e, { hoje, horasDiaria: H, menosId: e.id })) fail(409, e.tipo === "edicao" ? "Marque pelo menos um dia livre até o prazo na sua agenda para aceitar." : "Este horário não está livre na sua agenda (ou já tem outro trabalho aceito). Marque o dia como livre para aceitar.");
       // card de Produção criado ou ligado sozinho: o bruto e o vídeo pronto andam pelo anexo do card que já existe
       let card = e.card;
       if (e.cid && !card && clients.some(x => x.id === e.cid)) {
@@ -6110,7 +6164,8 @@ async function route(req, parts) {
     if (!(await cronOk(req, "cron-pedidos"))) fail(403, "Proibido.");
     const vencidos = await parcVarre(); // chamado sem resposta no prazo passa para o próximo parceiro livre
     const rep = await repCron().catch(err => ({ repasseErro: err.message })); // repasses ao parceiro (desligado até o admin ligar)
-    return json({ ...(await pedAlerta24h()), chamadosVencidos: vencidos, ...rep });
+    const ativ = await parcAtivacaoCron().catch(err => ({ ativacaoErro: err.message })); // lembretes e prazo vencido da entrega teste automática
+    return json({ ...(await pedAlerta24h()), chamadosVencidos: vencidos, ...rep, ativacao: ativ });
   }
   if (a === "internal" && b === "fila" && m === "POST") {
     if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");

@@ -341,7 +341,7 @@ export function bairroDoLocal(local) {
 export function paraParceiroOferta(e, { cliente = "" } = {}) {
   const bairro = bairroDoLocal(e.local), reg = REGIOES[e.regiao || regiaoDoLocal(e.local)] || "";
   return { id: e.id, tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, cliente, bairro: [bairro, reg].filter(Boolean).join(" · ") || (e.tipo === "edicao" ? "" : "Rio de Janeiro"),
-    data: e.data, hora: e.hora, fim: e.fim, prazo: e.prazo, distKm: e.distKm ?? null, valor: e.valor, expira: e.expira, status: e.status, statusNome: ENT_STATUS[e.status] };
+    data: e.data, hora: e.hora, fim: e.fim, prazo: e.prazo, distKm: e.distKm ?? null, valor: e.valor, expira: e.expira, status: e.status, statusNome: ENT_STATUS[e.status], teste: e.tipo === "teste" };
 }
 
 /* ---------- sugestão automática (o admin sempre confirma) ---------- */

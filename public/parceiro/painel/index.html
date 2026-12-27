@@ -97,7 +97,7 @@ function tela(){
     <p class="mut">${esc(P.faz)}${P.bairros?' · '+esc(P.bairros):''}${P.regioes.length?' · '+esc(P.regioes.join(', ')):''}</p>
     <p class="mut">${P.novo?'<span class="novo nota">Novo na rede</span>':`<span class="nota">Nota ${esc(String(P.nota).replace('.',','))}</span>`} · ${P.entregas} ${P.entregas===1?'entrega concluída':'entregas concluídas'}</p></div></div>
     ${P.equipamento.length?`<p class="mut">Equipamento: ${esc(P.equipamento.join(', '))}</p>`:''}
-    ${S.situacao!=='ativo'?`<div class="aviso">${S.situacao==='teste'?'Você está em teste: os chamados e o seu card na rede começam depois que a sua entrega teste for aprovada no padrão REC 3.0.':'Sua situação na rede: '+esc(S.situacaoNome)+'. Fale com a LND no WhatsApp '+esc(S.whatsLnd)+'.'}</div>`:''}
+    ${S.situacao!=='ativo'?`<div class="aviso">${S.situacao==='teste'?(S.chamados.some(c=>c.teste)?'Você está em teste. A sua entrega teste está em Chamados para você: aceite, grave e suba até o prazo. Os chamados de clientes e o seu card na rede começam depois que ela for aprovada no padrão REC 3.0.':'Você está em teste: os chamados e o seu card na rede começam depois que a sua entrega teste for aprovada no padrão REC 3.0.'):'Sua situação na rede: '+esc(S.situacaoNome)+'. Fale com a LND no WhatsApp '+esc(S.whatsLnd)+'.'}</div>`:''}
     <label>Sua foto (o cliente vê quando você for na gravação)<input type="file" id="foto" accept="image/*"></label></div>
   ${S.rede?redeHTML(P):''}
   <div class="card" id="pixCard"><h2>Chave Pix para receber</h2>
@@ -110,12 +110,12 @@ function tela(){
     <div class="row"><button type="button" id="bPix">Salvar chave Pix</button>${S.pix?'<button class="sec" type="button" id="bPixVolta">Cancelar</button>':''}</div>`}
     <p class="mut" id="pixMsg" aria-live="polite"></p></div>
   <div class="card"><h2>Chamados para você</h2>
-    ${S.chamados.length?S.chamados.map(c=>`<div class="ch"><p class="mut"><b style="color:var(--ink)">${esc(c.tipo)}</b> · ${esc(prazo(c.expira))}</p><h2 style="margin:0">${esc(c.titulo)}</h2>
-      <div class="facts"><div><span>Cliente</span><b>${esc(c.cliente||'LND')}</b></div>${c.bairro?`<div><span>Bairro</span><b>${esc(c.bairro)}</b></div>`:''}
+    ${S.chamados.length?S.chamados.map(c=>`<div class="ch"><p class="mut"><b style="color:var(--ink)">${esc(c.tipo)}</b> · ${c.teste?'entrega até '+esc(brD(c.prazo)):esc(prazo(c.expira))}</p><h2 style="margin:0">${esc(c.titulo)}</h2>
+      <div class="facts">${c.teste?`<div><span>Local</span><b>Remoto · gravação livre no Rio</b></div><div><span>Prazo da entrega</span><b>${esc(brD(c.prazo))}</b></div>`:`<div><span>Cliente</span><b>${esc(c.cliente||'LND')}</b></div>${c.bairro?`<div><span>Bairro</span><b>${esc(c.bairro)}</b></div>`:''}`}
       <div><span>${c.data?'Dia e horário':'Prazo'}</span><b>${c.data?esc(brD(c.data))+' · '+esc(WD[wd(c.data)])+(c.hora?' · '+esc(c.hora)+(c.fim?' às '+esc(c.fim):''):''):esc(brD(c.prazo))}</b></div>
       ${c.distKm!=null?`<div><span>Distância aproximada</span><b>cerca de ${esc(String(c.distKm).replace('.',','))} km</b></div>`:''}</div>
       <p class="mut">Valor combinado desta entrega</p><p class="valor" style="margin:0">${esc(brl(c.valor))}</p>
-      <p class="mut">O endereço completo, a pauta e o contato chegam assim que você aceitar. O valor é pago depois da entrega aprovada.</p>
+      <p class="mut">${c.teste?'A pauta completa e o link para subir o vídeo chegam assim que você aceitar. O valor é pago depois da entrega aprovada no padrão REC 3.0.':'O endereço completo, a pauta e o contato chegam assim que você aceitar. O valor é pago depois da entrega aprovada.'}</p>
       <div class="row"><button data-a="aceitar" data-id="${esc(c.id)}">Aceitar</button><button class="sec" data-a="recusar" data-id="${esc(c.id)}">Recusar</button></div></div>`).join(''):'<p class="mut">Nenhum chamado agora. Mantenha a agenda em dia: o sistema só chama quem marcou o dia como livre.</p>'}
     <p class="err" id="err" role="alert"></p></div>
   <div class="card"><h2>Minha agenda</h2><p class="mut">Toque nos dias em que você está livre, escolha o horário e salve. Dia sem marcação conta como ocupado. Chamado aceito bloqueia o horário sozinho.</p>
