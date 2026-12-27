@@ -326,7 +326,7 @@ export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = nu
     videos: posts.filter(x => x && x.status !== "cancelada").map(x => ({ id: x.id, date: x.date, time: x.time, status: x.status, statusNome: POST_ST[x.status] || "", thumb: x.thumb || "", kind: x.kind || "" })),
     avaliacao: p.avaliacao ? { entrega: p.avaliacao.entrega, prof: p.avaliacao.prof, comentario: p.avaliacao.comentario, at: p.avaliacao.at } : null,
     podeAvaliar: (atual === "publicado" || aprovadoPeloCliente(posts)) && !p.avaliacao && !!(ent || atual === "publicado"), podeCancelar: atual === "recebido",
-    podeReclamar: !!ent && ["aprovacao", "publicado"].includes(atual) && !p.reclamacao, reclamacao: p.reclamacao ? { at: p.reclamacao.at, status: p.reclamacao.status || "aberta" } : null,
+    podeReclamar: !!ent && ["aprovacao", "publicado"].includes(atual) && !p.reclamacao, reclamacao: p.reclamacao ? { at: p.reclamacao.at, status: p.reclamacao.status || "aberta", resposta: p.reclamacao.resposta || "" } : null,
     novidade: !!p.novidade, criado: p.criado, atualizado: p.atualizado };
 }
 

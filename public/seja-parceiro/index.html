@@ -121,7 +121,7 @@ f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||
   if(g('portfolio').length<4)return erro('Cole o link do seu portfólio.');
   if(!f.elements.aceite.checked)return erro('Para enviar, autorize o uso dos seus dados para a candidatura.');
   b.disabled=true;b.textContent='Enviando…';
-  try{const r=await fetch('/api/parceiro-candidato',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({nome:g('nome'),whatsapp:g('whatsapp'),email:g('email'),cidade:g('cidade'),faz,equipamento,equipObs:g('equipObs'),portfolio:g('portfolio'),aceite:true,site:g('site'),t:t0})});
+  try{const r=await fetch('/api/parceiro-candidato',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({nome:g('nome'),whatsapp:g('whatsapp'),email:g('email'),cidade:g('cidade'),faz,equipamento,equipObs:g('equipObs'),portfolio:g('portfolio'),aceite:true,site:g('site'),t:t0,...(()=>{const q=new URLSearchParams(location.search),i=(q.get('ind')||'').replace(/[^\w-]/g,'').slice(0,20),rc=(q.get('r')||'').replace(/[^\w-]/g,'').slice(0,20);return{...(i?{ind:i}:{}),...(rc?{r:rc}:{})}})()})});
     const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
     $('m').innerHTML=`<div class="card done fade"><b class="i">✓</b><h1>Candidatura recebida</h1><p class="mut">Obrigado, ${esc(g('nome').split(' ')[0])}! A equipe da LND vê o seu portfólio e chama você para a entrega teste. O aviso chega no seu e-mail.</p><a class="btn sec" href="/">Voltar para o site</a><p class="mut">WhatsApp oficial da LND: (21) 97013-1471</p></div>`;scrollTo(0,0)}
   catch(err){erro(err.message);b.disabled=false;b.textContent='Entrar pra rede'}};

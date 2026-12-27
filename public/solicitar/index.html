@@ -106,6 +106,7 @@ function tela(){
       <label class="f"><span class="l">WhatsApp com DDD *</span><input name="whatsapp" type="tel" required maxlength="20" autocomplete="tel" placeholder="(21) 90000-0000"></label>
       <label class="f"><span class="l">Cidade</span><input name="cidade" maxlength="80" autocomplete="address-level2" value="${esc(preLocal)}"></label>
       <label class="f"><span class="l" id="dataL">Data que você prefere <small>(opcional)</small></span><input name="data" type="date"></label>
+      <label class="f"><span class="l">Horário <small>(se já souber)</small></span><input name="hora" type="time" step="1800"></label>
       <label class="f full"><span class="l">Endereço da gravação <small id="locL">(opcional)</small></span><input name="local" maxlength="200" autocomplete="street-address" placeholder="Rua, número, bairro e cidade" value="${esc(preLocal)}"></label>
       <label class="f full"><span class="l">Conte o que você precisa <small>(opcional)</small></span><textarea name="obs" maxlength="800"></textarea></label>
     </div>
@@ -126,7 +127,9 @@ function tela(){
     const nv=qt?Number(f.elements.videos.value||1):1;
     let v=x.preco*nv;if(x.tipo==='hora'){const o=x.opcoes.find(o=>o.id===f.elements.modo.value)||x.opcoes[0];v=o.hora*Number(f.elements.horas.value||1)+(comEd?x.edicao*nv:0)}
     const fa=x.local?fds(f.elements.data.value):1;v=v*fa;
-    T.hidden=false;$('totL').textContent=(x.aPartir?'A partir de':x.kind==='mensal'?'Valor por mês':'Valor do catálogo')+(fa===2?' (domingo)':fa===1.5?' (sábado)':'');$('totV').textContent=brl(v)};
+    // urgência: gravação para hoje ou amanhã sai com o preço de urgência (regra das configurações)
+    const dv=f.elements.data.value,am=new Date(Date.now()-3*36e5+864e5).toISOString().slice(0,10),up=x.local&&C.urg?(dv===hj?+C.urg.hoje||0:dv===am?+C.urg.amanha||0:0):0;v=Math.round(v*(1+up/100)*100)/100;
+    T.hidden=false;$('totL').textContent=(x.aPartir?'A partir de':x.kind==='mensal'?'Valor por mês':'Valor do catálogo')+(fa===2?' (domingo)':fa===1.5?' (sábado)':'')+(up?` (${dv===hj?'para hoje':'para amanhã'}, urgência +${String(up).replace('.',',')}%)`:'');$('totV').textContent=brl(v)};
   f.addEventListener('change',conta);conta();
   f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||'').trim(),b=f.querySelector('button[type=submit]');$('err').textContent='';
     if(!f.elements.servico.value){$('err').textContent='Escolha o serviço ou o plano.';return}
@@ -135,7 +138,7 @@ function tela(){
     if(atual()?.local&&g('local').length<8){$('err').textContent='Informe o endereço completo da gravação, com rua, número, bairro e cidade.';f.elements.local.focus();return}
     if(!f.elements.aceite.checked){$('err').textContent='Para continuar, aceite os Termos de Uso e a Política de Privacidade.';return}
     b.disabled=true;b.textContent='Enviando…';
-    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:g('horas'),videos:g('videos')||1,...(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre?{edicao:g('edicao')==='sim'}:{}),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0,origem})});
+    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:g('horas'),videos:g('videos')||1,...(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre?{edicao:g('edicao')==='sim'}:{}),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),hora:g('hora'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0,origem})});
       const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
       const ok=j.status==='enviada';
       try{window.lndEvento&&window.lndEvento('pedido_orcamento',{formulario:'solicitar-gravacao',status:ok?'proposta-enviada':'com-a-equipe'})}catch(_){}

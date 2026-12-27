@@ -4900,9 +4900,9 @@ function oaOpcoes(r, tabela) {
 }
 const pedConta = (op, captacao, tabela) => PC.conta({ cliente: op.cliente, captacao, edicao: op.edicaoEst, piso: tabela.piso });
 // valor do parceiro: a tabela pelas horas, drone, horas extras, sábado/domingo e urgência, mais o degrau do leilão e o adicional do nível
-function parcValorCom(base, op, tabela, { degrau = 0, leilaoPct = 0, adNivel = 0, nivel = "" } = {}) {
+function parcValorCom(base, op, tabela, { degrau = 0, leilaoPct = 0, adNivel = 0, nivel = "", urgPct = FL.URG_PADRAO.parceiroPct } = {}) {
   const sug = PC.valorSugerido({ ...base }, tabela), L = sug.linhas.slice();
-  if (op?.adUrg > 0 && tabela.fdsPct > 0) L.push([`${op.urgNome || "Urgência"} (${String(tabela.fdsPct).replace(".", ",")}% do adicional)`, Math.round(op.adUrg * tabela.fdsPct) / 100]);
+  if (op?.adUrg > 0 && urgPct > 0) L.push([`${op.urgNome || "Urgência"} (${String(urgPct).replace(".", ",")}% do adicional)`, Math.round(op.adUrg * urgPct) / 100]);
   if (degrau > 0) L.push([`Chamado difícil: degrau ${degrau} (+${String(degrau * leilaoPct).replace(".", ",")}%)`, Math.round(sug.total * degrau * leilaoPct) / 100]);
   if (adNivel > 0) L.push([`Adicional do nível ${FL.NIVEIS[nivel] || nivel}`, adNivel]);
   return { total: Math.round(L.reduce((n, x) => n + x[1], 0) * 100) / 100, linhas: L };
@@ -4925,7 +4925,7 @@ async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
   degrau = Math.max(degrau, base.degrau || 0);
   const ja = degrau > (base.degrauAnterior ?? degrau) ? [] : E.filter(daCadeia).map(e => e.pid); // degrau novo do leilão: a fila toda de novo, com o valor maior
   // piso de margem (Léo, 27/12/2026): abaixo de 45%, o sistema não manda o chamado sozinho; avisa o admin, que decide
-  const valorDe = (adNivel = 0, nivel = "") => base.valorFixo !== undefined ? { total: base.valorFixo, linhas: [["Valor do chamado", base.valorFixo]] } : parcValorCom(base, op, cfg.tabela, { degrau, leilaoPct: cfg.leilao.pct, adNivel, nivel });
+  const valorDe = (adNivel = 0, nivel = "") => base.valorFixo !== undefined ? { total: base.valorFixo, linhas: [["Valor do chamado", base.valorFixo]] } : parcValorCom(base, op, cfg.tabela, { degrau, leilaoPct: cfg.leilao.pct, adNivel, nivel, urgPct: cfg.urg.parceiroPct });
   if (op && !base.pisoOk) { const c = pedConta(op, valorDe().total, cfg.tabela); if (PC.abaixoDoPiso(c)) return { piso: c }; }
   const { info, niveis } = await parcInfo(P, E, cfg);
   const F = FL.fila(P.filter(p => cidadeDe(p) === cidadeDe(base)), E, base, { hoje, horasDiaria: cfg.tabela.diariaHoras, excluir: ja, info, agora, niveis, fixo: base.fixo || "" });
@@ -5481,6 +5481,7 @@ async function parcRota(req, me, m, body, b, c, d) {
     if (dec === "procede" && body.tirarNota === true) await mutItem(PARC_ENT, k.ent, e => { e.notaAnulada = { por: me.name, at: Date.now(), caso: k.id }; }).catch(() => {});
     await mutItem(PARC, k.pid, x => { const dd = (x.disputas || []).find(y => y.id === k.id); if (dd) dd.status = "decidida"; }).catch(() => {});
     await parcHist(k.pid, "disputa", `Caso decidido por ${me.name}: ${dec === "procede" ? "procede" : "não procede"}${texto ? " · " + texto.slice(0, 150) : ""}`, k.ent);
+    if (k.ped && k.de === "cliente") await pedMuda(k.ped, x => { if (x.reclamacao?.caso === k.id) Object.assign(x.reclamacao, { status: "respondida", resposta: texto, respondidaEm: Date.now() }); x.novidade = true; }).catch(() => {}); // o cliente vê a resposta no painel
     const pp = P.find(x => x.id === k.pid);
     if (pp && k.de === "parceiro") await parcEmailLivre(pp, "[LND] Resposta da sua contestação", `Olá, ${pp.nome.split(" ")[0]}! A LND revisou a sua contestação de "${k.pacote?.titulo || ""}": ${dec === "procede" ? "você tem razão" + (body.tirarNota === true ? " e a entrega saiu da sua nota" : "") : "a nota fica como está"}.${texto ? "\n\n" + texto : ""}\n\nLND Produções`, "parceiro-caso-" + k.id, "outro");
     return json({ caso: k });
@@ -5806,7 +5807,7 @@ async function pedRota(req, me, m, body, b, c) {
     return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
       saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
       opcoes: { tipos: Object.fromEntries(SV.map(x => [x.id, x.nome])), desc: Object.fromEntries(SV.map(x => [x.id, x.desc])), janela: PD.janela(hoje), catalogo,
-        cats: Object.fromEntries(SV.map(x => [x.id, x.cat])), porHora: Object.fromEntries(SV.filter(x => x.cobranca === "hora").map(x => [x.id, x.opcoes.map(o => ({ id: o.id, nome: o.nome }))])), horas: PD.HORAS, videos: PD.QTD_VIDEOS, enderecoPadrao: cl.info?.endereco || "", urg: (await parcCfg()).urg }, whatsLnd: WHATS_LND });
+        cats: Object.fromEntries(SV.map(x => [x.id, x.cat])), porHora: Object.fromEntries(SV.filter(x => x.cobranca === "hora").map(x => [x.id, x.opcoes.map(o => ({ id: o.id, nome: o.nome }))])), horas: PD.HORAS, videos: PD.QTD_VIDEOS, enderecoPadrao: cl.info?.endereco || "", urg: (u => ({ hoje: u.hoje, amanha: u.amanha }))((await parcCfg()).urg) }, whatsLnd: WHATS_LND });
   }
   if (!b && m === "POST") {
     const cl = await getClient(me, String(body.cid || ""));
@@ -6243,7 +6244,11 @@ async function oaPublico(req, m, body, b) {
   if (m !== "POST") fail(404, "Não encontrado.");
   if (b === "ver") {
     const r = await oaSincContrato(await oaPorToken(body.t));
-    return json({ proposta: OA.paraCliente(r), whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
+    // profissional confirmado (Léo, 27/12/2026): o cliente vê só nome, foto e nota. Nunca cachê, diária nem margem.
+    let prof = null;
+    if (r.prof?.pid) { const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), p = P.find(x => x.id === r.prof.pid), e = E.find(x => x.orc === r.id && x.pid === r.prof.pid && ["atribuida", "entregue", "ajuste", "aprovada"].includes(x.status));
+      if (p && e) { const n = RD.avaliacao(p.id, E)?.m10 ?? null; prof = { nome: p.nome, foto: await pedFoto(p.id), nota: PD.estrelas(n), novo: n == null, entregas: PC.concluidas(p.id, E), data: e.data, hora: e.hora }; } }
+    return json({ proposta: { ...OA.paraCliente(r), profissional: prof }, whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
   }
   if (b === "aceitar") {
     let r = await oaSincContrato(await oaPorToken(body.t));
