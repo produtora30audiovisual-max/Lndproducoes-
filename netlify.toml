@@ -34,6 +34,15 @@
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-store"
 
+# Formulário de boas-vindas pelo link do e-mail (Automações): o código do link fica depois do #
+[[headers]]
+  for = "/onboarding/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
 # Rede de Parceiros: página da pauta pelo link do parceiro (o código fica depois do #)
 [[headers]]
   for = "/parceiro/*"

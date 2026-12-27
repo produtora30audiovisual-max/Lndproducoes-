@@ -359,6 +359,7 @@ button.tirarede:hover,button.tirarede:focus-visible{background:var(--bad);color:
 <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden>
 
 <script src="/assets/sistema/arquivos.js?v=2" defer></script>
+<script src="/assets/sistema/automacoes.js?v=1" defer></script>
 <script src="/assets/rede/rede-63fdc393b8.js" defer></script>
 <script>
 {
@@ -2229,6 +2230,7 @@ const TAB_ICO={
   types:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   sales:'<path d="M22 7 13.5 15.5 8.5 10.5 2 17M16 7h6v6"/>',
   conv:'<path d="M3 4h18l-7 8v6l-4 2v-8z"/>',
+  auto:'<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
   muse:'<path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z"/>',
   prosp:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
   parc:'<path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3M3 4h8"/>',
@@ -3420,7 +3422,7 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 });
 
-const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','orc','sales','prosp','conv','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
+const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','orc','sales','prosp','conv','auto','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
@@ -3429,17 +3431,17 @@ function render(){
   if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]),['entregas','Entregas']);T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
   else if(!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   if(isLeit()){T.unshift(['panel','Painel']);const i=T.findIndex(t=>t[0]==='inbox');if(i>=0)T.splice(i,1)}
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['auto','Automações'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
   if(S.me?.site)T.push(['site','Site']);
   T.push(['tut','Tutoriais']);
-  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
+  const tabs=S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=S.me?.role==='cliente'?['portal','cal','res','inbox']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
   const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
-  if(!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{fin:vFin,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  if(!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{auto:()=>window.vAuto?window.vAuto():'<section class="card"><div class="empty">Carregando…</div></section>',fin:vFin,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   if(S.openDay)openDay(S.openDay);
   if(S.view==='orc')oaSimHoras();
   grafSobe();

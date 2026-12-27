@@ -9,7 +9,7 @@ const fmt = s => esc(s).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/\n/g, "<
 const semAst = s => String(s ?? "").replace(/\*([^*\n]+)\*/g, "$1");
 const RODAPE = "LND Produções · Rio de Janeiro · producoeslnd.com.br";
 
-function layout({ ola, paragrafos, botao, link, rodapeAviso, logo }) {
+export function layout({ ola, paragrafos, botao, link, rodapeAviso, logo }) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f2f2f2">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f2f2;padding:24px 0"><tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;font-family:Arial,Helvetica,sans-serif">
