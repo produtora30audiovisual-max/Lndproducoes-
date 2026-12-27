@@ -6106,7 +6106,7 @@ async function auCobrancaPasso(cfg) {
     // pausa: no prazo das configurações, só com a regra ligada
     if (C.pausar && cl && AU.diasAtraso(x.venc, hoje) >= C.pausaDias && !(await auPausado(cl.id))) {
       const n = await auPausaAplica(cl, { chave, venc: x.venc, servico: x.servico }); pausados++;
-      await notify({ kind: "financeiro", cid: cl.id, view: "fin", title: `${cl.name}: publicação pausada por pagamento atrasado`, text: `${x.servico} venceu em ${AU.dataBr(x.venc)} (${AU.diasAtraso(x.venc, hoje)} dias). ${n} ${n === 1 ? "post saiu" : "posts saíram"} da fila das redes e ${n === 1 ? "volta" : "voltam"} sozinho(s) quando o pagamento for registrado no Financeiro.` });
+      await notify({ kind: "financeiro", cid: cl.id, view: "fin", title: `${cl.name}: publicação pausada por pagamento atrasado`, text: `${x.servico} venceu em ${AU.dataBr(x.venc)} (${AU.diasAtraso(x.venc, hoje)} dias). ${n} ${n === 1 ? "post saiu" : "posts saíram"} da fila das redes e ${n === 1 ? "volta sozinho" : "voltam sozinhos"} quando o pagamento for registrado no Financeiro.` });
       const to = emailContrato(ct, D.clients);
       if (to) { const msg = AU.pausaAviso({ contato: cl.info?.responsavel, empresa: cl.name, servico: x.servico, venc: x.venc, link: zapLnd(`Olá! Sou da ${cl.name} e estou mandando o comprovante de ${x.servico}.`), logo: logoUrl() }); await sendEmail({ to, subject: msg.subject, text: msg.text, html: msg.html, idem: "pausa-" + chave }); }
       await auLog("cobranca", `${cl.name}: publicação pausada (${x.servico} venceu em ${AU.dataBr(x.venc)}); ${n} post(s) guardado(s)`, { cid: cl.id });
@@ -6116,7 +6116,7 @@ async function auCobrancaPasso(cfg) {
   for (const cl of D.clients) {
     const d = await auCli(cl.id); if (!d.pausa || abertos.has(cl.id)) continue;
     const R = await auPausaTira(cl); liberados++;
-    await notify({ kind: "financeiro", cid: cl.id, view: "cal", title: `${cl.name}: publicação liberada`, text: `Pagamento registrado. ${R.n} post(s) voltaram para a fila${R.erros ? `; ${R.erros} não conseguiram reagendar (veja no Calendário)` : ""}.` });
+    await notify({ kind: "financeiro", cid: cl.id, view: "cal", title: `${cl.name}: publicação liberada`, text: `Pagamento registrado. ${R.n === 1 ? "1 post voltou" : R.n + " posts voltaram"} para a fila${R.erros ? `; ${R.erros} não conseguiram reagendar (veja no Calendário)` : ""}.` });
     if (isEmail(cl.info?.email)) { const msg = AU.pausaFim({ contato: cl.info?.responsavel, empresa: cl.name, n: R.n, link: sysLink(), logo: logoUrl() }); await sendEmail({ to: cl.info.email, subject: msg.subject, text: msg.text, html: msg.html, idem: "pausa-fim-" + cl.id + "-" + d.pausa.chave }); }
     await auLog("cobranca", `${cl.name}: pagamento registrado, publicação liberada (${R.n} post(s) de volta à fila)`, { cid: cl.id });
   }
@@ -6173,7 +6173,7 @@ async function auReviewsPasso(cfg) {
           sozinho++; await auLog("reviews", `${cl.name}: avaliação ${r.nota} estrelas de ${r.autor || "cliente"} respondida sozinha`, { cid: cl.id, resposta: sug.slice(0, 300) }); continue;
         } catch (err) { /* não saiu: vai para a fila */ }
       }
-      if (tipo === "crise") { crise++; await auCrise(cl, "avaliacao", `Avaliação ${r.nota || "?"} estrelas de ${r.autor || "sem nome"} no Google: "${r.texto.slice(0, 200)}"`); }
+      if (tipo === "crise") { crise++; await auCrise(cl, "avaliacao", `Avaliação ${r.nota || "?"} ${r.nota === 1 ? "estrela" : "estrelas"} de ${r.autor || "sem nome"} no Google: "${r.texto.slice(0, 200)}"`); }
       if (await auFila({ chave: "review:" + r.id, tipo: "review", cid: cl.id, cliente: cl.name, titulo: `Avaliação ${r.nota || "?"}★ de ${r.autor || "sem nome"}`, texto: r.texto, sugestao: sug, review: { id: r.id, accountId: r.accountId } })) fila++;
     }
   }
@@ -6305,7 +6305,7 @@ async function auTokensPasso(cfg) {
       const k = a.id + ":" + exp + ":" + av.marco;
       if (tk[k]) continue;
       await mutJ(auCliK(cl.id), {}, x => { x.tokens = { ...(x.tokens || {}), [k]: agora }; const ks = Object.keys(x.tokens); if (ks.length > 60) for (const kk of ks.slice(0, ks.length - 60)) delete x.tokens[kk]; });
-      await notify({ kind: "token", cid: cl.id, view: "acc", title: `${cl.name}: ${rede} vence em ${av.dias} ${av.dias === 1 ? "dia" : "dias"}`, text: `O acesso do ${rede} vence em ${AU.dataBr(exp)}. A rede não deixa renovar sozinho: reconecte em Contas antes disso para não parar: ${link}` });
+      await notify({ kind: "token", cid: cl.id, view: "acc", title: `${cl.name}: ${rede} vence em ${av.dias} ${av.dias === 1 ? "dia" : "dias"}`, text: `O acesso do ${rede} vence em ${AU.dataBr(exp)}. A rede não deixa renovar sozinho: reconecte em Contas antes disso para não parar.` });
       await auLog("tokens", `${cl.name}: aviso de ${rede} vencendo em ${av.dias} dia(s)`, { cid: cl.id }); out.avisos++;
     }
   }
@@ -6572,7 +6572,7 @@ async function auSaudePasso(cfg) {
   for (const x of itens) {
     let novo = false; await mutJ("auto-saude-avisos", {}, mp => { novo = mp[x.k] !== hoje; if (novo) mp[x.k] = hoje; const ks = Object.keys(mp); if (ks.length > 500) for (const k of ks.slice(0, ks.length - 500)) delete mp[k]; });
     if (!novo) continue;
-    await notify({ kind: "saude", cid: x.cid || null, view: "auto", title: "Saúde do sistema: " + x.texto.slice(0, 90), text: `${x.texto} Onde: ${x.onde}.` }); avisos++;
+    await notify({ kind: "saude", cid: x.cid || null, view: "auto", title: "Saúde do sistema: " + (x.texto.length > 90 ? x.texto.slice(0, x.texto.lastIndexOf(" ", 88)) + "…" : x.texto), text: `${x.texto} Onde: ${x.onde}.` }); avisos++;
   }
   return { problemas: itens.length, avisos };
 }
