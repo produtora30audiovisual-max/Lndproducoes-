@@ -21,7 +21,7 @@
 .lr-rec{position:absolute;top:22px;left:24px;z-index:3;display:flex;align-items:center;gap:7px;font:600 11px/1 ui-monospace,'IBM Plex Mono',monospace;letter-spacing:.14em;color:#fff}
 .lr-rec b{width:9px;height:9px;border-radius:50%;background:var(--r,#FB0101);animation:lrP 1.8s ease-in-out infinite}
 @keyframes lrP{0%,100%{opacity:1}50%{opacity:.35}}
-.lr-lg{position:absolute;top:16px;right:20px;z-index:3;width:34px;height:34px;border-radius:50%}
+.lr-lg{position:absolute;top:24px;right:26px;z-index:3;width:34px;height:34px;border-radius:50%}
 .lr-nm{position:absolute;left:24px;right:24px;bottom:20px;z-index:3}
 .lr-nm .lr-h3{display:block;margin:0;font-size:20px;line-height:1.15;font-weight:800;color:#fff}
 .lr-fn{display:block;margin:4px 0 0;font:600 11px/1.4 ui-monospace,'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--r,#FB0101)}
@@ -56,6 +56,7 @@
 .lr-sc p{margin:0;color:#d4d4d4;font-size:15px;line-height:1.55}
 .lr-ch{display:flex;flex-wrap:wrap;gap:8px}.lr-ch span{border:1px solid #333;border-radius:999px;padding:8px 14px;font-weight:700;font-size:15px}
 .lr-ch span.r{border-color:var(--r);color:#fff}
+.lr-st2{display:grid;gap:6px;padding:14px 0;border-top:1px solid #222}.lr-st2:first-of-type{border-top:0;padding-top:0}
 .lr-big{font-size:clamp(46px,14vw,72px);font-weight:900;line-height:1;color:#fff}.lr-big span{color:var(--r)}
 .lr-ok{list-style:none;margin:0;padding:0;display:grid;gap:12px}.lr-ok li{display:flex;gap:12px;align-items:flex-start;font-size:16px;font-weight:600;line-height:1.35}
 .lr-ok li b{flex:none;width:24px;height:24px;border-radius:50%;background:var(--r);display:grid;place-items:center;font-size:13px}
@@ -88,8 +89,8 @@
   function miniHTML(c){estilo();return '<div class="lr-c lr-mini">'+foto(c,'lr-ft')+'<span class="lr-in" style="align-content:center"><b style="font-size:16px">'+esc(c.nome)+'</b><span>'+avHTML(c)+'</span></span></div>'}
   function slideHTML(s,k){var c=k.card,f=img(c.foto);
     if(s.tipo==='capa')return '<div class="lr-sc lr-capa"><span class="lr-pi"'+(f?' style="background-image:url(\''+esc(f)+'\')"':'')+'>'+(f?'':esc(String(c.nome).charAt(0)))+'</span><div class="lr-pt"><p class="lr-k0">Rede de parceiros LND</p><h2>'+esc(c.nome)+'<em>'+esc(c.funcao)+'</em></h2>'+(s.regioes&&s.regioes.length?'<p>Atende: '+esc(s.regioes.join(', '))+'</p>':'')+'</div></div>';
-    if(s.tipo==='especialidade')return '<div class="lr-sc"><p class="lr-k0">Especialidade</p><h2>O que '+esc(String(c.nome).split(' ')[0])+'<em>faz na sua empresa</em></h2><div class="lr-ch">'+s.funcoes.map(function(x){return '<span class="r">'+esc(x)+'</span>'}).join('')+'</div>'+(s.equipamento&&s.equipamento.length?'<p>Equipamento: '+esc(s.equipamento.join(', '))+'</p>':'')+(s.regioes&&s.regioes.length?'<p>Atende: '+esc(s.regioes.join(', '))+'</p>':'')+'</div>';
-    if(s.tipo==='prova')return '<div class="lr-sc"><p class="lr-k0">Prova</p>'+(s.novo?'<h2>Novo<em>na rede</em></h2><p>Passou na entrega teste no padrão REC 3.0. A avaliação aparece aqui a partir das primeiras entregas aprovadas.</p>':'<div class="lr-big"><span>★</span> '+esc(est(s.estrelas))+'</div><p>Média de '+s.avaliacoes+' '+(s.avaliacoes===1?'avaliação':'avaliações')+' da equipe LND e dos clientes.</p>')+'<div class="lr-big">'+(s.entregas||0)+'</div><p>'+(s.entregas===1?'entrega aprovada':'entregas aprovadas')+' pela LND.</p></div>';
+    if(s.tipo==='especialidade')return '<div class="lr-sc"><p class="lr-k0">Especialidade</p><h2>O que '+esc(String(c.nome).split(' ')[0])+'<em>faz na tua empresa</em></h2><div class="lr-ch">'+s.funcoes.map(function(x){return '<span class="r">'+esc(x)+'</span>'}).join('')+'</div>'+(s.equipamento&&s.equipamento.length?'<p>Equipamento: '+esc(s.equipamento.join(', '))+'</p>':'')+(s.regioes&&s.regioes.length?'<p>Atende: '+esc(s.regioes.join(', '))+'</p>':'')+'</div>';
+    if(s.tipo==='prova')return '<div class="lr-sc"><p class="lr-k0">Prova</p>'+(s.novo?'<div class="lr-st2"><h2>Novo<em>na rede</em></h2><p>Passou na entrega teste no padrão REC 3.0. A avaliação aparece aqui a partir das primeiras entregas aprovadas.</p></div>':'<div class="lr-st2"><div class="lr-big"><span>★</span> '+esc(est(s.estrelas))+'</div><p>Média de '+s.avaliacoes+' '+(s.avaliacoes===1?'avaliação':'avaliações')+' da equipe LND e dos clientes.</p></div>')+'<div class="lr-st2"><div class="lr-big">'+(s.entregas||0)+'</div><p>'+(s.entregas===1?'entrega aprovada':'entregas aprovadas')+' pela LND.</p></div></div>';
     if(s.tipo==='portfolio')return '<div class="lr-sc lr-cap"><span class="lr-pi" style="background-image:url(\''+esc(img(s.img))+'\')" role="img" aria-label="'+esc(s.titulo)+'"></span><div class="lr-pt">'+esc(s.titulo)+'</div></div>';
     if(s.tipo==='padrao')return '<div class="lr-sc"><p class="lr-k0">Padrão REC 3.0</p><h2>Toda entrega<em>passa no checklist</em></h2><ul class="lr-ok">'+s.itens.map(function(x){return '<li><b aria-hidden="true">✓</b>'+esc(x)+'</li>'}).join('')+'</ul><p>A equipe LND revisa cada material antes de chegar até você.</p></div>';
     if(s.tipo==='fechamento')return '<div class="lr-sc"><p class="lr-k0">LND Produções</p><h2>Você<em>só aprova</em></h2><p>A LND cuida da gravação, da edição e da revisão. Você recebe pronto e só aprova.</p><div style="display:grid;gap:10px;margin-top:6px"><a class="lr-bt r" href="'+esc(s.whatsLink)+'" target="_blank" rel="noopener">WhatsApp '+esc(s.whats)+'</a><a class="lr-bt" href="'+esc(s.siteLink)+'" target="_blank" rel="noopener">'+esc(s.site)+'</a></div></div>';

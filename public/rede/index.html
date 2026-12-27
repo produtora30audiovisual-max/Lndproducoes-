@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Quem grava na tua empresa · Rede LND Produções</title>
-<meta name="description" content="Profissionais da rede LND Produções no Rio de Janeiro, aprovados na entrega teste no padrão REC 3.0.">
+<title>LND Produções</title>
 <link rel="canonical" href="https://producoeslnd.com.br/rede/">
 <link rel="icon" href="/favicon-96x96.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -36,7 +35,7 @@ h1 em{font-style:normal;color:#FB0101;display:block}
 <body>
 <header><a href="/"><img src="/assets/home/imagem-47ec16c45a.png" alt="" width="38" height="38">LND Produções</a></header>
 <main id="m"><p class="mut">Carregando…</p></main>
-<script src="/assets/rede/rede-39bd527394.js"></script>
+<script src="/assets/rede/rede-63fdc393b8.js"></script>
 <script>
 {
 const D=document,m=D.getElementById('m');
@@ -44,7 +43,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function fora(){D.title='Página não encontrada · LND Produções';m.innerHTML='<div class="off"><h1>Página não encontrada</h1><p class="mut">Este endereço não existe ou saiu do ar.</p><a href="/">Ir para o site da LND</a></div>'}
 // Google Analytics só com a vitrine no ar (com ela desligada o público não vê nada)
 function ga(){const s=D.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=G-813GD784TP';D.head.appendChild(s);window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag('js',new Date());gtag('config','G-813GD784TP',{page_location:location.origin+location.pathname,page_title:D.title});const g=D.createElement('script');g.defer=true;g.src='/assets/ga/lnd-ga-3824e42b54.js';D.head.appendChild(g)}
-fetch('/api/rede').then(async r=>{if(!r.ok)return fora();const j=await r.json();if(!j.cards||!j.cards.length)return fora();ga();
+fetch('/api/rede').then(async r=>{if(!r.ok)return fora();const j=await r.json();if(!j.cards||!j.cards.length)return fora();D.title='Quem grava na tua empresa · Rede LND Produções';ga();
   m.innerHTML=`<p class="k"><b></b>Rede de parceiros LND · padrão REC 3.0</p><h1>Quem grava<em>na tua empresa</em></h1>
   <p class="lead">Videomakers e editores do Rio aprovados na entrega teste no padrão REC 3.0. Toque no card para ver o trabalho de cada um. Para pedir, fale com a LND no <a href="${esc(j.whatsLink)}" target="_blank" rel="noopener">WhatsApp ${esc(j.whats)}</a>.</p>
   <div id="g" class="lr-grid">${j.cards.map(c=>LNDRede.cardHTML(c)).join('')}</div>`;
