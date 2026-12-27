@@ -132,5 +132,6 @@ function mostra(){
   v.insertAdjacentHTML('afterbegin',avisos.map(a=>`<div class="warnbox" data-auaviso style="margin-bottom:12px">${H(a.texto)} ${a.link?`<a href="${H(a.link)}" target="_blank" rel="noopener"><b>${a.tipo==='pausa'?'Mandar o comprovante':'Ver e aprovar'}</b></a>`:''}</div>`).join(''));
 }
 window.LNDAuto={depois(){if(S.me?.role==='cliente'){if(!avisos||Date.now()-quando>10*60e3)pegaAvisos();else mostra()}}};
+if(S.me?.role==='cliente')pegaAvisos(); // o painel já desenhou antes deste arquivo carregar
 if(S.view==='auto')setTimeout(()=>render(),0); // a aba já estava aberta antes deste arquivo carregar
 })();
