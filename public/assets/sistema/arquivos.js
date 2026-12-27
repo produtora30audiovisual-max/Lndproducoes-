@@ -88,10 +88,21 @@ async function baixar(pedeLink,nome,tamanho){
 // escolher arquivos e subir um de cada vez (devolve a última vista)
 function escolher(accept,multiplo){return new Promise(ok=>{const i=document.createElement('input');i.type='file';if(accept)i.accept=accept;i.multiple=!!multiplo;i.style.display='none';document.body.appendChild(i);i.onchange=()=>{ok([...i.files]);i.remove()};i.click()})}
 const ACEITA={bruto:'video/*,image/*,audio/*,.mov,.mts,.m2ts,.mxf,.braw,.r3d,.crm,.insv,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.heic,.wav',pronto:'video/mp4,video/quicktime,.mp4,.mov,.m4v,image/jpeg,image/png'};
-async function subirVarios(base,area,depois){
-  const fs=await escolher(ACEITA[area],true);let v=null;
-  for(const f of fs){try{const r=await subir(base,area,f);if(r){v=r;depois&&depois(r)}}catch(e){}}
+async function subirVarios(base,area,depois,opt){
+  const fs=await escolher(ACEITA[area],true);return subirLista(base,area,fs,depois,opt);
+}
+/* subir uma lista (escolhida ou arrastada). opt.max: tamanho máximo por arquivo; opt.grande(file): o que fazer quando passa */
+async function subirLista(base,area,fs,depois,opt={}){let v=null;
+  for(const f of fs){if(opt.max&&f.size>opt.max){opt.grande&&opt.grande(f);continue}
+    try{const r=await subir(base,area,f);if(r){v=r;depois&&depois(r)}}catch(e){}}
   return v;
 }
-window.LNDArq={subir,subirVarios,baixar,tam,esc};
+/* área de arrastar e soltar: chama aoSoltar(arquivos) */
+function soltar(el,aoSoltar){
+  const liga=on=>el.classList.toggle('arrasta',on);
+  el.addEventListener('dragover',e=>{e.preventDefault();liga(true)});
+  el.addEventListener('dragleave',()=>liga(false));
+  el.addEventListener('drop',e=>{e.preventDefault();liga(false);const fs=[...(e.dataTransfer&&e.dataTransfer.files||[])];if(fs.length)aoSoltar(fs)});
+}
+window.LNDArq={subir,subirVarios,subirLista,soltar,baixar,tam,esc};
 })();

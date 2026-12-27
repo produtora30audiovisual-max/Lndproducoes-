@@ -68,6 +68,9 @@ export function cleanCandidato(b = {}) {
   if (nome.length < 3 || !/\S+\s+\S+/.test(nome)) throw new Error("Escreva o seu nome completo.");
   const whatsapp = txt(b.whatsapp, 30);
   if (!telOk(whatsapp)) throw new Error("Confira o WhatsApp, com DDD.");
+  // e-mail obrigatório (Léo, 27/12/2026): é por ele que saem sozinhos os avisos de chamado, entrega, aprovação e repasse
+  const email = txt(b.email, 120).toLowerCase();
+  if (!/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(email)) throw new Error("Informe um e-mail válido: é por ele que chegam os seus chamados.");
   const cidade = txt(b.cidade, 100);
   if (cidade.length < 2) throw new Error("Informe o bairro e a cidade onde você atua.");
   if (!Object.hasOwn(FAZ, b.faz)) throw new Error("Escolha o que você faz: captação, edição ou os dois.");
@@ -76,7 +79,7 @@ export function cleanCandidato(b = {}) {
   const portfolio = url(b.portfolio);
   if (!portfolio) throw new Error("Cole o link do seu portfólio (Instagram, YouTube, Drive ou site).");
   if (b.aceite !== true) throw new Error("Para enviar, autorize o uso dos seus dados para a candidatura.");
-  return { nome, whatsapp, cidade, faz: b.faz, equipamento, equipObs, portfolio };
+  return { nome, whatsapp, email, cidade, faz: b.faz, equipamento, equipObs, portfolio };
 }
 export const fazCaptacao = p => p.tipo === "videomaker" || p.tipo === "ambos";
 export const fazEdicao = p => p.tipo === "editor" || p.tipo === "ambos";
@@ -104,7 +107,7 @@ export const horasDe = (o = {}) => { const h = Math.round(num(o.horas)); if (h >
 
 /* ---------- entregas ---------- */
 export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada" };
-export const ENT_STATUS = { oferta: "Chamado enviado, esperando o aceite", atribuida: "Aguardando material", entregue: "Material entregue, falta revisar", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada", recusada: "Recusado pelo parceiro", expirada: "Sem resposta no prazo" };
+export const ENT_STATUS = { oferta: "Chamado enviado, esperando o aceite", atribuida: "Aguardando material", entregue: "Material entregue, aguardando aprovação", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada", recusada: "Recusado pelo parceiro", expirada: "Sem resposta no prazo" };
 const ABERTA = ["atribuida", "entregue", "ajuste"];
 export const aberta = e => ABERTA.includes(e.status);
 // chamado que não virou trabalho (Airbnb 8, Léo 26/12/2026): oferta esperando o aceite, recusada ou sem resposta no prazo
@@ -364,7 +367,7 @@ export function paraParceiro(e, p, { whatsLnd }) {
   const ult = (e.revisoes || []).slice(-1)[0];
   return { tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, data: e.data, hora: e.hora, fim: e.fim, local: e.local, prazo: e.prazo, pauta: e.pauta,
     valor: e.valor, status: e.status, statusNome: ENT_STATUS[e.status], parceiro: p?.nome?.split(" ")[0] || "",
-    materiais: (e.materiais || []).map(m => ({ url: m.url, nome: m.nome, at: m.at })), nota: e.notaParceiro || "",
+    materiais: (e.materiais || []).map(m => ({ url: m.url, nome: m.nome, at: m.at, versao: m.versao || 1 })), versao: (e.revisoes || []).length + 1, nota: e.notaParceiro || "",
     ajuste: e.status === "ajuste" && ult ? { itens: CHECK.filter(([k]) => ult.check[k] === "falha").map(([, l]) => l), comentario: ult.comentario } : null,
     checklist: CHECK.map(([, l]) => l), whatsLnd };
 }
@@ -382,6 +385,41 @@ export function mensagem(e, p, link) {
   return [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Tem uma entrega para você na Rede de Parceiros:`, "",
     `${ENT_TIPOS[e.tipo]}: ${e.titulo}`, quando ? "Quando: " + quando : null, e.local ? "Local: " + e.local : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null, "",
     `A pauta completa e o lugar para subir o material estão neste link: ${link}`, "", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471."].filter(x => x !== null).join("\n");
+}
+
+/* ---------- avisos automáticos ao parceiro por e-mail (Léo, 27/12/2026: "o aviso sai sozinho") ---------- */
+// Lista fechada, igual à página do parceiro: data, hora, local, pauta, prazo e o valor DELE. Nunca preço do cliente, plano, contrato ou Financeiro.
+const brl = v => "R$ " + (Math.round(num(v) * 100) / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const RODAPE = ["", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471.", "", "LND Produções"];
+const primeiro = p => String(p?.nome || "").trim().split(/\s+/)[0] || "";
+const quandoDe = e => e.data ? `${brData(e.data)}${e.hora ? " às " + e.hora : ""}${e.fim ? " até " + e.fim : ""}` : "";
+// entrega atribuída (entrega teste ou chamado aceito): pauta, prazo, valor e o link para subir o material
+export function emailEntrega(e, p, link, { aceito = false } = {}) {
+  return { assunto: `[LND] ${aceito ? "Chamado confirmado" : "Nova entrega"}: ${e.titulo}`.slice(0, 200), texto: [
+    `Olá, ${primeiro(p)}! ${aceito ? "Você aceitou o chamado e ele está confirmado." : "Tem uma entrega para você na Rede de Parceiros da LND."}`, "",
+    `${ENT_TIPOS[e.tipo]}: ${e.titulo}`, quandoDe(e) ? "Quando: " + quandoDe(e) : null, e.local ? "Local: " + e.local : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null,
+    `Seu valor: ${brl(e.valor)}`, e.pauta ? "" : null, e.pauta ? "Pauta:\n" + e.pauta : null, "",
+    `Para ver tudo e subir o material: ${link}`, ...RODAPE].filter(x => x !== null).join("\n") };
+}
+// resultado da revisão: aprovada (repasse liberado; na entrega teste, o painel para marcar a agenda e a chave Pix) ou ajuste pedido
+export function emailRevisao(e, p, { link = "", painel = "", ativou = false, repasseLiberado = false } = {}) {
+  const ult = (e.revisoes || []).slice(-1)[0];
+  if (e.status === "aprovada") return { assunto: `[LND] Entrega aprovada: ${e.titulo}`.slice(0, 200), texto: [
+    `Olá, ${primeiro(p)}! A sua entrega "${e.titulo}" foi aprovada no padrão REC 3.0.`,
+    repasseLiberado ? `O repasse de ${brl(e.valor)} está liberado e vai por Pix para a chave cadastrada no seu painel.` : null,
+    ativou ? "" : null, ativou ? "Você agora está ativo na Rede de Parceiros. Para receber chamados, abra o seu painel, marque os dias e horários em que está livre e cadastre a sua chave Pix:" : null,
+    ativou && painel ? painel : null, ...RODAPE].filter(x => x !== null).join("\n") };
+  const itens = ult ? CHECK.filter(([k]) => ult.check?.[k] === "falha").map(([, l]) => "- " + l) : [];
+  return { assunto: `[LND] Ajuste pedido: ${e.titulo}`.slice(0, 200), texto: [
+    `Olá, ${primeiro(p)}! A LND revisou a sua entrega "${e.titulo}" e pediu um ajuste antes de aprovar.`, "",
+    itens.length ? "O que ajustar:\n" + itens.join("\n") : null, ult?.comentario ? "Comentário: " + ult.comentario : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null, "",
+    `Para ver o pedido e subir o material de novo: ${link}`, ...RODAPE].filter(x => x !== null).join("\n") };
+}
+// chamado ou entrega cancelada pela LND
+export function emailCancelada(e, p) {
+  return { assunto: `[LND] Cancelado: ${e.titulo}`.slice(0, 200), texto: [
+    `Olá, ${primeiro(p)}! A LND cancelou ${e.status === "oferta" || e.ofertadoEm && !e.aceitoEm ? "o chamado" : "a entrega"} "${e.titulo}"${quandoDe(e) ? " de " + quandoDe(e) : ""}.`,
+    "Não precisa fazer mais nada nele.", ...RODAPE].join("\n") };
 }
 
 /* ---------- Financeiro: custo interno (nunca aparece para o cliente) ---------- */

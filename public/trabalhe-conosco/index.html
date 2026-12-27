@@ -101,6 +101,9 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .btn{--s:1;transform:scale(var(--s));transition:transform .55s cubic-bezier(.34,1.9,.5,1),background-color .2s ease}
 .btn:active{--s:.93;transition-duration:.08s}
+.rede-topo{border-bottom:1px solid var(--line);background:rgba(252,1,1,.08)}
+.rede-topo .w{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding-top:14px;padding-bottom:14px}
+.rede-topo p{margin:0;flex:1 1 320px;font-size:15px}
 .btn-prog{position:relative;overflow:hidden;isolation:isolate}
 .btn-prog::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(255,255,255,.28);transform:scaleX(var(--p,0));transform-origin:left center;transition:transform 2.5s cubic-bezier(.1,.7,.2,1)}
 .btn-prog.is-done{background:#0b8a3a}
@@ -114,6 +117,7 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
 <body>
 <header class="top"><a href="/" aria-label="LND Produções, voltar ao site"><img src="/assets/home/imagem-47ec16c45a.png" alt="LND Produções" width="42" height="42"></a><span class="sp"></span><a class="l" href="/">Voltar ao site</a></header>
 <main>
+<div class="rede-topo" role="note"><div class="w"><p><b>É videomaker ou editor e quer entrar pra rede de parceiros?</b> A rede chama por entrega, com data, pauta e valor combinados antes.</p><a class="btn" href="/seja-parceiro/">Entrar pra rede</a></div></div>
 <section class="hero"><div class="w">
   <p class="kicker">Trabalhe conosco</p>
   <h1>Faça parte<br>da <em>LND</em>.</h1>
@@ -145,11 +149,11 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
   <h2>Rede de <em>parceiros</em></h2>
   <p class="lead" style="max-width:720px">É videomaker ou editor com trabalho próprio no Rio de Janeiro? Além das vagas, a LND tem uma rede de parceiros chamados por entrega, de acordo com a região e a agenda de cada um.</p>
   <div class="steps">
-    <div class="st"><h3>Você se candidata</h3><p>Preencha a ficha como Videomaker ou Editor e escolha o regime Freelancer / por diária. Conte a região que você atende e o equipamento que tem.</p></div>
+    <div class="st"><h3>Você se candidata</h3><p>Faça o cadastro na página Seja parceiro: o que você faz, a região que você atende, o equipamento e o portfólio. Quem preenche a ficha como Videomaker ou Editor aqui também entra na lista da rede.</p></div>
     <div class="st"><h3>Entrega teste</h3><p>Você faz uma entrega teste. A LND confere no padrão de qualidade REC 3.0: logo original, legenda sem cobrir rosto e tronco, áudio limpo e formato certo.</p></div>
     <div class="st"><h3>Você entra na rede</h3><p>Aprovado no teste, você passa a ser chamado por entrega, com data, local, pauta e valor combinados antes de começar. O pagamento é por entrega aprovada.</p></div>
   </div>
-  <p style="margin-top:18px"><a class="btn" href="#candidatura">Quero ser parceiro</a></p>
+  <p style="margin-top:18px"><a class="btn" href="/seja-parceiro/">Quero ser parceiro</a></p>
 </div></section>
 
 <section id="candidatura"><div class="w">
@@ -213,6 +217,13 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
       <label>Quantos vídeos curtos você entrega por semana, em média?<input name="e_volume" maxlength="400"></label>
       <p class="q">Tem computador próprio para editar?</p><div class="opts"><label class="opt"><input type="radio" name="e_pc" value="sim"> Sim</label><label class="opt"><input type="radio" name="e_pc" value="nao"> Não</label></div>
     </fieldset>
+    <fieldset data-rede hidden><legend><i>+</i> Rede de parceiros</legend>
+      <p class="sub">Videomaker e Editor também entram na lista da rede de parceiros da LND, chamados por entrega.</p>
+      <p class="q">O que você faz <span class="req">*</span></p>
+      <div class="opts"><label class="opt"><input type="radio" name="rede_faz" value="captacao"> Captação</label><label class="opt"><input type="radio" name="rede_faz" value="edicao"> Edição</label><label class="opt"><input type="radio" name="rede_faz" value="ambos"> Os dois</label></div>
+      <p class="q">Equipamento que você tem</p>
+      <div class="opts"><label class="opt"><input type="checkbox" name="rede_equip" value="camera"> Câmera</label><label class="opt"><input type="checkbox" name="rede_equip" value="drone"> Drone</label><label class="opt"><input type="checkbox" name="rede_equip" value="luz"> Luz</label><label class="opt"><input type="checkbox" name="rede_equip" value="audio"> Áudio</label></div>
+    </fieldset>
     <fieldset data-bloco="fotografo" hidden><legend><i>5</i> Para fotógrafo</legend>
       <label><span>Link do portfólio <span class="req">*</span></span><input name="portfolio_fotografo" type="url" inputmode="url" maxlength="300" placeholder="https://"><span class="hint">Drive, Instagram, site ou Behance com fotos suas.</span></label>
       <label>Que tipo de foto você faz?<input name="f_tipos" maxlength="400" placeholder="Eventos, produtos, retratos, corporativo, gastronomia…"></label>
@@ -270,7 +281,9 @@ footer{border-top:1px solid var(--line);padding:28px max(5vw,16px);text-align:ce
 const $=id=>document.getElementById(id);
 const f=$('f'),E=f.elements,t0=Date.now();
 const rv=n=>{const x=f.querySelector('input[name="'+n+'"]:checked');return x?x.value:''};
-function vagaUI(){const v=rv('vaga');f.querySelectorAll('[data-bloco]').forEach(x=>x.hidden=x.dataset.bloco!==v);$('expReq').hidden=v!=='comercial';const has=!!v;f.querySelector('.n6').textContent=has?'6':'5';f.querySelector('.n7').textContent=has?'7':'6'}
+const REDE={videomaker:'captacao',editor:'edicao'};
+function vagaUI(){const v=rv('vaga');f.querySelectorAll('[data-bloco]').forEach(x=>x.hidden=x.dataset.bloco!==v);
+  const rd=f.querySelector('[data-rede]');rd.hidden=!REDE[v];if(REDE[v]&&!rv('rede_faz')){const o=f.querySelector('input[name="rede_faz"][value="'+REDE[v]+'"]');if(o)o.checked=true}$('expReq').hidden=v!=='comercial';const has=!!v;f.querySelector('.n6').textContent=has?'6':'5';f.querySelector('.n7').textContent=has?'7':'6'}
 f.addEventListener('change',e=>{if(e.target.name==='vaga')vagaUI();if(e.target.name==='conheceu')$('conheceuL').hidden=rv('conheceu')!=='Outro'});
 document.querySelectorAll('[data-vaga]').forEach(a=>a.addEventListener('click',()=>{const r=f.querySelector('input[name="vaga"][value="'+a.dataset.vaga+'"]');r.checked=true;vagaUI()}));
 $('addExp').onclick=()=>{if($('exp2').hidden){$('exp2').hidden=false;E['exp2'].focus()}else{$('exp3').hidden=false;E['exp3'].focus();$('addExp').hidden=true}};
@@ -284,7 +297,8 @@ vagaUI();
 f.addEventListener('submit',async e=>{
   e.preventDefault();
   const body={t:t0,aceite:E['aceite'].checked};
-  for(const el of E){if(!el.name||el.type==='checkbox'||el.type==='submit'||el.closest('[data-bloco][hidden]'))continue;if(el.type==='radio'){if(el.checked)body[el.name]=el.value}else body[el.name]=el.value.trim()}
+  if(REDE[rv('vaga')])body.rede_equip=[...f.querySelectorAll('input[name="rede_equip"]:checked')].map(x=>x.value);
+  for(const el of E){if(!el.name||el.type==='checkbox'||el.type==='submit'||el.closest('[data-bloco][hidden]')||el.closest('[data-rede][hidden]'))continue;if(el.type==='radio'){if(el.checked)body[el.name]=el.value}else body[el.name]=el.value.trim()}
   const err=(m,n)=>{$('err').textContent=m;const x=n&&(E[n]?.length?E[n][0]:E[n]);if(x&&x.focus)x.focus();return false};
   if(!body.vaga)return err('Escolha a vaga.','vaga');
   if((body.nome||'').length<3)return err('Informe seu nome completo.','nome');
@@ -292,7 +306,8 @@ f.addEventListener('submit',async e=>{
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email||''))return err('Informe um e-mail válido.','email');
   if((body.cidade||'').length<2)return err('Informe sua cidade e bairro.','cidade');
   if(body.vaga!=='comercial'){body.portfolio=body['portfolio_'+body.vaga]||'';delete body['portfolio_'+body.vaga];if(!/\./.test(body.portfolio))return err('Cole o link do seu portfólio.','portfolio_'+body.vaga)}
-  else if((body.exp1||'').length<3)return err('Conte pelo menos a sua experiência mais recente (empresa, cargo e período).','exp1');
+  if(REDE[body.vaga]&&!body.rede_faz)return err('Escolha o que você faz: captação, edição ou os dois.','rede_faz');
+  if(body.vaga==='comercial'&&(body.exp1||'').length<3)return err('Conte pelo menos a sua experiência mais recente (empresa, cargo e período).','exp1');
   if(!body.inicio)return err('Escolha quando pode começar.','inicio');
   if((body.pretensao||'').length<2)return err('Informe a sua pretensão de remuneração.','pretensao');
   if((body.porque||'').length<10)return err('Conte por que você quer trabalhar na LND.','porque');
@@ -305,7 +320,7 @@ f.addEventListener('submit',async e=>{
     if(!r.ok)throw new Error(j.error||'Não foi possível enviar agora. Tente de novo em instantes.');
     go.style.setProperty('--p','1');go.classList.add('is-done');go.textContent='Enviado!';await new Promise(ok=>setTimeout(ok,matchMedia('(prefers-reduced-motion: reduce)').matches?0:700));
     try{localStorage.removeItem(RK)}catch(x){}
-    f.hidden=true;$('done').hidden=false;$('doneTxt').textContent='Obrigado, '+body.nome.split(' ')[0]+'! A equipe da LND vai ler a sua ficha. Se o seu perfil combinar com a vaga, a gente chama você no WhatsApp.';
+    f.hidden=true;$('done').hidden=false;$('doneTxt').textContent='Obrigado, '+body.nome.split(' ')[0]+'! A equipe da LND vai ler a sua ficha. Se o seu perfil combinar com a vaga, a gente chama você no WhatsApp.'+(REDE[body.vaga]?' A sua ficha também entrou na lista da rede de parceiros.':'');
     $('done').scrollIntoView({block:'center'});
   }catch(x){err(x.message);go.disabled=false;go.textContent=goTxt;go.classList.remove('is-done');go.style.removeProperty('--p')}
 });

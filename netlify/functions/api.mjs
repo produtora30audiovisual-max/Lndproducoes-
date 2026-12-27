@@ -1751,6 +1751,24 @@ function candFicha(b) {
   ].filter(([, L]) => L.length);
   return { vaga, vagaNome: CAND.vagas[vaga], nome, whatsapp, email, cidade, portfolio, ficha };
 }
+// Trabalhe conosco (Léo, 27/12/2026: "nenhuma candidatura pode existir só no e-mail"): Videomaker e Editor (drone entra como
+// Videomaker com Drone marcado no equipamento) caem também na lista Candidatos pelo site da Rede de Parceiros, com os mesmos campos
+// da página Seja parceiro. A mesma pessoa (mesmo WhatsApp nas últimas 24h) não entra duas vezes. Vaga de outra área fica só em Equipe.
+const CAND_REDE = { videomaker: "captacao", editor: "edicao" };
+async function candParaRede(cand, b) {
+  if (!Object.hasOwn(CAND_REDE, cand.vaga)) return null;
+  const faz = Object.hasOwn(PC.FAZ, b.rede_faz) ? b.rede_faz : CAND_REDE[cand.vaga];
+  const equipamento = (Array.isArray(b.rede_equip) ? b.rede_equip : []).filter(k => Object.hasOwn(PC.EQUIP, k));
+  const equipObs = [b.v_proprio_quais, b.v_equip, b.e_softwares].map(x => String(x || "").trim()).filter(Boolean).join(" · ").slice(0, 300) || (cand.vaga === "editor" ? "Edição (ver a ficha)" : "Ver a ficha");
+  const base = { nome: cand.nome, whatsapp: cand.whatsapp, email: cand.email, cidade: cand.cidade, faz, equipamento, equipObs, portfolio: cand.portfolio };
+  let c; try { c = PC.cleanCandidato({ ...base, aceite: true }); } catch { c = base; } // ficha já conferida pelo Trabalhe conosco: entra mesmo se faltar algum detalhe
+  return mutJ(PARC_CAND, [], arr => {
+    const dup = arr.find(x => x.cand === cand.id || (PC.telOk(x.whatsapp) === PC.telOk(c.whatsapp) && x.at > Date.now() - 86400e3));
+    if (dup) { if (!dup.cand) dup.cand = cand.id; if (!dup.email && c.email) dup.email = c.email; return dup; }
+    const it = { id: "pk" + uid(8), at: Date.now(), ...c, origem: "trabalhe", cand: cand.id, status: "novo", termsVersion: TERMS_VERSION };
+    arr.push(it); if (arr.length > 1000) arr.splice(0, arr.length - 1000); return it;
+  });
+}
 const candEmailTo = () => (env("EMAIL_CANDIDATURAS") || "produtora3.0audiovisual@gmail.com").split(/[,;\s]+/).filter(isEmail);
 const PKG_VER = 2, RESET_V2 = new Set(["social-media", "videocast", "foto-produto", "whatsapp-ia"]), DROPPED = new Set(["foto-produto", "automacao"]); // "automacao": cópia antiga do LND Automação Essencial (mesmo nome e preço do "auto-essencial")
 const DEF_BY_ID = Object.fromEntries(DEFAULT_PACKAGES.map(p => [p.id, p]));
@@ -2494,7 +2512,9 @@ async function arqConta(bytes) { // reserva no limite do mês; recusa antes de p
 }
 const arqPodeSubir = (pode, area) => area === "bruto" ? pode.subirBruto : pode.subirPronto;
 const arqPodeBaixar = (pode, area) => area === "bruto" ? pode.baixarBruto : pode.baixarPronto;
-async function arqCard(cl, cardId) { const cd = (await getJ("board/" + cl.id, [])).find(x => x.id === cardId); if (!cd) fail(404, "Card não encontrado."); return cd; }
+// ctx.boardKey: a entrega do parceiro sem card de Produção (entrega teste ou chamado sem cliente) guarda os arquivos num card só dela
+const arqBk = ctx => ctx.boardKey || "board/" + ctx.cl.id;
+async function arqCard(cl, cardId, key) { const cd = (await getJ(key || "board/" + cl.id, [])).find(x => x.id === cardId); if (!cd) fail(404, "Card não encontrado."); return cd; }
 // pessoa logada: o que ela pode neste card
 const arqCtxEu = (me, cl, cd) => ({ cl, cardId: cd.id, quem: { key: "u:" + me.id, nome: me.name, tipo: me.role === "cliente" ? "cliente" : "equipe", uid: me.id },
   pode: me.role === "cliente" ? AQ.podeCliente(cd) : isLeitor(me) ? AQ.PODE_LEITOR : AQ.podeEquipe(isAdmin(me)), equipe: isTime(me) || isLeitor(me), admin: isAdmin(me) });
@@ -2510,7 +2530,7 @@ async function arqInicio(ctx, area, body) {
   if (!AQ.AREAS[area]) fail(404, "Área não encontrada.");
   if (!arqPodeSubir(ctx.pode, area)) fail(403, "Você não pode subir arquivo nesta área.");
   let ini; try { ini = AQ.cleanInicio(body, area); } catch (err) { fail(400, err.message); }
-  const cd = await arqCard(ctx.cl, ctx.cardId);
+  const cd = await arqCard(ctx.cl, ctx.cardId, ctx.boardKey);
   if ((cd.arq?.[area] || []).length >= AQ.MAX_POR_AREA) fail(400, `Este card já tem ${AQ.MAX_POR_AREA} arquivos em ${AQ.AREAS[area]}. Apague os que não servem mais.`);
   const fid = AQ.idEnvio(ctx.cl.id, cd.id, area, ini, ctx.quem.key), st = arqStore();
   const meta = await st.get("m/" + fid, { type: "json" });
@@ -2536,7 +2556,7 @@ async function arqFim(ctx, fid) {
     meta.ok = true; meta.fim = Date.now(); await arqStore().setJSON("m/" + fid, meta);
   }
   const ref = AQ.refDe(meta, ctx.quem); let cd, moveu = false, novo = false;
-  await mutJ("board/" + ctx.cl.id, [], arr => {
+  await mutJ(arqBk(ctx), [], arr => {
     const x = arr.find(y => y.id === ctx.cardId); if (!x) throw new HttpError(404, "Card não encontrado.");
     const antes = x.stage; x.arq = x.arq || {}; const L = x.arq[meta.area] || [];
     novo = !L.some(f => f.id === fid); if (!novo) { cd = x; return; }
@@ -2549,7 +2569,7 @@ async function arqFim(ctx, fid) {
     AQ.hist(x, meta.area, ctx.quem.nome, meta.nome + " · " + AQ.tamTxt(meta.tamanho));
     marcaEntregue(x, antes); x.updated = Date.now(); cd = x;
   });
-  if (novo) { if (ctx.aoTerminar) await ctx.aoTerminar(meta).catch(err => console.error("arq aoTerminar", err)); await arqAvisa(ctx, cd, meta, moveu); }
+  if (novo) { if (ctx.aoTerminar) await ctx.aoTerminar(meta).catch(err => console.error("arq aoTerminar", err)); if (!ctx.boardKey) await arqAvisa(ctx, cd, meta, moveu); }
   return cd;
 }
 async function arqEditoresParceiros(cid, cardId) {
@@ -2587,12 +2607,12 @@ async function arqAvisa(ctx, cd, meta, moveu) {
   } catch (err) { console.error("arqAvisa", err); }
 }
 async function arqLink(ctx, fid, modo) {
-  const cd = await arqCard(ctx.cl, ctx.cardId); let area = null, f = null;
+  const cd = await arqCard(ctx.cl, ctx.cardId, ctx.boardKey); let area = null, f = null;
   for (const a of Object.keys(AQ.AREAS)) { const x = (cd.arq?.[a] || []).find(y => y.id === fid); if (x) { area = a; f = x; } }
   if (!f) fail(404, "Arquivo não encontrado.");
   if (!arqPodeBaixar(ctx.pode, area)) fail(403, "Você não pode baixar este arquivo.");
   const m0 = modo === "v" ? "v" : "b";
-  if (m0 === "b") { await arqConta(f.tamanho); await mutJ("board/" + ctx.cl.id, [], arr => { const x = arr.find(y => y.id === ctx.cardId); if (x) AQ.hist(x, "baixou", ctx.quem.nome, f.nome); }).catch(() => {}); }
+  if (m0 === "b") { await arqConta(f.tamanho); await mutJ(arqBk(ctx), [], arr => { const x = arr.find(y => y.id === ctx.cardId); if (x) AQ.hist(x, "baixou", ctx.quem.nome, f.nome); }).catch(() => {}); }
   else { const k = "arquivos-vistos/" + spNow().date + "/" + crypto.createHash("sha1").update(ctx.quem.key + fid).digest("hex").slice(0, 20); if (!(await getJ(k, null))) { await arqConta(f.tamanho); await setJ(k, 1); } } // assistir conta 1 vez por dia por pessoa
   const exp = Date.now() + AQ.LINK_HORAS * 3600e3;
   return { url: `/api/arq/${fid}?e=${exp}&m=${m0}&s=${AQ.assina(await secret(), fid, exp, m0)}`, nome: f.nome, tamanho: f.tamanho, parte: AQ.PARTE };
@@ -2662,27 +2682,40 @@ async function parcArqEntrega(tk) {
   const cl = e.cid ? (await getJ("clients", [])).find(x => x.id === e.cid) : null;
   let cards = e.card ? [e.card] : [];
   if (!cards.length && e.ev) cards = ((await getJ("agenda", [])).find(x => x.id === e.ev)?.cards || []).slice(0, 10);
+  // Upload direto (Léo, 27/12/2026): sem card de Produção (e sempre na entrega teste, que nunca mexe no card de um cliente),
+  // o parceiro sobe na própria página da entrega. Mesmo armazenamento e mesmo teto do card; o admin baixa pela Rede de Parceiros.
+  if (e.tipo === "teste" || !cl || !cards.length) return { e, p, cl: { id: "pe:" + e.id, name: "Rede de Parceiros" }, cards: [e.id], proprio: true, boardKey: PARC_ARQ(e.id) };
   return { e, p, cl, cards };
 }
+const PARC_ARQ = eid => "parceiros-arq/" + eid;
+// entrega teste: o parceiro manda o material bruto e o vídeo pronto; sem card, ninguém baixa pela página dele
+const PODE_TESTE = { subirBruto: true, subirPronto: true, baixarBruto: false, baixarPronto: false, apagar: false, decidir: false, verHist: false };
+async function parcArqCardProprio(e, key) { // o card da entrega nasce no primeiro acesso
+  const L = await getJ(key, []); if (L.some(x => x.id === e.id)) return;
+  await mutJ(key, [], arr => { if (!arr.some(x => x.id === e.id)) arr.push({ id: e.id, title: e.titulo, stage: "entrega", created: Date.now(), updated: Date.now() }); });
+}
 async function parcArqRota(req, m, body, tk, rest) {
-  const { e, p, cl, cards } = await parcArqEntrega(tk);
-  const aberta = PC.aberta(e), pode = aberta ? AQ.podeParceiro(e.tipo) : AQ.podeParceiro("");
-  const ctxDe = cardId => ({ cl, cardId, quem: { key: "p:" + p.id, nome: p.nome + " (parceiro)", tipo: "parceiro", pid: p.id }, pode, equipe: false, admin: false, modo: new URL(req.url).searchParams.get("m") || "b",
-    aoTerminar: async meta => { // o material do parceiro chegou pelo card: a entrega fica como entregue (o admin revisa no checklist REC 3.0)
-      let primeiro = false;
-      await mutItem(PARC_ENT, e.id, x => { x.materiais = [...(x.materiais || []), { id: "mt" + uid(6), url: "", nome: `${AQ.AREAS[meta.area]}: ${meta.nome} (${AQ.tamTxt(meta.tamanho)})`, arq: meta.fid, at: Date.now() }].slice(-30); primeiro = x.status !== "entregue"; x.status = "entregue"; x.entregueEm = Date.now(); x.atualizado = Date.now(); });
-      if (primeiro) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Material entregue: ${e.titulo}`, text: `${p.nome} entregou pelo card da Produção (${AQ.AREAS[meta.area]}). Revise com o checklist REC 3.0.` });
+  const { e, p, cl, cards, proprio, boardKey } = await parcArqEntrega(tk);
+  const aberta = PC.aberta(e), pode = !aberta ? AQ.podeParceiro("") : e.tipo === "teste" ? PODE_TESTE : AQ.podeParceiro(e.tipo);
+  if (proprio) await parcArqCardProprio(e, boardKey);
+  const ctxDe = cardId => ({ cl, cardId, boardKey, quem: { key: "p:" + p.id, nome: p.nome + " (parceiro)", tipo: "parceiro", pid: p.id }, pode, equipe: false, admin: false, modo: new URL(req.url).searchParams.get("m") || "b",
+    aoTerminar: async meta => { // o material do parceiro chegou: a entrega vai para "aguardando aprovação" (o admin revisa no checklist REC 3.0)
+      let primeiro = false, versao = 1;
+      await mutItem(PARC_ENT, e.id, x => { versao = (x.revisoes || []).length + 1;
+        x.materiais = [...(x.materiais || []), { id: "mt" + uid(6), url: "", nome: `${AQ.AREAS[meta.area]}: ${meta.nome} (${AQ.tamTxt(meta.tamanho)})`, arq: meta.fid, area: meta.area, tamanho: meta.tamanho, por: p.nome, versao, at: Date.now() }].slice(-60);
+        primeiro = x.status !== "entregue"; x.status = "entregue"; x.entregueEm = Date.now(); x.atualizado = Date.now(); });
+      if (primeiro) await notify({ kind: "parceiro", view: "parc", title: `Material entregue: ${e.titulo}${versao > 1 ? " (versão " + versao + ")" : ""}`.slice(0, 120), text: `${p.nome} subiu ${meta.nome} (${AQ.tamTxt(meta.tamanho)}) ${proprio ? "na página da entrega" : "no card da Produção"}. A entrega está aguardando aprovação: revise com o checklist REC 3.0 na Rede de Parceiros.` });
     } });
-  if (!rest[0] && m === "GET") { // lista: só os cards desta chamada, com o que o parceiro pode
+  const board = async () => proprio ? getJ(boardKey, []) : getJ("board/" + cl.id, []);
+  if (!rest[0] && m === "GET") { // lista: só os cards desta chamada (ou o da própria entrega), com o que o parceiro pode
     if (!cl || !cards.length) return json({ cards: [], pode });
-    const board = await getJ("board/" + cl.id, []);
-    return json({ cards: board.filter(cd => cards.includes(cd.id)).map(cd => ({ id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: "p:" + p.id }) })), pode, parte: AQ.PARTE, maxArq: AQ.MAX_ARQ });
+    return json({ cards: (await board()).filter(cd => cards.includes(cd.id)).map(cd => ({ id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: "p:" + p.id }) })), pode, proprio: !!proprio, parte: AQ.PARTE, maxArq: AQ.MAX_ARQ });
   }
   const cardId = rest[0];
   if (!cl || !cards.includes(cardId)) fail(404, "Card não encontrado.");
   if (!aberta && m !== "GET") fail(409, "Esta entrega já foi fechada. Fale com a LND.");
   const ctx = ctxDe(cardId);
-  return arqRotas(ctx, m, body, rest.slice(1), async () => { const cd = await arqCard(cl, cardId); return { id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: ctx.quem.key }), parte: AQ.PARTE, maxArq: AQ.MAX_ARQ }; });
+  return arqRotas(ctx, m, body, rest.slice(1), async () => { const cd = await arqCard(cl, cardId, boardKey); return { id: cd.id, titulo: cd.title, ...AQ.vista(cd, pode, { equipe: false, quemKey: ctx.quem.key }), parte: AQ.PARTE, maxArq: AQ.MAX_ARQ }; });
 }
 
 // ---------- esteira de produção ----------
@@ -4694,7 +4727,14 @@ const PARC = "parceiros", PARC_ENT = "parceiros-entregas", PARC_CFG = "parceiros
 const WHATS_LND = "(21) 97013-1471";
 const PARC_PRAZO = 2; // horas para o parceiro responder ao chamado (padrão meu; o admin muda na Rede de Parceiros)
 const parcPrazo = v => { const n = Math.round(Number(v)); return n >= 1 && n <= 48 ? n : PARC_PRAZO; };
-const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: c.avisoEmail === true, prazoResposta: parcPrazo(c.prazoResposta) }; };
+// Aviso ao parceiro por e-mail: sai sozinho, sempre (Léo, 27/12/2026: "o aviso sai sozinho"). O WhatsApp fica só de reforço manual.
+const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: true, prazoResposta: parcPrazo(c.prazoResposta) }; };
+async function parcEmail(p, { assunto, texto }, idem) { // sem e-mail no cadastro: não sai, e a tela do admin diz isso
+  if (!isEmail(p?.email)) return { enviado: false, semEmail: true, why: "O parceiro não tem e-mail no cadastro." };
+  const r = await sendEmail({ to: p.email.trim(), subject: assunto, text: texto, idem });
+  if (!r.ok && !r.semEmail) await emailFail("parceiro", "Aviso por e-mail ao parceiro não saiu", `${r.why} (${p.nome})`);
+  return { enviado: !!r.ok, why: r.ok ? "" : r.why };
+}
 const parcPainel = tkp => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/painel/#p=" + tkp;
 const novoTkp = () => crypto.randomBytes(18).toString("base64url");
 // Card do parceiro, media kit e vitrine da rede (Léo, 27/12/2026). A vitrine pública fica desligada até o admin ligar
@@ -4730,10 +4770,8 @@ const parcMsgOferta = (e, p) => [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND 
   `${PC.ENT_TIPOS[e.tipo]}: ${e.titulo}`, e.data ? `Quando: ${e.data.split("-").reverse().join("/")}${e.hora ? " às " + e.hora : ""}` : null, e.prazo ? `Prazo: ${e.prazo.split("-").reverse().join("/")}` : null,
   `Valor combinado: ${brl(e.valor)}`, e.expira ? `Responda até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}.` : null, "",
   `Aceite ou recuse no seu painel: ${p.tkp ? parcPainel(p.tkp) : "(peça o link do painel à LND)"}`, "", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471."].filter(x => x !== null).join("\n");
-async function parcAvisaOferta(e, p) { // e-mail ao parceiro: só com o aviso por e-mail ligado na Rede de Parceiros
-  if (!(await parcCfg()).avisoEmail || !isEmail(p.email)) return { enviado: false };
-  const r = await sendEmail({ to: p.email.trim(), subject: `[LND] Novo chamado: ${e.titulo}`, text: parcMsgOferta(e, p), idem: "parceiro-oferta-" + e.id });
-  return { enviado: !!r.ok, why: r.ok ? "" : r.why };
+async function parcAvisaOferta(e, p) { // chamado novo: e-mail automático ao parceiro com o link do painel para aceitar ou recusar
+  return parcEmail(p, { assunto: `[LND] Novo chamado: ${e.titulo}`, texto: parcMsgOferta(e, p) }, "parceiro-oferta-" + e.id);
 }
 // distância aproximada do parceiro até a gravação (rota de carro, pelo bairro dele); sem rota, fica sem distância
 async function parcDist(p, local) {
@@ -4829,10 +4867,17 @@ async function parcOrigem(me, q) {
   }
   return {};
 }
-async function parcAvisaEmail(e, p) { // desligado por padrão: só sai com o aviso por e-mail ligado na Rede de Parceiros
-  if (!(await parcCfg()).avisoEmail || !isEmail(p.email)) return { enviado: false };
-  const r = await sendEmail({ to: p.email.trim(), subject: `[LND] Nova entrega: ${e.titulo}`, text: PC.mensagem(e, p, parcLink(e.tk)), idem: "parceiro-" + e.id + "-" + (e.tk || "").slice(0, 6) });
-  return { enviado: !!r.ok, why: r.ok ? "" : r.why };
+async function parcAvisaEmail(e, p, { aceito = false } = {}) { // entrega atribuída: pauta, prazo, valor dele e o link para subir o material
+  return parcEmail(p, PC.emailEntrega(e, p, parcLink(e.tk), { aceito }), "parceiro-" + e.id + "-" + (e.tk || "").slice(0, 6));
+}
+async function parcAvisaRevisao(e, p, { ativou = false } = {}) { // aprovada (repasse liberado) ou ajuste pedido
+  if (!p) return { enviado: false };
+  const n = (e.revisoes || []).length;
+  return parcEmail(p, PC.emailRevisao(e, p, { link: e.tk ? parcLink(e.tk) : "", painel: p.tkp ? parcPainel(p.tkp) : "", ativou, repasseLiberado: e.status === "aprovada" && e.valor > 0 && RP.repStatus(e) === "liberado" }), "parceiro-rev-" + e.id + "-" + n);
+}
+async function parcAvisaCancelada(e, p) { // chamado ou entrega cancelada pela LND
+  if (!p) return { enviado: false };
+  return parcEmail(p, PC.emailCancelada(e, p), "parceiro-cancel-" + e.id);
 }
 /* ---------- repasse ao parceiro pelo sistema (Léo, 27/12/2026) ---------- */
 // O valor do chamado aceito fica segurado; a entrega aprovada libera; o Pix sai pelo provedor só com o envio ligado pelo admin.
@@ -4840,8 +4885,8 @@ async function parcAvisaEmail(e, p) { // desligado por padrão: só sai com o av
 const REP_CFG = "parceiros-repasse-config";
 const repCfg = async () => RP.cleanCfg({}, await getJ(REP_CFG, {}));
 const repEnv = () => ({ REPASSE_SIMULADO: env("REPASSE_SIMULADO"), MP_ACCESS_TOKEN: env("MP_ACCESS_TOKEN"), MP_PAYOUTS_LIBERADO: env("MP_PAYOUTS_LIBERADO") });
-async function repAvisaParceiro(p, assunto, texto) { // só com o aviso por e-mail ao parceiro ligado na Rede de Parceiros
-  if (!(await parcCfg()).avisoEmail || !isEmail(p?.email)) return;
+async function repAvisaParceiro(p, assunto, texto) { // repasse enviado ou com problema: e-mail automático ao parceiro
+  if (!isEmail(p?.email)) return;
   await sendEmail({ to: p.email.trim(), subject: assunto, text: texto, idem: "rep-" + p.id + "-" + crypto.createHash("sha1").update(texto).digest("hex").slice(0, 10) }).catch(() => {});
 }
 async function repPago(id, p, { idTx, provedor }) {
@@ -4938,9 +4983,9 @@ async function parcRota(req, me, m, body, b, c, d) {
   }
   if (b === "candidatos" && c && d === "rede" && m === "POST") {
     const k = (await getJ(PARC_CAND, [])).find(x => x.id === c); if (!k) fail(404, "Candidato não encontrado.");
-    if (k.status === "rede" || P.some(x => x.candSite === k.id)) fail(409, "Este candidato já está na Rede de Parceiros.");
+    if (k.status === "rede" || P.some(x => x.candSite === k.id || (k.cand && x.cand === k.cand))) fail(409, "Este candidato já está na Rede de Parceiros.");
     if (P.some(x => PC.telOk(x.whatsapp) === PC.telOk(k.whatsapp) && x.situacao !== "fora")) fail(409, "Já existe um parceiro com este WhatsApp.");
-    let p; try { p = PC.cleanParceiro({ nome: k.nome, whatsapp: k.whatsapp, tipo: PC.FAZ_TIPO[k.faz], portfolio: k.portfolio, bairros: k.cidade, regioes: [PC.regiaoDoLocal(k.cidade)].filter(Boolean), equipamento: k.equipamento, equipObs: k.equipObs }); } catch (err) { fail(400, err.message); }
+    let p; try { p = PC.cleanParceiro({ nome: k.nome, whatsapp: k.whatsapp, email: k.email || "", tipo: PC.FAZ_TIPO[k.faz], portfolio: k.portfolio, bairros: k.cidade, regioes: [PC.regiaoDoLocal(k.cidade)].filter(Boolean), equipamento: k.equipamento, equipObs: k.equipObs, cand: k.cand || "" }); } catch (err) { fail(400, err.message); }
     p.id = "pc" + uid(8); p.criado = Date.now(); p.por = me.name; p.candSite = k.id; p.tkp = novoTkp(); // entra em teste (cleanParceiro): só fica ativo com a entrega teste aprovada
     await addItem(PARC, p, 2000);
     await mutItem(PARC_CAND, k.id, x => { x.status = "rede"; x.pid = p.id; x.por = me.name; x.atualizado = Date.now(); }).catch(() => {});
@@ -4983,10 +5028,12 @@ async function parcRota(req, me, m, body, b, c, d) {
   if (b === "da-candidatura" && m === "POST") {
     const cand = (await getJ("candidaturas", [])).find(x => x.id === body.cand); if (!cand) fail(404, "Candidatura não encontrada.");
     if (!["videomaker", "editor"].includes(cand.vaga)) fail(400, "Só candidatura de Videomaker ou Editor entra na Rede de Parceiros.");
-    if (P.some(x => x.cand === cand.id)) fail(409, "Esta candidatura já está na Rede de Parceiros.");
+    if (P.some(x => x.cand === cand.id) || (await getJ(PARC_CAND, [])).some(k => k.cand === cand.id && k.status === "rede")) fail(409, "Esta candidatura já está na Rede de Parceiros.");
     let p; try { p = PC.cleanParceiro({ nome: cand.nome, whatsapp: cand.whatsapp, email: cand.email, tipo: cand.vaga, portfolio: cand.portfolio, bairros: cand.cidade, regioes: [PC.regiaoDoLocal(cand.cidade)].filter(Boolean), cand: cand.id }); } catch (err) { fail(400, err.message); }
     p.id = "pc" + uid(8); p.criado = Date.now(); p.por = me.name; p.tkp = novoTkp();
     await addItem(PARC, p, 2000);
+    const kc = (await getJ(PARC_CAND, [])).find(k => k.cand === cand.id && k.status !== "rede"); // a mesma pessoa na lista de candidatos sai de lá
+    if (kc) await mutItem(PARC_CAND, kc.id, x => { x.status = "rede"; x.pid = p.id; x.por = me.name; x.atualizado = Date.now(); }).catch(() => {});
     return json({ parceiro: PC.resumo(p, E) });
   }
   if (b === "entregas") {
@@ -5021,16 +5068,25 @@ async function parcRota(req, me, m, body, b, c, d) {
       return json({ entrega: parcEntPub(e, P) });
     }
     if (d === "mensagem" && m === "GET") { if (!p0) fail(404, "Parceiro não encontrado."); return json({ mensagem: parcMsg(e0, p0) }); }
+    if (d === "arquivo" && m === "GET") { // admin baixa ou assiste o arquivo que o parceiro subiu (na página da entrega ou no card da Produção)
+      const fid = q.get("f") || "", mt = (e0.materiais || []).find(x => x.arq === fid); if (!mt) fail(404, "Arquivo não encontrado.");
+      const viaCard = e0.tipo !== "teste" && e0.card && e0.cid && (await getJ("clients", [])).find(x => x.id === e0.cid);
+      const ctx = viaCard ? { cl: viaCard, cardId: e0.card, quem: { key: "u:" + me.id, nome: me.name, tipo: "equipe", uid: me.id }, pode: AQ.podeEquipe(true), equipe: true, admin: true }
+        : { cl: { id: "pe:" + e0.id, name: "Rede de Parceiros" }, cardId: e0.id, boardKey: PARC_ARQ(e0.id), quem: { key: "u:" + me.id, nome: me.name, tipo: "equipe", uid: me.id }, pode: AQ.podeEquipe(true), equipe: true, admin: true };
+      return json(await arqLink(ctx, fid, q.get("m") === "v" ? "v" : "b"));
+    }
     if (d === "revisar" && m === "POST") {
       let rev, ativou = false;
       const e = await mutItem(PARC_ENT, c, x => { rev = PC.revisar(x, { decisao: body.decisao, check: body.check, comentario: body.comentario, por: me.name }); }, "Entrega não encontrada.").catch(err => fail(err.status || 400, err.message));
       if (e.tipo === "teste" && e.status === "aprovada" && p0 && p0.situacao === "teste") { // teste de entrada aprovado: parceiro vira ativo
         await mutItem(PARC, p0.id, x => { x.situacao = "ativo"; x.testeAprovado = { entrega: e.id, at: Date.now(), por: me.name }; x.card ||= { id: RD.novoCardId(x.nome, uid(6)), em: Date.now() }; x.atualizado = Date.now(); }); ativou = true; // card da rede nasce sozinho na aprovação
       }
+      let pAv = p0; if (ativou && p0 && !p0.tkp) pAv = await mutItem(PARC, p0.id, x => { x.tkp ||= novoTkp(); }).catch(() => p0); // o e-mail leva o link do painel
+      const aviso = await parcAvisaRevisao(e, pAv, { ativou }).catch(err => ({ enviado: false, why: err.message })); // aprovação (repasse liberado) ou ajuste: e-mail automático
       let repasse = null; // entrega aprovada libera o repasse; na frequência "na liberação", o Pix sai na hora
       if (e.status === "aprovada" && (await repCfg()).frequencia === "liberacao") repasse = await repEnviar([e.id]).catch(err => ({ erro: err.message }));
       const e2 = (await getJ(PARC_ENT, [])).find(x => x.id === e.id) || e;
-      return json({ entrega: parcEntPub(e2, P), revisao: rev, ativou, repasse });
+      return json({ entrega: parcEntPub(e2, P), revisao: rev, ativou, repasse, aviso });
     }
     if (d === "pagamento" && m === "POST") {
       if (e0.status !== "aprovada") fail(409, "Só entrega aprovada entra no Financeiro.");
@@ -5050,7 +5106,8 @@ async function parcRota(req, me, m, body, b, c, d) {
     if (d === "cancelar" && m === "POST") {
       if (e0.status === "aprovada") fail(409, "Entrega aprovada não pode ser cancelada.");
       const e = await mutItem(PARC_ENT, c, x => { x.status = "cancelada"; x.canceladaPor = me.name; x.atualizado = Date.now(); });
-      return json({ entrega: parcEntPub(e, P) });
+      const aviso = await parcAvisaCancelada(e0, p0).catch(err => ({ enviado: false, why: err.message }));
+      return json({ entrega: parcEntPub(e, P), aviso });
     }
     if (d === "novo-link" && m === "POST") {
       const e = await mutItem(PARC_ENT, c, x => { x.tk = crypto.randomBytes(18).toString("base64url"); x.atualizado = Date.now(); });
@@ -5221,12 +5278,14 @@ async function pedRota(req, me, m, body, b, c) {
     if (!pode.includes(it.atual)) fail(409, admin ? "Depois que a gravação começou, o pedido não é cancelado por aqui." : "O profissional já foi confirmado. Para cancelar, fale com a LND no WhatsApp " + WHATS_LND + ".");
     const agora = Date.now();
     await pedMuda(b, x => { x.status = "cancelado"; x.canceladoPor = admin ? me.name : "cliente"; x.historico = [...(x.historico || []), { status: "cancelado", at: agora, por: admin ? me.name : "cliente" }].slice(-40); x.novidade = admin; });
-    let entCancelada = false;
-    if (it.ent && it.ent.status === "atribuida") { await mutItem(PARC_ENT, it.ent.id, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (pedido cancelado)"; x.atualizado = Date.now(); }); entCancelada = true; }
-    for (const o of E.filter(e => e.ped === b && e.status === "oferta")) await mutItem(PARC_ENT, o.id, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (pedido cancelado)"; x.atualizado = Date.now(); }).catch(() => {});
+    let entCancelada = false, avisoParceiro = null;
+    if (it.ent && it.ent.status === "atribuida") { await mutItem(PARC_ENT, it.ent.id, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (pedido cancelado)"; x.atualizado = Date.now(); }); entCancelada = true;
+      avisoParceiro = await parcAvisaCancelada(it.ent, P.find(x => x.id === it.ent.pid)).catch(err => ({ enviado: false, why: err.message })); } // e-mail automático ao parceiro
+    for (const o of E.filter(e => e.ped === b && e.status === "oferta")) { await mutItem(PARC_ENT, o.id, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (pedido cancelado)"; x.atualizado = Date.now(); }).catch(() => {});
+      await parcAvisaCancelada(o, P.find(x => x.id === o.pid)).catch(() => {}); }
     if (!admin) await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: "Pedido de gravação cancelado pelo cliente", text: `${clients.find(x => x.id === it.p.cid)?.name || "Cliente"}: ${PD.nomeTipo(it.p)} em ${brDate(it.p.data)} às ${it.p.hora}.` });
     await pedAvisa({ ...it, atual: "cancelado" }, cfg, clients);
-    return json({ ok: true, entCancelada, avisarParceiro: entCancelada && it.parceiro ? it.parceiro.nome : "" });
+    return json({ ok: true, entCancelada, avisarParceiro: entCancelada && it.parceiro && !avisoParceiro?.enviado ? it.parceiro.nome : "", avisadoParceiro: entCancelada && avisoParceiro?.enviado ? it.parceiro?.nome || "o parceiro" : "" });
   }
   if (c === "avaliar" && m === "POST") {
     if (me.role !== "cliente") fail(403, "Quem avalia é o cliente.");
@@ -5359,6 +5418,7 @@ async function parcPainelRota(req, m, body, tkp) {
       }
       const nx = await mutItem(PARC_ENT, e.id, x => { if (x.status !== "oferta") throw new HttpError(409, "Este chamado não está mais aberto."); x.status = "atribuida"; x.aceitoEm = agora; x.respondidoEm = agora; x.tk = crypto.randomBytes(18).toString("base64url"); if (card) x.card = card; x.atualizado = agora; });
       if (nx.ped) await pedCarrega(x => x.id === nx.ped).catch(err => console.error("ped aceito", err)); // cliente avisado: quem vem e o horário
+      await parcAvisaEmail(nx, p, { aceito: true }).catch(err => console.error("aviso aceito", err)); // e-mail com a pauta, o prazo, o valor e o link de subir o material
       await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Chamado aceito: ${nx.titulo}`.slice(0, 120), text: `${p.nome} aceitou${nx.data ? ` para ${brDate(nx.data)}${nx.hora ? " às " + nx.hora : ""}` : ""}. Card de Produção ${e.card ? "ligado" : card ? "criado" : "sem cliente"}.` });
       const cl = clients.find(x => x.id === nx.cid);
       [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
@@ -5383,11 +5443,11 @@ async function parcPublico(req, m, body, tk) {
     let primeiro = false;
     const nx = await mutItem(PARC_ENT, e.id, x => {
       const ult = (x.materiais || []).slice(-1)[0]; if (x.status === "entregue" && ult && Date.now() - ult.at < 20e3) throw new HttpError(429, "Recebemos agora há pouco. Espere alguns segundos.");
-      x.materiais = [...(x.materiais || []), ...mt.links.map(url => ({ id: "mt" + uid(6), url, nome: "", at: Date.now() }))].slice(-30);
+      x.materiais = [...(x.materiais || []), ...mt.links.map(url => ({ id: "mt" + uid(6), url, nome: "", por: p.nome, versao: (x.revisoes || []).length + 1, at: Date.now() }))].slice(-60);
       if (mt.nota) x.notaParceiro = mt.nota;
       primeiro = x.status !== "entregue"; x.status = "entregue"; x.entregueEm = Date.now(); x.atualizado = Date.now();
     });
-    if (primeiro) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Material entregue: ${nx.titulo}`, text: `${p.nome} entregou pela Rede de Parceiros. Revise com o checklist REC 3.0.` });
+    if (primeiro) await notify({ kind: "parceiro", view: "parc", title: `Material entregue: ${nx.titulo}${(nx.revisoes || []).length ? " (versão " + ((nx.revisoes || []).length + 1) + ")" : ""}`.slice(0, 120), text: `${p.nome} mandou o material por link. A entrega está aguardando aprovação: revise com o checklist REC 3.0 na Rede de Parceiros.` });
     return json(PC.paraParceiro(nx, p, { whatsLnd: WHATS_LND }));
   }
   fail(405, "Método não permitido.");
@@ -5950,7 +6010,7 @@ async function route(req, parts) {
       const resumo = `${cand.nome} · ${PC.FAZ[cand.faz]} · ${cand.cidade} · WhatsApp ${cand.whatsapp}`;
       await notify({ kind: "parceiro", view: "parc", noEmail: true, title: "Candidato à Rede de Parceiros: " + cand.nome, text: resumo + ". Veja em Rede de Parceiros → Candidatos." });
       const r = await sendEmail({ to: candEmailTo(), idem: "parceiro-cand-" + cand.id, subject: `[LND] Candidato à Rede de Parceiros: ${cand.nome}`,
-        text: `Nova candidatura à Rede de Parceiros pelo site (É videomaker ou editor no Rio?).\n\nNome: ${cand.nome}\nWhatsApp: ${cand.whatsapp}\nOnde atua: ${cand.cidade}\nO que faz: ${PC.FAZ[cand.faz]}\nEquipamento: ${[...cand.equipamento.map(k => PC.EQUIP[k]), cand.equipObs].filter(Boolean).join(", ")}\nPortfólio: ${cand.portfolio}\n\nNinguém entra na rede sem a entrega teste aprovada. Para levar para a rede (em teste): ${(env("URL") || "") + "/sistema/"} → Rede de Parceiros → Candidatos.` });
+        text: `Nova candidatura à Rede de Parceiros pelo site (É videomaker ou editor no Rio?).\n\nNome: ${cand.nome}\nWhatsApp: ${cand.whatsapp}\nE-mail: ${cand.email}\nOnde atua: ${cand.cidade}\nO que faz: ${PC.FAZ[cand.faz]}\nEquipamento: ${[...cand.equipamento.map(k => PC.EQUIP[k]), cand.equipObs].filter(Boolean).join(", ")}\nPortfólio: ${cand.portfolio}\n\nNinguém entra na rede sem a entrega teste aprovada. Para levar para a rede (em teste): ${(env("URL") || "") + "/sistema/"} → Rede de Parceiros → Candidatos.` });
       if (!r.ok && !r.semEmail) await emailFail("parceiro", "E-mail de candidato à Rede de Parceiros não saiu", `${r.why} (${cand.nome})`);
     }
     return json({ ok: true });
@@ -5970,11 +6030,12 @@ async function route(req, parts) {
       const it = { id: "cd" + uid(8), at: Date.now(), ...c, status: "novo", termsVersion: TERMS_VERSION };
       arr.push(it); if (arr.length > 1000) arr.splice(0, arr.length - 1000); return it;
     });
+    const naRede = await candParaRede(cand, body).catch(err => { console.error("candidatura para a rede", err); return null; }); // videomaker ou editor: também em Candidatos pelo site
     if (!cand.repetido) {
-      await notify({ kind: "candidatura", view: "team", noEmail: true, title: "Nova candidatura: " + cand.vagaNome, text: `${cand.nome} · ${cand.cidade} · WhatsApp ${cand.whatsapp}` });
+      await notify({ kind: "candidatura", view: "team", noEmail: true, title: "Nova candidatura: " + cand.vagaNome, text: `${cand.nome} · ${cand.cidade} · WhatsApp ${cand.whatsapp}${naRede ? " · também em Rede de Parceiros → Candidatos pelo site" : ""}` });
       const linhas = cand.ficha.map(([sec, L]) => `*${sec}*\n` + L.map(([k, v]) => `${k}: ${v}`).join("\n")).join("\n\n");
       const r = await sendEmail({ to: candEmailTo(), replyTo: cand.email, idem: "candidatura-" + cand.id, subject: `[LND] Candidatura ${cand.vagaNome}: ${cand.nome}`,
-        text: `Nova candidatura pela página Trabalhe Conosco do site.\n\n${linhas}\n\nPara responder, é só responder este e-mail ou chamar no WhatsApp.\nTodas as candidaturas ficam no sistema, em Equipe → Candidaturas: ${(env("URL") || "") + "/sistema/"}` });
+        text: `Nova candidatura pela página Trabalhe Conosco do site.\n\n${linhas}\n\nPara responder, é só responder este e-mail ou chamar no WhatsApp.\nTodas as candidaturas ficam no sistema, em Equipe → Candidaturas: ${(env("URL") || "") + "/sistema/"}${naRede ? "\nComo é " + cand.vagaNome + ", ela também está em Rede de Parceiros → Candidatos pelo site, para levar para a rede (em teste)." : ""}` });
       if (!r.ok && !r.semEmail) await emailFail("candidatura", "E-mail de candidatura não saiu", `${r.why} (candidatura de ${cand.nome})`);
     }
     return json({ ok: true });
