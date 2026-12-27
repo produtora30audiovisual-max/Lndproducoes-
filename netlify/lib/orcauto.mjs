@@ -179,14 +179,17 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
     const dw = new Date(sel.data + "T12:00:00Z").getUTCDay(); fator = FIM_DE_SEMANA[dw] || 1;
     if (fator !== 1) desc = [desc, dw === 0 ? "Gravação no domingo: o serviço sai pelo dobro." : "Gravação no sábado: o serviço tem 50% a mais."].filter(Boolean).join(" ");
   }
-  const servico = r2((unit * qtd + extra) * fator), log = logi ? r2(logi.total) : 0, subtotal = r2(servico + log), pct = Number(descontoPct) || 0;
+  // urgência (Léo, 27/12/2026): gravação para hoje ou amanhã, o serviço sobe pela regra das configurações da Rede (sel.urg)
+  const urg = precisaLogistica(it) && sel.urg?.pct > 0 ? sel.urg : null;
+  if (urg) desc = [desc, `${urg.nome}: o serviço tem ${String(urg.pct).replace(".", ",")}% a mais.`].filter(Boolean).join(" ");
+  const servico = r2((unit * qtd + extra) * fator * (urg ? 1 + urg.pct / 100 : 1)), log = logi ? r2(logi.total) : 0, subtotal = r2(servico + log), pct = Number(descontoPct) || 0;
   const total = r2(subtotal * (1 - pct / 100)), desconto = r2(subtotal - total);
   const custoUn = cfg.itens?.[it.id]?.custo, margem = Number(cfg.margem) || 0;
   // piso: custo interno do serviço mais a margem mínima, mais o transporte e a alimentação (repassados a preço de custo)
   const piso = custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
   const sinal = it.cat === "video" && it.kind !== "mensal";
   const agora = sinal ? r2(total / 2) : total;
-  return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), cat: it.cat, kind: it.kind, ...(it.pacote ? { pacote: it.pacote } : {}) },
+  return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), ...(urg ? { urgPct: urg.pct, urgNome: urg.nome } : {}), cat: it.cat, kind: it.kind, ...(it.pacote ? { pacote: it.pacote } : {}) },
     servico, ...(logi ? { logistica: logi } : {}), subtotal, descontoPct: pct, desconto, total, piso, pagamento: { forma: sinal ? "sinal" : "integral", agora, depois: r2(total - agora) } };
 }
 
@@ -200,7 +203,7 @@ export function cleanSolicitacao(b = {}) {
   if (b.aceite !== true) throw new Error("Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
   const data = /^\d{4}-\d{2}-\d{2}$/.test(b.data || "") ? b.data : "";
   return { item: txt(b.item, 50), modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, videos: Math.round(Number(b.videos)) || 1, ...(b.edicao === true || b.edicao === false ? { edicao: b.edicao } : {}), cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
-    data, local: txt(b.local, 200), obs: area(b.obs, 800) };
+    data, hora: /^([01]\d|2[0-3]):[0-5]\d$/.test(b.hora || "") ? b.hora : "", local: txt(b.local, 200), obs: area(b.obs, 800) };
 }
 // sinais de robô ou de abuso (o visitante não fica sabendo do motivo: recebe a frase da equipe)
 export function suspeito(b = {}, agora = Date.now()) {
@@ -273,7 +276,7 @@ export function checaDesconto(pct, cfg) {
 /* ---------- campos do contrato (aba Contratos) ---------- */
 export function camposContrato(r, hoje) {
   const it = r.item, P = r.pagamento;
-  const escopo = [it.desc, r.data ? `Data desejada pelo cliente: ${r.data.split("-").reverse().join("/")} (a confirmar com a LND)` : "", r.local ? `Local: ${r.local}` : "", `Proposta automática ${r.id}, válida até ${brData(r.validoAte)}.`].filter(Boolean).join("\n");
+  const escopo = [it.desc, r.data ? `Data desejada pelo cliente: ${r.data.split("-").reverse().join("/")}${r.hora ? " às " + r.hora : ""} (a confirmar com a LND)` : "", r.local ? `Local: ${r.local}` : "", `Proposta automática ${r.id}, válida até ${brData(r.validoAte)}.`].filter(Boolean).join("\n");
   // regra do Léo (26/12/2026): arrependimento em 7 dias; planos pagos de uma vez; vídeo avulso 50% na entrada e 50% na entrega
   const extras = [`Direito de arrependimento: nesta contratação feita pela internet, o CONTRATANTE pode desistir em até ${ARREPENDIMENTO_DIAS} (sete) dias corridos depois da assinatura, com devolução do valor pago.`,
     `Pagamento pelo Mercado Pago, por Pix ou cartão, ${P.forma === "sinal" ? "com 50% na contratação e 50% na entrega" : it.kind === "mensal" ? "com cada mês pago de uma vez, sem parcelamento" : "de uma vez, sem parcelamento"}.`].join("\n");

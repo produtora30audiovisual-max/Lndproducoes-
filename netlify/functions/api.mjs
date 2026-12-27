@@ -44,6 +44,8 @@ import * as OA from "../lib/orcauto.mjs";
 import * as AQ from "../lib/arquivos.mjs";
 import * as RD from "../lib/rede.mjs";
 import * as AT from "../lib/ativacao.mjs";
+import * as FL from "../lib/fila.mjs";
+import * as RA from "../lib/rede-auto.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -2573,6 +2575,8 @@ async function arqFim(ctx, fid) {
     marcaEntregue(x, antes); x.updated = Date.now(); cd = x;
   });
   if (novo) { if (ctx.aoTerminar) await ctx.aoTerminar(meta).catch(err => console.error("arq aoTerminar", err)); if (!ctx.boardKey) await arqAvisa(ctx, cd, meta, moveu); }
+  // material bruto com fala (vídeo ou áudio): transcrição e legenda automáticas para o editor (Léo, 27/12/2026)
+  if (novo && meta.area === "bruto" && ["video", "audio"].includes(AQ.tipoDe(meta.nome))) await redeJob("transcricao", { fid, cid: ctx.cl.id, cardId: ctx.cardId, boardKey: ctx.boardKey || "", nome: meta.nome }).catch(err => console.error("transcrição", err));
   return cd;
 }
 async function arqEditoresParceiros(cid, cardId) {
@@ -4759,8 +4763,32 @@ const WHATS_LND = "(21) 97013-1471";
 const PARC_PRAZO = 2; // horas para o parceiro responder ao chamado (padrão meu; o admin muda na Rede de Parceiros)
 const parcPrazo = v => { const n = Math.round(Number(v)); return n >= 1 && n <= 48 ? n : PARC_PRAZO; };
 // Aviso ao parceiro por e-mail: sai sozinho, sempre (Léo, 27/12/2026: "o aviso sai sozinho"). O WhatsApp fica só de reforço manual.
-const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: true, prazoResposta: parcPrazo(c.prazoResposta),
-  pautaTeste: AT.cleanTexto(c.pautaTeste, AT.PAUTA_PADRAO), regras: AT.cleanTexto(c.regras, AT.REGRAS_PADRAO) }; }; // pauta padrão REC 3.0 e regras da rede: editáveis pelo admin
+const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return parcCfgDe(c); };
+// pauta padrão REC 3.0, regras, regra da nota, níveis, urgência, leilão, bônus, recrutamento, triagem, trilha e contrato: editáveis pelo admin
+function parcCfgDe(c = {}) {
+  const regraNota = PC.usarRegra(c.regraNota || {}); // a nota automática de toda a rede segue a regra salva
+  return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: true, prazoResposta: parcPrazo(c.prazoResposta),
+    pautaTeste: AT.cleanTexto(c.pautaTeste, AT.PAUTA_PADRAO), regras: AT.cleanTexto(c.regras, AT.REGRAS_PADRAO), regraNota,
+    nivel: FL.cleanNivel(c.nivel || {}), urg: FL.cleanUrg(c.urg || {}), leilao: parcLeilaoCfg(c.leilao || {}), bonus: parcNum(c.bonus, RA.BONUS_PADRAO, 0, 5000),
+    recrutLimite: parcNum(c.recrutLimite, RA.RECRUT_LIMITE_PADRAO, 1, 100), recrutMsg: AT.cleanTexto(c.recrutMsg, RA.MSG_RECRUT_PADRAO, 1000),
+    corte: parcNum(c.corte, RA.CORTE_PADRAO, 0, 10), trilha: RA.cleanTrilhaCfg(c.trilha || {}), contrato: AT.cleanTexto(c.contrato, RA.CONTRATO_PADRAO, 12000),
+    cidades: parcCidades(c.cidades) };
+}
+const parcNum = (v, padrao, min, max) => { const n = PC.num(v); return v === undefined || v === null || v === "" || !Number.isFinite(n) ? padrao : Math.min(max, Math.max(min, Math.round(n * 100) / 100)); };
+// leilão do chamado difícil: sem aceite em 24h, o valor do parceiro sobe um degrau (sempre dentro da margem mínima)
+const parcLeilaoCfg = (b = {}) => ({ horas: parcNum(b.horas, 24, 1, 168), pct: parcNum(b.pct, 10, 1, 100), max: parcNum(b.max, 3, 1, 10) });
+// rede por cidade (Léo, 27/12/2026): o Rio vem pronto; uma cidade nova entra com nome e regiões, sem reconstruir nada
+function parcCidades(L) {
+  const out = [{ id: "rio", nome: "Rio de Janeiro", regioes: PC.REGIOES }];
+  for (const c of Array.isArray(L) ? L.slice(0, 20) : []) {
+    const id = String(c?.id || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 30), nome = String(c?.nome || "").replace(/[<>]/g, "").trim().slice(0, 60);
+    if (!id || id === "rio" || !nome || out.some(x => x.id === id)) continue;
+    const regioes = {}; for (const r of (Array.isArray(c.regioes) ? c.regioes : String(c.regioes || "").split(/[,;\n]+/)).slice(0, 20)) { const nm = String(r?.nome ?? r).replace(/[<>]/g, "").trim().slice(0, 40); const k = id + ":" + nm.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-"); if (nm) regioes[k] = nm; }
+    out.push({ id, nome, regioes });
+  }
+  return out;
+}
+const cidadeDe = x => x?.cidade || "rio";
 async function parcEmail(p, { assunto, texto }, idem, { tipo = "", ent = "" } = {}) { // sem e-mail no cadastro: não sai, e a tela do admin diz isso
   if (!isEmail(p?.email)) { await parcRegistra(p, { tipo, assunto, ok: false, why: "Sem e-mail no cadastro", ent }); return { enviado: false, semEmail: true, why: "O parceiro não tem e-mail no cadastro." }; }
   const r = await sendEmail({ to: p.email.trim(), subject: assunto, text: texto, idem });
@@ -4791,14 +4819,17 @@ async function redeKit(p, E) { // media kit com os trabalhos aprovados pelo admi
   const port = await Promise.all((p.port || []).filter(x => x.status === "aprovado").slice(0, RD.PORT_MAX).map(async x => ({ ...x, img: await redeImg(p.id, x.id) })));
   return RD.mediaKit(p, E, { foto: await pedFoto(p.id), portfolio: port });
 }
-async function redeCards(P, E) { return Promise.all(P.filter(RD.naVitrine).sort((a, b) => (a.card?.em || 0) - (b.card?.em || 0)).map(async p => RD.cardDaRede(p, E, { foto: await pedFoto(p.id) }))); }
+// quem aparece na vitrine: card, ativo e perfil completo
+async function redeQualifica(P, E) { const { info } = await parcInfo(P, E, await parcCfg()); return P.filter(p => RD.naVitrine(p) && !(info[p.id]?.faltas || []).length); }
+async function redeEstado(P, E) { const cfg = await redeCfg(), Q = await redeQualifica(P, E); return { cfg, qualificados: Q, publica: RD.vitrineAberta(cfg, Q.length), auto: cfg.manual === null || cfg.manual === undefined }; }
+async function redeCards(P, E, Q = null) { Q ||= await redeQualifica(P, E); return Promise.all(P.filter(p => Q.some(q => q.id === p.id)).sort((a, b) => (a.card?.em || 0) - (b.card?.em || 0)).map(async p => RD.cardDaRede(p, E, { foto: await pedFoto(p.id) }))); }
 // vitrine pública "Quem grava na tua empresa": desligada = o público não vê nada (nem card de exemplo nem vitrine vazia)
 async function redePublica(m, b) {
   if (m !== "GET") fail(405, "Método não permitido.");
-  const cfg = await redeCfg(); if (!cfg.publica) fail(404, "Página não encontrada.");
-  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]); await redeGarante(P);
-  if (!b) return json({ cards: await redeCards(P, E), site: RD.SITE, whats: RD.WHATS, whatsLink: RD.WHATS_LINK });
-  const p = P.find(x => RD.naVitrine(x) && x.card?.id === b); if (!p) fail(404, "Este profissional não está na vitrine.");
+  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), st = await redeEstado(P, E); if (!st.publica) fail(404, "Página não encontrada.");
+  await redeGarante(P);
+  if (!b) return json({ cards: await redeCards(P, E, st.qualificados), site: RD.SITE, whats: RD.WHATS, whatsLink: RD.WHATS_LINK });
+  const p = st.qualificados.find(x => x.card?.id === b); if (!p) fail(404, "Este profissional não está na vitrine.");
   return json({ kit: await redeKit(p, E) });
 }
 const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/#t=" + tk;
@@ -4819,8 +4850,8 @@ async function parcDist(p, local) {
   try { const r = await ORC.rotaOrs(k, base + ", Rio de Janeiro, RJ", local); return r?.ida?.km ?? null; } catch { return null; }
 }
 // prazo do chamado: as horas do admin, sem passar de 1h antes da gravação, e no mínimo 20 minutos
-function parcExpira(o, horas, agora = Date.now()) {
-  let t = agora + horas * 3600e3;
+function parcExpira(o, horas, agora = Date.now(), comercial = true) {
+  let t = comercial ? FL.expiraComercial(agora, horas) : agora + horas * 3600e3; // o relógio do aceite só corre em horário comercial (seg a sex, 09h às 18h); pedido urgente corre direto
   if (/^\d{4}-\d{2}-\d{2}$/.test(o.data || "") && /^\d\d:\d\d$/.test(o.hora || "")) t = Math.min(t, new Date(`${o.data}T${o.hora}:00-03:00`).getTime() - 3600e3);
   return Math.max(t, agora + 20 * 60e3);
 }
@@ -4828,63 +4859,110 @@ function parcExpira(o, horas, agora = Date.now()) {
 // Chamado feito antes da nova tabela (27/12/2026) passa para o próximo com o mesmo valor que tinha.
 const parcBase = e => ({ tipo: e.tipo, titulo: e.titulo, pauta: e.pauta, data: e.data, hora: e.hora, fim: e.fim, local: e.local, regiao: e.regiao, prazo: e.prazo, cid: e.cid, card: e.card, ev: e.ev, ped: e.ped,
   horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, horas: e.opcoes?.horas, droneSo: e.opcoes?.droneSo, adFds: e.opcoes?.adFds, fdsNome: e.opcoes?.fdsNome,
-  obs: e.obs, cadeia: e.cadeia || e.id, ...(e.pisoOk ? { pisoOk: true } : {}), ...(e.tab === 2 ? {} : { valorFixo: e.valor }) });
+  obs: e.obs, cadeia: e.cadeia || e.id, ...(e.pisoOk ? { pisoOk: true } : {}), ...(e.tab === 2 && e.valorFixo === undefined ? {} : { valorFixo: e.valorFixo ?? e.valor }),
+  ...(e.orc ? { orc: e.orc } : {}), degrau: e.degrau || 0, degrauAnterior: e.degrau || 0, inicioCadeia: e.inicioCadeia || e.ofertadoEm || e.criado, cidade: e.cidade || "rio", ...(e.fixo ? { fixo: e.fixo } : {}), ...(e.feriasDe ? { feriasDe: e.feriasDe } : {}) });
+// Histórico do parceiro (Léo, 27/12/2026): cada disparo, aceite, recusa, sem resposta, penalidade, pagamento e aviso fica registrado.
+const PARC_HIST_TIPOS = { disparo: "Chamado enviado", aceite: "Aceitou", recusa: "Recusou", timeout: "Sem resposta no prazo", reserva: "Ficou de reserva", checkin: "Check-in", semcheckin: "Sem check-in",
+  atraso: "Avisou atraso", penalidade: "Penalidade", anulada: "Penalidade anulada", parado: "Parado", voltou: "Voltou para a fila", nivel: "Nível", avaliacao: "Avaliação do cliente", nota: "Nota da entrega",
+  pagamento: "Pagamento", bonus: "Bônus de indicação", indicacao: "Indicação", contrato: "Contrato", pix: "Chave Pix", trilha: "Trilha REC 3.0", ferias: "Férias", disputa: "Disputa", nf: "Nota fiscal", perfil: "Perfil" };
+async function parcHist(pid, tipo, texto, ent = "") {
+  if (!pid) return;
+  const it = { at: Date.now(), tipo: Object.hasOwn(PARC_HIST_TIPOS, tipo) ? tipo : "perfil", texto: String(texto || "").replace(/[<>]/g, "").slice(0, 300), ent: String(ent || "").slice(0, 40) };
+  await mutItem(PARC, pid, x => { x.hist = [...(x.hist || []), it].slice(-200); }).catch(() => {});
+}
+// o que cada parceiro tem e o que falta (foto, região, equipamento, portfólio, Pix conferido, agenda, contrato) e o nível
+async function parcInfo(P, E, cfg) {
+  const hoje = spNow().date, info = {}, niveis = {};
+  await Promise.all(P.filter(p => ["ativo", "teste", "pausado"].includes(p.situacao)).map(async p => {
+    const foto = !!p.fotoEm || !!(await pedFoto(p.id)), pix = RA.conferePix(p);
+    info[p.id] = { faltas: FL.perfilFaltas(p, { foto, hoje, pix }), pix, foto };
+    niveis[p.id] = FL.nivelDe(p, E, cfg.nivel);
+  }));
+  return { info, niveis };
+}
 // Nova tabela (Léo, 27/12/2026): o que o pedido do cliente diz sobre o chamado de captação. Horas do serviço por hora, drone sozinho
-// (o serviço de drone), a parte do parceiro no adicional de sábado/domingo e a edição estimada pela tabela (R$ por vídeo).
+// (o serviço de drone), a parte do parceiro no adicional de sábado/domingo e de urgência, e a edição estimada pela tabela (R$ por vídeo).
 function pedOpcoes(pd, tabela) {
-  const fp = pd.foraPlano, fator = Number(fp?.fator) || 1, preco = Number(fp?.preco) || 0;
-  const adFds = fator > 1 && preco > 0 ? Math.round((preco - preco / fator) * 100) / 100 : 0;
+  const fp = pd.foraPlano, fator = Number(fp?.fator) || 1, urg = Number(fp?.urgPct) || 0, preco = Number(fp?.preco) || 0;
+  const semUrg = urg > 0 ? preco / (1 + urg / 100) : preco, adUrg = urg > 0 && preco > 0 ? Math.round((preco - semUrg) * 100) / 100 : 0;
+  const adFds = fator > 1 && semUrg > 0 ? Math.round((semUrg - semUrg / fator) * 100) / 100 : 0;
   const videos = Number(pd.videos) || 0, temEd = pd.edicao === true || (pd.edicao === undefined && videos > 0 && pd.cat !== "foto");
   return { horas: Number(pd.horas) || 0, droneSo: pd.tipo === "drone" || pd.drone === true, drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
-    edicaoEst: temEd ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco };
+    adUrg, urgNome: fp?.urgNome || "", edicaoEst: temEd ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco };
+}
+// o mesmo, para o orçamento automático pago pelo site: o serviço sem transporte e alimentação (que são repasse a preço de custo)
+function oaOpcoes(r, tabela) {
+  const it = r.item || {}, fator = Number(it.fator) || 1, urg = Number(it.urgPct) || 0, preco = Number(r.servico) || 0;
+  const semUrg = urg > 0 ? preco / (1 + urg / 100) : preco, adUrg = urg > 0 ? Math.round((preco - semUrg) * 100) / 100 : 0;
+  const adFds = fator > 1 ? Math.round((semUrg - semUrg / fator) * 100) / 100 : 0, videos = Number(it.videos) || 0;
+  return { horas: Number(it.horas) || 0, droneSo: /drone/i.test(it.base || it.nome || ""), drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
+    adUrg, urgNome: it.urgNome || "", edicaoEst: it.edicao ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco };
 }
 const pedConta = (op, captacao, tabela) => PC.conta({ cliente: op.cliente, captacao, edicao: op.edicaoEst, piso: tabela.piso });
-// Oferece o chamado ao primeiro parceiro livre da região (Airbnb 8). Quem já recebeu este chamado não recebe de novo.
-async function parcOferecer(base, { por = "sistema" } = {}) {
+// valor do parceiro: a tabela pelas horas, drone, horas extras, sábado/domingo e urgência, mais o degrau do leilão e o adicional do nível
+function parcValorCom(base, op, tabela, { degrau = 0, leilaoPct = 0, adNivel = 0, nivel = "" } = {}) {
+  const sug = PC.valorSugerido({ ...base }, tabela), L = sug.linhas.slice();
+  if (op?.adUrg > 0 && tabela.fdsPct > 0) L.push([`${op.urgNome || "Urgência"} (${String(tabela.fdsPct).replace(".", ",")}% do adicional)`, Math.round(op.adUrg * tabela.fdsPct) / 100]);
+  if (degrau > 0) L.push([`Chamado difícil: degrau ${degrau} (+${String(degrau * leilaoPct).replace(".", ",")}%)`, Math.round(sug.total * degrau * leilaoPct) / 100]);
+  if (adNivel > 0) L.push([`Adicional do nível ${FL.NIVEIS[nivel] || nivel}`, adNivel]);
+  return { total: Math.round(L.reduce((n, x) => n + x[1], 0) * 100) / 100, linhas: L };
+}
+// de onde vem o "op" do chamado: o pedido do painel (ped) ou o orçamento automático pago (orc)
+async function parcOpDe(base, tabela) {
+  if (base.ped) { const pd = (await getJ(PED, [])).find(x => x.id === base.ped); return pd ? { op: pedOpcoes(pd, tabela), ok: pd.status !== "cancelado" } : { op: null, ok: false }; }
+  if (base.orc) { const r = (await getJ(OA_LIST, [])).find(x => x.id === base.orc); return r ? { op: oaOpcoes(r, tabela), ok: OA.pagou(r) } : { op: null, ok: false }; }
+  return { op: null, ok: true };
+}
+// Oferece o chamado ao primeiro da fila (Léo, 27/12/2026): ativo, perfil completo, contrato assinado, Pix conferido, dia livre,
+// sem entrega atrasada nem parado; sem penalidade primeiro, depois rota do dia, mesma região, nível e nota. Quem já recebeu não recebe de novo.
+async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
   const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]);
-  const hoje = spNow().date, cadeia = base.cadeia || (base.ped ? "ped:" + base.ped : "ch" + uid(8));
-  if (base.ped) { // pedido do cliente: um chamado aberto por vez, e nada depois que alguém aceitou ou o pedido saiu
-    if (E.some(e => e.ped === base.ped && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true };
-    const pd = (await getJ(PED, [])).find(x => x.id === base.ped); if (!pd || pd.status === "cancelado") return { pulou: true };
-  } else if (E.some(e => e.cadeia === cadeia && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true };
-  const ja = E.filter(e => e.cadeia === cadeia || (base.ped && e.ped === base.ped)).map(e => e.pid);
+  const hoje = spNow().date, agora = Date.now(), cadeia = base.cadeia || (base.ped ? "ped:" + base.ped : base.orc ? "orc:" + base.orc : "ch" + uid(8));
+  const daCadeia = e => e.cadeia === cadeia || (base.ped && e.ped === base.ped) || (base.orc && e.orc === base.orc);
+  if (E.some(e => daCadeia(e) && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true }; // um chamado aberto por vez, e nada depois do aceite
+  const { op, ok } = await parcOpDe(base, cfg.tabela); if (!ok) return { pulou: true };
+  if (op) Object.assign(base, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
+  degrau = Math.max(degrau, base.degrau || 0);
+  const ja = degrau > (base.degrauAnterior ?? degrau) ? [] : E.filter(daCadeia).map(e => e.pid); // degrau novo do leilão: a fila toda de novo, com o valor maior
   // piso de margem (Léo, 27/12/2026): abaixo de 45%, o sistema não manda o chamado sozinho; avisa o admin, que decide
-  let op = null;
-  if (base.ped) { const pd = (await getJ(PED, [])).find(x => x.id === base.ped); if (pd) { op = pedOpcoes(pd, cfg.tabela); Object.assign(base, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome }); } }
-  if (op && !base.pisoOk) {
-    const est = base.valorFixo ?? PC.valorSugerido({ ...base }, cfg.tabela).total, c = pedConta(op, est, cfg.tabela);
-    if (PC.abaixoDoPiso(c)) return { piso: c };
-  }
-  const L = PC.elegiveis(P, E, base, { hoje, horasDiaria: cfg.tabela.diariaHoras, excluir: ja });
-  for (const p of L) {
-    let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: base.valorFixo, semDesconto: base.valorFixo !== undefined }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { continue; }
-    if (base.valorFixo === undefined) e.tab = 2; if (base.pisoOk) e.pisoOk = true;
+  const valorDe = (adNivel = 0, nivel = "") => base.valorFixo !== undefined ? { total: base.valorFixo, linhas: [["Valor do chamado", base.valorFixo]] } : parcValorCom(base, op, cfg.tabela, { degrau, leilaoPct: cfg.leilao.pct, adNivel, nivel });
+  if (op && !base.pisoOk) { const c = pedConta(op, valorDe().total, cfg.tabela); if (PC.abaixoDoPiso(c)) return { piso: c }; }
+  const { info, niveis } = await parcInfo(P, E, cfg);
+  const F = FL.fila(P.filter(p => cidadeDe(p) === cidadeDe(base)), E, base, { hoje, horasDiaria: cfg.tabela.diariaHoras, excluir: ja, info, agora, niveis, fixo: base.fixo || "" });
+  for (const p of F.lista) {
+    const nivel = niveis[p.id] || "bronze"; let v = valorDe(FL.adicionalNivel(nivel, cfg.nivel), nivel);
+    if (op && !base.pisoOk && v.total !== valorDe().total && PC.abaixoDoPiso(pedConta(op, v.total, cfg.tabela))) v = valorDe(); // o adicional do nível não passa do piso
+    let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: v.total, semDesconto: true }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { continue; }
+    e.linhas = v.linhas; e.tab = 2; if (base.valorFixo !== undefined) e.valorFixo = base.valorFixo; if (base.pisoOk) e.pisoOk = true; if (base.orc) e.orc = base.orc; if (degrau) e.degrau = degrau;
+    e.cidade = cidadeDe(base); if (base.fixo) e.fixo = base.fixo; if (base.feriasDe) e.feriasDe = base.feriasDe; if (base.reservaDe) e.reservaDe = base.reservaDe; if (F.rota[p.id]) e.rota = true;
     if (op) { const c = pedConta(op, e.valor, cfg.tabela); if (c) e.conta = c; }
     if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
-    Object.assign(e, { id: "pe" + uid(8), cadeia, ofertadoEm: Date.now(), expira: parcExpira(e, cfg.prazoResposta), distKm: await parcDist(p, e.local), por, status: "oferta" });
+    const horas = base.prazoHoras || cfg.prazoResposta;
+    Object.assign(e, { id: "pe" + uid(8), cadeia, inicioCadeia: base.inicioCadeia || agora, ofertadoEm: agora, expira: parcExpira(e, horas, agora, !base.urgente), distKm: await parcDist(p, e.local), por, status: "oferta" });
     await addItem(PARC_ENT, e, 5000);
     const aviso = await parcAvisaOferta(e, p);
+    await parcHist(p.id, "disparo", `${e.titulo} · responde até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}${e.rota ? " · mesmo dia e região de outro trabalho seu" : ""}${degrau ? " · degrau " + degrau + " do chamado difícil" : ""}`, e.id);
     return { e, p, aviso };
   }
-  return null;
+  return { esgotou: FL.motivoEsgotou(F.fora, P.filter(p => p.situacao === "ativo").length) };
 }
-// recusou ou não respondeu: vai para o próximo parceiro livre; sem ninguém, a equipe resolve a exceção
+// recusou ou não respondeu: vai para o próximo da fila; sem ninguém, a equipe é avisada com o motivo
 const pisoTexto = c => `Margem de ${String(c.margem).replace(".", ",")}%, abaixo do piso de ${String(c.piso).replace(".", ",")}%: o cliente paga ${brl(c.cliente)} no serviço e o parceiro receberia ${brl(c.parceiro)} (captação ${brl(c.captacao)}${c.edicao ? " + edição " + brl(c.edicao) + " estimada" : ""}), a LND ficaria com ${brl(c.lnd)}. O sistema não mandou o chamado sozinho: escolha na fila Pedidos de gravação, ajuste o valor ou mande assim.`;
 async function parcProximo(e0, motivo) {
   const r = await parcOferecer(parcBase(e0));
   if (r?.piso) { await notify({ kind: "pedido", view: "ped", noEmail: true, title: `Margem abaixo do piso: ${e0.titulo}`.slice(0, 120), text: `${motivo}. ${pisoTexto(r.piso)}` }); return null; }
-  if (r) return r;
+  if (r?.e || r?.pulou) return r;
   await notify({ kind: e0.ped ? "pedido" : "parceiro", view: e0.ped ? "ped" : "parc", noEmail: true, title: `Sem parceiro livre: ${e0.titulo}`.slice(0, 120),
-    text: `${motivo}. Nenhum outro parceiro ativo está livre na agenda${e0.tipo === "edicao" ? "" : " nessa região e nesse horário"}. Chame alguém na ${e0.ped ? "fila Pedidos de gravação" : "Rede de Parceiros"} ou peça para a rede marcar a agenda.` });
+    text: `${motivo}. ${r?.esgotou || "Ninguém na fila."} O sistema tenta de novo sozinho quando alguém marcar a agenda, e o chamado sobe de valor em degraus depois de ${(await parcCfg()).leilao.horas}h sem aceite (dentro da margem mínima). Se preferir, chame alguém na ${e0.ped ? "fila Pedidos de gravação" : "Rede de Parceiros"}.` });
   return null;
 }
-// chamado vencido sem resposta: marca e passa para o próximo (roda no aviso de hora em hora e quando alguém abre as telas)
+// chamado vencido sem resposta: marca e passa para o próximo (de 15 em 15 minutos e quando alguém abre as telas)
 async function parcVarre() {
   const agora = Date.now(), venc = (await getJ(PARC_ENT, [])).filter(e => e.status === "oferta" && e.tipo !== "teste" && e.expira && e.expira < agora); // entrega teste não passa para outro parceiro
   for (const e of venc) {
     let mudou = false;
     await mutItem(PARC_ENT, e.id, x => { if (x.status === "oferta" && x.expira < agora) { x.status = "expirada"; x.respondidoEm = agora; x.atualizado = agora; mudou = true; } }).catch(() => {});
-    if (mudou) { const p = (await getJ(PARC, [])).find(x => x.id === e.pid); await parcProximo(e, `${p?.nome || "O parceiro"} não respondeu no prazo`); }
+    if (mudou) { const p = (await getJ(PARC, [])).find(x => x.id === e.pid); await parcHist(e.pid, "timeout", e.titulo, e.id); await parcProximo(e, `${p?.nome || "O parceiro"} não respondeu no prazo`); }
   }
   return venc.length;
 }
@@ -4933,6 +5011,7 @@ async function repAvisaParceiro(p, assunto, texto) { // repasse enviado ou com p
 }
 async function repPago(id, p, { idTx, provedor }) {
   const agora = Date.now(), data = spNow().date;
+  await parcHist(p?.id, "pagamento", `Pix automático enviado (${idTx || "sem código"})`, id);
   const e = await mutItem(PARC_ENT, id, x => { if (x.pagamento?.situacao === "pago") return; x.pagamento = { situacao: "pago", data, por: "Repasse automático", at: agora }; x.repasse = { ...(x.repasse || {}), status: "pago", comprovante: RP.comprovante(x, p, { id: idTx, provedor, data, agora }) }; x.atualizado = agora; });
   await repAvisaParceiro(p, `[LND] Repasse enviado: ${e.titulo}`, `Olá, ${p.nome.split(" ")[0]}! O repasse de ${brl(e.valor)} pelo chamado "${e.titulo}" foi enviado por Pix para a chave ${RP.mascara(p.pix)}.
 
@@ -4944,6 +5023,7 @@ LND Produções`);
 async function repFalha(id, p, motivo) {
   const agora = Date.now();
   const e = await mutItem(PARC_ENT, id, x => { x.repasse = { ...(x.repasse || {}), status: "falhou", motivo: String(motivo || "sem detalhe").slice(0, 200), falhouEm: agora }; x.atualizado = agora; });
+  await parcHist(p?.id, "pagamento", `Pix não saiu: ${e.repasse.motivo} (fica pendente, com alerta ao admin)`, id);
   await notify({ kind: "parceiro", view: "parc", title: `Repasse falhou: ${p?.nome || "parceiro"} · ${e.titulo}`.slice(0, 120), text: `O Pix de ${brl(e.valor)} não saiu: ${e.repasse.motivo}. Abra a Rede de Parceiros e toque em Tentar de novo.` });
   await repAvisaParceiro(p, `[LND] Problema no repasse: ${e.titulo}`, `Olá, ${(p?.nome || "").split(" ")[0]}! O Pix de ${brl(e.valor)} pelo chamado "${e.titulo}" não saiu. A LND já foi avisada e vai resolver. Se a sua chave Pix mudou, atualize no painel: ${p?.tkp ? parcPainel(p.tkp) : ""}
 
@@ -4961,6 +5041,8 @@ async function repEnviar(ids, { manual = false } = {}) {
   for (const e of L) {
     const p = P.find(x => x.id === e.pid);
     if (!p?.pix?.chave) { await repFalha(e.id, p, "o parceiro não tem chave Pix cadastrada no painel"); continue; }
+    const cf = RA.conferePix(p); // antifraude: a chave precisa ser do próprio parceiro; titular sem conferir trava o repasse e avisa o admin
+    if (!cf.ok) { if (e.repasse?.travado !== cf.motivo) { await mutItem(PARC_ENT, e.id, x => { x.repasse = { ...(x.repasse || {}), travado: cf.motivo }; }).catch(() => {}); await notify({ kind: "parceiro", view: "parc", title: `Repasse travado: ${p.nome}`.slice(0, 120), text: `O Pix de ${brl(e.valor)} não saiu porque ${cf.motivo}. Confira com o parceiro e toque em "Conferi o titular" no Perfil dele.` }); } continue; }
     const n = (e.repasse?.tentativas || 0) + 1, ref = RP.refDe(e, n);
     let ok = false;
     await mutItem(PARC_ENT, e.id, x => { if (RP.repStatus(x) !== RP.repStatus(e)) return; x.repasse = { ...(x.repasse || {}), status: "enviando", tentativas: n, ref, desde: Date.now(), provedor: cfg.provedor, motivo: "" }; ok = true; });
@@ -5018,7 +5100,7 @@ async function parcAtivacaoCron() {
   let lembretes = 0, vencidos = 0;
   for (const e of E.filter(x => x.auto && x.tipo === "teste")) {
     const p = P.find(x => x.id === e.pid);
-    for (const a of AT.pendencias(e, p, { agora, hoje })) {
+    for (const a of AT.pendencias(e, p, { agora, hoje }).filter(x => x.acao !== "lembrete")) { // os lembretes de Pix e agenda agora saem na régua do perfil completo
       let ok = false;
       if (a.acao === "lembrete") {
         await mutItem(PARC_ENT, e.id, x => { if (x["lembrete" + a.horas]) return; for (const h of a.marcar) x["lembrete" + h] ||= agora; ok = true; }).catch(() => {});
@@ -5035,6 +5117,289 @@ async function parcAtivacaoCron() {
   }
   return { lembretes, vencidos };
 }
+/* ---------- rede no automático (Léo, 27/12/2026): reserva, check-in, penalidade, parado, lembretes, leilão, níveis, férias, disputa ---------- */
+const parcSegredo = () => secret();
+const PARC_RECRUT = "parceiros-recrutamento";
+const parcAcha = async pid => (await getJ(PARC, [])).find(x => x.id === pid) || null;
+const brHora = t => new Date(t).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" });
+async function parcEmailLivre(p, assunto, texto, idem, tipo = "outro", ent = "") { return parcEmail(p, { assunto, texto }, idem, { tipo, ent }).catch(err => ({ enviado: false, why: err.message })); }
+// cliente do orçamento automático: quem vem (nome e nota; a foto fica na página da proposta). Nunca cachê, diária nem margem.
+async function oaAvisaProfissional(e, p) {
+  const r = (await getJ(OA_LIST, [])).find(x => x.id === e.orc); if (!r || !isEmail(r.cliente?.email)) return;
+  const E = await getJ(PARC_ENT, []), n = PC.notaMedia(p.id, E), est = n == null ? "novo na Rede LND" : `nota ${String(PD.estrelas(n)).replace(".", ",")} de 5`;
+  await mutItem(OA_LIST, r.id, x => { x.prof = { pid: p.id, em: Date.now() }; x.historico = [...(x.historico || []), { at: Date.now(), o: `Profissional confirmado: ${p.nome}.` }]; }).catch(() => {});
+  await sendEmail({ to: r.cliente.email, subject: `LND Produções: profissional confirmado para ${brDate(e.data)}`, idem: "orc-prof-" + e.id,
+    text: `Olá, ${(r.cliente.nome || "").split(" ")[0]}!\n\nA sua gravação de ${brDate(e.data)}${e.hora ? " às " + e.hora : ""} já tem profissional confirmado: ${p.nome} (${est}).\n\nA foto e os detalhes ficam na página da sua proposta, no link do e-mail.\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` }).catch(() => {});
+}
+// reserva automática da mesma região (comando 5): fica avisado e é chamado na hora se o titular cancelar ou não fizer check-in
+async function parcReserva(e) {
+  if (e.tipo !== "captacao") return null;
+  const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]), { info, niveis } = await parcInfo(P, E, cfg);
+  const r = FL.escolherReserva(P.filter(p => cidadeDe(p) === cidadeDe(e)), E, e, { hoje: spNow().date, horasDiaria: cfg.tabela.diariaHoras, info, niveis });
+  if (!r) return null;
+  await mutItem(PARC_ENT, e.id, x => { x.reserva = { pid: r.id, em: Date.now() }; }).catch(() => {});
+  await parcHist(r.id, "reserva", `${e.titulo} · ${brDate(e.data)}${e.hora ? " às " + e.hora : ""}`, e.id);
+  await parcEmailLivre(r, `[LND] Você é reserva de um chamado`, `Olá, ${r.nome.split(" ")[0]}! Você ficou de reserva para "${e.titulo}" em ${brDate(e.data)}${e.hora ? " às " + e.hora : ""} (${PC.bairroDoLocal(e.local) || "Rio de Janeiro"}).\n\nNão precisa fazer nada agora. Se o titular não puder ir, o chamado chega no seu painel na hora, com o mesmo valor da tabela, e você aceita ou recusa por lá.\n\nSeu painel: ${r.tkp ? parcPainel(r.tkp) : ""}\n\nLND Produções`, "parceiro-reserva-" + e.id, "oferta", e.id);
+  return r;
+}
+// titular saiu (cancelou pelo painel ou não fez check-in): o chamado vai na hora para o reserva, com o mesmo valor; sem reserva, segue a fila
+async function parcSubstitui(e, p, motivo) {
+  const agora = Date.now();
+  const x = await mutItem(PARC_ENT, e.id, k => { if (k.status !== "atribuida") throw new HttpError(409, "Este trabalho não está mais aguardando a gravação."); k.status = "cancelada"; k.canceladaPor = `${p?.nome || "parceiro"} (${motivo})`; k.canceladaEm = agora; k.atualizado = agora; if (motivo.includes("check-in")) k.semCheckin = agora; });
+  await parcHist(e.pid, motivo.includes("check-in") ? "semcheckin" : "recusa", `${e.titulo}: ${motivo}`, e.id);
+  const base = { ...parcBase(x), valorFixo: x.valor, prazoHoras: 0.5, urgente: true, reservaDe: e.id }; // mesmo valor da tabela, resposta em 30 min
+  let of = null;
+  if (x.reserva?.pid) { const R = await parcAcha(x.reserva.pid); if (R && R.situacao === "ativo") { of = await parcOfereceA(base, R).catch(err => { console.error("reserva", err); return null; }); } }
+  if (!of) of = await parcOferecer(base).catch(() => null);
+  if (x.ped) await pedCarrega(k => k.id === x.ped).catch(() => {});
+  await notify({ kind: x.ped ? "pedido" : "parceiro", view: x.ped ? "ped" : "parc", title: `Titular saiu: ${x.titulo}`.slice(0, 120), text: `${p?.nome || "O parceiro"} ${motivo}. ${of?.e ? `Chamado enviado na hora para ${of.p.nome}${of.p.id === x.reserva?.pid ? " (reserva)" : ""}, com o mesmo valor.` : (of?.esgotou || "Ninguém na fila.") + " Resolva na aba Parceiros."}` });
+  return of;
+}
+// manda o chamado direto para um parceiro escolhido pelo sistema (o reserva), com as mesmas travas de agenda e Pix
+async function parcOfereceA(base, p) {
+  const [E, cfg] = await Promise.all([getJ(PARC_ENT, []), parcCfg()]);
+  if (!p.pix?.chave || !PC.livrePara(p, E, base, { hoje: spNow().date, horasDiaria: cfg.tabela.diariaHoras })) return null;
+  let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: base.valorFixo, semDesconto: true }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch { return null; }
+  const agora = Date.now();
+  Object.assign(e, { id: "pe" + uid(8), tab: 2, valorFixo: base.valorFixo, cadeia: base.cadeia, inicioCadeia: base.inicioCadeia || agora, ofertadoEm: agora, expira: parcExpira(e, base.prazoHoras || 0.5, agora, false), status: "oferta", por: "sistema (reserva)", reservaDe: base.reservaDe || "", cidade: cidadeDe(base), ...(base.orc ? { orc: base.orc } : {}) });
+  await addItem(PARC_ENT, e, 5000);
+  const aviso = await parcAvisaOferta(e, p);
+  await parcHist(p.id, "disparo", `${e.titulo} · chamado como reserva, responde até ${brHora(e.expira)}`, e.id);
+  return { e, p, aviso };
+}
+// check-in de chegada pelo painel (comando 6): avisa o cliente e o admin
+async function parcCheckin(e, p) {
+  if (!FL.podeCheckin(e)) fail(409, e.checkin ? "O check-in já foi feito." : "O check-in abre 1h30 antes do horário da gravação.");
+  const agora = Date.now();
+  await mutItem(PARC_ENT, e.id, x => { x.checkin = { at: agora }; x.atualizado = agora; });
+  await parcHist(p.id, "checkin", `${e.titulo} · ${brHora(agora)}`, e.id);
+  await notify({ kind: e.ped ? "pedido" : "parceiro", view: e.ped ? "ped" : "parc", noEmail: true, title: `Check-in: ${p.nome}`.slice(0, 120), text: `${p.nome} chegou para "${e.titulo}" (${brHora(agora)}).` });
+  const para = await parcEmailCliente(e); // o cliente: o profissional chegou
+  if (para) await sendEmail({ to: para.email, subject: "LND Produções: o profissional chegou", idem: "checkin-" + e.id, text: `Olá, ${para.nome}!\n\n${p.nome}, da Rede LND, acabou de fazer o check-in para a sua gravação.\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` }).catch(() => {});
+}
+// e-mail e nome do cliente do trabalho (pedido do painel ou orçamento do site)
+async function parcEmailCliente(e) {
+  if (e.orc) { const r = (await getJ(OA_LIST, [])).find(x => x.id === e.orc); return r && isEmail(r.cliente?.email) ? { email: r.cliente.email, nome: (r.cliente.nome || "").split(" ")[0] || "tudo bem" } : null; }
+  if (e.cid) { const cl = (await getJ("clients", [])).find(x => x.id === e.cid); return cl && isEmail(cl.info?.email) ? { email: cl.info.email, nome: cl.info?.responsavel || cl.name } : null; }
+  return null;
+}
+// penalidade (comando 7): não compareceu ou atrasou sem avisar. Nota cai pela regra, fim da fila pelo período, aviso com o motivo.
+async function parcPenaliza(e, motivo, { por = "sistema" } = {}) {
+  const [cfg] = await Promise.all([parcCfg()]), p = await parcAcha(e.pid); if (!p) return null;
+  const agora = Date.now(), { dias, reincidencia } = FL.diasDePenal(p, cfg.regraNota, agora);
+  const texto = motivo === "naoCompareceu" ? `Não compareceu à gravação "${e.titulo}"` : `Atrasou a entrega "${e.titulo}" sem avisar pelo painel`;
+  const pen = { id: "pn" + uid(8), at: agora, ent: e.id, motivo, texto, dias, ate: agora + dias * 864e5, reincidencia, por };
+  await mutItem(PARC_ENT, e.id, x => { x.penal = { id: pen.id, motivo, at: agora }; if (motivo === "naoCompareceu") x.naoCompareceu = { at: agora, por }; x.atualizado = agora; });
+  await mutItem(PARC, p.id, x => { x.penal = [...(x.penal || []), pen].slice(-30); });
+  await parcHist(p.id, "penalidade", `${texto}. Fim da fila por ${dias} dias${reincidencia ? " (reincidência em " + cfg.regraNota.reincidenciaDias + " dias: período em dobro)" : ""}.`, e.id);
+  await parcEmailLivre(p, `[LND] Aviso da Rede LND: ${motivo === "naoCompareceu" ? "não comparecimento" : "atraso sem aviso"}`, `Olá, ${p.nome.split(" ")[0]}! ${texto}.\n\nPela regra da rede, isso desconta da nota dessa entrega e você vai para o fim da fila de chamados por ${dias} dias, até ${brDate(new Date(pen.ate).toISOString().slice(0, 10))}${reincidencia ? " (o período dobrou porque aconteceu de novo em menos de " + cfg.regraNota.reincidenciaDias + " dias)" : ""}.\n\nSe aconteceu algo, avise pelo painel da próxima vez: o aviso antes do prazo evita a penalidade. Se você discorda, conteste a nota no painel e a LND revisa.\n\nSeu painel: ${p.tkp ? parcPainel(p.tkp) : ""}\n\nLND Produções`, "parceiro-penal-" + pen.id, "outro", e.id);
+  return pen;
+}
+// férias (comando 4 da 3ª lista): os trabalhos aceitos no período passam sozinhos para outro da região; os chamados novos daquele
+// cliente voltam para ele quando retornar (o parceiro que mais atendeu o cliente fica em primeiro na fila)
+async function parcFerias(pid, f) {
+  const E = await getJ(PARC_ENT, []), p = await parcAcha(pid);
+  for (const e of E.filter(x => x.pid === pid && x.status === "atribuida" && x.tipo === "captacao" && x.data >= f.de && x.data <= f.ate)) await parcSubstitui(e, p, "marcou férias nesse dia").catch(() => {});
+  for (const e of E.filter(x => x.pid === pid && x.status === "oferta" && x.data >= f.de && x.data <= f.ate)) {
+    await mutItem(PARC_ENT, e.id, x => { if (x.status === "oferta") { x.status = "recusada"; x.motivoRecusa = "férias"; x.respondidoEm = Date.now(); } }).catch(() => {});
+    await parcProximo(e, `${p?.nome || "O parceiro"} marcou férias`).catch(() => {});
+  }
+}
+// disputa (comando 3 da 3ª lista): cliente reclamou ou parceiro contestou a nota. O caso junta pauta, material e histórico.
+const PARC_CASOS = "parceiros-casos";
+async function parcAbreCaso({ de, e, p, motivo }) {
+  const casos = await getJ(PARC_CASOS, []);
+  if (casos.some(c => c.ent === e.id && c.status === "aberta" && c.de === de)) fail(409, "Já existe um caso aberto para este trabalho. A LND está revendo.");
+  const n = PC.notaEntrega(e), c = { id: "cs" + uid(8), at: Date.now(), de, ent: e.id, pid: e.pid, ped: e.ped || "", orc: e.orc || "", motivo, status: "aberta",
+    pacote: { titulo: e.titulo, tipo: PC.ENT_TIPOS[e.tipo], data: e.data, hora: e.hora, prazo: e.prazo, pauta: e.pauta, materiais: (e.materiais || []).map(m => ({ url: m.url || "", arq: m.arq || "", nome: m.nome || "", versao: m.versao, at: m.at })),
+      revisoes: e.revisoes || [], nota: n, avisoAtraso: e.avisoAtraso || null, checkin: e.checkin || null, penal: e.penal || null, avaliacaoCliente: e.avaliacaoCliente || null,
+      hist: (p?.hist || []).filter(h => h.ent === e.id).slice(-30) } };
+  await addItem(PARC_CASOS, c, 500);
+  await mutItem(PARC, e.pid, x => { x.disputas = [...(x.disputas || []), { id: c.id, ent: e.id, status: "aberta", at: c.at }].slice(-30); }).catch(() => {});
+  await parcHist(e.pid, "disputa", `${de === "cliente" ? "Cliente reclamou" : "Contestou a nota"}: ${e.titulo}`, e.id);
+  await notify({ kind: "parceiro", view: "parc", title: `Caso para decidir: ${e.titulo}`.slice(0, 120), text: `${de === "cliente" ? "O cliente reclamou da entrega" : (p?.nome || "O parceiro") + " contestou a nota"}: ${motivo.slice(0, 200)}. Pauta, material e histórico já estão juntos no caso, na aba Parceiros.` });
+  return c;
+}
+// lembrete ao cliente na véspera: nome, foto (na página) e nota do profissional confirmado
+async function parcLembreteCliente(e, p) {
+  const para = await parcEmailCliente(e); if (!para) return;
+  const n = PC.notaMedia(p.id, await getJ(PARC_ENT, [])), est = n == null ? "novo na Rede LND" : `nota ${String(PD.estrelas(n)).replace(".", ",")} de 5`;
+  await sendEmail({ to: para.email, subject: `LND Produções: sua gravação é amanhã`, idem: "vespera-cli-" + e.id,
+    text: `Olá, ${para.nome}!\n\nLembrete: a sua gravação é amanhã, ${brDate(e.data)}${e.hora ? " às " + e.hora : ""}${e.local ? ", em " + e.local : ""}.\n\nQuem vem: ${p.nome} (${est}). A foto do profissional está ${e.orc ? "na página da sua proposta" : "no seu painel, em Pedir gravação"}.\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` }).catch(() => {});
+}
+// De 15 em 15 minutos (8h às 22h): régua do perfil, parado, penalidade por atraso sem aviso, lembretes da gravação, leilão, níveis,
+// reserva sem check-in, bônus de indicação, relatório mensal e lembrete de nota fiscal. Tudo idempotente (cada aviso sai uma vez).
+async function parcAutoCron() {
+  const [P0, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]), agora = Date.now(), hoje = spNow().date, out = { regua: 0, parados: 0, penal: 0, lembretes: 0, leilao: 0, niveis: 0, checkin: 0 };
+  const { info, niveis } = await parcInfo(P0, E, cfg), seg = await parcSegredo();
+  for (const p of P0) {
+    const painel = p.tkp ? parcPainel(p.tkp) : "";
+    // 1) régua do perfil completo: 24h, 48h e a cada 7 dias enquanto faltar algo (a partir da entrada na rede)
+    const F = (info[p.id]?.faltas || []).filter(k => k !== "contrato" || p.situacao === "ativo"), dv = FL.reguaDevida(p, { agora, faltas: F });
+    if (dv) {
+      let ok = false; await mutItem(PARC, p.id, x => { const R = x.regua || {}; if (dv.passo === "24h" && R.n24) return; if (dv.passo === "48h" && R.n48) return; if (dv.passo === "7d" && agora - Math.max(R.n48 || 0, R.ultimo || 0) < 7 * 864e5) return; x.regua = { ...R, ...(dv.passo === "24h" ? { n24: agora } : dv.passo === "48h" ? { n48: agora, n24: R.n24 || agora } : { ultimo: agora }) }; ok = true; }).catch(() => {});
+      if (ok) { await parcEmail(p, AT.emailLembrete(p, dv.passo === "24h" ? 24 : 48, painel, FL.faltasTexto(F)), `parceiro-regua-${p.id}-${dv.passo}-${Math.floor(agora / 864e5)}`, { tipo: dv.passo === "24h" ? "lembrete24" : "lembrete48" }).catch(() => {}); out.regua++; }
+    }
+    // 2) parado: 14 dias, e-mail de reativação; 30 dias, sai da fila até marcar a agenda de novo
+    const pr = FL.parado(p, E, agora);
+    if (pr?.semRef) await mutItem(PARC, p.id, x => { x.paradoRef ||= agora; }).catch(() => {});
+    else if (pr?.fora && !p.paradoFora) {
+      await mutItem(PARC, p.id, x => { x.paradoFora = agora; }).catch(() => {});
+      await parcHist(p.id, "parado", `${pr.dias} dias sem marcar a agenda nem aceitar chamado: saiu da fila até marcar a agenda de novo`);
+      await parcEmailLivre(p, "[LND] Você saiu da fila de chamados", `Olá, ${p.nome.split(" ")[0]}! Faz ${pr.dias} dias que você não marca a agenda nem aceita chamado, então saiu da fila de chamados da Rede LND.\n\nPara voltar, é só marcar os seus dias livres no painel: você volta sozinho, na hora.\n\n${painel}\n\nLND Produções`, "parceiro-parado30-" + p.id + "-" + pr.ult, "outro");
+      out.parados++;
+    } else if (pr?.aviso && !pr.fora && (!p.paradoAviso || p.paradoAviso < pr.ult)) {
+      await mutItem(PARC, p.id, x => { x.paradoAviso = agora; }).catch(() => {});
+      await parcHist(p.id, "parado", `${pr.dias} dias sem marcar a agenda nem aceitar chamado: e-mail de reativação`);
+      await parcEmailLivre(p, "[LND] Sentimos sua falta na Rede LND", `Olá, ${p.nome.split(" ")[0]}! Faz ${pr.dias} dias que você não marca a agenda nem aceita chamado.\n\nOs chamados chegam para quem está com a agenda em dia. Marque os seus dias livres no painel para continuar recebendo:\n\n${painel}\n\nCom ${FL.PARADO.fora} dias parado, você sai da fila até marcar a agenda de novo.\n\nLND Produções`, "parceiro-parado14-" + p.id + "-" + pr.ult, "outro");
+      out.parados++;
+    }
+    // 3) nível (bronze, prata, ouro): sobe e desce sozinho, com aviso
+    const nv = niveis[p.id];
+    if (nv && p.situacao === "ativo" && (p.nivel || "bronze") !== nv) {
+      await mutItem(PARC, p.id, x => { x.nivel = nv; }).catch(() => {});
+      if (p.nivel || nv !== "bronze") {
+        const subiu = ["bronze", "prata", "ouro"].indexOf(nv) > ["bronze", "prata", "ouro"].indexOf(p.nivel || "bronze");
+        await parcHist(p.id, "nivel", `${subiu ? "Subiu" : "Desceu"} para ${FL.NIVEIS[nv]}`);
+        await parcEmailLivre(p, `[LND] Seu nível na Rede LND: ${FL.NIVEIS[nv]}`, `Olá, ${p.nome.split(" ")[0]}! Você ${subiu ? "subiu" : "desceu"} para o nível ${FL.NIVEIS[nv]} na Rede LND.\n\n${FL.adicionalNivel(nv, cfg.nivel) ? `No ${FL.NIVEIS[nv]}, cada entrega tem ${brl(FL.adicionalNivel(nv, cfg.nivel))} a mais, e você recebe os chamados antes.` : "No Bronze, os chamados chegam pela ordem da fila."} O nível sai das entregas aprovadas e da sua nota.\n\n${painel}\n\nLND Produções`, "parceiro-nivel-" + p.id + "-" + nv + "-" + hoje, "outro");
+        out.niveis++;
+      }
+    }
+  }
+  // 4) entregas: atraso sem aviso, lembretes da gravação, check-in atrasado (reserva) e leilão do chamado difícil
+  for (const e of E) {
+    const p = P0.find(x => x.id === e.pid); if (!p) continue;
+    if (FL.atrasoSemAviso(e, agora)) { await parcPenaliza(e, "atraso").catch(err => console.error("penal", err)); out.penal++; }
+    for (const qual of FL.lembretesDevidos(e, agora)) {
+      let ok = false; await mutItem(PARC_ENT, e.id, x => { const k = qual === "vespera" ? "lembreteVespera" : "lembreteDia"; if (x[k]) return; x[k] = agora; ok = true; }).catch(() => {});
+      if (!ok) continue;
+      const contato = `Contato operacional: LND no WhatsApp ${WHATS_LND}.`;
+      await parcEmail(p, { assunto: `[LND] ${qual === "vespera" ? "Amanhã" : "Hoje"}: ${e.titulo}`.slice(0, 200), texto: `Olá, ${p.nome.split(" ")[0]}! ${qual === "vespera" ? "Lembrete da gravação de amanhã" : "Hoje tem gravação"}.\n\n${e.titulo}\nQuando: ${brDate(e.data)}${e.hora ? " às " + e.hora : ""}\nLocal: ${e.local || "a combinar"}\n\nPauta:\n${e.pauta}\n\nFaça o check-in pelo painel quando chegar: ${painelOu(p)}\n${contato}\n\nLND Produções` }, `parceiro-${qual}-${e.id}`, { tipo: "entrega", ent: e.id }).catch(() => {});
+      if (qual === "vespera") await parcLembreteCliente(e, p).catch(() => {});
+      out.lembretes++;
+    }
+    if (FL.checkinAtrasado(e, agora)) { await notify({ kind: "parceiro", view: "parc", title: `Sem check-in: ${p.nome}`.slice(0, 120), text: `${e.titulo} era às ${e.hora} e ${p.nome} não fez check-in em ${FL.CHECKIN_TOLERANCIA_MIN} minutos. O sistema chamou o reserva.` }); await parcSubstitui(e, p, "não fez check-in em " + FL.CHECKIN_TOLERANCIA_MIN + " minutos").catch(() => {}); out.checkin++; }
+  }
+  out.leilao = await parcLeilao(cfg).catch(err => { console.error("leilão", err); return 0; });
+  out.bonus = await parcBonusCron(cfg).catch(() => 0);
+  out.mensal = await parcMensalCron(P0, E).catch(() => 0);
+  void seg;
+  return out;
+}
+// trabalhos em segundo plano da rede (triagem do portfólio e transcrição do bruto): a API cria, o rede-background faz, o cron aplica
+const REDE_JOBS = "rede-jobs";
+async function redeJob(kind, data, base = env("URL")) {
+  const jobId = crypto.randomUUID();
+  await setJ("redejob/" + jobId, { status: "pendente", at: Date.now(), kind, ...data });
+  await mutJ(REDE_JOBS, [], arr => { arr.push({ id: jobId, kind, at: Date.now(), ...Object.fromEntries(Object.entries(data).filter(([k]) => ["cand", "fid", "cid", "cardId", "boardKey", "nome"].includes(k))) }); if (arr.length > 300) arr.splice(0, arr.length - 300); });
+  try { await fetch((base || "https://producoeslnd.com.br") + "/.netlify/functions/rede-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("rede-" + jobId) }, body: JSON.stringify({ jobId }) }); } catch (err) { console.error("rede job", err); }
+  return jobId;
+}
+async function redeJobsCron(cfg) {
+  const L = await getJ(REDE_JOBS, []); let n = 0;
+  for (const it of L) {
+    const job = await getJ("redejob/" + it.id, null);
+    if (!job) { await mutJ(REDE_JOBS, [], a => { const i = a.findIndex(x => x.id === it.id); if (i >= 0) a.splice(i, 1); }); continue; }
+    if (job.status === "pendente" || job.status === "rodando") { if (Date.now() - job.at < 30 * 60e3) continue; job.status = "erro"; job.error = "O trabalho em segundo plano não terminou."; }
+    if (it.kind === "triagem") {
+      const t = job.status === "ok" && job.result?.notas ? RA.notaTriagem(job.result.notas) : null;
+      const cand = await mutItem(PARC_CAND, it.cand, k => { k.triagem = t ? { ...t, at: Date.now(), corte: cfg.corte, passou: t.media >= cfg.corte } : { sem: job.result?.sem || job.error || "Sem triagem.", at: Date.now() }; }).catch(() => null);
+      if (cand && t && t.media < cfg.corte && cand.status === "novo") { // não passou do corte: resposta educada automática e sai da lista do admin
+        await mutItem(PARC_CAND, it.cand, k => { k.status = "descartado"; k.por = "Triagem automática"; k.atualizado = Date.now(); }).catch(() => {});
+        await sendEmail({ to: cand.email, idem: "triagem-" + cand.id, subject: RA.emailNaoPassou(cand.nome).assunto, text: RA.emailNaoPassou(cand.nome).texto }).catch(() => {});
+      } else if (cand && t) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Candidato passou na triagem: ${cand.nome}`.slice(0, 120), text: `Nota ${String(t.media).replace(".", ",")} (imagem ${t.imagem}, áudio ${t.audio}, ritmo ${t.ritmo}). ${t.resumo}` });
+    } else if (it.kind === "transcricao") {
+      const r = job.status === "ok" ? job.result : { sem: job.error || "A transcrição falhou." };
+      await mutJ(it.boardKey || "board/" + it.cid, [], arr => { const x = arr.find(y => y.id === it.cardId); if (!x) return; x.legendas = [...(x.legendas || []).filter(l => l.fid !== it.fid), { fid: it.fid, nome: it.nome || "", at: Date.now(), ...(r.sem ? { sem: r.sem } : { texto: String(r.texto || "").slice(0, 60000), srt: String(r.srt || "").slice(0, 120000), via: r.via || "" }) }].slice(-20); }).catch(() => {});
+    }
+    await mutJ(REDE_JOBS, [], a => { const i = a.findIndex(x => x.id === it.id); if (i >= 0) a.splice(i, 1); });
+    await store().delete("redejob/" + it.id).catch(() => {});
+    n++;
+  }
+  return n;
+}
+// mapa de cobertura (comando 1 da 3ª lista): por região, quem está ativo e completo e onde está o buraco
+function parcCobertura(P, info, cfg) {
+  return cfg.cidades.map(cd => ({ id: cd.id, nome: cd.nome, regioes: Object.entries(cd.regioes).filter(([k]) => k !== "todo").map(([k, nome]) => {
+    const A = P.filter(p => cidadeDe(p) === cd.id && p.situacao === "ativo" && PC.fazCaptacao(p) && ((p.regioes || []).includes(k) || (p.regioes || []).includes("todo")));
+    const ok = A.filter(p => !(info[p.id]?.faltas || []).length);
+    return { id: k, nome, ativos: A.length, completos: ok.length, nomes: ok.map(p => p.nome.split(" ")[0]), bairros: [...new Set(A.map(p => PC.bairroDoLocal(p.bairros || "")).filter(Boolean))], buraco: !ok.length };
+  }) }));
+}
+const recrutHoje = async () => (await getJ(PARC_RECRUT, [])).filter(x => x.enviadoEm && spDay(x.enviadoEm) === spNow().date).length;
+const spDay = t => new Date(t - 3 * 3600e3).toISOString().slice(0, 10);
+async function recrutRotina(req, m, body, b) {
+  const want = env("PROSPECCAO_ROTINA_KEY"), got = req.headers.get("x-prospeccao-chave") || "";
+  if (!want || got.length !== want.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) fail(403, "Chave inválida.");
+  const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]), cob = parcCobertura(P, (await parcInfo(P, E, cfg)).info, cfg);
+  const alvos = cob.flatMap(c => c.regioes.filter(r => r.buraco).map(r => ({ cidade: c.nome, regiao: r.id, nome: r.nome })));
+  if (b === "alvos" && m === "GET") return json({ alvos, funcoes: ["videomaker", "editor"], instrucao: "Mande só perfis de videomakers e editores destas regiões. Cada item: instagram, nome, funcao (videomaker, editor ou ambos), bairro." });
+  if (m !== "POST") fail(405, "Método não permitido.");
+  const L = Array.isArray(body.perfis) ? body.perfis.slice(0, 50) : []; let novos = 0, fora = 0, ruins = 0;
+  await mutJ(PARC_RECRUT, [], arr => { for (const it of L) { let r; try { r = RA.cleanRecrut({ ...it, fonte: "rotina" }); } catch { ruins++; continue; } if (arr.some(y => y.instagram === r.instagram)) continue;
+    const reg = PC.regiaoDoLocal(r.bairro); if (alvos.length && !alvos.some(a => a.regiao === reg)) { fora++; continue; } // mira só a região descoberta
+    arr.push({ id: "rc" + uid(8).replace(/[-_]/g, "x"), ...r, regiao: reg, buraco: true, status: "aprovar", at: Date.now(), por: "Rotina" }); novos++; } if (arr.length > 2000) arr.splice(0, arr.length - 2000); });
+  if (novos) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Recrutamento: ${novos} ${novos === 1 ? "perfil" : "perfis"} para aprovar`, text: `A rotina mandou ${novos} ${novos === 1 ? "perfil" : "perfis"} das regiões descobertas. Aprove na aba Parceiros antes de qualquer convite.` });
+  return json({ ok: true, novos, foraDaRegiao: fora, invalidos: ruins });
+}
+const painelOu = p => p.tkp ? parcPainel(p.tkp) : "(peça o link à LND)";
+// leilão do chamado difícil (comando 2 da 3ª lista): sem aceite nas horas da regra e sem ninguém com o chamado aberto,
+// o valor do parceiro sobe um degrau (pct da tabela) e a fila toda é chamada de novo. Nunca passa do piso de margem.
+async function parcLeilao(cfg) {
+  const E = await getJ(PARC_ENT, []), agora = Date.now(), cadeias = {};
+  for (const e of E) if (e.cadeia && e.tipo !== "teste") (cadeias[e.cadeia] ||= []).push(e);
+  let n = 0;
+  for (const L of Object.values(cadeias)) {
+    if (L.some(e => e.status === "oferta" || PC.confirmada(e))) continue;
+    const ult = L.slice().sort((a, b) => (b.ofertadoEm || 0) - (a.ofertadoEm || 0))[0], inicio = ult.inicioCadeia || L.reduce((m, e) => Math.min(m, e.ofertadoEm || agora), agora);
+    if (ult.status === "cancelada" && !ult.reservaDe && !ult.feriasDe) continue; // a LND cancelou
+    if (ult.data && ult.data < spNow().date) continue;
+    const degrau = (ult.degrau || 0) + 1;
+    if (degrau > cfg.leilao.max || agora - inicio < degrau * cfg.leilao.horas * 3600e3 || ult.leilaoTentou === degrau) continue;
+    await mutItem(PARC_ENT, ult.id, x => { x.leilaoTentou = degrau; }).catch(() => {});
+    const base = { ...parcBase(ult), degrau, degrauAnterior: ult.degrau || 0 }; if (base.valorFixo !== undefined && ult.tab === 2) delete base.valorFixo;
+    const r = await parcOferecer(base).catch(() => null);
+    if (r?.e) { n++; await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Chamado difícil subiu de valor: ${ult.titulo}`.slice(0, 120), text: `Degrau ${degrau}: ${brl(r.e.valor)} para o parceiro${r.e.conta ? `, margem de ${String(r.e.conta.margem).replace(".", ",")}%` : ""}. Chamado enviado para ${r.p.nome}.` }); }
+    else if (r?.piso) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Chamado difícil no limite da margem: ${ult.titulo}`.slice(0, 120), text: `O próximo degrau passaria do piso de margem. ${pisoTexto(r.piso)}` });
+  }
+  return n;
+}
+// bônus de indicação (comando 3): o indicado aprovado com a 1ª entrega real paga libera o bônus de quem indicou
+async function parcBonusCron(cfg) {
+  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]); let n = 0;
+  for (const ind of P.filter(p => p.indicadoPor && !p.bonusPago && p.testeAprovado)) {
+    if (!E.some(e => e.pid === ind.id && (e.tipo === "captacao" || e.tipo === "edicao") && e.pagamento?.situacao === "pago")) continue;
+    const quem = P.find(x => x.id === ind.indicadoPor); if (!quem || quem.situacao === "fora") continue;
+    let ok = false; await mutItem(PARC, ind.id, x => { if (x.bonusPago) return; x.bonusPago = Date.now(); ok = true; }).catch(() => {});
+    if (!ok || !(cfg.bonus > 0)) continue;
+    const e = { id: "pe" + uid(8), pid: quem.id, tipo: "bonus", titulo: `Bônus de indicação: ${ind.nome}`.slice(0, 120), pauta: "Bônus de indicação da Rede LND.", valor: cfg.bonus, valorTabela: cfg.bonus, linhas: [["Bônus de indicação", cfg.bonus]], status: "aprovada", aprovadaEm: Date.now(), pagamento: { situacao: "a_pagar" }, criado: Date.now(), atualizado: Date.now(), por: "sistema", indicado: ind.id };
+    await addItem(PARC_ENT, e, 5000);
+    await parcHist(quem.id, "bonus", `Bônus de ${brl(cfg.bonus)} pela indicação de ${ind.nome} (liberado para o próximo repasse)`, e.id);
+    await parcHist(ind.id, "indicacao", `A 1ª entrega foi paga: o bônus de quem indicou (${quem.nome}) foi liberado`);
+    await parcEmail(quem, RA.emailBonus(quem, ind.nome, cfg.bonus), "parceiro-bonus-" + ind.id, { tipo: "repasse", ent: e.id }).catch(() => {});
+    n++;
+  }
+  return n;
+}
+// dia 1: relatório do mês ao parceiro; dia 5: lembrete da nota fiscal do MEI (repasses do mês anterior sem nota)
+async function parcMensalCron(P, E) {
+  const now = spNow(), dia = Number(now.date.slice(8, 10)), mesAnt = addMonthsKey(now.date.slice(0, 7) + "-01", -1).slice(0, 7); let n = 0;
+  if (dia === 1 && now.time >= "09:00") for (const p of P.filter(x => x.situacao === "ativo")) {
+    let ok = false; await mutItem(PARC, p.id, x => { if (x.relatorio === mesAnt) return; x.relatorio = mesAnt; ok = true; }).catch(() => {}); if (!ok) continue;
+    const doMes = E.filter(e => e.pid === p.id && e.status === "aprovada" && (e.tipo === "captacao" || e.tipo === "edicao") && new Date((e.aprovadaEm || 0) - 3 * 3600e3).toISOString().slice(0, 7) === mesAnt);
+    const ganhos = E.filter(e => e.pid === p.id && e.pagamento?.situacao === "pago" && String(e.pagamento.data || "").slice(0, 7) === mesAnt).reduce((s, e) => s + (e.valor || 0), 0);
+    await parcEmail(p, RA.relatorioMensal(p, { mes: mesAnt, entregas: doMes.length, nota: PC.notaMedia(p.id, E), ganhos, nivel: FL.NIVEIS[p.nivel || "bronze"], posicao: FL.posicao(p.id, P, E), painel: painelOu(p) }), "parceiro-mes-" + p.id + "-" + mesAnt, { tipo: "outro" }).catch(() => {});
+    n++;
+  }
+  if (dia === 5 && now.time >= "09:00") for (const p of P.filter(x => x.mei?.cnpj && x.situacao !== "fora")) {
+    const total = E.filter(e => e.pid === p.id && e.pagamento?.situacao === "pago" && String(e.pagamento.data || "").slice(0, 7) === mesAnt).reduce((s, e) => s + (e.valor || 0), 0);
+    if (!(total > 0) || (p.nfs || []).some(x => x.mes === mesAnt)) continue;
+    let ok = false; await mutItem(PARC, p.id, x => { if (x.nfLembrete === mesAnt) return; x.nfLembrete = mesAnt; ok = true; }).catch(() => {}); if (!ok) continue;
+    await parcEmail(p, RA.emailLembreteNf(p, mesAnt, total, painelOu(p)), "parceiro-nf-" + p.id + "-" + mesAnt, { tipo: "outro" }).catch(() => {});
+    n++;
+  }
+  return n;
+}
 async function parcRota(req, me, m, body, b, c, d) {
   needAdmin(me);
   const q = new URL(req.url).searchParams;
@@ -5044,12 +5409,18 @@ async function parcRota(req, me, m, body, b, c, d) {
     await redeGarante(P);
     const cfg = await parcCfg(), clients = await getJ("clients", []), nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name]));
     const hoje = spNow().date, agora = Date.now();
-    return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
+    const { info, niveis } = await parcInfo(P, E, cfg), seg = await parcSegredo();
+    return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, hist: undefined, contrato: p.contrato ? { nome: p.contrato.nome, cpf: RA.cpfMasc(p.contrato.cpf), em: p.contrato.assinadoEm, atual: p.contrato.hash === RA.hashTexto(cfg.contrato) } : null,
+      faltas: FL.faltasTexto(info[p.id]?.faltas || []), faltasK: info[p.id]?.faltas || [], pixConfere: info[p.id]?.pix || null, nivel: niveis[p.id] || "", penalAtiva: FL.penalAtiva(p), parado: FL.parado(p, E), historico: (p.hist || []).slice(-80).reverse(),
+      trilha: RA.trilhaDo(p, cfg.trilha), indicadoPorNome: p.indicadoPor ? P.find(x => x.id === p.indicadoPor)?.nome || "" : "", indicacao: p.situacao === "ativo" ? (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?ind=" + RA.codigoIndicacao(p.id, seg) : "", pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), histTipos: undefined, concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
       entregas: E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300).map(e => ({ ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "" })), cfg, padrao: PC.TABELA_PADRAO, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO }, envioTipos: AT.ENVIO_TIPOS,
       grade: PC.grade(P, E, hoje, 14, cfg.tabela.diariaHoras),
       opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
       candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200),
-      rede: { cfg: await redeCfg(), min: RD.MIN_VITRINE, naVitrine: P.filter(RD.naVitrine).length, comCard: P.filter(RD.temCard).length,
+      histTipos: PARC_HIST_TIPOS, regraRotulos: PC.NOTA_REGRA_ROTULOS, nivelRotulos: FL.NIVEL_ROTULOS, urgRotulos: FL.URG_ROTULOS, niveisNomes: FL.NIVEIS, trilhaMods: RA.TRILHA, padraoContrato: RA.CONTRATO_PADRAO, padraoRecrut: RA.MSG_RECRUT_PADRAO,
+      casos: (await getJ(PARC_CASOS, [])).slice().reverse().slice(0, 60), recrut: (await getJ(PARC_RECRUT, [])).slice().reverse().slice(0, 300), recrutHoje: await recrutHoje(), recrutStatus: RA.RECRUT_STATUS,
+      cobertura: parcCobertura(P, info, cfg),
+      rede: { ...(await (async () => { const st = await redeEstado(P, E); return { cfg: { ...st.cfg, publica: st.publica, auto: st.auto }, naVitrine: st.qualificados.length }; })()), min: RD.MIN_VITRINE, comCard: P.filter(RD.temCard).length,
         pendentes: await Promise.all(P.filter(RD.temCard).flatMap(p => (p.port || []).filter(x => x.status === "pendente").map(x => ({ p, x }))).slice(0, 30).map(async ({ p, x }) => ({ pid: p.id, nome: p.nome, ...RD.portMeta(x), img: await redeImg(p.id, x.id) }))) },
       repasse: await (async () => { const rc = await repCfg(), ev = repEnv(); return { cfg: rc, pronto: Object.fromEntries(Object.keys(RP.PROVEDORES).map(k => [k, RP.provedorPronto(k, ev)])), resumo: RP.resumoRepasses(E),
         opcoes: { provedores: RP.PROVEDORES, frequencias: RP.FREQUENCIAS, dias: RP.DIAS, status: RP.REP_STATUS, pixTipos: RP.PIX_TIPOS } }; })() });
@@ -5065,7 +5436,7 @@ async function parcRota(req, me, m, body, b, c, d) {
     if (k.status === "rede" || P.some(x => x.candSite === k.id || (k.cand && x.cand === k.cand))) fail(409, "Este candidato já está na Rede de Parceiros.");
     if (P.some(x => PC.telOk(x.whatsapp) === PC.telOk(k.whatsapp) && x.situacao !== "fora")) fail(409, "Já existe um parceiro com este WhatsApp.");
     let p; try { p = PC.cleanParceiro({ nome: k.nome, whatsapp: k.whatsapp, email: k.email || "", tipo: PC.FAZ_TIPO[k.faz], portfolio: k.portfolio, bairros: k.cidade, regioes: [PC.regiaoDoLocal(k.cidade)].filter(Boolean), equipamento: k.equipamento, equipObs: k.equipObs, cand: k.cand || "" }); } catch (err) { fail(400, err.message); }
-    p.id = "pc" + uid(8); p.criado = Date.now(); p.por = me.name; p.candSite = k.id; p.tkp = novoTkp(); // entra em teste (cleanParceiro): só fica ativo com a entrega teste aprovada
+    p.id = "pc" + uid(8); p.criado = Date.now(); p.ativadoEm = p.criado; p.por = me.name; p.candSite = k.id; p.tkp = novoTkp(); if (k.indicadoPor) p.indicadoPor = k.indicadoPor; // entra em teste (cleanParceiro): só fica ativo com a entrega teste aprovada
     await addItem(PARC, p, 2000);
     await mutItem(PARC_CAND, k.id, x => { x.status = "rede"; x.pid = p.id; x.por = me.name; x.atualizado = Date.now(); }).catch(() => {});
     const ativ = await parcAtivarTeste(p, { por: me.name }).catch(err => ({ erro: err.message })); // chamado da entrega teste e aviso, sozinhos
@@ -5073,8 +5444,60 @@ async function parcRota(req, me, m, body, b, c, d) {
   }
   if (b === "config" && m === "PUT") {
     const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; if (body.prazoResposta !== undefined) cfg.prazoResposta = parcPrazo(body.prazoResposta);
-      if (body.pautaTeste !== undefined) cfg.pautaTeste = AT.cleanTexto(body.pautaTeste, AT.PAUTA_PADRAO); if (body.regras !== undefined) cfg.regras = AT.cleanTexto(body.regras, AT.REGRAS_PADRAO); cfg.por = me.name; cfg.at = Date.now(); });
-    return json({ cfg: { tabela: PC.cleanTabela(out.tabela || {}), avisoEmail: out.avisoEmail === true, prazoResposta: parcPrazo(out.prazoResposta), pautaTeste: AT.cleanTexto(out.pautaTeste, AT.PAUTA_PADRAO), regras: AT.cleanTexto(out.regras, AT.REGRAS_PADRAO) }, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO } });
+      if (body.pautaTeste !== undefined) cfg.pautaTeste = AT.cleanTexto(body.pautaTeste, AT.PAUTA_PADRAO); if (body.regras !== undefined) cfg.regras = AT.cleanTexto(body.regras, AT.REGRAS_PADRAO);
+      if (body.regraNota) cfg.regraNota = PC.cleanRegra(body.regraNota, PC.cleanRegra(cfg.regraNota || {})); if (body.nivel) cfg.nivel = FL.cleanNivel(body.nivel, FL.cleanNivel(cfg.nivel || {})); if (body.urg) cfg.urg = FL.cleanUrg(body.urg, FL.cleanUrg(cfg.urg || {}));
+      if (body.leilao) cfg.leilao = parcLeilaoCfg({ ...(cfg.leilao || {}), ...body.leilao }); if (body.bonus !== undefined) cfg.bonus = parcNum(body.bonus, RA.BONUS_PADRAO, 0, 5000); if (body.corte !== undefined) cfg.corte = parcNum(body.corte, RA.CORTE_PADRAO, 0, 10);
+      if (body.recrutLimite !== undefined) cfg.recrutLimite = parcNum(body.recrutLimite, RA.RECRUT_LIMITE_PADRAO, 1, 100); if (body.recrutMsg !== undefined) cfg.recrutMsg = AT.cleanTexto(body.recrutMsg, RA.MSG_RECRUT_PADRAO, 1000);
+      if (body.trilha) cfg.trilha = RA.cleanTrilhaCfg(body.trilha, cfg.trilha || {}); if (body.contrato !== undefined) cfg.contrato = AT.cleanTexto(body.contrato, RA.CONTRATO_PADRAO, 12000);
+      if (body.cidades !== undefined) cfg.cidades = parcCidades(body.cidades).filter(c => c.id !== "rio").map(c => ({ id: c.id, nome: c.nome, regioes: Object.values(c.regioes) }));
+      cfg.por = me.name; cfg.at = Date.now(); });
+    return json({ cfg: parcCfgDe(out), padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO } });
+  }
+  // penalidade: o admin anula, com registro de quem anulou e por quê (a nota da entrega volta)
+  if (b && c === "penal" && d && m === "POST") {
+    const motivo = String(body.motivo || "").trim().slice(0, 300); if (motivo.length < 3) fail(400, "Diga por que você anula a penalidade.");
+    let pen = null; const x = await mutItem(PARC, b, k => { pen = (k.penal || []).find(y => y.id === d); if (!pen) throw new HttpError(404, "Penalidade não encontrada."); if (pen.anulada) throw new HttpError(409, "Esta penalidade já foi anulada."); pen.anulada = { por: me.name, at: Date.now(), motivo }; }, "Parceiro não encontrado.");
+    if (pen.ent) await mutItem(PARC_ENT, pen.ent, e => { if (e.penal?.id === d) e.penal.anulada = { por: me.name, at: Date.now() }; if (e.naoCompareceu && pen.motivo === "naoCompareceu") e.naoCompareceu.anulado = true; }).catch(() => {});
+    await parcHist(b, "anulada", `${pen.texto}: anulada por ${me.name} (${motivo})`, pen.ent);
+    await parcEmailLivre(x, "[LND] Penalidade anulada", `Olá, ${x.nome.split(" ")[0]}! A LND revisou e anulou a penalidade de "${pen.texto}". Você voltou para a ordem normal da fila e a nota dessa entrega foi corrigida.\n\nLND Produções`, "parceiro-anula-" + d, "outro");
+    return json({ ok: true });
+  }
+  if (b && c === "pix-conferido" && m === "POST") { // o admin conferiu com o parceiro que a chave é dele (chave aleatória ou divergência explicada)
+    const x = await mutItem(PARC, b, k => { if (!k.pix?.chave) throw new HttpError(409, "O parceiro não tem chave Pix."); k.pix.conferido = { por: me.name, at: Date.now() }; }, "Parceiro não encontrado.");
+    await parcHist(b, "pix", `Titular da chave Pix conferido por ${me.name}`);
+    return json({ ok: true, pixConfere: RA.conferePix(x) });
+  }
+  if (b && c === "nf" && d && m === "GET") { const f = await getJ("parceiro-nf/" + b + "/" + d, null); if (!f) fail(404, "Nota não encontrada."); return json({ pdf: f.d }); }
+  if (b && c === "contrato" && m === "GET") { const p = P.find(x => x.id === b); if (!p?.contrato?.copia) fail(404, "Contrato não assinado."); const k = await getJ(p.contrato.copia, null); return json({ contrato: k ? { ...k, cpf: RA.cpfMasc(k.cpf) } : null }); }
+  // casos de disputa: o admin decide com tudo junto (pauta, material, histórico); pode tirar a entrega da nota ou anular a penalidade
+  if (b === "casos" && c && m === "PUT") {
+    const dec = ["procede", "nao_procede"].includes(body.decisao) ? body.decisao : ""; if (!dec) fail(400, "Escolha se o caso procede ou não.");
+    const texto = String(body.texto || "").trim().slice(0, 800);
+    const k = await mutItem(PARC_CASOS, c, x => { if (x.status !== "aberta") throw new HttpError(409, "Este caso já foi decidido."); x.status = "decidida"; x.decisao = dec; x.texto = texto; x.por = me.name; x.decididaEm = Date.now(); }, "Caso não encontrado.");
+    if (dec === "procede" && body.tirarNota === true) await mutItem(PARC_ENT, k.ent, e => { e.notaAnulada = { por: me.name, at: Date.now(), caso: k.id }; }).catch(() => {});
+    await mutItem(PARC, k.pid, x => { const dd = (x.disputas || []).find(y => y.id === k.id); if (dd) dd.status = "decidida"; }).catch(() => {});
+    await parcHist(k.pid, "disputa", `Caso decidido por ${me.name}: ${dec === "procede" ? "procede" : "não procede"}${texto ? " · " + texto.slice(0, 150) : ""}`, k.ent);
+    const pp = P.find(x => x.id === k.pid);
+    if (pp && k.de === "parceiro") await parcEmailLivre(pp, "[LND] Resposta da sua contestação", `Olá, ${pp.nome.split(" ")[0]}! A LND revisou a sua contestação de "${k.pacote?.titulo || ""}": ${dec === "procede" ? "você tem razão" + (body.tirarNota === true ? " e a entrega saiu da sua nota" : "") : "a nota fica como está"}.${texto ? "\n\n" + texto : ""}\n\nLND Produções`, "parceiro-caso-" + k.id, "outro");
+    return json({ caso: k });
+  }
+  // recrutamento assistido pelo Instagram (regra do Léo, 22/12/2026: nada de Direct automático). O sistema (ou a rotina) monta a
+  // lista; o admin aprova; o envio é assistido (abre o perfil e copia a mensagem), com limite por dia nas configurações.
+  if (b === "recrutamento") {
+    const cfg = await parcCfg();
+    if (!c && m === "POST") {
+      let r; try { r = RA.cleanRecrut(body); } catch (err) { fail(400, err.message); }
+      const reg = PC.regiaoDoLocal(r.bairro), cob = parcCobertura(P, (await parcInfo(P, E, cfg)).info, cfg)[0].regioes.find(x => x.id === reg);
+      const x = await mutJ(PARC_RECRUT, [], arr => { if (arr.some(y => y.instagram === r.instagram)) throw new HttpError(409, "Este perfil já está na lista."); const it = { id: "rc" + uid(8).replace(/[-_]/g, "x"), ...r, regiao: reg, buraco: !!cob?.buraco, status: "aprovar", at: Date.now(), por: me.name }; arr.push(it); if (arr.length > 2000) arr.splice(0, arr.length - 2000); return it; });
+      return json({ recrut: x });
+    }
+    if (c && m === "PUT") {
+      const st = String(body.status || ""); if (!["aprovado", "enviado", "descartado", "aprovar"].includes(st)) fail(400, "Situação inválida.");
+      if (st === "enviado" && (await recrutHoje()) >= cfg.recrutLimite) fail(429, `Limite de ${cfg.recrutLimite} convites por dia atingido (Configurações). Amanhã libera de novo.`);
+      const x = await mutItem(PARC_RECRUT, c, k => { if (st === "enviado" && k.status !== "aprovado") throw new HttpError(409, "Aprove o perfil antes de mandar o convite."); k.status = st; k.por = me.name; k.atualizado = Date.now(); if (st === "enviado") k.enviadoEm = Date.now(); }, "Perfil não encontrado.");
+      const link = (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?r=" + x.id;
+      return json({ recrut: x, mensagem: RA.msgRecrut(cfg.recrutMsg, x, link), abrir: "https://www.instagram.com/" + x.instagram + "/", hoje: await recrutHoje(), limite: cfg.recrutLimite });
+    }
   }
   if (b === "repasse" && c === "config" && m === "PUT") { // envio automático do Pix: só liga com o provedor pronto
     let nx; try { nx = RP.cleanCfg(body, await repCfg()); } catch (err) { fail(400, err.message); }
@@ -5082,13 +5505,13 @@ async function parcRota(req, me, m, body, b, c, d) {
     const out = await mutJ(REP_CFG, {}, cfg => { Object.assign(cfg, nx, { por: me.name, at: Date.now() }); });
     return json({ cfg: RP.cleanCfg({}, out) });
   }
-  if (b === "rede" && c === "config" && m === "PUT") { // interruptor da vitrine pública: desligada é o padrão
-    const nx = RD.cleanVitrineCfg(body, await redeCfg()), n = P.filter(RD.naVitrine).length;
-    if (nx.publica && n < RD.MIN_VITRINE) fail(409, `A vitrine só liga com pelo menos ${RD.MIN_VITRINE} parceiros aprovados e ativos. Hoje ${n === 1 ? "é 1" : "são " + n}.`);
-    const out = await mutJ(REDE_CFG, {}, cfg => { cfg.publica = nx.publica; cfg.por = me.name; cfg.at = Date.now(); });
-    return json({ cfg: RD.cleanVitrineCfg({}, out), naVitrine: n });
+  if (b === "rede" && c === "config" && m === "PUT") { // vitrine: automática (abre com 3+ ativos completos); ligar ou desligar à mão vence até voltar ao automático
+    const nx = RD.cleanVitrineCfg(body, await redeCfg());
+    await mutJ(REDE_CFG, {}, cfg => { cfg.manual = nx.manual; delete cfg.publica; cfg.por = me.name; cfg.at = Date.now(); });
+    const st = await redeEstado(P, E);
+    return json({ cfg: { ...st.cfg, publica: st.publica, auto: st.auto }, naVitrine: st.qualificados.length });
   }
-  if (b === "rede" && c === "previa" && m === "GET") { await redeGarante(P); return json({ cards: await redeCards(P, E), publica: (await redeCfg()).publica }); } // como o público vê
+  if (b === "rede" && c === "previa" && m === "GET") { await redeGarante(P); const st = await redeEstado(P, E); return json({ cards: await redeCards(P, E, st.qualificados), publica: st.publica }); } // como o público vê
   if (b === "vinculos" && m === "GET") { // para a Produção e a Agenda mostrarem (só ao admin) quem foi chamado
     const card = {}, ev = {};
     for (const e of E) { if (["cancelada", "recusada", "expirada"].includes(e.status)) continue; const p = P.find(x => x.id === e.pid), it = { id: e.id, nome: p?.nome || "Parceiro", status: e.status, statusNome: PC.ENT_STATUS[e.status], tipo: PC.ENT_TIPOS[e.tipo] };
@@ -5165,6 +5588,14 @@ async function parcRota(req, me, m, body, b, c, d) {
       }
       let pAv = p0; if (ativou && p0 && !p0.tkp) pAv = await mutItem(PARC, p0.id, x => { x.tkp ||= novoTkp(); }).catch(() => p0); // o e-mail leva o link do painel
       const aviso = await parcAvisaRevisao(e, pAv, { ativou }).catch(err => ({ enviado: false, why: err.message })); // aprovação (repasse liberado) ou ajuste: e-mail automático
+      if (e.status === "aprovada") { const n = PC.notaEntrega(e); if (n) await parcHist(e.pid, "nota", `${e.titulo}: nota ${String(n.nota).replace(".", ",")} de 10 (${n.linhas.map(l => l[0] + (l[1] < 0 ? " " + String(l[1]).replace(".", ",") : "")).join("; ")})`, e.id); }
+      if (ativou && pAv) await parcEmail(pAv, RA.emailTrilha(pAv, painelOu(pAv)), "parceiro-trilha-" + pAv.id, { tipo: "outro" }).catch(() => {}); // parceiro novo recebe a trilha REC 3.0
+      const falhou = Object.entries(rev?.check || {}).filter(([, v]) => v === "falha").map(([k]) => k);
+      if (falhou.length && pAv) { // reprovação no checklist libera o módulo exato do erro
+        await mutItem(PARC, pAv.id, x => { x.trilhaPedida = { ...(x.trilhaPedida || {}), ...Object.fromEntries(falhou.map(k => [k, Date.now()])) }; }).catch(() => {});
+        await parcEmail(pAv, RA.emailTrilha(pAv, painelOu(pAv), { modulos: falhou }), "parceiro-trilha-" + e.id + "-" + (e.revisoes || []).length, { tipo: "outro", ent: e.id }).catch(() => {});
+        await parcHist(pAv.id, "trilha", `Módulo liberado pelo checklist: ${falhou.map(k => RA.TRILHA.find(m => m.id === k)?.titulo || k).join(", ")}`, e.id);
+      }
       let repasse = null; // entrega aprovada libera o repasse; na frequência "na liberação", o Pix sai na hora
       if (e.status === "aprovada" && (await repCfg()).frequencia === "liberacao") repasse = await repEnviar([e.id]).catch(err => ({ erro: err.message }));
       const e2 = (await getJ(PARC_ENT, [])).find(x => x.id === e.id) || e;
@@ -5176,6 +5607,10 @@ async function parcRota(req, me, m, body, b, c, d) {
       if (pago && RP.repStatus(e0) === "enviando") fail(409, "Este repasse está saindo pelo Pix automático. Espere o resultado antes de marcar como pago.");
       const e = await mutItem(PARC_ENT, c, x => { x.pagamento = pago ? { situacao: "pago", data, por: me.name, at: Date.now() } : { situacao: "a_pagar" }; if (body.valor !== undefined && body.valor !== "" && !pago) x.valor = PC.money(body.valor);
         x.repasse = pago ? { ...(x.repasse || {}), status: "pago", comprovante: RP.comprovante(x, p0, { provedor: "", data, modo: "manual", por: me.name }) } : { ...(x.repasse || {}), status: "", comprovante: null }; x.atualizado = Date.now(); });
+      if (pago && p0) { // recibo automático de cada repasse (também no pago por fora) e registro no histórico
+        await parcHist(p0.id, "pagamento", `${e.titulo}: ${brl(e.valor)} pago em ${brDate(data)} (por fora, marcado por ${me.name})`, e.id);
+        await parcEmail(p0, RA.emailRecibo(e, p0, e.repasse?.comprovante), "parceiro-recibo-" + e.id + "-" + data, { tipo: "repasse", ent: e.id }).catch(() => {});
+      }
       return json({ entrega: parcEntPub(e, P) });
     }
     if (d === "repassar" && m === "POST") { // admin manda agora (ou tenta de novo depois de uma falha)
@@ -5185,9 +5620,18 @@ async function parcRota(req, me, m, body, b, c, d) {
       const e = (await getJ(PARC_ENT, [])).find(x => x.id === c);
       return json({ entrega: parcEntPub(e, P), resultado: r });
     }
+    if (d === "nao-compareceu" && m === "POST") { // não compareceu: penalidade pela regra e o pedido volta para a fila
+      if (e0.tipo !== "captacao" || !["atribuida"].includes(e0.status)) fail(409, "Só dá para marcar em captação aceita e ainda sem material.");
+      await mutItem(PARC_ENT, c, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (não compareceu)"; x.canceladaEm = Date.now(); x.atualizado = Date.now(); });
+      const pen = await parcPenaliza({ ...e0, status: "cancelada" }, "naoCompareceu", { por: me.name });
+      if (e0.ped) await pedCarrega(x => x.id === e0.ped).catch(() => {});
+      return json({ ok: true, penal: pen });
+    }
     if (d === "cancelar" && m === "POST") {
       if (e0.status === "aprovada") fail(409, "Entrega aprovada não pode ser cancelada.");
-      const e = await mutItem(PARC_ENT, c, x => { x.status = "cancelada"; x.canceladaPor = me.name; x.atualizado = Date.now(); });
+      const reprovada = ["entregue", "ajuste"].includes(e0.status) && body.reprovar === true; // cancelada depois do material: conta como reprovada na nota
+      const e = await mutItem(PARC_ENT, c, x => { x.status = "cancelada"; x.canceladaPor = me.name; x.canceladaEm = Date.now(); if (reprovada) x.reprovada = { por: me.name, at: Date.now() }; x.atualizado = Date.now(); });
+      if (reprovada) await parcHist(e0.pid, "nota", `${e0.titulo}: reprovada pela LND (${PC.notaEntrega(e)?.nota ?? "-"} de 10)`, e0.id);
       const aviso = await parcAvisaCancelada(e0, p0).catch(err => ({ enviado: false, why: err.message }));
       return json({ entrega: parcEntPub(e, P), aviso });
     }
@@ -5282,11 +5726,31 @@ async function pedParaCliente(it, E) {
   return PD.paraCliente(it.p, { atual: it.atual, ent: it.ent, parceiro: it.parceiro, nota10: it.parceiro ? (RD.avaliacao(it.parceiro.id, E)?.m10 ?? null) : null /* mesma avaliação do card da rede: a entrega teste não conta */, concluidas: it.parceiro ? PC.concluidas(it.parceiro.id, E) : 0, foto: it.parceiro ? await pedFoto(it.parceiro.id) : "", posts: it.posts });
 }
 // chamado de captação a partir do pedido do cliente: horário, região, drone e horas extras da tabela
-function pedBaseChamado(p, cl, diariaHoras = 4) {
+function pedBaseChamado(p, cl, diariaHoras = 4, E = []) {
   const horas = Number(p.horas) || 0, [h, mi] = String(p.hora || "").split(":").map(Number);
   const fim = horas && Number.isFinite(h) ? String(Math.min(23, h + horas)).padStart(2, "0") + ":" + String(mi || 0).padStart(2, "0") : "";
-  return { tipo: "captacao", titulo: `${PD.nomeTipo(p)} · ${cl.name}`.slice(0, 120), pauta: [`${PD.nomeTipo(p)} para ${cl.name}.`, p.obs ? "Recado do cliente: " + p.obs : ""].filter(Boolean).join("\n\n"),
-    data: p.data, hora: p.hora, fim, local: p.local, regiao: PC.regiaoDoLocal(p.local), cid: p.cid, ped: p.id, horasExtras: 0, drone: false }; // horas, drone sozinho e fim de semana: pedOpcoes, no parcOferecer
+  // pauta do briefing do cliente (Léo, 27/12/2026): o que gravar, duração, vídeos e o recado. Sem preço, plano, contrato nem Financeiro.
+  const pauta = [`${PD.nomeTipo(p)} para ${cl.name}.`, horas ? `Duração: ${horas} ${horas === 1 ? "hora" : "horas"}.` : "", Number(p.videos) ? `Vídeos: ${p.videos}${p.edicao === false ? " (só a captação, sem edição)" : ""}.` : "",
+    cl.info?.segmento ? `Segmento do cliente: ${cl.info.segmento}.` : "", cl.info?.tom ? `Tom da marca: ${cl.info.tom}.` : "", p.obs ? "Recado do cliente: " + p.obs : ""].filter(Boolean).join("\n");
+  return { tipo: "captacao", titulo: `${PD.nomeTipo(p)} · ${cl.name}`.slice(0, 120), pauta, data: p.data, hora: p.hora, fim, prazo: p.data ? addDays(p.data, 1) : "", // material até o dia seguinte
+    local: p.local, regiao: PC.regiaoDoLocal(p.local), cid: p.cid, ped: p.id, horasExtras: 0, drone: false, fixo: FL.fixoDoCliente(p.cid, E), urgente: !!p.foraPlano?.urgPct || p.data === spNow().date }; // horas, drone sozinho e fim de semana: pedOpcoes, no parcOferecer
+}
+// orçamento automático pago pelo site (1º pagamento aprovado): o chamado nasce sozinho, com o briefing do pedido (sem preço)
+function oaBaseChamado(r) {
+  const it = r.item || {}, horas = Number(it.horas) || 0, [h, mi] = String(r.hora || "").split(":").map(Number);
+  const fim = horas && Number.isFinite(h) ? String(Math.min(23, h + horas)).padStart(2, "0") + ":" + String(mi || 0).padStart(2, "0") : "";
+  const pauta = [`${it.nome || it.base || "Gravação"} para ${r.cliente?.empresa || "o cliente"}.`, horas ? `Duração: ${horas} ${horas === 1 ? "hora" : "horas"}.` : "", it.videos ? `Vídeos: ${it.videos}${it.edicao === false ? " (só a captação, sem edição)" : ""}.` : "",
+    r.obs ? "Recado do cliente: " + r.obs : ""].filter(Boolean).join("\n");
+  return { tipo: "captacao", titulo: `${it.base || it.nome || "Gravação"} · ${r.cliente?.empresa || ""}`.slice(0, 120), pauta, data: r.data || "", hora: r.hora || "", fim, prazo: r.data ? addDays(r.data, 1) : "",
+    local: r.local || "", regiao: PC.regiaoDoLocal(r.local || ""), cid: r.cid || "", orc: r.id, horasExtras: 0, drone: false, urgente: !!it.urgPct };
+}
+async function oaChamado(r) { // tipo de gravação com local e data: chama o parceiro; o resto (planos, social media) segue com a equipe
+  if (!r || !OA.precisaLogistica(r.item) || !r.data) return null;
+  let of = null; try { of = await parcOferecer(oaBaseChamado(r)); } catch (err) { console.error("oferta orc", err); return null; }
+  if (of?.pulou) return of;
+  await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : of?.e ? "" : "Sem parceiro · "}Chamado do orçamento ${r.id}`.slice(0, 120),
+    text: of?.piso ? pisoTexto(of.piso) : of?.e ? `Chamado enviado sozinho para ${of.p.nome} (${r.cliente?.empresa || ""}, ${brDate(r.data)}${r.hora ? " às " + r.hora : ""}).` : `${of?.esgotou || "Ninguém na fila."} Chame alguém na Rede de Parceiros.` });
+  return of;
 }
 async function pedMuda(id, fn) { return mutItem(PED, id, x => { fn(x); x.atualizado = Date.now(); }, "Pedido não encontrado."); }
 async function pedRota(req, me, m, body, b, c) {
@@ -5331,23 +5795,23 @@ async function pedRota(req, me, m, body, b, c) {
     return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
       saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
       opcoes: { tipos: Object.fromEntries(SV.map(x => [x.id, x.nome])), desc: Object.fromEntries(SV.map(x => [x.id, x.desc])), janela: PD.janela(hoje), catalogo,
-        cats: Object.fromEntries(SV.map(x => [x.id, x.cat])), porHora: Object.fromEntries(SV.filter(x => x.cobranca === "hora").map(x => [x.id, x.opcoes.map(o => ({ id: o.id, nome: o.nome }))])), horas: PD.HORAS, videos: PD.QTD_VIDEOS, enderecoPadrao: cl.info?.endereco || "" }, whatsLnd: WHATS_LND });
+        cats: Object.fromEntries(SV.map(x => [x.id, x.cat])), porHora: Object.fromEntries(SV.filter(x => x.cobranca === "hora").map(x => [x.id, x.opcoes.map(o => ({ id: o.id, nome: o.nome }))])), horas: PD.HORAS, videos: PD.QTD_VIDEOS, enderecoPadrao: cl.info?.endereco || "", urg: (await parcCfg()).urg }, whatsLnd: WHATS_LND });
   }
   if (!b && m === "POST") {
     const cl = await getClient(me, String(body.cid || ""));
     if (cl.status === "encerrado" || cl.status === "pausado") fail(409, "Este cadastro está " + cl.status + ". Fale com a LND no WhatsApp " + WHATS_LND + ".");
-    const [agenda, cfg, pacotes] = await Promise.all([getJ("agenda", []), pedCfg(), getPackages()]);
+    const [agenda, cfg, pacotes] = await Promise.all([getJ("agenda", []), pedCfg(), getPackages()]), urgCfg = (await parcCfg()).urg;
     let novo;
     await mutJ(PED, [], arr => {
       if (arr.filter(x => x.cid === cl.id && !["cancelado", "publicado"].includes(x.status)).length >= 10) throw new HttpError(429, "Você já tem 10 pedidos em andamento. Espere algum terminar ou fale com a LND.");
-      let p; try { p = PD.cleanPedido(body, { cl, hoje, pedidos: arr, agenda, cfg, pacotes }); } catch (err) { throw new HttpError(400, err.message); }
+      let p; try { p = PD.cleanPedido(body, { cl, hoje, pedidos: arr, agenda, cfg, pacotes, urg: urgCfg, agoraHora: spNow().time }); } catch (err) { throw new HttpError(400, err.message); }
       const agora = Date.now();
       novo = { ...p, id: "pd" + uid(8), criado: agora, atualizado: agora, por: me.role === "cliente" ? "cliente" : me.name, historico: [{ status: "recebido", at: agora, por: me.role === "cliente" ? "cliente" : me.name }], novidade: false, posts: [] };
       arr.push(novo); if (arr.length > 3000) arr.splice(0, arr.length - 3000);
     });
     // Airbnb 8 (Léo, 26/12/2026): o sistema chama sozinho quem está livre na região; a equipe só resolve a exceção
-    let of = null; try { of = await parcOferecer(pedBaseChamado(novo, cl, (await parcCfg()).tabela.diariaHoras)); } catch (err) { console.error("oferta pedido", err); }
-    await notify({ kind: "pedido", cid: cl.id, view: "ped", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : ""}Pedido de gravação: ${cl.name}`, text: `${PD.nomeTipo(novo)} em ${brDate(novo.data)} às ${novo.hora} · ${novo.local}${novo.foraPlano ? ` · fora do plano: o cliente aceitou ${brl(novo.foraPlano.preco)} do catálogo (${novo.foraPlano.nome}). Nenhuma cobrança saiu.` : " · dentro do plano"}. ${of?.piso ? pisoTexto(of.piso) : of?.p ? `Chamado enviado sozinho para ${of.p.nome} (livre na região).` : "Nenhum parceiro livre na região e no horário: escolha na fila Pedidos de gravação."}` });
+    let of = null; try { of = await parcOferecer(pedBaseChamado(novo, cl, (await parcCfg()).tabela.diariaHoras, await getJ(PARC_ENT, []))); } catch (err) { console.error("oferta pedido", err); }
+    await notify({ kind: "pedido", cid: cl.id, view: "ped", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : ""}Pedido de gravação: ${cl.name}`, text: `${PD.nomeTipo(novo)} em ${brDate(novo.data)} às ${novo.hora} · ${novo.local}${novo.foraPlano ? ` · fora do plano: o cliente aceitou ${brl(novo.foraPlano.preco)} do catálogo (${novo.foraPlano.nome}). Nenhuma cobrança saiu.` : " · dentro do plano"}. ${of?.piso ? pisoTexto(of.piso) : of?.p ? `Chamado enviado sozinho para ${of.p.nome} (primeiro da fila).` : `${of?.esgotou || "Ninguém na fila."} Escolha na fila Pedidos de gravação.`}` });
     await pedAvisa({ p: novo, atual: "recebido", ent: null, parceiro: null }, cfg, await getJ("clients", []));
     return json({ pedido: PD.paraCliente(novo, { atual: "recebido" }) });
   }
@@ -5445,21 +5909,38 @@ async function parcPainelRota(req, m, body, tkp) {
   const p = acha(P);
   if (!p || p.situacao === "fora") fail(404, "Este link não vale mais. Fale com a LND no WhatsApp " + WHATS_LND + ".");
   const hoje = spNow().date, H = cfg.tabela.diariaHoras, nomeCli = id => clients.find(x => x.id === id)?.name || "";
-  const tela = async (pp, EE) => ({ hoje, dispDias: PC.DISP_DIAS, whatsLnd: WHATS_LND, situacao: pp.situacao, situacaoNome: PC.SITUACOES[pp.situacao],
+  const tela = async (pp, EE) => { const { info, niveis } = await parcInfo([pp], EE, cfg), inf = info[pp.id] || { faltas: [] }; return {
+    // o que falta para entrar na fila de chamados, contrato, trilha REC 3.0, nível, indicação, MEI e notas fiscais (Léo, 27/12/2026)
+    faltas: FL.faltasTexto(inf.faltas), naFila: pp.situacao === "ativo" && !inf.faltas.length && !pp.paradoFora && !FL.emFerias(pp, hoje), paradoFora: !!pp.paradoFora,
+    penal: (pa => pa ? { ate: pa.ate, motivo: pa.texto || "" } : null)(FL.penalAtiva(pp)), nivel: FL.NIVEIS[niveis[pp.id] || "bronze"], ferias: pp.ferias || null,
+    contrato: { texto: cfg.contrato, hash: RA.hashTexto(cfg.contrato), assinado: pp.contrato?.assinadoEm ? { em: pp.contrato.assinadoEm, nome: pp.contrato.nome, cpf: RA.cpfMasc(pp.contrato.cpf), atual: pp.contrato.hash === RA.hashTexto(cfg.contrato) } : null },
+    trilha: RA.trilhaDo(pp, cfg.trilha), pixConfere: inf.pix ? { ok: !!inf.pix.ok, motivo: inf.pix.motivo } : null, mei: pp.mei ? { cnpj: pp.mei.cnpj } : null,
+    nfs: (pp.nfs || []).map(x => ({ id: x.id, mes: x.mes, nome: x.nome, em: x.em })).slice(-12),
+    indicacao: pp.situacao === "ativo" ? (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?ind=" + RA.codigoIndicacao(pp.id, await parcSegredo()) : "",
+    hoje, dispDias: PC.DISP_DIAS, whatsLnd: WHATS_LND, situacao: pp.situacao, situacaoNome: PC.SITUACOES[pp.situacao],
     perfil: { ...PC.perfilPublico(pp, EE, await pedFoto(pp.id)), faz: PC.TIPOS[pp.tipo], bairros: pp.bairros || "", regioes: (pp.regioes || []).map(r => PC.REGIOES[r]), equipamento: [...(pp.equipamento || []).map(k => PC.EQUIP[k]), pp.equipObs].filter(Boolean) },
-    rede: RD.temCard(pp) ? { card: { ...RD.cardDaRede(pp, EE), foto: "" }, port: (pp.port || []).map(RD.portMeta), max: RD.PORT_MAX, publica: (await redeCfg()).publica, min: RD.MIN_VITRINE } : null,
+    rede: RD.temCard(pp) ? { card: { ...RD.cardDaRede(pp, EE), foto: "" }, port: (pp.port || []).map(RD.portMeta), max: RD.PORT_MAX, publica: (await redeEstado(await getJ(PARC, []), EE)).publica, min: RD.MIN_VITRINE } : null,
     disp: pp.disp || {}, ocupados: PC.ocupados(pp.id, EE, hoje, H), pix: RP.pixDoParceiro(pp), pixTipos: RP.PIX_TIPOS,
     chamados: EE.filter(e => e.pid === pp.id && e.status === "oferta").sort((x, y) => (x.expira || 0) - (y.expira || 0)).map(e => PC.paraParceiroOferta(e, { cliente: nomeCli(e.cid) })),
     trabalhos: EE.filter(e => e.pid === pp.id && PC.confirmada(e)).sort((x, y) => String(y.data || y.prazo).localeCompare(String(x.data || x.prazo))).slice(0, 30)
-      .map(e => ({ id: e.id, tipo: PC.ENT_TIPOS[e.tipo], titulo: e.titulo, cliente: nomeCli(e.cid), data: e.data, hora: e.hora, prazo: e.prazo, valor: e.valor, status: e.status, statusNome: PC.ENT_STATUS[e.status], link: e.tk && PC.aberta(e) ? parcLink(e.tk) : "", repasse: RP.paraParceiroRepasse(e, pp) })) });
+      .map(e => ({ id: e.id, tipo: PC.ENT_TIPOS[e.tipo], titulo: e.titulo, cliente: nomeCli(e.cid), data: e.data, hora: e.hora, prazo: e.prazo, valor: e.valor, status: e.status, statusNome: PC.ENT_STATUS[e.status], link: e.tk && PC.aberta(e) ? parcLink(e.tk) : "", repasse: RP.paraParceiroRepasse(e, pp),
+        // garantia de pagamento visível: o valor do chamado aceito já está segurado pela LND até a entrega aprovada
+        segurado: PC.aberta(e) && e.tipo !== "bonus" && e.valor > 0, checkin: e.checkin ? { at: e.checkin.at } : null, podeCheckin: FL.podeCheckin(e), reserva: !!e.reservaDe, avisoAtraso: e.avisoAtraso || null,
+        nota: (n => n ? { nota: n.nota, linhas: n.linhas } : null)(PC.notaEntrega(e)), disputa: (pp.disputas || []).some(d => d.ent === e.id && d.status === "aberta"), podeNaoVou: e.status === "atribuida" && e.tipo === "captacao" && !e.checkin })),
+    reservas: EE.filter(e => e.reserva?.pid === pp.id && e.status === "atribuida" && e.data >= hoje).map(e => ({ titulo: e.titulo, data: e.data, hora: e.hora, bairro: PC.bairroDoLocal(e.local) })) }; };
   if (m === "GET") return json(await tela(p, E));
   const acao = String(body.acao || "");
   if (acao === "disp") {
     let disp; try { disp = PC.cleanDisp(body.disp, hoje); } catch (err) { fail(400, err.message); }
-    await mutItem(PARC, p.id, x => { x.disp = disp; x.dispEm = Date.now(); x.atualizado = Date.now(); });
+    const voltou = !!p.paradoFora;
+    await mutItem(PARC, p.id, x => { x.disp = disp; x.dispEm = Date.now(); x.atualizado = Date.now(); if (x.paradoFora) { x.paradoFora = null; x.paradoAviso = null; x.voltouEm = Date.now(); } });
+    if (voltou) { await parcHist(p.id, "voltou", "Marcou a agenda de novo e voltou para a fila de chamados"); await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Voltou para a fila: ${p.nome}`.slice(0, 120), text: `${p.nome} marcou a agenda de novo e voltou sozinho para a fila de chamados.` }); }
   } else if (acao === "pix") { // chave Pix: o próprio parceiro cadastra, digitando duas vezes; só ele e o admin veem
     let pix; try { pix = RP.cleanPix(body); } catch (err) { fail(400, err.message); }
-    await mutItem(PARC, p.id, x => { x.pix = { ...pix, em: Date.now() }; x.atualizado = Date.now(); });
+    await mutItem(PARC, p.id, x => { x.pix = { ...pix, em: Date.now() }; x.atualizado = Date.now(); }); // chave nova: a conferência do titular começa de novo
+    const cf = RA.conferePix({ ...p, pix });
+    await parcHist(p.id, "pix", `Cadastrou a chave Pix (${RP.PIX_TIPOS[pix.tipo]}): ${cf.ok ? "titular conferido, " + cf.motivo : "titular não conferido, " + cf.motivo}`);
+    if (!cf.ok && !cf.pendente) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Chave Pix sem conferir: ${p.nome}`.slice(0, 120), text: `${p.nome} cadastrou uma chave Pix e ${cf.motivo}. O repasse dele fica travado até você conferir com ele (aba Parceiros, Perfil e histórico).` });
   } else if (acao === "kit") { // o próprio parceiro vê o media kit dele (mesmo com a vitrine desligada)
     if (!RD.temCard(p)) fail(409, "O seu card nasce quando a entrega teste for aprovada no padrão REC 3.0.");
     await redeGarante([p]); return json({ kit: await redeKit(p, E) });
@@ -5482,12 +5963,14 @@ async function parcPainelRota(req, m, body, tkp) {
     const f = String(body.foto || "");
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 120000) fail(400, "Foto inválida ou grande demais. Use JPG ou PNG.");
     await setJ(PED_FOTO(p.id), { d: f, at: Date.now(), por: p.nome + " (parceiro)" });
+    await mutItem(PARC, p.id, x => { x.fotoEm = Date.now(); }).catch(() => {});
   } else if (acao === "aceitar" || acao === "recusar") {
     const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Chamado não encontrado.");
     if (e.status !== "oferta") fail(409, e.status === "expirada" ? "O prazo para responder este chamado passou e ele foi para outro parceiro." : "Este chamado não está mais aberto.");
     const agora = Date.now();
     if (acao === "recusar") {
       await mutItem(PARC_ENT, e.id, x => { if (x.status !== "oferta") throw new HttpError(409, "Este chamado não está mais aberto."); x.status = "recusada"; x.respondidoEm = agora; x.motivoRecusa = String(body.motivo || "").trim().slice(0, 200); x.atualizado = agora; });
+      await parcHist(p.id, "recusa", `${e.titulo}${String(body.motivo || "").trim() ? " · " + String(body.motivo).trim().slice(0, 120) : ""}`, e.id);
       if (e.tipo === "teste") await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Entrega teste recusada: ${p.nome}`.slice(0, 120), text: `${p.nome} recusou a entrega teste${String(body.motivo || "").trim() ? " (" + String(body.motivo).trim().slice(0, 200) + ")" : ""}. Ele continua na rede em teste.` }); // a entrega teste não passa para outro parceiro
       else await parcProximo(e, `${p.nome} recusou o chamado`);
     } else {
@@ -5504,11 +5987,61 @@ async function parcPainelRota(req, m, body, tkp) {
       if (nx.ped) await pedCarrega(x => x.id === nx.ped).catch(err => console.error("ped aceito", err)); // cliente avisado: quem vem e o horário
       await parcAvisaEmail(nx, p, { aceito: true }).catch(err => console.error("aviso aceito", err)); // e-mail com a pauta, o prazo, o valor e o link de subir o material
       await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Chamado aceito: ${nx.titulo}`.slice(0, 120), text: `${p.nome} aceitou${nx.data ? ` para ${brDate(nx.data)}${nx.hora ? " às " + nx.hora : ""}` : ""}. Card de Produção ${e.card ? "ligado" : card ? "criado" : "sem cliente"}.` });
+      await parcHist(p.id, "aceite", `${nx.titulo}${nx.data ? " · " + brDate(nx.data) + (nx.hora ? " às " + nx.hora : "") : ""} · valor segurado pela LND até a entrega aprovada`, nx.id);
+      if (nx.orc) await oaAvisaProfissional(nx, p).catch(err => console.error("orc prof", err)); // cliente do site: nome, foto e nota de quem vem
+      if (!teste) await parcReserva(nx).catch(err => console.error("reserva", err)); // reserva da mesma região, chamado na hora se precisar
       const cl = clients.find(x => x.id === nx.cid);
       [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
       return json({ ...(await tela(acha(P), E)), aceito: { ...PC.paraParceiro(nx, p, { whatsLnd: WHATS_LND }), cliente: cl?.name || "", link: parcLink(nx.tk),
         contato: cl ? [cl.info?.responsavel, cl.info?.telefone].filter(Boolean).join(" · ") : "" } });
     }
+  } else if (acao === "assinar") { // contrato da Rede LND: o próprio parceiro assina no painel (nome completo, CPF e aceite)
+    let a; try { a = RA.cleanAssinatura(body, { nomeCadastro: p.nome, texto: cfg.contrato }); } catch (err) { fail(400, err.message); }
+    const ip = req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "", ua = String(req.headers.get("user-agent") || "").slice(0, 200), agora = Date.now();
+    await setJ("parceiro-contrato/" + p.id + "/" + agora, { texto: cfg.contrato, hash: a.hash, nome: a.nome, cpf: a.cpf, ip, ua, at: agora }); // cópia do texto assinado, guardada na ficha
+    await mutItem(PARC, p.id, x => { x.contrato = { nome: a.nome, cpf: a.cpf, hash: a.hash, assinadoEm: agora, ip: String(ip).slice(0, 60), copia: "parceiro-contrato/" + p.id + "/" + agora }; x.atualizado = agora; });
+    await parcHist(p.id, "contrato", `Assinou o contrato da Rede LND (código ${a.hash})${a.confere ? "" : " · o nome assinado não bate com o do cadastro"}`);
+    if (!a.confere) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Contrato com nome diferente: ${p.nome}`.slice(0, 120), text: `${p.nome} assinou o contrato como "${a.nome}". Confira na ficha dele.` });
+  } else if (acao === "checkin" || acao === "atraso" || acao === "naovou" || acao === "contestar") {
+    const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
+    if (acao === "checkin") await parcCheckin(e, p);
+    else if (acao === "atraso") { // avisou o atraso pelo painel antes do prazo: sem penalidade (o atraso ainda entra na nota)
+      if (!PC.aberta(e)) fail(409, "Este trabalho não está em andamento.");
+      const motivo = String(body.motivo || "").trim().slice(0, 300); if (motivo.length < 5) fail(400, "Conte em poucas palavras o motivo do atraso.");
+      const nova = /^\d{4}-\d{2}-\d{2}$/.test(body.data || "") ? body.data : "";
+      await mutItem(PARC_ENT, e.id, x => { x.avisoAtraso = { at: Date.now(), motivo, novaData: nova }; x.atualizado = Date.now(); });
+      await parcHist(p.id, "atraso", `${e.titulo}: ${motivo}${nova ? " · nova data " + brDate(nova) : ""}`, e.id);
+      await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Atraso avisado: ${p.nome}`.slice(0, 120), text: `${e.titulo}: ${motivo}${nova ? `. Nova data: ${brDate(nova)}` : ""}.` });
+    } else if (acao === "naovou") { // o titular avisou que não vai: o reserva é chamado na hora, com o mesmo valor
+      if (e.status !== "atribuida" || e.tipo !== "captacao" || e.checkin) fail(409, "Este trabalho não pode mais ser cancelado por aqui. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+      await parcSubstitui(e, p, "cancelou pelo painel");
+    } else { // contestar a nota: abre um caso para o admin decidir, com tudo junto
+      const motivo = String(body.motivo || "").trim().slice(0, 600); if (motivo.length < 10) fail(400, "Explique em poucas palavras por que você contesta a nota.");
+      await parcAbreCaso({ de: "parceiro", e, p, motivo });
+    }
+  } else if (acao === "trilha") { // módulo da trilha REC 3.0 concluído
+    const id = String(body.id || ""); if (!RA.TRILHA.some(m => m.id === id)) fail(404, "Módulo não encontrado.");
+    const x = await mutItem(PARC, p.id, k => { k.trilha = { ...(k.trilha || {}), [id]: Date.now() }; });
+    const t = RA.trilhaDo(x, cfg.trilha);
+    await parcHist(p.id, "trilha", `Concluiu ${RA.TRILHA.find(m => m.id === id).titulo}${t.concluida ? " · trilha REC 3.0 concluída" : ""}`);
+  } else if (acao === "mei") {
+    let mei; try { mei = RA.cleanMei(body); } catch (err) { fail(400, err.message); }
+    await mutItem(PARC, p.id, x => { x.mei = mei; x.atualizado = Date.now(); });
+    await parcHist(p.id, "nf", "Cadastrou o CNPJ do MEI");
+  } else if (acao === "nf") { // nota fiscal do mês (PDF), mandada pelo próprio parceiro MEI
+    const f = String(body.pdf || ""), mes = /^\d{4}-\d{2}$/.test(body.mes || "") ? body.mes : "";
+    if (!mes) fail(400, "Escolha o mês da nota.");
+    if (!/^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 3_000_000) fail(400, "Mande a nota em PDF, com até 2 MB.");
+    const id = "nf" + uid(8).replace(/[-_]/g, "x");
+    await setJ("parceiro-nf/" + p.id + "/" + id, { d: f, at: Date.now() });
+    await mutItem(PARC, p.id, x => { x.nfs = [...(x.nfs || []).filter(n => n.mes !== mes), { id, mes, nome: String(body.nome || "nota.pdf").replace(/[^\w. -]/g, "").slice(0, 80), em: Date.now() }].slice(-24); });
+    await parcHist(p.id, "nf", `Mandou a nota fiscal de ${mes.split("-").reverse().join("/")}`);
+    await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Nota fiscal recebida: ${p.nome}`.slice(0, 120), text: `${p.nome} mandou a nota fiscal de ${mes.split("-").reverse().join("/")}. Está na ficha dele.` });
+  } else if (acao === "ferias") {
+    let f; try { f = FL.cleanFerias(body, hoje); } catch (err) { fail(400, err.message); }
+    await mutItem(PARC, p.id, x => { x.ferias = f; x.atualizado = Date.now(); });
+    await parcHist(p.id, "ferias", f ? `Marcou férias de ${brDate(f.de)} a ${brDate(f.ate)}` : "Tirou as férias da agenda");
+    if (f) await parcFerias(p.id, f);
   } else fail(400, "Ação inválida.");
   [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
   return json(await tela(acha(P), E));
@@ -5605,6 +6138,7 @@ async function oaSolicitar(req, body) {
   const it = L.find(x => x.id === s.item);
   if (!it) fail(400, "Escolha o serviço ou o plano.");
   if (s.data && s.data < hoje) fail(400, "Escolha uma data de hoje em diante.");
+  s.urg = PD.urgenciaDe(s.data, hoje, (await parcCfg()).urg); // hoje ou amanhã: preço de urgência (regra da Rede de Parceiros)
   let calc = null, logTrava = "", valoresAv = null;
   if (!it.handoff) {
     if (OA.precisaLogistica(it)) {
@@ -5615,7 +6149,7 @@ async function oaSolicitar(req, body) {
   }
   // página de origem (home 26/12/2026: pedido rápido, serviços ou o próprio /solicitar/): só o caminho e a seção, sem código nem dado
   const paginaOrigem = String(body.origem || "").toLowerCase().replace(/[^a-z0-9/#_-]/g, "").slice(0, 60) || "direto";
-  const r = { id: oaId(), criado: agora, dia: hoje, origem: "site", paginaOrigem, cliente: s.cliente, data: s.data, local: s.local, obs: s.obs, itemPedido: { id: it.id, nome: it.nome }, ...oaDoCalc(calc), termsVersion: TERMS_VERSION, historico: [] };
+  const r = { id: oaId(), criado: agora, dia: hoje, origem: "site", paginaOrigem, cliente: s.cliente, data: s.data, hora: s.hora || "", local: s.local, obs: s.obs, itemPedido: { id: it.id, nome: it.nome }, ...oaDoCalc(calc), termsVersion: TERMS_VERSION, historico: [] };
   const sus = OA.suspeito(body, agora), rep = OA.repetido(regs, s.cliente, it.id, agora);
   if (sus) { r.status = "bloqueada"; r.motivo = "Pedido suspeito (" + sus + ")."; }
   else if (cfg.limiteDia != null && OA.contaDoDia(regs, s.cliente, hoje) >= cfg.limiteDia) { r.status = "bloqueada"; r.motivo = `Passou do limite de ${cfg.limiteDia} ${cfg.limiteDia === 1 ? "pedido" : "pedidos"} no dia para o mesmo e-mail ou WhatsApp.`; }
@@ -5679,7 +6213,8 @@ async function oaPublico(req, m, body, b) {
   if (b === "solicitar" && m === "POST") return oaSolicitar(req, body);
   if (b === "catalogo" && m === "GET") {
     const [cfg, L] = await Promise.all([oaCfg(), oaCatalogo()]);
-    return json({ itens: OA.catalogoPublico(L), validadeDias: OA.VALIDADE_DIAS, arrependimentoDias: OA.ARREPENDIMENTO_DIAS, whatsapp: OA.WHATS, ligado: cfg.ligado, horas: OA.HORAS, videos: OA.VIDEOS }, 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" });
+    const urgC = (await parcCfg()).urg;
+    return json({ itens: OA.catalogoPublico(L), urg: { hoje: urgC.hoje, amanha: urgC.amanha }, validadeDias: OA.VALIDADE_DIAS, arrependimentoDias: OA.ARREPENDIMENTO_DIAS, whatsapp: OA.WHATS, ligado: cfg.ligado, horas: OA.HORAS, videos: OA.VIDEOS }, 200, { "cache-control": "public, max-age=30", "netlify-cdn-cache-control": "public, s-maxage=30, stale-while-revalidate=300" });
   }
   if (m !== "POST") fail(404, "Não encontrado.");
   if (b === "ver") {
@@ -5764,6 +6299,7 @@ async function oaPagamento(pay) {
       if (chave) { await emitirRecibo("contrato", { id: ctId, mes: chave }); if (primeiro) await conviteAuto("contrato", ctId); }
     } catch (err) { console.error("oaPagamento financeiro", err); await notify({ kind: "orcamento", view: "orc", title: `Pagamento de proposta sem lançar no Financeiro · ${r.cliente.empresa}`, text: `${id}: ${brl(Number(pay.transaction_amount))} aprovado, mas não entrou no contrato do Financeiro. Lance à mão.` }); }
   }
+  if (!(r.pagamentos || []).slice(0, -1).length) await oaChamado(r).catch(err => console.error("orc chamado", err)); // 1º pagamento: o chamado do parceiro nasce sozinho
   await notify({ kind: "venda", view: "orc", title: `Proposta paga: ${r.cliente.empresa} · ${brl(Number(pay.transaction_amount))}`, text: `${id} · ${r.item.nome}${r.pagamento.forma === "sinal" ? ` · entrada de 50% (falta ${brl(r.pagamento.depois)} na entrega)` : ""} · ${forma} · WhatsApp ${r.cliente.whatsapp}${ctId ? "" : " · sem contrato no Financeiro: confira"}` });
   return r;
 }
@@ -5819,7 +6355,7 @@ async function oaAdmin(req, m, body, b, c, me) {
     if (!it || it.handoff) fail(400, "Este serviço não está mais no catálogo com valor. " + OA.FRASE_EQUIPE);
     let pct = r.descontoPct || 0;
     if (c === "desconto") { try { pct = OA.checaDesconto(body.pct, cfg); } catch (err) { fail(400, err.message); } }
-    let calc; try { calc = OA.calcular(it, { modo: r.item.modo, horas: r.item.horas ?? r.item.qtd, videos: r.item.videos || 1, data: r.data, ...(r.item.edicao === true || r.item.edicao === false ? { edicao: r.item.edicao } : {}) }, cfg, pct, r.logistica || null); } catch (err) { fail(400, err.message); }
+    let calc; try { calc = OA.calcular(it, { modo: r.item.modo, horas: r.item.horas ?? r.item.qtd, videos: r.item.videos || 1, data: r.data, ...(r.item.urgPct ? { urg: { pct: r.item.urgPct, nome: r.item.urgNome } } : {}), ...(r.item.edicao === true || r.item.edicao === false ? { edicao: r.item.edicao } : {}) }, cfg, pct, r.logistica || null); } catch (err) { fail(400, err.message); }
     const pend = await oaPendencias(cfg), ti = OA.travaDoItem(it, cfg);
     if (pend.length || ti) fail(400, "Geração automática travada: " + [ti, ...pend].filter(Boolean).join(" "));
     if (calc.total < calc.piso) fail(400, `Com esse desconto o valor (${brl(calc.total)}) fica abaixo do piso de ${brl(calc.piso)}. O sistema não gera.`);
@@ -6083,14 +6619,21 @@ async function route(req, parts) {
     const t0 = Number(body.t || 0);
     if (t0 && Date.now() - t0 < 4000) return json({ ok: true }); // preenchido rápido demais: robô
     let c; try { c = PC.cleanCandidato(body); } catch (err) { fail(400, err.message); }
+    // indicação entre parceiros (?ind=código) e convite do recrutamento (?r=id): marca de onde veio
+    const ind = String(body.ind || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8), seg = await parcSegredo();
+    const indicador = ind ? (await getJ(PARC, [])).find(x => x.situacao === "ativo" && RA.codigoIndicacao(x.id, seg) === ind) || null : null;
+    const recrut = /^rc[\w-]{6,12}$/.test(String(body.r || "")) ? (await getJ(PARC_RECRUT, [])).find(x => x.id === body.r) || null : null;
     const cand = await mutJ(PARC_CAND, [], arr => {
       if (arr.filter(x => x.at > Date.now() - 3600e3).length >= 20) throw new HttpError(429, "Muitas candidaturas agora. Tente de novo mais tarde.");
       const dup = arr.find(x => PC.telOk(x.whatsapp) === PC.telOk(c.whatsapp) && x.at > Date.now() - 86400e3);
       if (dup) return { ...dup, repetido: true };
-      const it = { id: "pk" + uid(8), at: Date.now(), ...c, status: "novo", termsVersion: TERMS_VERSION };
+      const it = { id: "pk" + uid(8), at: Date.now(), ...c, status: "novo", termsVersion: TERMS_VERSION, ...(indicador ? { indicadoPor: indicador.id, indicadoNome: indicador.nome } : {}), ...(recrut ? { recrut: recrut.id } : {}) };
       arr.push(it); if (arr.length > 1000) arr.splice(0, arr.length - 1000); return it;
     });
     if (!cand.repetido) {
+      if (indicador) await parcHist(indicador.id, "indicacao", `Indicou ${cand.nome} (candidatura pelo site)`);
+      if (recrut) await mutItem(PARC_RECRUT, recrut.id, x => { x.status = "entrou"; x.cand = cand.id; x.atualizado = Date.now(); }).catch(() => {});
+      await redeJob("triagem", { cand: cand.id, url: cand.portfolio, prompt: RA.PROMPT_TRIAGEM }, env("URL") || new URL(req.url).origin).catch(err => console.error("triagem", err)); // triagem do portfólio por IA
       const resumo = `${cand.nome} · ${PC.FAZ[cand.faz]} · ${cand.cidade} · WhatsApp ${cand.whatsapp}`;
       await notify({ kind: "parceiro", view: "parc", noEmail: true, title: "Candidato à Rede de Parceiros: " + cand.nome, text: resumo + ". Veja em Rede de Parceiros → Candidatos." });
       const r = await sendEmail({ to: candEmailTo(), idem: "parceiro-cand-" + cand.id, subject: `[LND] Candidato à Rede de Parceiros: ${cand.nome}`,
@@ -6164,8 +6707,17 @@ async function route(req, parts) {
     if (!(await cronOk(req, "cron-pedidos"))) fail(403, "Proibido.");
     const vencidos = await parcVarre(); // chamado sem resposta no prazo passa para o próximo parceiro livre
     const rep = await repCron().catch(err => ({ repasseErro: err.message })); // repasses ao parceiro (desligado até o admin ligar)
-    const ativ = await parcAtivacaoCron().catch(err => ({ ativacaoErro: err.message })); // lembretes e prazo vencido da entrega teste automática
-    return json({ ...(await pedAlerta24h()), chamadosVencidos: vencidos, ...rep, ativacao: ativ });
+    const ativ = await parcAtivacaoCron().catch(err => ({ ativacaoErro: err.message })); // prazo vencido da entrega teste automática
+    const auto = await parcAutoCron().catch(err => ({ autoErro: err.message })); // rede no automático: régua, parado, penalidade, lembretes, leilão, níveis, bônus, mês
+    const jobs = await redeJobsCron(await parcCfg()).catch(err => ({ jobsErro: err.message })); // triagem do portfólio e transcrição do bruto
+    return json({ ...(await pedAlerta24h()), chamadosVencidos: vencidos, ...rep, ativacao: ativ, auto, jobs });
+  }
+  if (a === "internal" && b === "checkin" && m === "POST") { // de 5 em 5 minutos: sem check-in 15 min depois do horário, o reserva é chamado
+    if (!(await cronOk(req, "cron-checkin"))) fail(403, "Proibido.");
+    const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]); let n = 0;
+    for (const e of E.filter(x => FL.checkinAtrasado(x))) { const p = P.find(x => x.id === e.pid); await notify({ kind: "parceiro", view: "parc", title: `Sem check-in: ${p?.nome || "parceiro"}`.slice(0, 120), text: `${e.titulo} era às ${e.hora} e não teve check-in em ${FL.CHECKIN_TOLERANCIA_MIN} minutos. O sistema chamou o reserva.` }); await parcSubstitui(e, p, `não fez check-in em ${FL.CHECKIN_TOLERANCIA_MIN} minutos`).catch(() => {}); n++; }
+    await parcVarre().catch(() => {});
+    return json({ semCheckin: n });
   }
   if (a === "internal" && b === "fila" && m === "POST") {
     if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");
@@ -6363,6 +6915,8 @@ async function route(req, parts) {
   // Descadastro da prospecção por e-mail (link do rodapé e botão de um clique do Gmail/Outlook)
   if (a === "prospeccao" && b === "descadastro" && (m === "GET" || m === "POST")) return prospDescadastro(req, body);
   if (a === "prospeccao" && b === "rotina" && m === "POST") return prospRotina(req, body);
+  // recrutamento da Rede: a rotina pede as regiões descobertas (GET alvos) e entrega a lista (POST); tudo entra "para aprovar"
+  if (a === "parceiros-recrutamento" && (b === "alvos" || b === "rotina")) return recrutRotina(req, m, body, b);
 
   // API do Muse: chave Bearer gerada no Painel > Muse (não usa sessão)
   if (a === "muse") return museRota(req, m, body, parts.slice(1));

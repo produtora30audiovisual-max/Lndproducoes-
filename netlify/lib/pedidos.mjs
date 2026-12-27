@@ -10,6 +10,7 @@ const area = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 const isTime = s => /^\d\d:\d\d$/.test(s || "");
 const addDays = (k, n) => { const d = new Date(k + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const toMin = t => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
 const diaSemana = k => new Date(k + "T12:00:00Z").getUTCDay(); // 0 = domingo
 const brData = d => d ? d.split("-").reverse().join("/") : "";
 export const WHATS_LND = "(21) 97013-1471";
@@ -215,7 +216,7 @@ export function publicoSite(cfg, pacotes = []) {
 // Padrão: de 2 dias a 90 dias à frente, segunda a sábado, das 8h às 18h, de meia em meia hora.
 export const REGRAS = { antecedencia: 2, ate: 90, horaIni: "08:00", horaFim: "18:00" };
 // Domingo abriu em 26/12/2026 (regra do Léo: no domingo o serviço sai pelo dobro, no sábado com 50% a mais).
-export function janela(hoje) { return { de: addDays(hoje, REGRAS.antecedencia), ate: addDays(hoje, REGRAS.ate), horaIni: REGRAS.horaIni, horaFim: REGRAS.horaFim, domingo: true, fimDeSemana: FIM_DE_SEMANA }; }
+export function janela(hoje) { return { urgDe: hoje, de: addDays(hoje, REGRAS.antecedencia), ate: addDays(hoje, REGRAS.ate), horaIni: REGRAS.horaIni, horaFim: REGRAS.horaFim, domingo: true, fimDeSemana: FIM_DE_SEMANA }; }
 const nVid = n => n === 1 ? "1 vídeo" : `${n} vídeos`;
 // Edição e quantidade de vídeos (pedido do Léo, 26/12/2026), iguais ao orçamento do site: o serviço por hora com edição
 // pede com ou sem edição; com edição, ou no serviço de valor fixo com quantidade, o cliente escolhe de 1 a 10 vídeos.
@@ -230,11 +231,20 @@ function escolhas(sv, b) {
   else if (edicao === true) videos = 1;
   return { edicao, videos };
 }
-export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, pacotes = [] }) {
+// Urgência (Léo, 27/12/2026): pedido para hoje ou amanhã sai com preço de urgência, fora do plano, e o cliente confirma o valor.
+// urg = { hoje: %, amanha: % } das configurações da Rede; agoraHora = "HH:MM" de agora (hoje: pelo menos 3h de antecedência).
+export function urgenciaDe(data, hoje, urg) {
+  if (!urg || !isDate(data)) return null;
+  const pct = data === hoje ? Number(urg.hoje) || 0 : data === addDays(hoje, 1) ? Number(urg.amanha) || 0 : 0;
+  return pct > 0 ? { pct, nome: data === hoje ? "Urgência (hoje)" : "Urgência (amanhã)" } : null;
+}
+export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, pacotes = [], urg = null, agoraHora = "" }) {
   const sv = ativos(cfg).find(x => x.id === b.tipo); if (!sv) throw new Error("Escolha o tipo de gravação.");
   const J = janela(hoje);
   if (!isDate(b.data)) throw new Error("Escolha o dia da gravação.");
-  if (b.data < J.de) throw new Error(`O pedido precisa de pelo menos ${REGRAS.antecedencia} dias de antecedência. O primeiro dia livre é ${brData(J.de)}.`);
+  const U = b.data < J.de ? urgenciaDe(b.data, hoje, urg) : null;
+  if (b.data < J.de && !U) throw new Error(`O pedido precisa de pelo menos ${REGRAS.antecedencia} dias de antecedência. O primeiro dia livre é ${brData(J.de)}.`);
+  if (U && b.data === hoje && isTime(agoraHora) && isTime(b.hora) && toMin(b.hora) < toMin(agoraHora) + 180) throw new Error("Para hoje, escolha um horário com pelo menos 3 horas a partir de agora.");
   if (b.data > J.ate) throw new Error(`Dá para pedir até ${brData(J.ate)}.`);
   if (!isTime(b.hora) || !/:(00|30)$/.test(b.hora)) throw new Error("Escolha o horário.");
   if (b.hora < J.horaIni || b.hora > J.horaFim) throw new Error(`Os horários vão das ${J.horaIni.replace(":00", "h")} às ${J.horaFim.replace(":00", "h")}.`);
@@ -249,7 +259,7 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
   const local = txt(b.local, 200);
   if (local.length < 5) throw new Error("Informe o endereço da gravação.");
   const mes = b.data.slice(0, 7), s = saldo(cl, mes, { pedidos, agenda }), cat = sv.cat;
-  const dentroPlano = s[cat].restam > 0;
+  const dentroPlano = s[cat].restam > 0 && !U; // hoje ou amanhã: preço de urgência, fora do plano
   let foraPlano = null;
   if (!dentroPlano) {
     const item = itemCatalogo(b.tipo, cfg, pacotes);
@@ -260,9 +270,10 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
     else if (sv.cobranca === "fixo" && videos) { preco = item.preco * videos; nome += ` (${nVid(videos)})`; }
     const dw = diaSemana(b.data), fator = FIM_DE_SEMANA[dw] || 1;
     if (fator !== 1) { preco *= fator; nome += dw === 0 ? ", domingo (em dobro)" : ", sábado (50% a mais)"; }
+    if (U) { preco *= 1 + U.pct / 100; nome += `, ${U.nome.toLowerCase()} (+${String(U.pct).replace(".", ",")}%)`; }
     preco = Math.round(preco * 100) / 100;
     if (b.aceito !== true || Number(b.valorAceito) !== preco) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
-    foraPlano = { pacote: item.id, nome, preco, ...(item.aPartir ? { aPartir: true } : {}), ...(fator !== 1 ? { fator } : {}) };
+    foraPlano = { pacote: item.id, nome, preco, ...(item.aPartir ? { aPartir: true } : {}), ...(fator !== 1 ? { fator } : {}), ...(U ? { urgPct: U.pct, urgNome: U.nome } : {}) };
   }
   return { cid: cl.id, tipo: sv.id, tipoNome: sv.nome, cat, ...(sv.drone ? { drone: true } : {}), ...(modo ? { modo, modoNome, horas } : {}), ...(edicao !== null ? { edicao } : {}), ...(videos ? { videos } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
 }
@@ -295,9 +306,10 @@ const POST_ST = { aprovacao: "Esperando a sua aprovação", ajuste: "Você pediu
 export const estrelas = nota10 => nota10 == null ? null : Math.round(nota10 / 2 * 10) / 10;
 export function cleanAvaliacao(b, temProfissional) {
   const n = v => { const x = Math.round(Number(v)); return x >= 1 && x <= 5 ? x : 0; };
-  const entrega = n(b.entrega), prof = temProfissional ? n(b.prof) : 0;
+  // um toque (Léo, 27/12/2026): com profissional, basta a nota dele (a da entrega é opcional e, sem ela, vale a mesma)
+  const prof = temProfissional ? n(b.prof) : 0, entrega = n(b.entrega) || prof;
+  if (temProfissional && !prof) throw new Error("Toque de 1 a 5 estrelas para o profissional.");
   if (!entrega) throw new Error("Dê uma nota de 1 a 5 para a entrega.");
-  if (temProfissional && !prof) throw new Error("Dê uma nota de 1 a 5 para o profissional.");
   return { entrega, prof: prof || null, comentario: area(b.comentario, 600), at: Date.now() };
 }
 

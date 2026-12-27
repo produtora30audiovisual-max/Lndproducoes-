@@ -3,7 +3,7 @@
 // Avaliação e entregas saem das entregas aprovadas, a cada leitura: ninguém preenche nada à mão.
 // Lista fechada: o card e o media kit só levam o que está escrito aqui. Cachê, diária, margem, chave Pix, telefone,
 // e-mail, agenda, observação interna e dado de cliente nunca entram (não é só esconder na tela: o servidor não manda).
-import { TIPOS, REGIOES, EQUIP, CHECK, concluidas } from "./parceiros.mjs";
+import { TIPOS, REGIOES, EQUIP, CHECK, concluidas, notasDoParceiro, avaliacoesCliente } from "./parceiros.mjs";
 
 export const SITE = "producoeslnd.com.br";
 export const WHATS = "(21) 97013-1471";
@@ -33,9 +33,10 @@ export const funcaoTexto = p => { const L = funcoes(p); return juntar([L[0], ...
 
 // avaliação média real: só das entregas de verdade (a entrega teste não conta, para o parceiro novo aparecer como "novo na rede").
 // Notas da equipe no checklist REC 3.0 (0 a 10) e do cliente (1 a 5 estrelas, vira 0 a 10), na escala de 5 estrelas.
+// Nota interna (Léo, 27/12/2026): a média das notas automáticas das entregas reais (de 0 a 10), na escala de 5 estrelas.
+// A avaliação do cliente fica separada, como prova real.
 export function avaliacao(pid, entregas) {
-  const N = entregas.filter(e => e.pid === pid && e.tipo !== "teste" && e.status === "aprovada")
-    .flatMap(e => [...(e.revisoes || []).map(r => r.nota), e.avaliacaoCliente?.prof ? e.avaliacaoCliente.prof * 2 : null]).filter(n => typeof n === "number");
+  const N = notasDoParceiro(pid, entregas).map(x => x.nota);
   if (!N.length) return null;
   const m10 = N.reduce((a, b) => a + b, 0) / N.length;
   return { estrelas: Math.round(m10 / 2 * 10) / 10, notas: N.length, m10 };
@@ -48,7 +49,9 @@ export function cardDaRede(p, entregas, { foto = "" } = {}) {
   return { id: p.card?.id || "", nome: txt(p.nome, 80), foto: typeof foto === "string" && foto.startsWith("data:image/") ? foto : "",
     funcao: funcaoTexto(p), funcoes: funcoes(p), regioes: (p.regioes || []).filter(r => Object.hasOwn(REGIOES, r)).map(r => REGIOES[r]),
     novo: !av, estrelas: av ? av.estrelas : null, avaliacoes: av ? av.notas : 0, entregas: concluidas(p.id, entregas),
-    desde: p.card?.em || p.testeAprovado?.at || null };
+    desde: p.card?.em || p.testeAprovado?.at || null,
+    clientes: (c => c ? { estrelas: c.estrelas, n: c.n, comentarios: c.ultimas.filter(x => x.comentario).slice(0, 3).map(x => ({ estrelas: x.estrelas, texto: x.comentario })) } : null)(avaliacoesCliente(p.id, entregas)),
+    nivel: ["prata", "ouro"].includes(p.nivel) ? p.nivel : "bronze", trilha: !!(p.trilha && CHECK.every(([k]) => p.trilha[k] && !(p.trilhaPedida?.[k] > p.trilha[k]))) };
 }
 
 // media kit em slides, montado com os dados reais do parceiro (lista fechada)
@@ -61,7 +64,7 @@ export function mediaKit(p, entregas, { foto = "", portfolio = [] } = {}) {
   const slides = [
     { tipo: "capa", titulo: c.nome, sub: c.funcao, regioes: c.regioes },
     { tipo: "especialidade", titulo: "Especialidade", funcoes: c.funcoes, equipamento: equip, regioes: c.regioes },
-    { tipo: "prova", titulo: "Prova", entregas: c.entregas, novo: c.novo, estrelas: c.estrelas, avaliacoes: c.avaliacoes },
+    { tipo: "prova", titulo: "Prova", entregas: c.entregas, novo: c.novo, estrelas: c.estrelas, avaliacoes: c.avaliacoes, clientes: c.clientes, nivel: c.nivel, trilha: c.trilha },
     ...port,
     { tipo: "padrao", titulo: "Padrão REC 3.0", itens: CHECK.map(([, l]) => l) },
     { tipo: "fechamento", titulo: "Você só aprova", site: SITE, siteLink: "https://" + SITE + "/", whats: WHATS, whatsLink: WHATS_LINK },
@@ -81,4 +84,11 @@ export function cleanPort(b = {}) {
 // o que vai para a tela do parceiro e do admin sobre o portfólio (sem a imagem, que vem à parte)
 export const portMeta = x => ({ id: x.id, titulo: txt(x.titulo, 60), status: x.status, statusNome: PORT_STATUS[x.status] || "", em: x.em || null });
 
-export const cleanVitrineCfg = (b = {}, old = {}) => ({ publica: b.publica === undefined ? old.publica === true : b.publica === true });
+// vitrine automática (Léo, 27/12/2026): abre sozinha com 3 ou mais ativos de perfil completo e fecha abaixo disso.
+// A escolha manual do admin (ligar ou desligar) vence a automática até ele voltar para o automático. manual: true, false ou null.
+export function cleanVitrineCfg(b = {}, old = {}) {
+  const leg = old.manual === undefined ? (old.publica === true ? true : null) : old.manual; // configuração antiga: ligada à mão = manual ligada
+  const manual = b.auto === true ? null : b.publica === true ? true : b.publica === false ? false : (leg ?? null);
+  return { manual };
+}
+export const vitrineAberta = (cfg, qualificados) => cfg.manual === true ? qualificados > 0 : cfg.manual === false ? false : qualificados >= MIN_VITRINE;

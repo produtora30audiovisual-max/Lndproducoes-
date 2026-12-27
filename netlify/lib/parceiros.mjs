@@ -106,7 +106,7 @@ export function cleanTabela(b, old = TABELA_PADRAO) {
 export const horasDe = (o = {}) => { const h = Math.round(num(o.horas)); if (h >= 1 && h <= 24) return h; return isTime(o.hora) && isTime(o.fim) && mins(o.fim) > mins(o.hora) ? Math.ceil((mins(o.fim) - mins(o.hora)) / 60) : 0; };
 
 /* ---------- entregas ---------- */
-export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada" };
+export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada", bonus: "Bônus de indicação" };
 export const ENT_STATUS = { oferta: "Chamado enviado, esperando o aceite", atribuida: "Aguardando material", entregue: "Material entregue, aguardando aprovação", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada", recusada: "Recusado pelo parceiro", expirada: "Sem resposta no prazo" };
 const ABERTA = ["atribuida", "entregue", "ajuste"];
 export const aberta = e => ABERTA.includes(e.status);
@@ -228,11 +228,59 @@ export function revisar(e, { decisao, check, comentario, por, agora = Date.now()
   e.atualizado = agora;
   return rev;
 }
-// nota do cliente (1 a 5 estrelas, no Pedir gravação) entra na média em escala de 0 a 10
-const notaCliente = e => e.avaliacaoCliente?.prof ? e.avaliacaoCliente.prof * 2 : null;
-export function notaMedia(pid, entregas) {
-  const N = entregas.filter(e => e.pid === pid).flatMap(e => [...(e.revisoes || []).map(r => r.nota), notaCliente(e)]).filter(n => n != null);
+/* ---------- nota automática da entrega (Léo, 27/12/2026: "a nota do parceiro nasce da entrega, sem digitação manual") ---------- */
+// Entrega aprovada no prazo e sem ajuste: nota máxima. Atraso, ajuste pedido e reprovação descontam pela regra das configurações
+// (o admin edita). Não compareceu e atraso sem avisar pelo painel são penalidades (descontam mais). A nota do parceiro é a média
+// das entregas reais (a entrega teste não conta). A avaliação do cliente fica separada (prova real, no card), fora desta média.
+export const NOTA_REGRA_PADRAO = { base: 10, atrasoDia: 1, atrasoMax: 4, ajuste: 1.5, reprovada: 6, naoCompareceu: 10, semAviso: 2, penalDias: 15, reincidenciaDias: 90 };
+export const NOTA_REGRA_ROTULOS = { base: "Nota máxima da entrega (no prazo, sem ajuste)", atrasoDia: "Desconto por dia de atraso", atrasoMax: "Desconto máximo por atraso",
+  ajuste: "Desconto por ajuste pedido", reprovada: "Desconto por entrega reprovada (cancelada depois do material)", naoCompareceu: "Desconto por não comparecer à gravação",
+  semAviso: "Desconto extra por atrasar sem avisar pelo painel", penalDias: "Fim da fila depois de uma penalidade (dias)", reincidenciaDias: "Reincidência que dobra o período (dentro de quantos dias)" };
+export function cleanRegra(b = {}, old = NOTA_REGRA_PADRAO) {
+  const o = {};
+  for (const k of Object.keys(NOTA_REGRA_PADRAO)) {
+    const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? NOTA_REGRA_PADRAO[k]);
+    o[k] = k === "penalDias" || k === "reincidenciaDias" ? Math.min(365, Math.max(1, Math.round(v) || NOTA_REGRA_PADRAO[k])) : Math.min(10, Math.max(0, r2(v)));
+  }
+  if (o.base <= 0) o.base = NOTA_REGRA_PADRAO.base;
+  return o;
+}
+let REGRA = NOTA_REGRA_PADRAO; // a regra salva pelo admin (a API chama usarRegra ao ler a configuração)
+export const usarRegra = r => { REGRA = cleanRegra(r || {}); return REGRA; };
+export const regraAtual = () => REGRA;
+const fimDia = d => new Date(d + "T23:59:59-03:00").getTime();
+// limite do material: captação até o fim do dia seguinte à gravação; edição e teste até o fim do prazo
+export function limiteDe(e) { return e.tipo === "captacao" ? (isDate(e.data) ? fimDia(e.data) + 864e5 : isDate(e.prazo) ? fimDia(e.prazo) : null) : (isDate(e.prazo) ? fimDia(e.prazo) : null); }
+export const entregueEm = e => e.entregueEm || (e.materiais || [])[0]?.at || null;
+export const diasAtraso = (e, agora = Date.now()) => { const lim = limiteDe(e); if (!lim) return 0; const q = entregueEm(e) || (aberta(e) ? agora : null); return q && q > lim ? Math.ceil((q - lim) / 864e5) : 0; };
+// a nota de uma entrega real e de onde veio cada ponto (null: ainda não terminou ou não conta)
+export function notaEntrega(e, regra = REGRA, agora = Date.now()) {
+  if (!e || e.tipo === "teste" || e.tipo === "bonus" || e.notaAnulada) return null; // caso de disputa decidido: a entrega sai da nota
+  const R = cleanRegra(regra), L = [["Nota máxima da entrega", R.base]];
+  const pen = e.penal && !e.penal.anulada ? e.penal : null;
+  if (e.naoCompareceu && !(pen && pen.anulada)) L.push(["Não compareceu à gravação", -R.naoCompareceu]);
+  else if (e.status === "cancelada" && e.reprovada) L.push(["Entrega reprovada pela LND", -R.reprovada]);
+  else if (e.status !== "aprovada") return null;
+  const aj = (e.revisoes || []).filter(r => r.decisao === "ajuste").length;
+  if (aj) L.push([aj === 1 ? "1 ajuste pedido" : `${aj} ajustes pedidos`, -r2(aj * R.ajuste)]);
+  const at = e.naoCompareceu ? 0 : diasAtraso(e, agora);
+  if (at) L.push([at === 1 ? "Entregou 1 dia depois do prazo" : `Entregou ${at} dias depois do prazo`, -Math.min(R.atrasoMax, r2(at * R.atrasoDia))]);
+  if (pen && pen.motivo === "atraso") L.push(["Atrasou sem avisar pelo painel", -R.semAviso]);
+  const nota = Math.max(0, Math.min(R.base, r2(L.reduce((n, x) => n + x[1], 0))));
+  return { nota: Math.round(nota / R.base * 100) / 10, linhas: L, at: e.aprovadaEm || e.canceladaEm || e.atualizado || null }; // sempre de 0 a 10
+}
+export function notasDoParceiro(pid, entregas, regra = REGRA, agora = Date.now()) {
+  return entregas.filter(e => e.pid === pid).map(e => { const n = notaEntrega(e, regra, agora); return n ? { id: e.id, titulo: e.titulo, ...n } : null; }).filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+export function notaMedia(pid, entregas, regra = REGRA) {
+  const N = notasDoParceiro(pid, entregas, regra).map(x => x.nota);
   return N.length ? Math.round(N.reduce((a, b) => a + b, 0) / N.length * 10) / 10 : null;
+}
+// avaliação do cliente (1 a 5 estrelas), separada da nota interna: prova real no card
+export function avaliacoesCliente(pid, entregas) {
+  const L = entregas.filter(e => e.pid === pid && e.avaliacaoCliente?.prof).map(e => ({ estrelas: e.avaliacaoCliente.prof, comentario: txt(e.avaliacaoCliente.comentario, 300), at: e.avaliacaoCliente.at || 0 })).sort((a, b) => b.at - a.at);
+  if (!L.length) return null;
+  return { estrelas: Math.round(L.reduce((n, x) => n + x.estrelas, 0) / L.length * 10) / 10, n: L.length, ultimas: L.slice(0, 5) };
 }
 // Nota baixa repetida do cliente: as 2 últimas notas do cliente para o profissional, as duas de 1 ou 2 estrelas.
 // Quem chama pausa o parceiro (situação "pausado") para o admin revisar; nada mais muda sozinho.
@@ -251,7 +299,7 @@ export function resumo(p, entregas) {
 /* ---------- Airbnb 1, 7 e 8 (Léo, 26/12/2026): perfil, disponibilidade e chamado com valor ---------- */
 // Perfil: foto, nome, o que faz, onde atua, equipamento, nota média e entregas concluídas. Sem nota inventada: quem ainda não
 // teve entrega avaliada aparece como "novo na rede". Concluída = aprovada no checklist REC 3.0.
-export const concluidas = (pid, entregas) => entregas.filter(e => e.pid === pid && e.status === "aprovada" && e.tipo !== "teste").length;
+export const concluidas = (pid, entregas) => entregas.filter(e => e.pid === pid && e.status === "aprovada" && (e.tipo === "captacao" || e.tipo === "edicao")).length;
 export function perfilPublico(p, entregas, foto = "") { // o que o cliente vê de quem vem: foto, nome, nota e entregas. Nada além.
   const nota = notaMedia(p.id, entregas);
   return { nome: p.nome, foto: foto || "", nota, novo: nota == null, entregas: concluidas(p.id, entregas) };
@@ -269,7 +317,8 @@ export function historico(pid, entregas, agora = Date.now()) {
   const E = entregas.filter(e => e.pid === pid), ch = E.filter(e => e.ofertadoEm);
   return { chamados: ch.length, aceites: ch.filter(e => e.aceitoEm).length, recusas: E.filter(e => e.status === "recusada").length, semResposta: E.filter(e => e.status === "expirada").length,
     atrasos: E.filter(e => atrasada(e, agora)).length, concluidas: concluidas(pid, entregas),
-    avaliacoes: E.flatMap(e => [...(e.revisoes || []).map(r => ({ at: r.at, de: "Equipe (checklist REC 3.0)", nota: r.nota, comentario: r.comentario || "", titulo: e.titulo })), ...(e.avaliacaoCliente?.prof ? [{ at: e.avaliacaoCliente.at, de: "Cliente", nota: e.avaliacaoCliente.prof * 2, comentario: "", titulo: e.titulo }] : [])]).filter(x => x.nota != null).sort((a, b) => b.at - a.at).slice(0, 30) };
+    avaliacoes: E.flatMap(e => [...(e.revisoes || []).map(r => ({ at: r.at, de: "Equipe (checklist REC 3.0)", nota: r.nota, comentario: r.comentario || "", titulo: e.titulo })), ...(e.avaliacaoCliente?.prof ? [{ at: e.avaliacaoCliente.at, de: "Cliente", nota: e.avaliacaoCliente.prof * 2, comentario: txt(e.avaliacaoCliente.comentario, 300), titulo: e.titulo }] : [])]).filter(x => x.nota != null).sort((a, b) => b.at - a.at).slice(0, 30),
+    notas: notasDoParceiro(pid, entregas, REGRA, agora).slice(0, 30), clientes: avaliacoesCliente(pid, entregas) };
 }
 
 // Disponibilidade (Airbnb 7): o parceiro marca os dias e horários em que está livre. Dia sem marcação = não disponível.
