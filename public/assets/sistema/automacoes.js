@@ -129,5 +129,6 @@ function mostra(){
   const v=document.getElementById('view');if(!v||v.querySelector('[data-auaviso]'))return;
   v.insertAdjacentHTML('afterbegin',avisos.map(a=>`<div class="warnbox" data-auaviso style="margin-bottom:12px">${H(a.texto)} ${a.link?`<a href="${H(a.link)}" target="_blank" rel="noopener"><b>${a.tipo==='pausa'?'Mandar o comprovante':'Ver e aprovar'}</b></a>`:''}</div>`).join(''));
 }
+if(typeof S==='object'&&S.view==='auto'&&typeof render==='function')setTimeout(()=>render(),0); // a aba já estava aberta antes deste arquivo carregar
 if(typeof render==='function'){const r0=render;render=function(){const out=r0.apply(this,arguments);if(S.me?.role==='cliente'){if(!avisos||Date.now()-quando>10*60e3)pegaAvisos();else mostra()}return out}}
 })();
