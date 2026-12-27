@@ -73,7 +73,7 @@ export const ITENS_PEDIDO = {
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", foto: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 5; // 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+const CFG_VER = 6; // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
 // Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
@@ -110,6 +110,12 @@ function v5(L) {
     return x;
   });
 }
+// Pedido do Léo (27/12/2026, nova tabela de parceiros com piso de 45%): o Vídeo avulso passa a ter mínimo de 2h para o cliente.
+// Cada serviço por hora pode ter um mínimo de horas (horasMin, editável na fila Pedidos de gravação). Só muda o que ainda está como veio.
+export const AVULSO_MIN_HORAS = 2;
+function v6(L) { return L.map(s => { const x = { ...s }; if (x.id === "produto" && x.cobranca === "hora" && x.horasMin === undefined) x.horasMin = AVULSO_MIN_HORAS; return x; }); }
+// mínimo de horas do serviço (nunca abaixo de HORAS.min nem acima de HORAS.max)
+export const horasMinDe = sv => Math.min(HORAS.max, Math.max(HORAS.min, Math.round(Number(sv?.horasMin)) || HORAS.min));
 // Serviço por hora com uma opção só (o Drone): o cliente não escolhe a opção e o nome dela não aparece
 export const umaOpcao = sv => Array.isArray(sv?.opcoes) && sv.opcoes.length === 1;
 const slug = (v, n = 30) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, n);
@@ -148,6 +154,10 @@ export function cleanServico(x = {}, usados = new Set()) {
       return { id: oid, nome: on, hora };
     });
     if (!o.opcoes.length) throw new Error(`Inclua pelo menos uma opção com valor por hora em "${nome}".`);
+    if (x.horasMin !== undefined && x.horasMin !== null && String(x.horasMin).trim() !== "") { // mínimo de horas que o cliente pode pedir
+      const hm = Math.round(num(x.horasMin)); if (!(hm >= HORAS.min && hm <= HORAS.max)) throw new Error(`O mínimo de horas de "${nome}" vai de ${HORAS.min} a ${HORAS.max}.`);
+      if (hm > HORAS.min) o.horasMin = hm;
+    }
   }
   if ((cobranca === "fixo" || cobranca === "hora") && x.qtd === true) o.qtd = true; // o cliente escolhe quantos vídeos
   if (cobranca === "hora" && x.edicao !== undefined && x.edicao !== null && String(x.edicao).trim() !== "") { // edição opcional, por vídeo
@@ -159,13 +169,13 @@ export function cleanServico(x = {}, usados = new Set()) {
   return o;
 }
 export function cleanConfig(b, old = {}) {
-  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 4 ? v5(old.servicos) : Array.isArray(old.servicos) && old.ver === 3 ? v5(v4(old.servicos)) : v5(v4(migrar(old)));
+  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 5 ? v6(old.servicos) : Array.isArray(old.servicos) && old.ver === 4 ? v6(v5(old.servicos)) : Array.isArray(old.servicos) && old.ver === 3 ? v6(v5(v4(old.servicos))) : v6(v5(v4(migrar(old))));
   if (Array.isArray(b?.servicos)) {
     if (b.servicos.length > MAX_SERVICOS) throw new Error(`Dá para ter até ${MAX_SERVICOS} serviços.`);
     const usados = new Set(); servicos = b.servicos.map(x => cleanServico(x, usados));
     if (!servicos.some(x => x.ativo)) throw new Error("Deixe pelo menos um serviço aparecendo para o cliente.");
   }
-  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : [2, 3, CFG_VER].includes(old.ver) ? old.avisoEmail === true : true;
+  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : [2, 3, 4, 5, CFG_VER].includes(old.ver) ? old.avisoEmail === true : true;
   return { servicos, avisoEmail, ver: CFG_VER };
 }
 export const servicos = cfg => cleanConfig({}, cfg).servicos;
@@ -180,7 +190,7 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
   }
   const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao, ...(s.edSempre ? { edSempre: true } : {}) } : {}) };
   if (s.cobranca === "fixo") return { id: "svc-" + s.id, nome: s.itemNome, preco: s.preco, desc: s.itemDesc, ...(s.aPartir ? { aPartir: true } : {}), ...qe };
-  if (s.cobranca === "hora") return { id: "svc-" + s.id, nome: s.itemNome, preco: null, desc: s.itemDesc, aPartir: !!s.aPartir, porHora: Object.fromEntries(s.opcoes.map(o => [o.id, o.hora])), ...qe };
+  if (s.cobranca === "hora") return { id: "svc-" + s.id, nome: s.itemNome, preco: null, desc: s.itemDesc, aPartir: !!s.aPartir, porHora: Object.fromEntries(s.opcoes.map(o => [o.id, o.hora])), ...(s.horasMin > HORAS.min ? { horasMin: s.horasMin } : {}), ...qe };
   return null;
 }
 
@@ -195,7 +205,7 @@ export function publicoSite(cfg, pacotes = []) {
       const p = pacotes.find(x => x.id === s.pacote && x.active !== false && Number(x.price) > 0);
       o.preco = p ? { tipo: "fixo", valor: Number(p.price), ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) } : null;
     } else if (s.cobranca === "fixo") o.preco = { tipo: "fixo", valor: s.preco, ...(s.aPartir ? { aPartir: true } : {}) };
-    else if (s.cobranca === "hora") o.preco = { tipo: "hora", aPartir: !!s.aPartir, opcoes: s.opcoes.map(x => ({ nome: x.nome, hora: x.hora })) };
+    else if (s.cobranca === "hora") o.preco = { tipo: "hora", aPartir: !!s.aPartir, opcoes: s.opcoes.map(x => ({ nome: x.nome, hora: x.hora })), ...(s.horasMin > HORAS.min ? { horasMin: s.horasMin } : {}) };
     else o.preco = null;
     return o;
   });
@@ -232,7 +242,8 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
   if (sv.cobranca === "hora") {
     const op = umaOpcao(sv) ? sv.opcoes[0] : sv.opcoes.find(o => o.id === b.modo); if (!op) throw new Error(`Escolha uma das opções de ${sv.nome}.`);
     modo = op.id; modoNome = umaOpcao(sv) ? "" : op.nome;
-    horas = Math.round(Number(b.horas)); if (!(horas >= HORAS.min && horas <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas de ${sv.nome}.`);
+    const hMin = horasMinDe(sv);
+    horas = Math.round(Number(b.horas)); if (!(horas >= hMin && horas <= HORAS.max)) throw new Error(`Escolha de ${hMin} a ${HORAS.max} horas de ${sv.nome}.`);
   }
   const { edicao, videos } = escolhas(sv, b);
   const local = txt(b.local, 200);

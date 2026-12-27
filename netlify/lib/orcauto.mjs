@@ -48,7 +48,7 @@ export function catalogo(cfgPed, pacotes = []) {
     if (ehHandoff(s.nome)) { L.push({ ...base, handoff: "social_videocast" }); continue; }
     const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao, ...(s.edSempre ? { edSempre: true } : {}) } : {}) };
     if (s.cobranca === "fixo") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "fixo", preco: s.preco, ...(s.aPartir ? { aPartir: true } : {}), ...qe });
-    else if (s.cobranca === "hora") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "hora", ...(s.aPartir ? { aPartir: true } : {}), opcoes: s.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...qe });
+    else if (s.cobranca === "hora") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "hora", ...(s.aPartir ? { aPartir: true } : {}), opcoes: s.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(s.horasMin > HORAS.min ? { horasMin: s.horasMin } : {}), ...qe });
     else if (s.cobranca === "pacote") {
       const p = pacotes.find(x => x.id === s.pacote);
       if (ativoP(p)) { usados.add(p.id); L.push({ ...base, desc: p.desc || s.desc || "", tipo: "fixo", preco: Number(p.price), kind: p.kind === "mensal" ? "mensal" : "avulso", pacote: p.id, ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) }); }
@@ -66,7 +66,7 @@ export function catalogo(cfgPed, pacotes = []) {
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
 export function catalogoPublico(L) {
-  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
+  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(x.horasMin ? { horasMin: x.horasMin } : {}) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
 }
 
 /* ---------- configuração (só admin) ---------- */
@@ -157,7 +157,8 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
     // uma opção só (o Drone): o cliente não escolhe a opção e o nome dela não aparece
     const uma = it.opcoes.length === 1;
     opcao = uma ? it.opcoes[0] : it.opcoes.find(o => o.id === sel.modo); if (!opcao) throw new Error(`Escolha uma das opções de ${it.nome}.`);
-    qtd = Math.round(Number(sel.horas)); if (!(qtd >= HORAS.min && qtd <= HORAS.max)) throw new Error(`Escolha de ${HORAS.min} a ${HORAS.max} horas.`);
+    const hMin = Math.max(HORAS.min, it.horasMin || 0); // Vídeo avulso: mínimo de 2h (Léo, 27/12/2026)
+    qtd = Math.round(Number(sel.horas)); if (!(qtd >= hMin && qtd <= HORAS.max)) throw new Error(`Escolha de ${hMin} a ${HORAS.max} horas.`);
     unit = opcao.hora; nome = uma ? `${it.nome}, ${qtd}h` : `${it.nome} ${opcao.nome}, ${qtd}h`;
     if (it.edicao > 0) {
       // Vídeo avulso: a edição vem sempre (pedido do Léo, 26/12/2026); nos outros, o cliente escolhe com ou sem edição

@@ -82,16 +82,25 @@ export const fazCaptacao = p => p.tipo === "videomaker" || p.tipo === "ambos";
 export const fazEdicao = p => p.tipo === "editor" || p.tipo === "ambos";
 
 /* ---------- tabela interna de pagamento por entrega (padrão, editável pelo admin) ---------- */
-export const TABELA_PADRAO = { diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, teste: 50 };
-export const TABELA_ROTULOS = { diaria: "Captação diária (R$)", diariaHoras: "Horas da diária", horaExtra: "Hora extra (R$/h)", drone: "Drone próprio (+R$)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)", teste: "Teste de entrada (R$)" };
+// Nova tabela (Léo, 27/12/2026, "Monta assim"): captação por faixa de horas (até 2h, até 3h e a diária de 4h; acima de 4h a diária
+// mais a hora extra, como já era), drone sozinho com valor próprio (até 1h e até 2h; o transporte continua à parte), o adicional de
+// sábado e domingo que o cliente paga no serviço dividido meio a meio, e piso de 45% de margem por chamado (abaixo disso o sistema não
+// manda sozinho: avisa o admin). Edição continua R$ 100 por vídeo e o drone como adicional da diária continua +R$ 150.
+export const TABELA_PADRAO = { cap2h: 200, cap3h: 275, diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, droneSo1h: 300, droneSo2h: 400, droneSoHora: 100, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, teste: 50, fdsPct: 50, piso: 45 };
+export const TABELA_ROTULOS = { cap2h: "Captação até 2h (R$)", cap3h: "Captação até 3h (R$)", diaria: "Captação diária (R$)", diariaHoras: "Horas da diária", horaExtra: "Hora extra (R$/h)", drone: "Drone próprio, adicional da captação (+R$)",
+  droneSo1h: "Drone sozinho até 1h (R$)", droneSo2h: "Drone sozinho até 2h (R$)", droneSoHora: "Drone sozinho, cada hora depois de 2h (+R$)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)", teste: "Teste de entrada (R$)",
+  fdsPct: "Parte do parceiro no adicional de sábado e domingo (%)", piso: "Margem mínima da LND por chamado (%)" };
+const PCT = ["fdsPct", "piso"];
 export function cleanTabela(b, old = TABELA_PADRAO) {
   const o = {};
   for (const k of Object.keys(TABELA_PADRAO)) {
     const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? TABELA_PADRAO[k]);
-    o[k] = k === "diariaHoras" || k === "recorrenteMin" ? Math.min(24, Math.max(1, Math.round(v) || TABELA_PADRAO[k])) : Math.min(100000, money(v));
+    o[k] = k === "diariaHoras" || k === "recorrenteMin" ? Math.min(24, Math.max(1, Math.round(v) || TABELA_PADRAO[k])) : PCT.includes(k) ? Math.min(100, Math.max(0, r2(num(v)))) : Math.min(100000, money(v));
   }
   return o;
 }
+// horas do trabalho: as que vieram do pedido, ou pelo horário de início e fim da captação (sem horário: não sabe, vale a diária)
+export const horasDe = (o = {}) => { const h = Math.round(num(o.horas)); if (h >= 1 && h <= 24) return h; return isTime(o.hora) && isTime(o.fim) && mins(o.fim) > mins(o.hora) ? Math.ceil((mins(o.fim) - mins(o.hora)) / 60) : 0; };
 
 /* ---------- entregas ---------- */
 export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada" };
@@ -121,10 +130,21 @@ export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0 } = {})
   const t = cleanTabela(tab0 || {}), L = [];
   if (o.tipo === "teste") L.push(["Teste de entrada", t.teste]);
   else if (o.tipo === "captacao") {
-    L.push([`Captação diária ${t.diariaHoras}h`, t.diaria]);
-    const he = Math.max(0, Math.round(num(o.horasExtras)));
-    if (he) L.push([`Hora extra × ${he}`, r2(he * t.horaExtra)]);
-    if (o.drone) L.push(["Drone próprio", t.drone]);
+    const h = horasDe(o);
+    if (o.droneSo) { // saída só de drone: valor próprio por faixa; o transporte continua à parte
+      const hd = h || 1;
+      if (hd <= 1) L.push(["Drone sozinho até 1h", t.droneSo1h]);
+      else if (hd <= 2) L.push(["Drone sozinho até 2h", t.droneSo2h]);
+      else { L.push(["Drone sozinho até 2h", t.droneSo2h]); L.push([`Drone sozinho, hora a mais × ${hd - 2}`, r2((hd - 2) * t.droneSoHora)]); }
+    } else {
+      const heDig = Math.max(0, Math.round(num(o.horasExtras))), he = heDig || (h > t.diariaHoras ? h - t.diariaHoras : 0);
+      if (!he && h && h <= 2 && t.diariaHoras > 2) L.push(["Captação até 2h", t.cap2h]);
+      else if (!he && h && h <= 3 && t.diariaHoras > 3) L.push(["Captação até 3h", t.cap3h]);
+      else { L.push([`Captação diária ${t.diariaHoras}h`, t.diaria]); if (he) L.push([`Hora extra × ${he}`, r2(he * t.horaExtra)]); }
+      if (o.drone) L.push(["Drone próprio", t.drone]);
+    }
+    const ad = money(o.adFds); // adicional de sábado/domingo que o cliente paga no serviço: a parte do parceiro
+    if (ad > 0 && t.fdsPct > 0) L.push([`${o.fdsNome || "Fim de semana"} (${String(t.fdsPct).replace(".", ",")}% do adicional)`, r2(ad * t.fdsPct / 100)]);
   } else if (o.tipo === "edicao") {
     const rec = o.recorrente ?? edicoesSemana + 1 >= t.recorrenteMin;
     L.push([rec ? `Edição recorrente (${t.recorrenteMin}+ por semana)` : "Edição vídeo padrão", rec ? t.recorrente : t.edicao]);
@@ -148,10 +168,14 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
   const data = isDate(b.data) ? b.data : (b.data === "" ? "" : (old.data || ""));
   const prazo = isDate(b.prazo) ? b.prazo : (b.prazo === "" ? "" : (old.prazo || ""));
   if (!data && !prazo) throw new Error("Informe a data da captação ou o prazo da entrega.");
+  const horas = Math.max(0, Math.min(24, Math.round(num(b.horas ?? old.opcoes?.horas)))), adFds = money(b.adFds ?? old.opcoes?.adFds);
   const opcoes = { tipo, horasExtras: Math.max(0, Math.min(16, Math.round(num(b.horasExtras ?? old.opcoes?.horasExtras)))), drone: !!(b.drone ?? old.opcoes?.drone), motion: !!(b.motion ?? old.opcoes?.motion),
-    recorrente: b.recorrente === undefined ? old.opcoes?.recorrente : !!b.recorrente };
+    recorrente: b.recorrente === undefined ? old.opcoes?.recorrente : !!b.recorrente,
+    ...(horas ? { horas } : {}), ...((b.droneSo ?? old.opcoes?.droneSo) ? { droneSo: true } : {}), ...(adFds ? { adFds, fdsNome: txt(b.fdsNome ?? old.opcoes?.fdsNome, 20) } : {}) };
+  if (opcoes.droneSo) opcoes.drone = false; // drone sozinho não leva o adicional de drone da diária
   const desconto = old.id ? (old.descontoTeste || 0) : (b.semDesconto ? 0 : descontoTestePendente(entregas, parceiro.id));
-  const sug = valorSugerido(opcoes, tabela, { edicoesSemana: edicoesNaSemana(entregas, parceiro.id, prazo || data, old.id), desconto });
+  const hr = { hora: isTime(b.hora) ? b.hora : (old.hora || ""), fim: isTime(b.fim) ? b.fim : (b.fim === "" ? "" : (old.fim || "")) };
+  const sug = valorSugerido({ ...opcoes, ...hr }, tabela, { edicoesSemana: edicoesNaSemana(entregas, parceiro.id, prazo || data, old.id), desconto });
   const valor = b.valor !== undefined && b.valor !== "" ? money(b.valor) : (old.id ? old.valor : sug.total);
   const pauta = area(b.pauta ?? old.pauta, 4000);
   if (pauta.length < 5) throw new Error("Escreva a pauta para o parceiro (o que gravar ou editar).");
@@ -165,6 +189,17 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
     obs: area(b.obs ?? old.obs, 1000), // observação interna: nunca vai para o parceiro nem para o cliente
     status: old.status || (b.oferta ? "oferta" : "atribuida"), criado: old.criado || Date.now(), atualizado: Date.now() };
 }
+
+/* ---------- conta do chamado e piso de margem (só admin; nunca vai ao parceiro nem ao cliente) ---------- */
+// cliente: preço do serviço que o cliente paga (sem transporte e alimentação, repassados a preço de custo); parceiro: o chamado de
+// captação mais a edição estimada pela tabela (R$ por vídeo, quando o serviço tem edição). Sem preço do cliente (dentro do plano,
+// Agenda, Produção): sem conta, como antes.
+export function conta({ cliente, captacao, edicao = 0, piso = TABELA_PADRAO.piso }) {
+  const X = money(cliente); if (!(X > 0)) return null;
+  const parceiro = r2(money(captacao) + money(edicao)), lnd = r2(X - parceiro), margem = Math.round(lnd / X * 1000) / 10;
+  return { cliente: X, captacao: money(captacao), edicao: money(edicao), parceiro, lnd, margem, piso, abaixo: margem < piso };
+}
+export const abaixoDoPiso = c => !!c && c.margem < c.piso;
 
 /* ---------- checklist REC 3.0 e nota ---------- */
 export const CHECK = [["logo", "Logo original"], ["legenda", "Legenda sem cobrir rosto e tronco"], ["audio", "Áudio limpo"], ["formato", "Formato certo"]];

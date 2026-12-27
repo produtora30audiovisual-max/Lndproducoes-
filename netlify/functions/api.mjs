@@ -4721,8 +4721,20 @@ function parcExpira(o, horas, agora = Date.now()) {
   return Math.max(t, agora + 20 * 60e3);
 }
 // campos do chamado que passam de um parceiro para o próximo (o valor sai de novo da tabela, para quem receber)
+// Chamado feito antes da nova tabela (27/12/2026) passa para o próximo com o mesmo valor que tinha.
 const parcBase = e => ({ tipo: e.tipo, titulo: e.titulo, pauta: e.pauta, data: e.data, hora: e.hora, fim: e.fim, local: e.local, regiao: e.regiao, prazo: e.prazo, cid: e.cid, card: e.card, ev: e.ev, ped: e.ped,
-  horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, obs: e.obs, cadeia: e.cadeia || e.id });
+  horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, horas: e.opcoes?.horas, droneSo: e.opcoes?.droneSo, adFds: e.opcoes?.adFds, fdsNome: e.opcoes?.fdsNome,
+  obs: e.obs, cadeia: e.cadeia || e.id, ...(e.pisoOk ? { pisoOk: true } : {}), ...(e.tab === 2 ? {} : { valorFixo: e.valor }) });
+// Nova tabela (Léo, 27/12/2026): o que o pedido do cliente diz sobre o chamado de captação. Horas do serviço por hora, drone sozinho
+// (o serviço de drone), a parte do parceiro no adicional de sábado/domingo e a edição estimada pela tabela (R$ por vídeo).
+function pedOpcoes(pd, tabela) {
+  const fp = pd.foraPlano, fator = Number(fp?.fator) || 1, preco = Number(fp?.preco) || 0;
+  const adFds = fator > 1 && preco > 0 ? Math.round((preco - preco / fator) * 100) / 100 : 0;
+  const videos = Number(pd.videos) || 0, temEd = pd.edicao === true || (pd.edicao === undefined && videos > 0 && pd.cat !== "foto");
+  return { horas: Number(pd.horas) || 0, droneSo: pd.tipo === "drone" || pd.drone === true, drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
+    edicaoEst: temEd ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco };
+}
+const pedConta = (op, captacao, tabela) => PC.conta({ cliente: op.cliente, captacao, edicao: op.edicaoEst, piso: tabela.piso });
 // Oferece o chamado ao primeiro parceiro livre da região (Airbnb 8). Quem já recebeu este chamado não recebe de novo.
 async function parcOferecer(base, { por = "sistema" } = {}) {
   const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]);
@@ -4732,9 +4744,18 @@ async function parcOferecer(base, { por = "sistema" } = {}) {
     const pd = (await getJ(PED, [])).find(x => x.id === base.ped); if (!pd || pd.status === "cancelado") return { pulou: true };
   } else if (E.some(e => e.cadeia === cadeia && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true };
   const ja = E.filter(e => e.cadeia === cadeia || (base.ped && e.ped === base.ped)).map(e => e.pid);
+  // piso de margem (Léo, 27/12/2026): abaixo de 45%, o sistema não manda o chamado sozinho; avisa o admin, que decide
+  let op = null;
+  if (base.ped) { const pd = (await getJ(PED, [])).find(x => x.id === base.ped); if (pd) { op = pedOpcoes(pd, cfg.tabela); Object.assign(base, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome }); } }
+  if (op && !base.pisoOk) {
+    const est = base.valorFixo ?? PC.valorSugerido({ ...base }, cfg.tabela).total, c = pedConta(op, est, cfg.tabela);
+    if (PC.abaixoDoPiso(c)) return { piso: c };
+  }
   const L = PC.elegiveis(P, E, base, { hoje, horasDiaria: cfg.tabela.diariaHoras, excluir: ja });
   for (const p of L) {
-    let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: undefined, semDesconto: false }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { continue; }
+    let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: base.valorFixo, semDesconto: base.valorFixo !== undefined }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { continue; }
+    if (base.valorFixo === undefined) e.tab = 2; if (base.pisoOk) e.pisoOk = true;
+    if (op) { const c = pedConta(op, e.valor, cfg.tabela); if (c) e.conta = c; }
     if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
     Object.assign(e, { id: "pe" + uid(8), cadeia, ofertadoEm: Date.now(), expira: parcExpira(e, cfg.prazoResposta), distKm: await parcDist(p, e.local), por, status: "oferta" });
     await addItem(PARC_ENT, e, 5000);
@@ -4744,8 +4765,10 @@ async function parcOferecer(base, { por = "sistema" } = {}) {
   return null;
 }
 // recusou ou não respondeu: vai para o próximo parceiro livre; sem ninguém, a equipe resolve a exceção
+const pisoTexto = c => `Margem de ${String(c.margem).replace(".", ",")}%, abaixo do piso de ${String(c.piso).replace(".", ",")}%: o cliente paga ${brl(c.cliente)} no serviço e o parceiro receberia ${brl(c.parceiro)} (captação ${brl(c.captacao)}${c.edicao ? " + edição " + brl(c.edicao) + " estimada" : ""}), a LND ficaria com ${brl(c.lnd)}. O sistema não mandou o chamado sozinho: escolha na fila Pedidos de gravação, ajuste o valor ou mande assim.`;
 async function parcProximo(e0, motivo) {
   const r = await parcOferecer(parcBase(e0));
+  if (r?.piso) { await notify({ kind: "pedido", view: "ped", noEmail: true, title: `Margem abaixo do piso: ${e0.titulo}`.slice(0, 120), text: `${motivo}. ${pisoTexto(r.piso)}` }); return null; }
   if (r) return r;
   await notify({ kind: e0.ped ? "pedido" : "parceiro", view: e0.ped ? "ped" : "parc", noEmail: true, title: `Sem parceiro livre: ${e0.titulo}`.slice(0, 120),
     text: `${motivo}. Nenhum outro parceiro ativo está livre na agenda${e0.tipo === "edicao" ? "" : " nessa região e nesse horário"}. Chame alguém na ${e0.ped ? "fila Pedidos de gravação" : "Rede de Parceiros"} ou peça para a rede marcar a agenda.` });
@@ -4829,7 +4852,11 @@ async function parcRota(req, me, m, body, b, c, d) {
   if (b === "valor" && m === "POST") {
     const p = P.find(x => x.id === body.pid); if (!p) fail(404, "Parceiro não encontrado.");
     const { tabela } = await parcCfg(), desc = body.semDesconto || body.tipo === "teste" ? 0 : PC.descontoTestePendente(E, p.id);
-    return json(PC.valorSugerido({ tipo: body.tipo, horasExtras: body.horasExtras, drone: body.drone, motion: body.motion, recorrente: body.recorrente }, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data), desconto: desc }));
+    const o = { tipo: body.tipo, horasExtras: body.horasExtras, drone: body.drone, droneSo: body.droneSo, motion: body.motion, recorrente: body.recorrente, hora: body.hora, fim: body.fim };
+    const pd = body.ped && body.tipo === "captacao" ? (await getJ(PED, [])).find(x => x.id === body.ped) : null, op = pd ? pedOpcoes(pd, tabela) : null;
+    if (op) Object.assign(o, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
+    const r = PC.valorSugerido(o, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data), desconto: desc });
+    return json({ ...r, ...(op ? { conta: pedConta(op, r.total, tabela), doPedido: { horas: op.horas, droneSo: op.droneSo } } : {}) });
   }
   if (b === "da-candidatura" && m === "POST") {
     const cand = (await getJ("candidaturas", [])).find(x => x.id === body.cand); if (!cand) fail(404, "Candidatura não encontrada.");
@@ -4846,7 +4873,12 @@ async function parcRota(req, me, m, body, b, c, d) {
       const p = P.find(x => x.id === body.pid); if (!p) fail(404, "Parceiro não encontrado.");
       const pc = await parcCfg(), oferta = body.tipo !== "teste";
       if (body.ped) { const ab = E.find(e => e.ped === body.ped && (e.status === "oferta" || PC.confirmada(e))); if (ab) fail(409, ab.status === "oferta" ? `Este pedido já tem um chamado aberto com ${P.find(x => x.id === ab.pid)?.nome || "um parceiro"}. Cancele o chamado antes de chamar outro.` : "Este pedido já tem parceiro confirmado."); } // Airbnb 8: todo chamado (menos a entrega teste) chega como oferta para aceitar ou recusar
+      // pedido do cliente: horas, drone sozinho e fim de semana vêm do próprio pedido (nova tabela, 27/12/2026)
+      const pd = body.ped && body.tipo === "captacao" ? (await getJ(PED, [])).find(x => x.id === body.ped) : null, op = pd ? pedOpcoes(pd, pc.tabela) : null;
+      if (op) Object.assign(body, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
       let e; try { e = PC.cleanEntrega({ ...body, oferta }, {}, { parceiro: p, tabela: pc.tabela, entregas: E }); } catch (err) { fail(400, err.message); }
+      e.tab = 2;
+      if (op) { const cc = pedConta(op, e.valor, pc.tabela); if (cc) { e.conta = cc; e.pisoOk = true; } } // o admin viu a margem e decidiu mandar
       if (oferta && !PC.livrePara(p, E, e, { hoje: spNow().date, horasDiaria: pc.tabela.diariaHoras })) fail(409, `${p.nome} não marcou ${e.tipo === "edicao" ? "nenhum dia livre até o prazo" : "este dia e horário como livre"} na agenda. Escolha quem está livre ou peça para ele marcar a agenda no painel.`);
       if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
       e.id = "pe" + uid(8); e.por = me.name;
@@ -4862,7 +4894,7 @@ async function parcRota(req, me, m, body, b, c, d) {
     if (!d && m === "PUT") {
       if (!PC.aberta(e0) && e0.status !== "oferta") fail(409, "Entrega aprovada ou cancelada não muda mais. Para corrigir o valor, use o pagamento.");
       let nx; try { nx = PC.cleanEntrega(body, e0, { parceiro: p0, tabela: (await parcCfg()).tabela, entregas: E }); } catch (err) { fail(400, err.message); }
-      const e = await mutItem(PARC_ENT, c, x => { const keep = { status: x.status, materiais: x.materiais, revisoes: x.revisoes, tk: x.tk }; Object.assign(x, nx, keep); }, "Entrega não encontrada.");
+      const e = await mutItem(PARC_ENT, c, x => { const keep = { status: x.status, materiais: x.materiais, revisoes: x.revisoes, tk: x.tk }; Object.assign(x, nx, keep); if (x.conta) x.conta = PC.conta({ cliente: x.conta.cliente, captacao: x.valor, edicao: x.conta.edicao, piso: x.conta.piso }) || x.conta; }, "Entrega não encontrada.");
       return json({ entrega: parcEntPub(e, P) });
     }
     if (d === "mensagem" && m === "GET") { if (!p0) fail(404, "Parceiro não encontrado."); return json({ mensagem: parcMsg(e0, p0) }); }
@@ -4970,7 +5002,7 @@ function pedBaseChamado(p, cl, diariaHoras = 4) {
   const horas = Number(p.horas) || 0, [h, mi] = String(p.hora || "").split(":").map(Number);
   const fim = horas && Number.isFinite(h) ? String(Math.min(23, h + horas)).padStart(2, "0") + ":" + String(mi || 0).padStart(2, "0") : "";
   return { tipo: "captacao", titulo: `${PD.nomeTipo(p)} · ${cl.name}`.slice(0, 120), pauta: [`${PD.nomeTipo(p)} para ${cl.name}.`, p.obs ? "Recado do cliente: " + p.obs : ""].filter(Boolean).join("\n\n"),
-    data: p.data, hora: p.hora, fim, local: p.local, regiao: PC.regiaoDoLocal(p.local), cid: p.cid, ped: p.id, horasExtras: Math.max(0, horas - diariaHoras), drone: p.tipo === "drone" || !!p.drone };
+    data: p.data, hora: p.hora, fim, local: p.local, regiao: PC.regiaoDoLocal(p.local), cid: p.cid, ped: p.id, horasExtras: 0, drone: false }; // horas, drone sozinho e fim de semana: pedOpcoes, no parcOferecer
 }
 async function pedMuda(id, fn) { return mutItem(PED, id, x => { fn(x); x.atualizado = Date.now(); }, "Pedido não encontrado."); }
 async function pedRota(req, me, m, body, b, c) {
@@ -4989,13 +5021,15 @@ async function pedRota(req, me, m, body, b, c) {
     const { itens, P, E, cfg, clients } = await pedCarrega();
     const usados = new Set(PD.servicos(cfg).filter(x => x.cobranca === "pacote").map(x => x.pacote));
     const pacotes = (await getPackages()).filter(x => x.active !== false && Number(x.price) > 0 && (x.kind === "avulso" || usados.has(x.id))).map(x => ({ id: x.id, nome: x.name, preco: Number(x.price), cat: x.cat }));
-    const nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name])), agora = Date.now();
+    const nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name])), agora = Date.now(), pcfg = await parcCfg();
     const out = await Promise.all(itens.sort((x, y) => (x.p.data + x.p.hora).localeCompare(y.p.data + y.p.hora)).map(async it => {
       const cli = await pedParaCliente(it, E);
       const sug = it.atual === "recebido" ? PC.sugerir(P, E, { tipo: "captacao", regiao: PC.regiaoDoLocal(it.p.local), data: it.p.data, hora: it.p.hora, drone: !!it.p.drone || it.p.tipo === "drone", hoje: spNow().date }).slice(0, 3) : [];
       return { ...cli, cliente: nomeCli[it.p.cid] || "", por: it.p.por || "", posts: it.p.posts || [], ev: it.p.ev || "", regiao: PC.regiaoDoLocal(it.p.local),
         entrega: it.ent ? { id: it.ent.id, status: it.ent.status, statusNome: PC.ENT_STATUS[it.ent.status], valor: it.ent.valor, parceiro: it.parceiro ? { id: it.parceiro.id, nome: it.parceiro.nome, situacao: it.parceiro.situacao } : null } : null,
         oferta: (o => o ? { id: o.id, parceiro: P.find(x => x.id === o.pid)?.nome || "", expira: o.expira, valor: o.valor } : null)(pedOferta(it.p, E)),
+        conta: (() => { const tab = pcfg.tabela, op = pedOpcoes(it.p, tab), o = pedOferta(it.p, E), v = it.ent ? it.ent.valor : o ? o.valor : PC.valorSugerido({ tipo: "captacao", horas: op.horas, droneSo: op.droneSo, adFds: op.adFds, fdsNome: op.fdsNome }, tab).total;
+          const cc = pedConta(op, v, tab); return cc ? { ...cc, de: it.ent ? "chamado aceito" : o ? "chamado enviado" : "tabela" } : null; })(),
         recusas: E.filter(e => e.ped === it.p.id && ["recusada", "expirada"].includes(e.status)).length,
         sugestoes: sug, semParceiro24h: it.atual === "recebido" && agora - (it.p.criado || agora) >= 24 * 3600e3, historico: it.p.historico || [] };
     }));
@@ -5009,7 +5043,7 @@ async function pedRota(req, me, m, body, b, c) {
     const [todos, agenda, posts, pacotes] = await Promise.all([getJ(PED, []), getJ("agenda", []), getJ("posts/" + cl.id, []), getPackages()]);
     const meses = [...new Set([0, 1, 2, 3].map(n => addMonthsKey(hoje.slice(0, 7) + "-01", n).slice(0, 7)))];
     const SV = PD.ativos(cfg);
-    const catalogo = Object.fromEntries(SV.map(x => { const i = PD.itemCatalogo(x.id, cfg, pacotes); return [x.id, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.aPartir ? { aPartir: true } : {}), ...(i.porHora ? { porHora: i.porHora } : {}), ...(i.qtd ? { qtd: true } : {}), ...(i.edicao ? { edicao: i.edicao } : {}), ...(i.edSempre ? { edSempre: true } : {}) } : null]; }));
+    const catalogo = Object.fromEntries(SV.map(x => { const i = PD.itemCatalogo(x.id, cfg, pacotes); return [x.id, i ? { nome: i.nome, preco: i.preco, desc: i.desc, ...(i.aPartir ? { aPartir: true } : {}), ...(i.porHora ? { porHora: i.porHora } : {}), ...(i.horasMin ? { horasMin: i.horasMin } : {}), ...(i.qtd ? { qtd: true } : {}), ...(i.edicao ? { edicao: i.edicao } : {}), ...(i.edSempre ? { edSempre: true } : {}) } : null]; }));
     return json({ pedidos: await Promise.all(itens.sort((x, y) => (y.p.criado || 0) - (x.p.criado || 0)).map(it => pedParaCliente(it, E))),
       saldos: Object.fromEntries(meses.map(mm => [mm, PD.saldo(cl, mm, { pedidos: todos, agenda })])), quota: quotaOf(cl, posts), plano: cl.info?.plano || "",
       opcoes: { tipos: Object.fromEntries(SV.map(x => [x.id, x.nome])), desc: Object.fromEntries(SV.map(x => [x.id, x.desc])), janela: PD.janela(hoje), catalogo,
@@ -5029,7 +5063,7 @@ async function pedRota(req, me, m, body, b, c) {
     });
     // Airbnb 8 (Léo, 26/12/2026): o sistema chama sozinho quem está livre na região; a equipe só resolve a exceção
     let of = null; try { of = await parcOferecer(pedBaseChamado(novo, cl, (await parcCfg()).tabela.diariaHoras)); } catch (err) { console.error("oferta pedido", err); }
-    await notify({ kind: "pedido", cid: cl.id, view: "ped", noEmail: true, title: `Pedido de gravação: ${cl.name}`, text: `${PD.nomeTipo(novo)} em ${brDate(novo.data)} às ${novo.hora} · ${novo.local}${novo.foraPlano ? ` · fora do plano: o cliente aceitou ${brl(novo.foraPlano.preco)} do catálogo (${novo.foraPlano.nome}). Nenhuma cobrança saiu.` : " · dentro do plano"}. ${of?.p ? `Chamado enviado sozinho para ${of.p.nome} (livre na região).` : "Nenhum parceiro livre na região e no horário: escolha na fila Pedidos de gravação."}` });
+    await notify({ kind: "pedido", cid: cl.id, view: "ped", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : ""}Pedido de gravação: ${cl.name}`, text: `${PD.nomeTipo(novo)} em ${brDate(novo.data)} às ${novo.hora} · ${novo.local}${novo.foraPlano ? ` · fora do plano: o cliente aceitou ${brl(novo.foraPlano.preco)} do catálogo (${novo.foraPlano.nome}). Nenhuma cobrança saiu.` : " · dentro do plano"}. ${of?.piso ? pisoTexto(of.piso) : of?.p ? `Chamado enviado sozinho para ${of.p.nome} (livre na região).` : "Nenhum parceiro livre na região e no horário: escolha na fila Pedidos de gravação."}` });
     await pedAvisa({ p: novo, atual: "recebido", ent: null, parceiro: null }, cfg, await getJ("clients", []));
     return json({ pedido: PD.paraCliente(novo, { atual: "recebido" }) });
   }
