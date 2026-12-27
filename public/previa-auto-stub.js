@@ -5,4 +5,4 @@ window.fetch=async(u,o={})=>{u=String(u);if(!u.startsWith('/api/'))return F(u,o)
  if(p==='onboarding/ver')return J(R[p]);
  if(m!=='GET'){if(p==='automacoes/rodar')return J({ok:true});if(/^automacoes\/fila\//.test(p))return J({ok:true,status:'feito (prévia)'});if(p==='automacoes/cfg')return J({cfg:JSON.parse(o.body).cfg});if(/^onboarding\/enviar/.test(p))return J({ok:true,data:{data:R.__data||'2027-01-04',hora:'09:00'}});return J({ok:true})}
  if(p==='onboarding/ver'||R[p])return J(R[p]);
- return J({})};})();
+ return J({error:'Prévia: sem dados aqui'},404)};})();

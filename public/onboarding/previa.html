@@ -31,6 +31,7 @@ input.pin{letter-spacing:.35em;font-weight:700}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .full{grid-column:1/-1}
 @media(max-width:520px){.grid{grid-template-columns:1fr}}
+.err:empty{display:none}
 .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;color:var(--ink);font-size:14px}
 .chk input{width:22px;height:22px;min-height:0;flex:none;margin-top:1px}
 button,a.btn{font:800 16px Archivo,sans-serif;min-height:54px;border-radius:14px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer;display:grid;place-items:center;text-decoration:none;width:100%}
@@ -41,7 +42,7 @@ button:disabled{opacity:.6;cursor:wait}
 .box{background:#f7f7f5;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:15px}
 textarea{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff;width:100%;min-height:84px}
 select{font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px;min-height:48px;background:#fff}
-.cores{display:flex;gap:10px;flex-wrap:wrap}.cores input{width:64px;height:48px;padding:4px}
+.cores{display:flex;gap:12px 18px;flex-wrap:wrap}.cor{display:flex;align-items:center;gap:8px}.cores input[type=color]{width:64px;height:48px;padding:4px}
 .redes{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:520px){.redes{grid-template-columns:1fr}}
 .datas{display:grid;gap:8px}.datas>div{display:grid;grid-template-columns:1fr 140px;gap:8px}
 </style>
@@ -60,7 +61,7 @@ select{font:inherit;border:1px solid var(--line);border-radius:12px;padding:10px
  <section class="card"><h2>2. Suas redes</h2><p class="mut">Marque as redes que a LND vai cuidar. Depois é só conectar cada uma no Sistema LND, na tela Contas.</p><div class="redes" id="redes"></div></section>
  <section class="card"><h2>3. Briefing</h2><div id="campos" style="display:grid;gap:12px"></div></section>
  <section class="card"><h2>4. Datas importantes</h2>
-  <div class="grid"><label>Fundação da empresa<input type="date" name="aniversarioEmpresa"></label><label>Aniversário do dono (dia e mês)<div style="display:flex;gap:8px"><select name="donoDia"><option value="">Dia</option></select><select name="donoMes"><option value="">Mês</option></select></div></label></div>
+  <div class="grid"><label>Fundação da empresa<input type="date" name="aniversarioEmpresa"></label><label>Aniversário do dono (dia e mês)<div style="display:flex;gap:8px"><select name="donoDia" aria-label="Dia do aniversário"><option value="">Dia</option></select><select name="donoMes" aria-label="Mês do aniversário"><option value="">Mês</option></select></div></label></div>
   <label>Datas do seu nicho (opcional)<input name="datasNicho" maxlength="300" placeholder="ex.: 11/08 Dia do Advogado; 15/09 aniversário da loja"></label>
  </section>
  <section class="card" id="secData"><h2>5. Primeira gravação</h2><p class="mut">Escolha até 3 opções. A equipe confirma em até 1 dia útil.</p><div class="datas" id="datas"></div>
@@ -80,12 +81,12 @@ let D=null;
 api('ver',{}).then(d=>{D=d;$('carregando').hidden=true;
   if(d.respondido){$('ok').hidden=false;$('okTxt').textContent='Este formulário já foi enviado. Se quiser mudar algo, fale com a LND pelo WhatsApp '+d.whats+'.';return}
   $('f').hidden=false;$('emp').textContent=d.empresa||'';$('wa').textContent=d.whats;
-  $('cores').innerHTML=['#000000','#ffffff','#e10600','#cccccc'].map((c,i)=>`<input type="color" name="cor${i}" value="${c}" aria-label="Cor ${i+1}"><label class="chk" style="font-size:13px"><input type="checkbox" name="usa${i}" ${i<2?'checked':''}> usar</label>`).join('');
+  $('cores').innerHTML=['#000000','#ffffff','#e10600','#cccccc'].map((c,i)=>`<div class="cor"><input type="color" name="cor${i}" value="${c}" aria-label="Cor ${i+1}"><label class="chk" style="font-size:13px;margin:0"><input type="checkbox" name="usa${i}" ${i<2?'checked':''} aria-label="Usar a cor ${i+1}"> usar</label></div>`).join('');
   $('redes').innerHTML=d.acessos.map(a=>`<label class="chk"><input type="checkbox" name="rede" value="${a.k}"> ${esc(a.nome)}</label>`).join('')+'<p class="mut" style="grid-column:1/-1">Não tem conta em alguma? Marque só as que tem. A equipe ajuda a criar as outras.</p>';
   $('campos').innerHTML=d.campos.map(c=>`<label>${esc(c.t)}${['publico','tom','cta'].includes(c.k)?' *':''}${c.d?'<span style="font-weight:400">'+esc(c.d)+'</span>':''}<textarea name="${c.k}" maxlength="${c.max}"></textarea></label>`).join('');
   const dia=document.querySelector('[name=donoDia]'),mes=document.querySelector('[name=donoMes]');for(let i=1;i<=31;i++)dia.insertAdjacentHTML('beforeend',`<option>${String(i).padStart(2,'0')}</option>`);['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'].forEach((m,i)=>mes.insertAdjacentHTML('beforeend',`<option value="${String(i+1).padStart(2,'0')}">${m}</option>`));
   if(d.temData)$('secData').hidden=true;
-  else $('datas').innerHTML=[0,1,2].map(i=>`<div><input type="date" name="data${i}" min="${d.hoje}" max="${d.ate}"><select name="turno${i}"><option value="manha">${esc(d.turnos.manha)}</option><option value="tarde">${esc(d.turnos.tarde)}</option></select></div>`).join('');
+  else $('datas').innerHTML=[0,1,2].map(i=>`<div><input type="date" name="data${i}" aria-label="Opção ${i+1} de data" min="${d.hoje}" max="${d.ate}"><select name="turno${i}" aria-label="Turno da opção ${i+1}"><option value="manha">${esc(d.turnos.manha)}</option><option value="tarde">${esc(d.turnos.tarde)}</option></select></div>`).join('');
 }).catch(e=>erro(t?e.message:'Link incompleto. Abra pelo botão do e-mail da LND.'));
 const b64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(f)});
 $('f').addEventListener('submit',async e=>{e.preventDefault();const F=e.target,g=n=>F.elements[n]?.value||'';$('msg').textContent='';
