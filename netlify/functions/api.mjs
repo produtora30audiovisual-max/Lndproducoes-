@@ -5332,7 +5332,7 @@ function parcCobertura(P, info, cfg) {
   return cfg.cidades.map(cd => ({ id: cd.id, nome: cd.nome, regioes: Object.entries(cd.regioes).filter(([k]) => k !== "todo").map(([k, nome]) => {
     const A = P.filter(p => cidadeDe(p) === cd.id && p.situacao === "ativo" && PC.fazCaptacao(p) && ((p.regioes || []).includes(k) || (p.regioes || []).includes("todo")));
     const ok = A.filter(p => !(info[p.id]?.faltas || []).length);
-    return { id: k, nome, ativos: A.length, completos: ok.length, nomes: ok.map(p => p.nome.split(" ")[0]), bairros: [...new Set(A.map(p => PC.bairroDoLocal(p.bairros || "")).filter(Boolean))], buraco: !ok.length };
+    return { id: k, nome, ativos: A.length, completos: ok.length, nomes: ok.map(p => p.nome.split(" ")[0]), bairros: [...new Set(ok.map(p => PC.bairroDoLocal(p.bairros || "")).filter(Boolean))], buraco: !ok.length };
   }) }));
 }
 const recrutHoje = async () => (await getJ(PARC_RECRUT, [])).filter(x => x.enviadoEm && spDay(x.enviadoEm) === spNow().date).length;
