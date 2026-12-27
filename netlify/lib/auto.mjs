@@ -221,7 +221,7 @@ Regras: português do Brasil, 1 a 3 frases, agradeça pelo nome se houver, sem p
 Avaliação (${r.nota || "?"} estrelas) de ${r.autor || "cliente"}: "${String(r.texto || "(sem texto)").slice(0, 1200)}"
 Responda só com o texto da resposta.`;
 }
-export const limpaResposta = t => String(t || "").replace(/https?:\/\/\S+/g, "").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "").replace(/R\$\s?[\d.,]+/g, "").replace(/\s+\n/g, "\n").trim().slice(0, 1200);
+export const limpaResposta = t => String(t || "").replace(/https?:\/\/\S+/g, "").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "").replace(/R\$\s?[\d.,]+/g, "").replace(/[ \t]+([.,!?;:])/g, "$1").replace(/[ \t]{2,}/g, " ").replace(/\s+\n/g, "\n").trim().slice(0, 1200);
 
 // ---------- 6. Aniversário e datas do cliente ----------
 // Datas comerciais que valem para todo mundo + datas por segmento (palavra no campo Segmento do cliente). MM-DD.
