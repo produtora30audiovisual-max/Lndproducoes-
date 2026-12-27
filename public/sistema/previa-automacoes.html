@@ -381,6 +381,7 @@ const br=k=>{const d=pk(k);return SEM[d.getDay()].toLowerCase()+' '+pad2(d.getDa
 const $=id=>document.getElementById(id);
 const S={me:null,clients:[],cur:null,view:'cal',filter:'all',hfilter:'all',posts:[],now:null,accounts:null,paused:[],users:null,ov:null,res:null,ads:null,adsAcc:null,board:null,agenda:null,portal:null,rels:null,quota:null,inbox:null,days:30,sales:null,month:null,openDay:null,busy:false};
 try{S.cur=localStorage.getItem('lnd-cur')}catch(e){}
+window.LNDApp={S,api:(...a)=>api(...a),render:()=>render(),esc,toast:(...a)=>toast(...a),pst:()=>PST}; // para /assets/sistema/automacoes.js (aba Automações)
 {const n=new Date();S.month=[n.getFullYear(),n.getMonth()]}
 
 let tt;
@@ -3446,6 +3447,7 @@ function render(){
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
   if(!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
   $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{auto:()=>window.vAuto?window.vAuto():'<section class="card"><div class="empty">Carregando…</div></section>',fin:vFin,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  window.LNDAuto?.depois?.(); // Automações: aviso de aprovação e de pausa no painel do cliente
   if(S.openDay)openDay(S.openDay);
   if(S.view==='orc')oaSimHoras();
   grafSobe();
