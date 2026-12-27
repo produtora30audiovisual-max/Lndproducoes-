@@ -31,7 +31,7 @@ h2{font-size:18px;margin:4px 0 0}
 .pauta{white-space:pre-wrap;background:#f7f7f5;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:15px}
 ul{margin:0;padding-left:20px}
 label{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:600}
-input,textarea{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;background:#fff;width:100%}
+input,textarea,select{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;background:#fff;width:100%}
 textarea{min-height:90px;resize:vertical}
 button{font:800 16px Archivo,sans-serif;min-height:54px;border-radius:14px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer}
 button.sec{background:#fff;color:var(--ink);border-color:var(--line);min-height:44px;font-size:14px}
@@ -101,7 +101,7 @@ function tela(){
     <label>Tipo da chave<select id="pixTipo">${Object.entries(S.pixTipos||{}).map(([k,l])=>`<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select></label>
     <label>Chave Pix<input id="pixChave" autocomplete="off" maxlength="80"></label>
     <label>Digite a chave de novo<input id="pixConf" autocomplete="off" maxlength="80"></label>
-    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="pixTit" style="width:auto;margin-top:3px"> A chave está no meu nome (CPF ou CNPJ meu).</label>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:400;color:var(--ink)"><input type="checkbox" id="pixTit" style="width:22px;min-height:22px;height:22px;margin:0;flex:0 0 22px"> A chave está no meu nome (CPF ou CNPJ meu).</label>
     <div class="row"><button type="button" id="bPix">Salvar chave Pix</button>${S.pix?'<button class="sec" type="button" id="bPixVolta">Cancelar</button>':''}</div>`}
     <p class="mut" id="pixMsg" aria-live="polite"></p></div>
   <div class="card"><h2>Chamados para você</h2>
