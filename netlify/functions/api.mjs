@@ -38,6 +38,7 @@ import * as LG from "../lib/linguagem.mjs";
 import * as MU from "../lib/muse.mjs";
 import * as REC from "../lib/rec.mjs";
 import * as PC from "../lib/parceiros.mjs";
+import * as RP from "../lib/repasse.mjs";
 import * as PD from "../lib/pedidos.mjs";
 import * as OA from "../lib/orcauto.mjs";
 import * as AQ from "../lib/arquivos.mjs";
@@ -4696,7 +4697,7 @@ const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabel
 const parcPainel = tkp => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/painel/#p=" + tkp;
 const novoTkp = () => crypto.randomBytes(18).toString("base64url");
 const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/#t=" + tk;
-const parcEntPub = (e, P) => { const p = P.find(x => x.id === e.pid); return { ...e, parceiro: p ? { id: p.id, nome: p.nome, whatsapp: p.whatsapp, email: p.email, situacao: p.situacao } : null, link: e.tk ? parcLink(e.tk) : "", tk: undefined }; };
+const parcEntPub = (e, P) => { const p = P.find(x => x.id === e.pid); return { ...e, repSt: RP.repStatus(e), parceiro: p ? { id: p.id, nome: p.nome, whatsapp: p.whatsapp, email: p.email, situacao: p.situacao } : null, link: e.tk ? parcLink(e.tk) : "", tk: undefined }; };
 const parcMsg = (e, p) => { const texto = e.status === "oferta" ? parcMsgOferta(e, p) : PC.mensagem(e, p, parcLink(e.tk)), w = PC.telOk(p.whatsapp); return { texto, wa: w ? `https://wa.me/${w}?text=${encodeURIComponent(texto)}` : "" }; };
 // chamado com valor (Airbnb 8): o parceiro vê e responde no painel dele; o endereço completo só depois do aceite
 const parcMsgOferta = (e, p) => [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Tem um chamado novo para você na Rede de Parceiros:`, "",
@@ -4807,6 +4808,83 @@ async function parcAvisaEmail(e, p) { // desligado por padrão: só sai com o av
   const r = await sendEmail({ to: p.email.trim(), subject: `[LND] Nova entrega: ${e.titulo}`, text: PC.mensagem(e, p, parcLink(e.tk)), idem: "parceiro-" + e.id + "-" + (e.tk || "").slice(0, 6) });
   return { enviado: !!r.ok, why: r.ok ? "" : r.why };
 }
+/* ---------- repasse ao parceiro pelo sistema (Léo, 27/12/2026) ---------- */
+// O valor do chamado aceito fica segurado; a entrega aprovada libera; o Pix sai pelo provedor só com o envio ligado pelo admin.
+// Pago: entra sozinho no Financeiro (pagamento "pago" da entrega) com comprovante. Falha: avisa o admin e o parceiro, com tentar de novo.
+const REP_CFG = "parceiros-repasse-config";
+const repCfg = async () => RP.cleanCfg({}, await getJ(REP_CFG, {}));
+const repEnv = () => ({ REPASSE_SIMULADO: env("REPASSE_SIMULADO"), MP_ACCESS_TOKEN: env("MP_ACCESS_TOKEN"), MP_PAYOUTS_LIBERADO: env("MP_PAYOUTS_LIBERADO") });
+async function repAvisaParceiro(p, assunto, texto) { // só com o aviso por e-mail ao parceiro ligado na Rede de Parceiros
+  if (!(await parcCfg()).avisoEmail || !isEmail(p?.email)) return;
+  await sendEmail({ to: p.email.trim(), subject: assunto, text: texto, idem: "rep-" + p.id + "-" + crypto.createHash("sha1").update(texto).digest("hex").slice(0, 10) }).catch(() => {});
+}
+async function repPago(id, p, { idTx, provedor }) {
+  const agora = Date.now(), data = spNow().date;
+  const e = await mutItem(PARC_ENT, id, x => { if (x.pagamento?.situacao === "pago") return; x.pagamento = { situacao: "pago", data, por: "Repasse automático", at: agora }; x.repasse = { ...(x.repasse || {}), status: "pago", comprovante: RP.comprovante(x, p, { id: idTx, provedor, data, agora }) }; x.atualizado = agora; });
+  await repAvisaParceiro(p, `[LND] Repasse enviado: ${e.titulo}`, `Olá, ${p.nome.split(" ")[0]}! O repasse de ${brl(e.valor)} pelo chamado "${e.titulo}" foi enviado por Pix para a chave ${RP.mascara(p.pix)}.
+
+O comprovante fica no seu painel: ${p.tkp ? parcPainel(p.tkp) : "(peça o link à LND)"}
+
+LND Produções`);
+  return e;
+}
+async function repFalha(id, p, motivo) {
+  const agora = Date.now();
+  const e = await mutItem(PARC_ENT, id, x => { x.repasse = { ...(x.repasse || {}), status: "falhou", motivo: String(motivo || "sem detalhe").slice(0, 200), falhouEm: agora }; x.atualizado = agora; });
+  await notify({ kind: "parceiro", view: "parc", title: `Repasse falhou: ${p?.nome || "parceiro"} · ${e.titulo}`.slice(0, 120), text: `O Pix de ${brl(e.valor)} não saiu: ${e.repasse.motivo}. Abra a Rede de Parceiros e toque em Tentar de novo.` });
+  await repAvisaParceiro(p, `[LND] Problema no repasse: ${e.titulo}`, `Olá, ${(p?.nome || "").split(" ")[0]}! O Pix de ${brl(e.valor)} pelo chamado "${e.titulo}" não saiu. A LND já foi avisada e vai resolver. Se a sua chave Pix mudou, atualize no painel: ${p?.tkp ? parcPainel(p.tkp) : ""}
+
+LND Produções`);
+  return e;
+}
+// manda os repasses liberados (ids) pelo provedor. Nada sai com o envio desligado ou o provedor sem liberação.
+async function repEnviar(ids, { manual = false } = {}) {
+  const cfg = await repCfg(), pr = RP.provedorPronto(cfg.provedor, repEnv());
+  if (!cfg.ligado) return { enviados: 0, motivo: "O envio automático do Pix está desligado." };
+  if (!pr.ok) return { enviados: 0, motivo: pr.motivo };
+  const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
+  const L = E.filter(e => ids.includes(e.id) && (RP.repStatus(e) === "liberado" || (manual && RP.repStatus(e) === "falhou")) && e.valor > 0);
+  const itens = [];
+  for (const e of L) {
+    const p = P.find(x => x.id === e.pid);
+    if (!p?.pix?.chave) { await repFalha(e.id, p, "o parceiro não tem chave Pix cadastrada no painel"); continue; }
+    const n = (e.repasse?.tentativas || 0) + 1, ref = RP.refDe(e, n);
+    let ok = false;
+    await mutItem(PARC_ENT, e.id, x => { if (RP.repStatus(x) !== RP.repStatus(e)) return; x.repasse = { ...(x.repasse || {}), status: "enviando", tentativas: n, ref, desde: Date.now(), provedor: cfg.provedor, motivo: "" }; ok = true; });
+    if (ok) itens.push({ e, p, ref, valor: e.valor, titulo: e.titulo, pix: p.pix });
+  }
+  if (!itens.length) return { enviados: 0 };
+  let res;
+  try {
+    if (cfg.provedor === "simulado") res = { lote: "SIM-" + uid(8), itens: RP.simular(itens) };
+    else res = await RP.enviarMercadoPago(itens, { token: env("MP_ACCESS_TOKEN"), ref: "lote-" + uid(12), idem: crypto.randomUUID() });
+  } catch (err) { for (const x of itens) await repFalha(x.e.id, x.p, err.message); return { enviados: 0, falhas: itens.length }; }
+  let pagos = 0, falhas = 0;
+  for (const x of itens) {
+    const r = res.itens.find(y => y.ref === x.ref) || { status: "enviando" };
+    if (r.status === "pago") { await repPago(x.e.id, x.p, { idTx: r.id, provedor: cfg.provedor }); pagos++; }
+    else if (r.status === "falhou") { await repFalha(x.e.id, x.p, r.motivo || "o provedor recusou o Pix"); falhas++; }
+    else await mutItem(PARC_ENT, x.e.id, y => { y.repasse = { ...(y.repasse || {}), lote: res.lote, idTx: r.id }; }).catch(() => {});
+  }
+  return { enviados: itens.length, pagos, falhas };
+}
+// cron (de 15 em 15 minutos): confere os Pix em andamento no provedor e manda o lote na frequência escolhida
+async function repCron() {
+  const cfg = await repCfg(); if (!cfg.ligado) return { repasse: "desligado" };
+  const E = await getJ(PARC_ENT, []), P = await getJ(PARC, []);
+  if (cfg.provedor === "mercadopago" && RP.provedorPronto("mercadopago", repEnv()).ok) {
+    for (const lote of [...new Set(E.filter(e => RP.repStatus(e) === "enviando" && e.repasse?.lote).map(e => e.repasse.lote))]) {
+      let T = []; try { T = await RP.consultarMercadoPago(lote, { token: env("MP_ACCESS_TOKEN") }); } catch { continue; }
+      for (const t of T) { const e = E.find(x => x.repasse?.ref === t.ref); if (!e) continue; const p = P.find(x => x.id === e.pid);
+        if (t.status === "pago") await repPago(e.id, p, { idTx: t.id, provedor: "mercadopago" }); else if (t.status === "falhou") await repFalha(e.id, p, t.motivo || "o Mercado Pago recusou o Pix"); }
+    }
+  }
+  const now = spNow(), dw = new Date(now.date + "T12:00:00Z").getUTCDay();
+  if (!RP.horaDoLote(cfg, { data: now.date, hora: now.time, diaSemana: dw })) return { repasse: "fora do horário" };
+  const r = await repEnviar(E.filter(e => RP.repStatus(e) === "liberado").map(e => e.id));
+  if (cfg.frequencia !== "liberacao") await mutJ(REP_CFG, {}, c => { c.ultimoLote = now.date; });
+  return { repasse: r };
+}
 async function parcRota(req, me, m, body, b, c, d) {
   needAdmin(me);
   const q = new URL(req.url).searchParams;
@@ -4815,11 +4893,13 @@ async function parcRota(req, me, m, body, b, c, d) {
   if (!b && m === "GET") {
     const cfg = await parcCfg(), clients = await getJ("clients", []), nomeCli = Object.fromEntries(clients.map(x => [x.id, x.name]));
     const hoje = spNow().date, agora = Date.now();
-    return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
+    return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
       entregas: E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300).map(e => ({ ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "" })), cfg, padrao: PC.TABELA_PADRAO,
       grade: PC.grade(P, E, hoje, 14, cfg.tabela.diariaHoras),
       opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
-      candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200) });
+      candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200),
+      repasse: await (async () => { const rc = await repCfg(), ev = repEnv(); return { cfg: rc, pronto: Object.fromEntries(Object.keys(RP.PROVEDORES).map(k => [k, RP.provedorPronto(k, ev)])), resumo: RP.resumoRepasses(E),
+        opcoes: { provedores: RP.PROVEDORES, frequencias: RP.FREQUENCIAS, dias: RP.DIAS, status: RP.REP_STATUS, pixTipos: RP.PIX_TIPOS } }; })() });
   }
   // candidatos que vieram pela porta do parceiro no site: o admin marca como conversado, descarta ou leva para a rede (em teste)
   if (b === "candidatos" && c && m === "PUT") {
@@ -4840,6 +4920,12 @@ async function parcRota(req, me, m, body, b, c, d) {
   if (b === "config" && m === "PUT") {
     const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; if (body.prazoResposta !== undefined) cfg.prazoResposta = parcPrazo(body.prazoResposta); cfg.por = me.name; cfg.at = Date.now(); });
     return json({ cfg: { tabela: PC.cleanTabela(out.tabela || {}), avisoEmail: out.avisoEmail === true, prazoResposta: parcPrazo(out.prazoResposta) } });
+  }
+  if (b === "repasse" && c === "config" && m === "PUT") { // envio automático do Pix: só liga com o provedor pronto
+    let nx; try { nx = RP.cleanCfg(body, await repCfg()); } catch (err) { fail(400, err.message); }
+    if (nx.ligado) { const pr = RP.provedorPronto(nx.provedor, repEnv()); if (!pr.ok) fail(409, pr.motivo); }
+    const out = await mutJ(REP_CFG, {}, cfg => { Object.assign(cfg, nx, { por: me.name, at: Date.now() }); });
+    return json({ cfg: RP.cleanCfg({}, out) });
   }
   if (b === "vinculos" && m === "GET") { // para a Produção e a Agenda mostrarem (só ao admin) quem foi chamado
     const card = {}, ev = {};
@@ -4879,6 +4965,7 @@ async function parcRota(req, me, m, body, b, c, d) {
       let e; try { e = PC.cleanEntrega({ ...body, oferta }, {}, { parceiro: p, tabela: pc.tabela, entregas: E }); } catch (err) { fail(400, err.message); }
       e.tab = 2;
       if (op) { const cc = pedConta(op, e.valor, pc.tabela); if (cc) { e.conta = cc; e.pisoOk = true; } } // o admin viu a margem e decidiu mandar
+      if (oferta && !p.pix?.chave) fail(409, `${p.nome} ainda não cadastrou a chave Pix no painel dele. Sem a chave, ele não recebe chamado: mande o link do painel (botão Painel do parceiro).`);
       if (oferta && !PC.livrePara(p, E, e, { hoje: spNow().date, horasDiaria: pc.tabela.diariaHoras })) fail(409, `${p.nome} não marcou ${e.tipo === "edicao" ? "nenhum dia livre até o prazo" : "este dia e horário como livre"} na agenda. Escolha quem está livre ou peça para ele marcar a agenda no painel.`);
       if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
       e.id = "pe" + uid(8); e.por = me.name;
@@ -4904,13 +4991,25 @@ async function parcRota(req, me, m, body, b, c, d) {
       if (e.tipo === "teste" && e.status === "aprovada" && p0 && p0.situacao === "teste") { // teste de entrada aprovado: parceiro vira ativo
         await mutItem(PARC, p0.id, x => { x.situacao = "ativo"; x.testeAprovado = { entrega: e.id, at: Date.now(), por: me.name }; x.atualizado = Date.now(); }); ativou = true;
       }
-      return json({ entrega: parcEntPub(e, P), revisao: rev, ativou });
+      let repasse = null; // entrega aprovada libera o repasse; na frequência "na liberação", o Pix sai na hora
+      if (e.status === "aprovada" && (await repCfg()).frequencia === "liberacao") repasse = await repEnviar([e.id]).catch(err => ({ erro: err.message }));
+      const e2 = (await getJ(PARC_ENT, [])).find(x => x.id === e.id) || e;
+      return json({ entrega: parcEntPub(e2, P), revisao: rev, ativou, repasse });
     }
     if (d === "pagamento" && m === "POST") {
       if (e0.status !== "aprovada") fail(409, "Só entrega aprovada entra no Financeiro.");
       const pago = body.situacao === "pago", data = /^\d{4}-\d{2}-\d{2}$/.test(body.data || "") ? body.data : spNow().date;
-      const e = await mutItem(PARC_ENT, c, x => { x.pagamento = pago ? { situacao: "pago", data, por: me.name, at: Date.now() } : { situacao: "a_pagar" }; if (body.valor !== undefined && body.valor !== "" && !pago) x.valor = PC.money(body.valor); x.atualizado = Date.now(); });
+      if (pago && RP.repStatus(e0) === "enviando") fail(409, "Este repasse está saindo pelo Pix automático. Espere o resultado antes de marcar como pago.");
+      const e = await mutItem(PARC_ENT, c, x => { x.pagamento = pago ? { situacao: "pago", data, por: me.name, at: Date.now() } : { situacao: "a_pagar" }; if (body.valor !== undefined && body.valor !== "" && !pago) x.valor = PC.money(body.valor);
+        x.repasse = pago ? { ...(x.repasse || {}), status: "pago", comprovante: RP.comprovante(x, p0, { provedor: "", data, modo: "manual", por: me.name }) } : { ...(x.repasse || {}), status: "", comprovante: null }; x.atualizado = Date.now(); });
       return json({ entrega: parcEntPub(e, P) });
+    }
+    if (d === "repassar" && m === "POST") { // admin manda agora (ou tenta de novo depois de uma falha)
+      if (!["liberado", "falhou"].includes(RP.repStatus(e0))) fail(409, "Este chamado não tem repasse liberado: o repasse só sai depois da entrega aprovada.");
+      const r = await repEnviar([e0.id], { manual: true });
+      if (r.motivo) fail(409, r.motivo);
+      const e = (await getJ(PARC_ENT, [])).find(x => x.id === c);
+      return json({ entrega: parcEntPub(e, P), resultado: r });
     }
     if (d === "cancelar" && m === "POST") {
       if (e0.status === "aprovada") fail(409, "Entrega aprovada não pode ser cancelada.");
@@ -5161,15 +5260,18 @@ async function parcPainelRota(req, m, body, tkp) {
   const hoje = spNow().date, H = cfg.tabela.diariaHoras, nomeCli = id => clients.find(x => x.id === id)?.name || "";
   const tela = async (pp, EE) => ({ hoje, dispDias: PC.DISP_DIAS, whatsLnd: WHATS_LND, situacao: pp.situacao, situacaoNome: PC.SITUACOES[pp.situacao],
     perfil: { ...PC.perfilPublico(pp, EE, await pedFoto(pp.id)), faz: PC.TIPOS[pp.tipo], bairros: pp.bairros || "", regioes: (pp.regioes || []).map(r => PC.REGIOES[r]), equipamento: [...(pp.equipamento || []).map(k => PC.EQUIP[k]), pp.equipObs].filter(Boolean) },
-    disp: pp.disp || {}, ocupados: PC.ocupados(pp.id, EE, hoje, H),
+    disp: pp.disp || {}, ocupados: PC.ocupados(pp.id, EE, hoje, H), pix: RP.pixDoParceiro(pp), pixTipos: RP.PIX_TIPOS,
     chamados: EE.filter(e => e.pid === pp.id && e.status === "oferta").sort((x, y) => (x.expira || 0) - (y.expira || 0)).map(e => PC.paraParceiroOferta(e, { cliente: nomeCli(e.cid) })),
     trabalhos: EE.filter(e => e.pid === pp.id && PC.confirmada(e)).sort((x, y) => String(y.data || y.prazo).localeCompare(String(x.data || x.prazo))).slice(0, 30)
-      .map(e => ({ id: e.id, tipo: PC.ENT_TIPOS[e.tipo], titulo: e.titulo, cliente: nomeCli(e.cid), data: e.data, hora: e.hora, prazo: e.prazo, valor: e.valor, status: e.status, statusNome: PC.ENT_STATUS[e.status], link: e.tk && PC.aberta(e) ? parcLink(e.tk) : "" })) });
+      .map(e => ({ id: e.id, tipo: PC.ENT_TIPOS[e.tipo], titulo: e.titulo, cliente: nomeCli(e.cid), data: e.data, hora: e.hora, prazo: e.prazo, valor: e.valor, status: e.status, statusNome: PC.ENT_STATUS[e.status], link: e.tk && PC.aberta(e) ? parcLink(e.tk) : "", repasse: RP.paraParceiroRepasse(e, pp) })) });
   if (m === "GET") return json(await tela(p, E));
   const acao = String(body.acao || "");
   if (acao === "disp") {
     let disp; try { disp = PC.cleanDisp(body.disp, hoje); } catch (err) { fail(400, err.message); }
     await mutItem(PARC, p.id, x => { x.disp = disp; x.dispEm = Date.now(); x.atualizado = Date.now(); });
+  } else if (acao === "pix") { // chave Pix: o próprio parceiro cadastra, digitando duas vezes; só ele e o admin veem
+    let pix; try { pix = RP.cleanPix(body); } catch (err) { fail(400, err.message); }
+    await mutItem(PARC, p.id, x => { x.pix = { ...pix, em: Date.now() }; x.atualizado = Date.now(); });
   } else if (acao === "foto") {
     const f = String(body.foto || "");
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 120000) fail(400, "Foto inválida ou grande demais. Use JPG ou PNG.");
@@ -5849,7 +5951,8 @@ async function route(req, parts) {
   if (a === "internal" && b === "pedidos" && m === "POST") {
     if (!(await cronOk(req, "cron-pedidos"))) fail(403, "Proibido.");
     const vencidos = await parcVarre(); // chamado sem resposta no prazo passa para o próximo parceiro livre
-    return json({ ...(await pedAlerta24h()), chamadosVencidos: vencidos });
+    const rep = await repCron().catch(err => ({ repasseErro: err.message })); // repasses ao parceiro (desligado até o admin ligar)
+    return json({ ...(await pedAlerta24h()), chamadosVencidos: vencidos, ...rep });
   }
   if (a === "internal" && b === "fila" && m === "POST") {
     if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");
