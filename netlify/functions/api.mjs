@@ -5355,7 +5355,11 @@ async function parcLeilao(cfg) {
     if (ult.status === "cancelada" && !ult.reservaDe && !ult.feriasDe) continue; // a LND cancelou
     if (ult.data && ult.data < spNow().date) continue;
     const degrau = (ult.degrau || 0) + 1;
-    if (degrau > cfg.leilao.max || agora - inicio < degrau * cfg.leilao.horas * 3600e3 || ult.leilaoTentou === degrau) continue;
+    if (degrau > cfg.leilao.max || agora - inicio < degrau * cfg.leilao.horas * 3600e3 || ult.leilaoTentou === degrau) {
+      // antes do próximo degrau: tenta de novo com quem entrou na fila depois (marcou a agenda, completou o perfil)
+      if (agora - (ult.respondidoEm || ult.ofertadoEm || 0) > 15 * 60e3) { const r0 = await parcOferecer(parcBase(ult)).catch(() => null); if (r0?.e) n++; }
+      continue;
+    }
     await mutItem(PARC_ENT, ult.id, x => { x.leilaoTentou = degrau; }).catch(() => {});
     const base = { ...parcBase(ult), degrau, degrauAnterior: ult.degrau || 0 }; if (base.valorFixo !== undefined && ult.tab === 2) delete base.valorFixo;
     const r = await parcOferecer(base).catch(() => null);
