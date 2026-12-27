@@ -294,6 +294,8 @@ export function statusAtual(p, { ent = null, posts = [] } = {}) {
   if (["aprovacao", "publicado"].includes(p.status)) return "edicao"; // os vídeos foram desligados: volta para a edição
   return ent ? "confirmado" : "recebido";
 }
+// o cliente aprovou o vídeo entregue: todos os vídeos ligados saíram da aprovação (agendados ou publicados)
+export const aprovadoPeloCliente = (posts = []) => { const L = posts.filter(x => x && x.status !== "cancelada"); return !!L.length && L.every(x => ["agendada", "publicada", "ressalva"].includes(x.status)); };
 // Linha do tempo: quando cada etapa aconteceu (as puladas ficam marcadas como feitas, sem hora)
 export function etapas(p, atual) {
   const i = ETAPAS.indexOf(atual), H = p.historico || [];
@@ -323,7 +325,8 @@ export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = nu
     status: atual, statusNome: STATUS[atual], etapas: etapas(p, atual), profissional: prof,
     videos: posts.filter(x => x && x.status !== "cancelada").map(x => ({ id: x.id, date: x.date, time: x.time, status: x.status, statusNome: POST_ST[x.status] || "", thumb: x.thumb || "", kind: x.kind || "" })),
     avaliacao: p.avaliacao ? { entrega: p.avaliacao.entrega, prof: p.avaliacao.prof, comentario: p.avaliacao.comentario, at: p.avaliacao.at } : null,
-    podeAvaliar: atual === "publicado" && !p.avaliacao, podeCancelar: atual === "recebido",
+    podeAvaliar: (atual === "publicado" || aprovadoPeloCliente(posts)) && !p.avaliacao && !!(ent || atual === "publicado"), podeCancelar: atual === "recebido",
+    podeReclamar: !!ent && ["aprovacao", "publicado"].includes(atual) && !p.reclamacao, reclamacao: p.reclamacao ? { at: p.reclamacao.at, status: p.reclamacao.status || "aberta" } : null,
     novidade: !!p.novidade, criado: p.criado, atualizado: p.atualizado };
 }
 

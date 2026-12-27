@@ -90,18 +90,18 @@ export function atrasoSemAviso(e, agora = Date.now()) {
   return !(e.avisoAtraso && e.avisoAtraso.at <= lim);
 }
 
-/* ---------- férias (comando 4 da 3ª lista) ---------- */
+/* ---------- indisponível (comando 4 da 3ª lista; nome do Léo: "Indisponível") ---------- */
 export const emFerias = (p, d) => !!(p?.ferias?.de && p.ferias.ate && d >= p.ferias.de && d <= p.ferias.ate);
 export function cleanFerias(b = {}, hoje) {
   if (b.limpar === true) return null;
   const de = isDate(b.de) ? b.de : "", ate = isDate(b.ate) ? b.ate : "";
-  if (!de || !ate) throw new Error("Escolha o primeiro e o último dia das férias.");
+  if (!de || !ate) throw new Error("Escolha o primeiro e o último dia em que você vai ficar indisponível.");
   if (ate < de) throw new Error("O último dia precisa ser depois do primeiro.");
-  if (ate < hoje) throw new Error("Essas férias já passaram.");
-  if (somaDias(de, 90) < ate) throw new Error("Marque no máximo 90 dias de férias de uma vez.");
+  if (ate < hoje) throw new Error("Esse período já passou.");
+  if (somaDias(de, 90) < ate) throw new Error("Marque no máximo 90 dias indisponível de uma vez.");
   return { de, ate, em: Date.now() };
 }
-// o parceiro que mais atendeu este cliente (aprovadas): volta a ser o primeiro da fila quando retorna das férias
+// o parceiro que mais atendeu este cliente (aprovadas): volta a ser o primeiro da fila quando volta a ficar disponível
 export function fixoDoCliente(cid, entregas) {
   if (!cid) return "";
   const c = {}; for (const e of entregas) if (e.cid === cid && e.status === "aprovada" && (e.tipo === "captacao" || e.tipo === "edicao")) c[e.pid] = (c[e.pid] || 0) + 1;
@@ -170,7 +170,7 @@ export function fila(parceiros, entregas, o, ctx = {}) {
   return { lista: L.map(x => x.p), rota: Object.fromEntries(L.filter(x => x.rota).map(x => [x.p.id, true])), fora };
 }
 export const MOTIVOS = { ja: "já recebeu este chamado (recusou ou não respondeu)", tipo: "não faz este tipo de trabalho", drone: "sem drone", pix: "sem chave Pix",
-  pixConfere: "chave Pix sem conferir o titular", ferias: "de férias", contrato: "sem o contrato assinado", perfil: "perfil incompleto", parado: "parado há 30 dias ou mais", atrasada: "com entrega aberta atrasada", agenda: "sem o dia e o horário livres na agenda" };
+  pixConfere: "chave Pix sem conferir o titular", ferias: "indisponível no dia", contrato: "sem o contrato assinado", perfil: "perfil incompleto", parado: "parado há 30 dias ou mais", atrasada: "com entrega aberta atrasada", agenda: "sem o dia e o horário livres na agenda" };
 // texto para o admin quando a fila esgota
 export function motivoEsgotou(fora, total) {
   if (!total) return "Ainda não há parceiro ativo na rede.";

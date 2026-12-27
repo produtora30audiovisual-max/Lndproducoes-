@@ -4864,7 +4864,7 @@ const parcBase = e => ({ tipo: e.tipo, titulo: e.titulo, pauta: e.pauta, data: e
 // Histórico do parceiro (Léo, 27/12/2026): cada disparo, aceite, recusa, sem resposta, penalidade, pagamento e aviso fica registrado.
 const PARC_HIST_TIPOS = { disparo: "Chamado enviado", aceite: "Aceitou", recusa: "Recusou", timeout: "Sem resposta no prazo", reserva: "Ficou de reserva", checkin: "Check-in", semcheckin: "Sem check-in",
   atraso: "Avisou atraso", penalidade: "Penalidade", anulada: "Penalidade anulada", parado: "Parado", voltou: "Voltou para a fila", nivel: "Nível", avaliacao: "Avaliação do cliente", nota: "Nota da entrega",
-  pagamento: "Pagamento", bonus: "Bônus de indicação", indicacao: "Indicação", contrato: "Contrato", pix: "Chave Pix", trilha: "Trilha REC 3.0", ferias: "Férias", disputa: "Disputa", nf: "Nota fiscal", perfil: "Perfil" };
+  pagamento: "Pagamento", bonus: "Bônus de indicação", indicacao: "Indicação", contrato: "Contrato", pix: "Chave Pix", trilha: "Trilha REC 3.0", ferias: "Indisponível", disputa: "Disputa", nf: "Nota fiscal", perfil: "Perfil" };
 async function parcHist(pid, tipo, texto, ent = "") {
   if (!pid) return;
   const it = { at: Date.now(), tipo: Object.hasOwn(PARC_HIST_TIPOS, tipo) ? tipo : "perfil", texto: String(texto || "").replace(/[<>]/g, "").slice(0, 300), ent: String(ent || "").slice(0, 40) };
@@ -5117,7 +5117,7 @@ async function parcAtivacaoCron() {
   }
   return { lembretes, vencidos };
 }
-/* ---------- rede no automático (Léo, 27/12/2026): reserva, check-in, penalidade, parado, lembretes, leilão, níveis, férias, disputa ---------- */
+/* ---------- rede no automático (Léo, 27/12/2026): reserva, check-in, penalidade, parado, lembretes, leilão, níveis, indisponível, disputa ---------- */
 const parcSegredo = () => secret();
 const PARC_RECRUT = "parceiros-recrutamento";
 const parcAcha = async pid => (await getJ(PARC, [])).find(x => x.id === pid) || null;
@@ -5195,14 +5195,14 @@ async function parcPenaliza(e, motivo, { por = "sistema" } = {}) {
   await parcEmailLivre(p, `[LND] Aviso da Rede LND: ${motivo === "naoCompareceu" ? "não comparecimento" : "atraso sem aviso"}`, `Olá, ${p.nome.split(" ")[0]}! ${texto}.\n\nPela regra da rede, isso desconta da nota dessa entrega e você vai para o fim da fila de chamados por ${dias} dias, até ${brDate(new Date(pen.ate).toISOString().slice(0, 10))}${reincidencia ? " (o período dobrou porque aconteceu de novo em menos de " + cfg.regraNota.reincidenciaDias + " dias)" : ""}.\n\nSe aconteceu algo, avise pelo painel da próxima vez: o aviso antes do prazo evita a penalidade. Se você discorda, conteste a nota no painel e a LND revisa.\n\nSeu painel: ${p.tkp ? parcPainel(p.tkp) : ""}\n\nLND Produções`, "parceiro-penal-" + pen.id, "outro", e.id);
   return pen;
 }
-// férias (comando 4 da 3ª lista): os trabalhos aceitos no período passam sozinhos para outro da região; os chamados novos daquele
+// indisponível (comando 4 da 3ª lista, Léo chamou de "Indisponível" em 27/12/2026): os trabalhos aceitos no período passam sozinhos para outro da região; os chamados novos daquele
 // cliente voltam para ele quando retornar (o parceiro que mais atendeu o cliente fica em primeiro na fila)
 async function parcFerias(pid, f) {
   const E = await getJ(PARC_ENT, []), p = await parcAcha(pid);
-  for (const e of E.filter(x => x.pid === pid && x.status === "atribuida" && x.tipo === "captacao" && x.data >= f.de && x.data <= f.ate)) await parcSubstitui(e, p, "marcou férias nesse dia").catch(() => {});
+  for (const e of E.filter(x => x.pid === pid && x.status === "atribuida" && x.tipo === "captacao" && x.data >= f.de && x.data <= f.ate)) await parcSubstitui(e, p, "marcou que está indisponível nesse dia").catch(() => {});
   for (const e of E.filter(x => x.pid === pid && x.status === "oferta" && x.data >= f.de && x.data <= f.ate)) {
-    await mutItem(PARC_ENT, e.id, x => { if (x.status === "oferta") { x.status = "recusada"; x.motivoRecusa = "férias"; x.respondidoEm = Date.now(); } }).catch(() => {});
-    await parcProximo(e, `${p?.nome || "O parceiro"} marcou férias`).catch(() => {});
+    await mutItem(PARC_ENT, e.id, x => { if (x.status === "oferta") { x.status = "recusada"; x.motivoRecusa = "indisponível"; x.respondidoEm = Date.now(); } }).catch(() => {});
+    await parcProximo(e, `${p?.nome || "O parceiro"} marcou que está indisponível`).catch(() => {});
   }
 }
 // disputa (comando 3 da 3ª lista): cliente reclamou ou parceiro contestou a nota. O caso junta pauta, material e histórico.
@@ -5701,19 +5701,26 @@ const pedOferta = (p, E) => E.filter(e => e.ped === p.id && e.status === "oferta
 // Lê as listas, calcula a etapa de cada pedido e grava as que mudaram (com histórico e aviso no painel do cliente)
 async function pedCarrega(filtro = () => true) {
   const [L0, P, E, cfg, clients] = await Promise.all([getJ(PED, []), getJ(PARC, []), getJ(PARC_ENT, []), pedCfg(), getJ("clients", [])]);
-  const L = L0.filter(filtro), postsDe = {};
+  const L = L0.filter(filtro), postsDe = {}, pedirAval = [];
   for (const cid of [...new Set(L.filter(p => (p.posts || []).length).map(p => p.cid))]) postsDe[cid] = await getJ("posts/" + cid, []);
   const mudou = [];
   const itens = L.map(p => {
     const ent = pedEnt(p, E), posts = (p.posts || []).map(id => (postsDe[p.cid] || []).find(x => x.id === id)).filter(Boolean);
     const atual = PD.statusAtual(p, { ent, posts });
     if (atual !== p.status) mudou.push([p.id, atual]);
+    if (ent && !p.avaliacao && !p.avaliacaoPedida && PD.aprovadoPeloCliente(posts)) pedirAval.push(p);
     return { p, ent, posts, atual, parceiro: ent ? P.find(x => x.id === ent.pid) || null : null };
   });
   if (mudou.length) {
     const agora = Date.now();
     await mutJ(PED, [], arr => { for (const [id, st] of mudou) { const x = arr.find(y => y.id === id); if (!x || x.status === st || x.status === "cancelado") continue; x.status = st; x.historico = [...(x.historico || []), { status: st, at: agora, por: "sistema" }].slice(-40); x.novidade = true; x.atualizado = agora; } });
     for (const it of itens) if (mudou.some(([id]) => id === it.p.id)) { it.p.status = it.atual; it.p.novidade = true; await pedAvisa(it, cfg, clients); }
+  }
+  for (const p of pedirAval) { // o cliente aprovou o vídeo: pedido de avaliação do profissional, no painel e por e-mail (uma vez)
+    let ok = false; await mutJ(PED, [], arr => { const x = arr.find(y => y.id === p.id); if (x && !x.avaliacaoPedida) { x.avaliacaoPedida = Date.now(); x.novidade = true; ok = true; } });
+    const cl = clients.find(c => c.id === p.cid), it = itens.find(x => x.p.id === p.id);
+    if (ok && cl && isEmail(cl.info?.email) && it?.parceiro) await sendEmail({ to: cl.info.email.trim(), idem: "ped-aval-" + p.id, subject: `Como foi o trabalho de ${it.parceiro.nome.split(" ")[0]}?`,
+      text: `Olá, ${cl.info?.responsavel || cl.name}!\n\nVocê aprovou o vídeo de ${PD.nomeTipo(p)}. Conta pra gente como foi o profissional ${it.parceiro.nome}: é um toque de 1 a 5 estrelas, com comentário se quiser.\n\nAvalie no seu painel, em Pedir gravação: ${pedLink()}\n\nLND Produções` }).catch(() => {});
   }
   return { itens, P, E, cfg, clients };
 }
@@ -5837,9 +5844,18 @@ async function pedRota(req, me, m, body, b, c) {
     await pedAvisa({ ...it, atual: "cancelado" }, cfg, clients);
     return json({ ok: true, entCancelada, avisarParceiro: entCancelada && it.parceiro && !avisoParceiro?.enviado ? it.parceiro.nome : "", avisadoParceiro: entCancelada && avisoParceiro?.enviado ? it.parceiro?.nome || "o parceiro" : "" });
   }
+  if (c === "reclamar" && m === "POST") { // o cliente reclamou da entrega: abre o caso com tudo junto para o admin decidir
+    if (me.role !== "cliente" && !admin) fail(403, "Quem reclama é o cliente.");
+    if (!it.ent || !["aprovacao", "publicado"].includes(it.atual)) fail(409, "A reclamação abre quando o vídeo chegar para você.");
+    const motivo = String(body.motivo || "").trim().slice(0, 600); if (motivo.length < 10) fail(400, "Conte em poucas palavras o que não ficou bom.");
+    if (it.p.reclamacao) fail(409, "Você já mandou uma reclamação deste pedido. A LND está revendo.");
+    const cs = await parcAbreCaso({ de: "cliente", e: it.ent, p: it.parceiro, motivo });
+    await pedMuda(b, x => { x.reclamacao = { at: Date.now(), caso: cs.id, status: "aberta" }; });
+    return json({ ok: true });
+  }
   if (c === "avaliar" && m === "POST") {
     if (me.role !== "cliente") fail(403, "Quem avalia é o cliente.");
-    if (it.atual !== "publicado") fail(409, "A avaliação abre quando o vídeo for publicado.");
+    if (it.atual !== "publicado" && !PD.aprovadoPeloCliente(it.posts)) fail(409, "A avaliação abre quando você aprovar o vídeo.");
     if (it.p.avaliacao) fail(409, "Este pedido já foi avaliado. Obrigado!");
     let av; try { av = PD.cleanAvaliacao(body, !!it.ent); } catch (err) { fail(400, err.message); }
     await pedMuda(b, x => { if (x.avaliacao) throw new HttpError(409, "Este pedido já foi avaliado. Obrigado!"); x.avaliacao = av; });
@@ -5852,6 +5868,10 @@ async function pedRota(req, me, m, body, b, c) {
         pausou = true;
         await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Parceiro pausado: ${par.nome}`, text: `Recebeu nota baixa do cliente ${PC.NOTAS_SEGUIDAS} vezes seguidas. Ficou pausado e não aparece nas sugestões até você revisar na Rede de Parceiros.` });
       }
+    }
+    if (it.ent && av.prof && it.parceiro) { // o parceiro é avisado da avaliação nova (prova real no card, separada da nota interna)
+      await parcHist(it.parceiro.id, "avaliacao", `${av.prof} ${av.prof === 1 ? "estrela" : "estrelas"} do cliente${av.comentario ? ": " + av.comentario.slice(0, 150) : ""}`, it.ent.id);
+      await parcEmailLivre(it.parceiro, `[LND] Você recebeu uma avaliação nova`, `Olá, ${it.parceiro.nome.split(" ")[0]}! O cliente avaliou o seu trabalho em "${it.ent.titulo}": ${"★".repeat(av.prof)}${"☆".repeat(5 - av.prof)} (${av.prof} de 5).${av.comentario ? `\n\nComentário: "${av.comentario.slice(0, 400)}"` : ""}\n\nA avaliação entra no seu card da Rede LND.\n\nLND Produções`, "parceiro-aval-" + it.ent.id, "outro", it.ent.id);
     }
     await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: `Avaliação do cliente: ${clients.find(x => x.id === it.p.cid)?.name || ""}`, text: `Entrega ${av.entrega}/5${av.prof ? ` · profissional ${av.prof}/5 (${it.parceiro?.nome || ""})` : ""}${av.comentario ? " · " + av.comentario.slice(0, 200) : ""}${pausou ? " · parceiro pausado por nota baixa repetida" : ""}` });
     return json({ ok: true });
@@ -6044,7 +6064,7 @@ async function parcPainelRota(req, m, body, tkp) {
   } else if (acao === "ferias") {
     let f; try { f = FL.cleanFerias(body, hoje); } catch (err) { fail(400, err.message); }
     await mutItem(PARC, p.id, x => { x.ferias = f; x.atualizado = Date.now(); });
-    await parcHist(p.id, "ferias", f ? `Marcou férias de ${brDate(f.de)} a ${brDate(f.ate)}` : "Tirou as férias da agenda");
+    await parcHist(p.id, "ferias", f ? `Marcou indisponível de ${brDate(f.de)} a ${brDate(f.ate)}` : "Tirou o período indisponível");
     if (f) await parcFerias(p.id, f);
   } else fail(400, "Ação inválida.");
   [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
