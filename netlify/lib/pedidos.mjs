@@ -317,9 +317,9 @@ export function cleanAvaliacao(b, temProfissional) {
 
 /* ---------- o que o cliente vê (lista fechada) ---------- */
 // parceiro: só nome, foto e nota. Nunca cachê, diária, WhatsApp, e-mail, observação interna nem valor da entrega.
-export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = null, concluidas = 0, foto = "", posts = [] }) {
+export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = null, concluidas = 0, foto = "", posts = [], recados = [], podeRecado = false }) {
   // perfil resumido de quem vem (Airbnb 1): foto, nome, nota e entregas. Sem nota ainda: "novo na rede" (nada de nota inventada)
-  const prof = ent && parceiro ? { nome: parceiro.nome, foto: foto || "", nota: estrelas(nota10), novo: nota10 == null, entregas: Number(concluidas) || 0, chegada: ent.hora || p.hora, data: ent.data || p.data } : null;
+  const prof = ent && parceiro ? { nome: parceiro.nome, foto: foto || "", nota: estrelas(nota10), novo: nota10 == null, entregas: Number(concluidas) || 0, chegada: ent.hora || p.hora, data: ent.data || p.data, recados, podeRecado: !!podeRecado } : null;
   return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: nomeTipo(p), ...(p.modo ? { modo: p.modo, horas: p.horas } : {}), ...(p.drone ? { drone: true } : {}), data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
     dentroPlano: !!p.dentroPlano, foraPlano: p.foraPlano ? { nome: p.foraPlano.nome, preco: p.foraPlano.preco, ...(p.foraPlano.aPartir ? { aPartir: true } : {}) } : null,
     status: atual, statusNome: STATUS[atual], etapas: etapas(p, atual), profissional: prof,

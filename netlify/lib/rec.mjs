@@ -34,8 +34,8 @@ export function alertas(D) {
   const A = [];
   for (const c of D.clientes) {
     if (c.filaVazia) A.push({ tipo: "fila_vazia", nivel: 1, view: "cal", cid: c.id, texto: `${c.nome}: fila vazia nos próximos 3 dias.` });
-    for (const p of c.falhas) A.push({ tipo: "post_falhou", nivel: 1, view: "hist", cid: c.id, texto: `${c.nome}: post de ${dia(p.data)} às ${p.hora} ${p.status === "falhou" ? "falhou" : "saiu com falha em parte das redes"}.` });
-    for (const p of c.atrasadas) A.push({ tipo: "post_atrasado", nivel: 1, view: "cal", cid: c.id, texto: `${c.nome}: post de ${dia(p.data)} às ${p.hora} passou do horário${p.redes.length ? " (" + p.redes.join(", ") + " pendente)" : ""}.` });
+    for (const p of c.falhas) A.push({ tipo: "post_falhou", nivel: 1, view: "hist", cid: c.id, texto: `${c.nome}: post ${p.legenda ? `"${p.legenda}" ` : ""}de ${dia(p.data)} às ${p.hora} ${p.status === "falhou" ? "falhou" : "saiu com falha em parte das redes"}.` });
+    for (const p of c.atrasadas) A.push({ tipo: "post_atrasado", nivel: 1, view: "cal", cid: c.id, texto: `${c.nome}: post ${p.legenda ? `"${p.legenda}" ` : ""}de ${dia(p.data)} às ${p.hora} passou do horário${p.redes.length ? " (" + p.redes.join(", ") + " pendente)" : ""}.` });
   }
   for (const t of D.tokens) A.push({ tipo: "token_vencendo", nivel: t.reconectar ? 1 : 2, view: "acc", cid: t.cid, texto: `${t.cliente}: ${t.rede} ${t.reconectar ? "pede para conectar de novo" : "vence em até 7 dias"}.` });
   for (const x of D.anuncios) A.push({ tipo: "saldo_anuncio", nivel: 1, view: "ads", cid: x.cid, texto: x.texto });

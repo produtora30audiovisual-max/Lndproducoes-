@@ -66,7 +66,7 @@ export function confereLink(segredo, fid, exp, modo, sig) {
 export const refDe = (meta, quem) => ({ id: meta.fid, nome: meta.nome, tamanho: meta.tamanho, tipo: meta.tipo, por: quem.nome, porTipo: quem.tipo, quem: quem.key, at: Date.now() });
 
 // histórico do card: subiu bruto, baixou, subiu pronto, aprovou, pediu ajuste (com quem e quando)
-export const HIST = { bruto: "Subiu material bruto", baixou: "Baixou", pronto: "Subiu vídeo pronto", aprovou: "Aprovou", ajuste: "Pediu ajuste", apagou: "Apagou arquivo" };
+export const HIST = { bruto: "Subiu material bruto", baixou: "Baixou", pronto: "Subiu vídeo pronto", aprovou: "Aprovou", ajuste: "Pediu ajuste", apagou: "Apagou arquivo", liberou: "Liberou para o cliente" };
 export function hist(cd, acao, por, txt = "") {
   cd.hist = [...(cd.hist || []), { at: Date.now(), acao, por: String(por || "").slice(0, 60), txt: String(txt || "").slice(0, 600) }].slice(-150);
   return cd;
@@ -92,6 +92,9 @@ export function vista(cd, pode, { equipe = false, quemKey = "" } = {}) {
   if (pode.baixarBruto) out.bruto = ver(A.bruto, true);
   else if (pode.subirBruto) out.bruto = ver((A.bruto || []).filter(f => f.quem === quemKey), false);
   if (pode.baixarPronto || pode.subirPronto) out.pronto = ver(A.pronto, pode.baixarPronto);
+  // trava de qualidade: o vídeo do parceiro segurado para a revisão da LND aparece para a equipe e para quem subiu; o cliente nunca vê
+  const ret = (A.retido || []).filter(f => equipe || (pode.subirPronto && f.quem === quemKey));
+  if (ret.length && (equipe || pode.subirPronto)) out.retido = ver(ret, equipe ? pode.baixarPronto : true).map(({ retido, ...f }) => f);
   if (pode.verHist && equipe) out.hist = (cd.hist || []).slice(-60).reverse();
   return out;
 }

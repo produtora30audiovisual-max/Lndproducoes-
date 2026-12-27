@@ -410,11 +410,26 @@ export function sugerir(parceiros, entregas, { tipo, regiao, data, hora = "", fi
   }).sort((a, b) => (a.semPix - b.semPix) || (b.livre - a.livre) || (b.mesmaRegiao - a.mesmaRegiao) || (a.ocupado - b.ocupado) || ((drone ? b.temDrone - a.temDrone : 0)) || ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.nome.localeCompare(b.nome));
 }
 
+/* ---------- trava contra desintermediação (Léo, 27/12/2026: consenso das 3 avaliações) ---------- */
+// Contato direto entre parceiro e cliente não aparece para nenhum dos dois: telefone, e-mail, @perfil e link de WhatsApp,
+// Instagram, Telegram e afins saem de toda pauta e recado que cruza de um lado para o outro. A conversa fica nos recados do sistema.
+export const CONTATO_TIRADO = "[contato só pelo sistema]";
+const RX_LINK = /(?:https?:\/\/)?(?:www\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|whatsapp\.com|instagram\.com|instagr\.am|t\.me|telegram\.me|facebook\.com|fb\.me|m\.me|tiktok\.com|linkedin\.com|linktr\.ee)\/?[^\s<>"]*/gi;
+const RX_EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, RX_ARROBA = /(^|[\s(,;:])@[A-Za-z0-9_.]{3,30}\b/g, RX_TEL = /\+?\(?\d[\d\s().-]{6,}\d/g;
+const ehTelefone = s => { const d = s.replace(/\D/g, ""); return d.length >= 10 && d.length <= 13 || /^(?:\(?\d{2}\)?[\s.-]?)?9?\d{4}[\s.-]\d{4}$/.test(s.trim()); };
+export function semContato(texto) {
+  let tirou = false; const marca = () => { tirou = true; return CONTATO_TIRADO; };
+  const t = String(texto ?? "").replace(RX_LINK, marca).replace(RX_EMAIL, marca).replace(RX_ARROBA, (m, a) => { tirou = true; return a + CONTATO_TIRADO; })
+    .replace(RX_TEL, m => ehTelefone(m) ? marca() : m);
+  return { texto: t, tirou };
+}
+export const pautaParceiro = p => semContato(p).texto;
+
 /* ---------- o que o parceiro vê (página do link da pauta) ---------- */
 // Lista fechada: data, hora, local, pauta, prazo, o valor combinado DELE e a situação. Nada de cliente pagante, plano, contrato ou Financeiro.
 export function paraParceiro(e, p, { whatsLnd }) {
   const ult = (e.revisoes || []).slice(-1)[0];
-  return { tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, data: e.data, hora: e.hora, fim: e.fim, local: e.local, prazo: e.prazo, pauta: e.pauta,
+  return { tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, data: e.data, hora: e.hora, fim: e.fim, local: e.local, prazo: e.prazo, pauta: pautaParceiro(e.pauta),
     valor: e.valor, status: e.status, statusNome: ENT_STATUS[e.status], parceiro: p?.nome?.split(" ")[0] || "",
     materiais: (e.materiais || []).map(m => ({ url: m.url, nome: m.nome, at: m.at, versao: m.versao || 1 })), versao: (e.revisoes || []).length + 1, nota: e.notaParceiro || "",
     ajuste: e.status === "ajuste" && ult ? { itens: CHECK.filter(([k]) => ult.check[k] === "falha").map(([, l]) => l), comentario: ult.comentario } : null,
@@ -447,7 +462,7 @@ export function emailEntrega(e, p, link, { aceito = false } = {}) {
   return { assunto: `[LND] ${aceito ? "Chamado confirmado" : "Nova entrega"}: ${e.titulo}`.slice(0, 200), texto: [
     `Olá, ${primeiro(p)}! ${aceito ? "Você aceitou o chamado e ele está confirmado." : "Tem uma entrega para você na Rede de Parceiros da LND."}`, "",
     `${ENT_TIPOS[e.tipo]}: ${e.titulo}`, quandoDe(e) ? "Quando: " + quandoDe(e) : null, e.local ? "Local: " + e.local : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null,
-    `Seu valor: ${brl(e.valor)}`, e.pauta ? "" : null, e.pauta ? "Pauta:\n" + e.pauta : null, "",
+    `Seu valor: ${brl(e.valor)}`, e.pauta ? "" : null, e.pauta ? "Pauta:\n" + pautaParceiro(e.pauta) : null, "",
     `Para ver tudo e subir o material: ${link}`, ...RODAPE].filter(x => x !== null).join("\n") };
 }
 // resultado da revisão: aprovada (repasse liberado; na entrega teste, o painel para marcar a agenda e a chave Pix) ou ajuste pedido
