@@ -2,11 +2,13 @@
    Usa o que a página principal já tem: S (estado), api(), render(), esc(), toast(). */
 (function(){
 'use strict';
+const A=window.LNDApp;if(!A)return;
+const S=A.S,api=A.api,render=A.render,esc=A.esc,toast=A.toast;
 const H=s=>esc(s);
 const dt=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
 const dBr=d=>d?String(d).slice(0,10).split('-').reverse().join('/'):'';
 const REDE={instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok',youtube:'YouTube',linkedin:'LinkedIn',threads:'Threads',pinterest:'Pinterest',googlebusiness:'Google Meu Negócio'};
-if(typeof PST==='object')PST.pausada='pausado (pagamento em aberto)';
+try{const P=A.pst();if(P)P.pausada='pausado (pagamento em aberto)'}catch(e){}
 
 // ---------- o que cada interruptor faz (agrupado pelas 4 áreas do pedido) ----------
 const AREAS=[
@@ -61,7 +63,7 @@ window.vAuto=function(){
    if(x.tipo==='pautames')corpo=`<div style="margin:6px 0">${(x.pautas||[]).map((p,i)=>`<label class="chk" style="align-items:flex-start"><input type="checkbox" data-aupi="${id}" value="${i}" checked style="margin-top:4px"><span><b>${H(p.titulo)}</b>${p.formato?' <span class="mut">· '+H(p.formato)+'</span>':''}${p.data?' <span class="mut">· '+dBr(p.data)+'</span>':''}<br><span class="mut">${H(p.porque||'')}</span></span></label>`).join('')}</div>`;
    else if(x.tipo==='review')corpo=`${x.texto?`<p style="margin:6px 0">“${H(x.texto)}”</p>`:''}<label class="f">Resposta (edite antes de mandar)<textarea rows="3" id="aut_${id}" maxlength="1200">${H(x.sugestao||'')}</textarea></label>`;
    else if(x.tipo==='reativacao'||x.tipo==='reaproveitar'||x.tipo==='pauta')corpo=`<label class="f">${x.tipo==='reativacao'?'Texto do 1º e-mail (o resto da campanha segue o padrão)':'Texto'}<textarea rows="${x.tipo==='reativacao'?8:5}" id="aut_${id}" maxlength="2500">${H(x.texto||'')}</textarea></label>${x.video?`<p class="mut" style="margin:4px 0">Vídeo de origem: <a href="${H(x.video)}" target="_blank" rel="noopener">abrir</a></p>`:''}`;
-   else if(x.tipo==='direct')corpo=`<pre style="white-space:pre-wrap;font:inherit;margin:6px 0">${H(x.texto)}</pre>${x.link?`<a class="btn" href="${H(x.link)}" target="_blank" rel="noopener">Abrir o Direct</a> `:''}<button class="btn" data-aucopy="${id}">Copiar mensagem</button>`;
+   else if(x.tipo==='direct')corpo=`<pre style="white-space:pre-wrap;font:inherit;margin:6px 0">${H(x.texto)}</pre>${x.link?`<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit;margin-right:8px" href="${H(x.link)}" target="_blank" rel="noopener">Abrir o Direct</a>`:''}<button class="btn" data-aucopy="${id}">Copiar mensagem</button>`;
    else corpo=`<p style="margin:6px 0;white-space:pre-wrap">${H(x.texto||'')}</p>`;
    const ok={review:'Responder no Google',pautames:'Criar as pautas marcadas',pauta:'Virar pauta',reaproveitar:'Virar pauta de produção',reativacao:'Começar a campanha',direct:'Já mandei'}[x.tipo]||'Aprovar';
    return `<div class="p16" ${bl}><div class="mut" style="font-size:13px">${H(TIPO[x.tipo]||x.tipo)}${x.cliente?' · '+H(x.cliente):''} · ${dt(x.at)}</div><b>${H(x.titulo)}</b>${corpo}<div class="row" style="gap:8px;margin-top:8px"><button class="btn red" data-aufila="${id}" data-acao="aprovar">${ok}</button><button class="btn" data-aufila="${id}" data-acao="descartar">Descartar</button></div></div>`};
@@ -82,7 +84,7 @@ window.vAuto=function(){
    ${(c.radar||[]).length?`<p class="mut" style="margin:6px 0">Radar: ${c.radar.map(x=>H(x.titulo)).join(' · ')}</p>`:''}
    <div class="row" style="gap:8px"><button class="btn">Salvar</button><button type="button" class="btn" data-aucapa="${H(c.id)}">Resultado do teste de capa</button></div><div id="aucapa_${H(c.id)}"></div></form>`).join('')}</section>`;
   // configurações
-  const C=V.cfg,sw=(sec,k,on,t)=>`<label class="chk"><input type="checkbox" data-ausw="${sec}.${k}" ${on?'checked':''}><span>${t} <span class="mut">· ${on?'ligado':'desligado'}</span></span></label>`;
+  const C=V.cfg,sw=(sec,k,on,t)=>`<label class="chk"><input type="checkbox" data-ausw="${sec}.${k}" ${on?'checked':''}><span>${t==='Ligado'?`<span data-solo="1">${on?'Ligado':'Desligado'}</span>`:`${t} <span class="mut">· ${on?'ligado':'desligado'}</span>`}</span></label>`;
   const sCfg=`<section class="card"><div class="p16"><h2>O que roda sozinho</h2><p class="mut">Mude e toque em Salvar no fim da área. Preço sempre da tabela, nunca promessa de resultado, WhatsApp oficial ${'(21) 97013-1471'}, 8 redes sem X.</p></div>${AREAS.map(([area,L])=>`<form class="p16" ${bl} data-aucfg><h3 style="margin:0 0 8px">${area}</h3>${L.map(([sec,t,d,nums,sws])=>{const c=C[sec]||{};return `<div style="margin:0 0 14px"><b>${t}</b><br><span class="mut">${d}</span>${(sws||[['ligado','Ligado']]).map(([k,tt])=>sw(sec,k,c[k],tt)).join('')}${nums.length?`<div class="row" style="gap:8px;flex-wrap:wrap">${nums.map(([k,tt,tp])=>`<label class="f" style="width:${tp==='txt'?220:180}px">${tt}<input name="${sec}.${k}" ${tp==='txt'?'':'type="number"'} value="${H(Array.isArray(c[k])?c[k].join(', '):c[k])}"></label>`).join('')}</div>`:''}${sec==='avaliacao'&&!V.googleReview?'<div class="warnbox" style="margin-top:6px">Falta o link de avaliação do Google em Painel > Avisos automáticos.</div>':''}</div>`}).join('')}<button class="btn red">Salvar ${area}</button></form>`).join('')}</section>`;
   const sArq=`<section class="card"><div class="p16"><h2>Busca nos arquivos</h2><p class="mut">Procura nos arquivos dos cards da Produção por nome, cliente, card e, quando houver transcrição, pelo que foi falado no vídeo.</p><form class="row" data-auarq style="gap:8px"><input name="q" placeholder="ex.: sofá retrátil" style="flex:1" minlength="2" value="${H(S.auQ||'')}"><button class="btn">Buscar</button></form></div>${S.auArq?(S.auArq.length?S.auArq.map(f=>`<div class="p16" ${bl}><b>${H(f.nome)}</b> <span class="mut">· ${H(f.cliente)} · ${H(f.card)} · ${H(f.area)}${f.data?' · '+dBr(f.data):''}</span>${f.trecho?`<br><span class="mut">“…${H(f.trecho)}…”</span>`:''}</div>`).join(''):'<div class="empty">Nada encontrado.</div>'):''}</section>`;
   const sLog=`<section class="card"><div class="p16"><h2>Registro</h2><p class="mut">Tudo o que as automações fizeram, do mais novo para o mais antigo.</p></div>${(V.log||[]).slice(0,80).map(l=>`<div class="p16" ${bl} style="padding-top:8px;padding-bottom:8px"><span class="mut">${dt(l.at)}</span> · ${H(l.texto)}</div>`).join('')||'<div class="empty">Ainda nada.</div>'}</section>`;
@@ -109,7 +111,7 @@ document.addEventListener('click',async e=>{
       t.disabled=true;const r=await api(`automacoes/fila/${ds.aufila}`,{method:'POST',body});toast('Pronto: '+r.status+'.');await carrega();return}
   }catch(err){t.disabled=false;toast(err.message)}
 });
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset?.ausw){const sp=t.closest('label')?.querySelector('.mut');if(sp)sp.textContent='· '+(t.checked?'ligado':'desligado')}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset?.ausw){const so=t.closest('label')?.querySelector('[data-solo]');if(so){so.textContent=t.checked?'Ligado':'Desligado';return}const sp=t.closest('label')?.querySelector('.mut');if(sp)sp.textContent='· '+(t.checked?'ligado':'desligado')}});
 document.addEventListener('submit',async e=>{
   const f=e.target;
   if(f.matches('[data-aucfg]')){e.preventDefault();const cfg=JSON.parse(JSON.stringify(S.au.cfg));
@@ -129,6 +131,7 @@ function mostra(){
   const v=document.getElementById('view');if(!v||v.querySelector('[data-auaviso]'))return;
   v.insertAdjacentHTML('afterbegin',avisos.map(a=>`<div class="warnbox" data-auaviso style="margin-bottom:12px">${H(a.texto)} ${a.link?`<a href="${H(a.link)}" target="_blank" rel="noopener"><b>${a.tipo==='pausa'?'Mandar o comprovante':'Ver e aprovar'}</b></a>`:''}</div>`).join(''));
 }
-if(typeof S==='object'&&S.view==='auto'&&typeof render==='function')setTimeout(()=>render(),0); // a aba já estava aberta antes deste arquivo carregar
-if(typeof render==='function'){const r0=render;render=function(){const out=r0.apply(this,arguments);if(S.me?.role==='cliente'){if(!avisos||Date.now()-quando>10*60e3)pegaAvisos();else mostra()}return out}}
+window.LNDAuto={depois(){if(S.me?.role==='cliente'){if(!avisos||Date.now()-quando>10*60e3)pegaAvisos();else mostra()}}};
+if(S.me?.role==='cliente')pegaAvisos(); // o painel já desenhou antes deste arquivo carregar
+if(S.view==='auto')setTimeout(()=>render(),0); // a aba já estava aberta antes deste arquivo carregar
 })();

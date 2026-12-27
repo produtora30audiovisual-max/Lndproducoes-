@@ -221,7 +221,7 @@ Regras: português do Brasil, 1 a 3 frases, agradeça pelo nome se houver, sem p
 Avaliação (${r.nota || "?"} estrelas) de ${r.autor || "cliente"}: "${String(r.texto || "(sem texto)").slice(0, 1200)}"
 Responda só com o texto da resposta.`;
 }
-export const limpaResposta = t => String(t || "").replace(/https?:\/\/\S+/g, "").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "").replace(/R\$\s?[\d.,]+/g, "").replace(/\s+\n/g, "\n").trim().slice(0, 1200);
+export const limpaResposta = t => String(t || "").replace(/https?:\/\/\S+/g, "").replace(/\(?\d{2}\)?\s?9?\d{4}-?\d{4}/g, "").replace(/R\$\s?[\d.,]+/g, "").replace(/[ \t]+([.,!?;:])/g, "$1").replace(/[ \t]{2,}/g, " ").replace(/\s+\n/g, "\n").trim().slice(0, 1200);
 
 // ---------- 6. Aniversário e datas do cliente ----------
 // Datas comerciais que valem para todo mundo + datas por segmento (palavra no campo Segmento do cliente). MM-DD.
@@ -369,6 +369,12 @@ export const FOLLOWUP = [
   { assunto: "Re: {empresa} e a LND", msg: "Oi, {nome}! Aqui é a Gabi, da LND Produções.\n\nPassando para retomar a nossa conversa. Ficou alguma dúvida sobre como a LND pode cuidar dos vídeos {da_empresa}?\n\nSe preferir, é só responder este e-mail ou chamar no WhatsApp (21) 97013-1471.\n\nGabi · LND Produções" },
   { assunto: "Uma ideia para {empresa}", msg: "Oi, {nome}! Gabi de novo.\n\nSeparei uma ideia que costuma funcionar bem no seu segmento: vídeos curtos de bastidor, mostrando quem faz e como faz. Se quiser, a gente monta a primeira pauta junto, sem compromisso.\n\nÉ só responder aqui ou chamar no WhatsApp (21) 97013-1471.\n\nGabi · LND Produções" },
   { assunto: "Posso encerrar por aqui?", msg: "Oi, {nome}! Para não encher a sua caixa, este é o meu último e-mail sobre isso.\n\nQuando fizer sentido falar de vídeo para {empresa}, a LND está no WhatsApp (21) 97013-1471 e em producoeslnd.com.br.\n\nObrigada pela conversa!\nGabi · LND Produções" },
+];
+// No Direct: mensagem curta, para a Gabi mandar (a Meta não deixa mensagem automática depois de 24h)
+export const FOLLOWUP_DM = [
+  "Oi, {nome}! Aqui é a Gabi, da LND Produções. Passando para retomar a nossa conversa: ficou alguma dúvida sobre os vídeos {da_empresa}?",
+  "Oi, {nome}! Separei uma ideia de vídeo de bastidor que costuma funcionar bem no seu segmento. Quer que eu mande a pauta, sem compromisso?",
+  "Oi, {nome}! Para não te incomodar, essa é a minha última mensagem sobre isso. Quando quiser falar de vídeo, é só chamar aqui ou no WhatsApp (21) 97013-1471.",
 ];
 export function proxToque(x, agora, cfg) { // x: prospecto com em.status "respondeu"
   const fu = x.fu || {};
