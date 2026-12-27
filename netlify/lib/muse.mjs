@@ -184,13 +184,28 @@ export async function confereLink(m, fetchFn, ms = 8000) {
   if (erro) throw new Error(erro + " Nada foi salvo.");
   return { tipo: real, bytes, aviso: bytes == null ? `${q}: o link não informou o tamanho, então não deu para conferir o limite.` : "" };
 }
-// Formato do post pelas mídias conferidas
+// Formato do post pelas mídias conferidas. Carrossel de vídeos (27/12, padrão oficial da LND): até 10 MP4
+// (ou misturado com JPG/PNG), na ordem dos slides. Um vídeo sozinho continua sendo post de vídeo.
 export function kindDe(itens) {
   if (!itens.length) return "image";
   const vid = itens.filter(m => m.tipo === "video/mp4").length;
-  if (vid && itens.length > 1) throw new Error("Carrossel com vídeo não é aceito: o carrossel é só de imagens (JPG ou PNG). Mande o vídeo num conteúdo separado. Nada foi salvo.");
-  return vid ? "video" : itens.length > 1 ? "carousel" : "image";
+  return itens.length > 1 ? "carousel" : vid ? "video" : "image";
 }
+export const temVideo = itens => (itens || []).some(m => String(m?.tipo || "").startsWith("video/"));
+// Capa do carrossel de vídeos: imagem (JPG ou PNG) do 1º slide. Vai para as redes que não aceitam carrossel de vídeo
+// (Facebook, LinkedIn, X, TikTok, Pinterest e Google Meu Negócio), cada uma com a versão dela.
+// Aceita em "capa": { "nome", "tipo", "base64" }, { "url" } ou o link direto. Se o 1º slide já é imagem, ela é a capa.
+export function leCapa(b) {
+  const c = b?.capa ?? b?.cover ?? b?.thumbnail ?? null;
+  if (c == null || c === "") return null;
+  if (typeof c !== "string" && (typeof c !== "object" || Array.isArray(c))) throw new Error('Capa: formato não reconhecido. Mande { "nome", "tipo", "base64" } ou { "url" }. Nada foi salvo.');
+  let m; try { [m] = leMidias({ midias: [typeof c === "string" ? c : { nome: "capa.jpg", ...c }] }); } catch (err) { throw new Error(String(err.message).replace(/^Mídia 1 /, "Capa ")); }
+  m.nome = /^midia-1\./.test(m.nome) ? "capa." + extDe(m.tipo || m.tipoDeclarado || "image/jpeg") : m.nome;
+  if (!m.url && !String(m.tipo).startsWith("image/")) throw new Error(`Capa (${m.nome}): precisa ser imagem JPG ou PNG, não vídeo. Nada foi salvo.`);
+  m.capa = true;
+  return m;
+}
+export const MSG_FALTA_CAPA = 'Carrossel que começa com vídeo precisa da capa do 1º slide em "capa": { "nome": "capa.jpg", "tipo": "image/jpeg", "base64": "..." } ou { "url": "https://..." } (JPG ou PNG, até 8 MB). Ela vai para as redes que não aceitam carrossel de vídeo (Facebook, LinkedIn, X, TikTok, Pinterest e Google Meu Negócio). Nada foi salvo.';
 export const extDaMidia = extDe;
 
 // Texto curto para o Atalho da Siri (lido em voz alta): sem nome de cliente, sem valor de cliente

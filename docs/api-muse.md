@@ -99,7 +99,7 @@ As versões chegam marcadas como vindas do Muse. No card da Produção, **Gerar 
 - Campo `midias` (também lê `imagens`, se `midias` não vier). A ordem da lista é a ordem dos slides: 1, 2, 3...
 - Cada item: `{ "nome", "tipo", "base64" }` (o base64 pode vir com o prefixo `data:image/jpeg;base64,`) ou `{ "url", "tipo" }` para arquivo já enviado. Um texto `"https://..."` sozinho também vale.
 - Tipos aceitos: `image/jpeg`, `image/png`, `video/mp4`. O sistema confere o tipo **de verdade** pelos primeiros bytes do arquivo (no link, lê só o começo). Tipo declarado diferente do arquivo é recusado.
-- Limites: até **10** mídias por conteúdo, imagem até **8 MB**, vídeo até **100 MB**. Carrossel é só de imagens; vídeo vai num conteúdo sozinho.
+- Limites: até **10** mídias por conteúdo, imagem até **8 MB**, vídeo até **100 MB**. Carrossel (2 a 10 slides) aceita imagens, vídeos MP4 ou os dois misturados. Um vídeo sozinho vira post de vídeo.
 - Fora da regra (tipo, tamanho, quantidade, base64 quebrado, link que não abre, slide repetido): erro **400** em português dizendo qual mídia e por quê, e **nada é salvo**.
 - As mídias vão para o mesmo armazenamento da mídia dos posts. Se alguma falhar na hora de salvar, o conteúdo entra com as outras e o campo `avisos` diz qual não foi salva e por quê (`midiasSalvas` menor que `midiasRecebidas`). Se nenhuma for salva, erro **502** e o conteúdo não entra.
 - **Tamanho da chamada:** o servidor aceita no máximo **6 MB** por chamada (o base64 aumenta o arquivo em cerca de 1/3). Na prática, até uns **4 MB de arquivos** no total cabem em base64. Passou disso (todo vídeo e carrossel pesado), use o envio direto:
@@ -111,6 +111,27 @@ As versões chegam marcadas como vindas do Muse. No card da Produção, **Gerar 
 ```
 
 Resposta: `{ "ok": true, "uploadUrl": "https://...", "metodo": "PUT", "cabecalhos": { "Content-Type": "video/mp4" }, "url": "https://..." }`. Envie o arquivo com `PUT` no `uploadUrl` (com o cabeçalho `Content-Type`) e depois mande `{ "url": "<url>", "tipo": "video/mp4" }` em `midias` no `POST conteudo`. O sistema confere o tipo real e o tamanho no link antes de aceitar.
+
+### Carrossel de vídeos (padrão oficial da LND desde 27/12)
+
+- Até **10 MP4** em `midias`, na ordem dos slides, cada um até **100 MB**. Mesmo fluxo do carrossel de imagens: `tema`, `legenda`, `versoes`, `data` e `hora`.
+- Como vídeo passa do limite de 6 MB da chamada, mande **cada vídeo** antes pelo `POST midias` (envio direto) e use o link em `midias`: `{ "url": "<url>", "tipo": "video/mp4" }`.
+- **Capa:** quando o 1º slide é vídeo, mande `"capa"` com a imagem (JPG ou PNG, até 8 MB) do 1º slide: `{ "nome": "capa.jpg", "tipo": "image/jpeg", "base64": "..." }` ou `{ "url": "https://..." }`. Se o 1º slide é imagem, ele mesmo é a capa. Sem capa num carrossel que começa com vídeo: erro **400** e nada é salvo.
+- Na publicação, cada rede sai com a versão dela:
+  - **Instagram e Threads:** carrossel inteiro, com os vídeos.
+  - **Facebook, LinkedIn, X, TikTok, Pinterest e Google Meu Negócio:** a capa do 1º slide (essas redes não aceitam carrossel de vídeo pela Zernio). O Google segue a regra de sempre: só sai com a versão `google` aprovada.
+  - **YouTube:** não recebe carrossel. O post registra o aviso.
+- Resposta: igual à do carrossel de imagens, com `"formato": "carrossel de vídeos"` e `"capa": "<url>"`.
+- Erro de regra (capa faltando, mais de 10 slides, arquivo que não é MP4/JPG/PNG de verdade, vídeo acima de 100 MB, link que não abre): **400** explicando o motivo, nada é salvo. Nunca 500.
+
+```json
+{ "cliente": "lnd", "tema": "Carrossel animado", "legenda": "Texto principal",
+  "versoes": { "instagram": { "texto": "..." }, "threads": "...", "facebook": "...", "linkedin": "...", "tiktok": "...",
+               "pinterest": { "titulo": "...", "texto": "..." }, "google": { "texto": "...", "botao": "whatsapp" }, "youtube": { "titulo": "...", "texto": "..." } },
+  "midias": [ { "url": "https://.../slide-1.mp4", "tipo": "video/mp4" }, { "url": "https://.../slide-2.mp4", "tipo": "video/mp4" } ],
+  "capa": { "nome": "capa.jpg", "tipo": "image/jpeg", "base64": "/9j/4AAQ..." },
+  "data": "2027-01-05", "hora": "18:00" }
+```
 
 Exemplo completo com 2 imagens (curl):
 
@@ -131,7 +152,9 @@ Aparece em **Muse > Conteúdo do Muse para aprovar**, com as miniaturas na ordem
 
 Se alguma trava barrar o agendamento, vira card na Produção com as mídias e o motivo. Sem mídia, vira card na Produção.
 
-Carrossel: sai como carrossel no Instagram, Facebook, Threads, LinkedIn e X (até 4 imagens). Nas outras redes vai só a 1ª imagem, e o post registra o aviso. O YouTube só recebe vídeo.
+Carrossel de imagens: sai como carrossel no Instagram, Facebook, Threads, LinkedIn e X (até 4 imagens). Nas outras redes vai só a 1ª imagem, e o post registra o aviso. O YouTube só recebe vídeo.
+
+Carrossel de vídeos: sai inteiro no Instagram e no Threads; Facebook, LinkedIn, X, TikTok, Pinterest e Google Meu Negócio recebem a capa do 1º slide. Na tela **Para aprovar**, cada slide tem prévia: toque na miniatura e os slides tocam na ordem.
 
 Pelo `POST aprovar`, `"destino": "producao"` faz o mesmo que **Aprovar para a Produção**.
 

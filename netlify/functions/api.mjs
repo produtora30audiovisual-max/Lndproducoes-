@@ -2303,12 +2303,14 @@ const pinTitle = c => (String(c || "").split("\n").map(t => t.trim()).find(Boole
 async function zPublish(cl, p, now) {
   const VS = p.versoes && typeof p.versoes === "object" ? p.versoes : null, semVersao = [], naoUsa = [];
   const nMedia = Array.isArray(p.media) ? p.media.length : 1, puladas = [], primeira = [];
-  const umaSo = p.origem === "muse" && nMedia > 1; // carrossel do Muse: onde a rede não aceita carrossel, vai só a 1ª imagem (com aviso)
+  // carrossel de vídeos (27/12): sai inteiro no Instagram e no Threads; as outras redes recebem a capa do 1º slide
+  const vidC = nMedia > 1 && Array.isArray(p.mediaTipos) && p.mediaTipos.length === nMedia && p.mediaTipos.includes("video") && /^https:\/\//.test(String(p.capa || ""));
+  const umaSo = (p.origem === "muse" || vidC) && nMedia > 1; // carrossel do Muse: onde a rede não aceita carrossel, vai só a 1ª imagem (ou a capa, no de vídeos), com aviso
   // Google Meu Negócio só entra com versão aprovada marcada para sair, e só com foto (a API do Google não aceita vídeo nem carrossel)
   let accs = (await activeAccounts(cl)).filter(x => (PLATFORMS.includes(x.platform) || (x.platform === "googlebusiness" && VS && LG.sai(VS, "googlebusiness") && ((p.kind === "image" && nMedia === 1) || umaSo))) && !(cl.paused || []).includes(x.id));
   if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
   if (nMedia > 1) { // carrossel: só redes que aceitam várias imagens no mesmo post
-    accs = accs.filter(x => { const ok = ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok && umaSo && x.platform !== "youtube") { primeira.push(x.platform); return true; } if (!ok) puladas.push(x.platform); return ok; });
+    accs = accs.filter(x => { const ok = vidC ? (x.platform === "instagram" || (x.platform === "threads" && nMedia <= 10)) : ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok && umaSo && x.platform !== "youtube") { primeira.push(x.platform); return true; } if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita carrossel. Conecte Instagram, Facebook, Threads ou LinkedIn.");
   } else if (p.kind !== "video") { // foto: o YouTube só aceita vídeo
     accs = accs.filter(x => { const ok = x.platform !== "youtube"; if (!ok) puladas.push(x.platform); return ok; });
@@ -2334,18 +2336,18 @@ async function zPublish(cl, p, now) {
     if (x.platform === "googlebusiness") o.platformSpecificData = { topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: v.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } };
     return o;
   };
-  const extra = x => primeira.includes(x.platform) ? { ...extra0(x), customMedia: [{ url: p.media[0], type: "image" }] } : extra0(x);
+  const extra = x => primeira.includes(x.platform) ? { ...extra0(x), customMedia: [{ url: vidC ? p.capa : p.media[0], type: "image" }] } : extra0(x);
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
-    mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map(u => ({ url: u, type: "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
+    mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map((u, i) => ({ url: u, type: vidC && p.mediaTipos[i] === "video" ? "video" : "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
     platforms: accs.map(x => ({ platform: x.platform, accountId: x.id, ...extra(x), ...(pins[x.id] ? { platformSpecificData: pins[x.id] } : {}) })),
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
   };
   const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") + "-" + accs.map(x => x.platform.slice(0, 2)).join("") }, body: JSON.stringify(payload) });
   const zp = j.post || j;
-  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : [])
-    .concat(primeira.length ? ["Carrossel: " + [...new Set(primeira)].map(r => PLN_NOME[r] || r).join(", ") + " recebe só a 1ª imagem (essa rede não aceita carrossel)."] : [])
+  p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (vidC ? " (essa rede não aceita carrossel nem foto)." : nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : [])
+    .concat(primeira.length ? [(vidC ? "Carrossel de vídeos: " : "Carrossel: ") + [...new Set(primeira)].map(r => PLN_NOME[r] || LG.NOME[r] || r).join(", ") + (vidC ? (new Set(primeira).size > 1 ? " recebem" : " recebe") + " a capa do 1º slide, com a versão de cada rede (não aceitam carrossel de vídeo)." : " recebe só a 1ª imagem (essa rede não aceita carrossel).")] : [])
     .concat(semVersao.length ? ["Sem versão aprovada, não sai em: " + semVersao.map(r => PLN_NOME[r] || r).join(", ") + "."] : [])
     .concat(naoUsa.length ? ["Fora deste post por escolha na aprovação: " + naoUsa.map(r => LG.NOME[r] || r).join(", ") + "."] : []);
   p.platforms = accs.map(x => ({ platform: x.platform, accountId: x.id, status: "pending" }));
@@ -4356,7 +4358,10 @@ function museCorpoPost(cl, it, card) {
   // versões aprovadas no card (tela lado a lado) valem; sem elas, as do Muse entram como aprovadas junto com o conteúdo
   const vs = card?.versoes && Object.keys(card.versoes).length ? card.versoes : Object.fromEntries(Object.entries(it.versoes || {}).map(([r, v]) => [r, { ...v, ok: true }]));
   const type = cl.types.find(t => t.id === it.tipo || semAcento(t.name).toLowerCase() === semAcento(it.tipo).toLowerCase()) || cl.types[0];
-  return { type: type?.id, caption: String(card?.caption || "").trim() || it.legenda || vs.instagram?.texto || "", ...(it.kind === "carousel" ? { mediaUrls: it.midias } : { mediaUrl: it.midias[0] }), kind: it.kind, versoes: Object.keys(vs).length ? vs : undefined, quando: it.data && it.hora ? { date: it.data, time: it.hora } : null, captionBy: "manual", origem: "muse", ...(card ? { cardId: card.id } : {}) };
+  // carrossel de vídeos (27/12): o tipo de cada slide e a capa do 1º slide vão junto
+  const tipos = it.kind === "carousel" ? it.midias.map(u => { const i = (it.midiasInfo || []).find(x => x.url === u); return String(i?.tipo || (/\.mp4(\?|$)/i.test(u) ? "video/mp4" : "image/jpeg")).startsWith("video/") ? "video" : "image"; }) : [];
+  const comVideo = tipos.includes("video");
+  return { type: type?.id, caption: String(card?.caption || "").trim() || it.legenda || vs.instagram?.texto || "", ...(it.kind === "carousel" ? { mediaUrls: it.midias } : { mediaUrl: it.midias[0] }), ...(comVideo ? { mediaTipos: tipos, capa: it.capa || "", thumb: it.capa || null } : {}), kind: it.kind, versoes: Object.keys(vs).length ? vs : undefined, quando: it.data && it.hora ? { date: it.data, time: it.hora } : null, captionBy: "manual", origem: "muse", ...(card ? { cardId: card.id } : {}) };
 }
 // Conteúdo do Muse aprovado: com mídia vira post agendado (passa pelas mesmas travas); sem mídia vira card na Produção.
 async function museConteudoDecide(id, decisao, por, destino) {
@@ -4402,6 +4407,10 @@ async function postCriar(cl, me, body) {
   const media = Array.isArray(body.mediaUrls) ? body.mediaUrls.map(String).filter(u => /^https:\/\//.test(u)).slice(0, 10) : [];
   if (Array.isArray(body.mediaUrls) && media.length < 2) fail(400, "O carrossel precisa de pelo menos 2 imagens.");
   if (media.length) body.mediaUrl = media[0];
+  // carrossel de vídeos (27/12, conteúdo do Muse): tipo de cada slide e capa do 1º slide para as redes que não aceitam esse formato
+  const mediaTipos = media.length && Array.isArray(body.mediaTipos) && body.mediaTipos.length === media.length && body.mediaTipos.includes("video") ? body.mediaTipos.map(t => t === "video" ? "video" : "image") : null;
+  const capa = mediaTipos ? (/^https:\/\//.test(String(body.capa || "")) ? String(body.capa).slice(0, 1000) : mediaTipos[0] === "image" ? media[0] : "") : "";
+  if (mediaTipos && !capa) fail(400, "Carrossel que começa com vídeo precisa da capa do 1º slide (imagem JPG ou PNG).");
   if (!/^https:\/\//.test(String(body.mediaUrl || ""))) fail(400, "Mídia não enviada.");
   const nowQ = spNow(), q = body.quando && /^\d{4}-\d\d-\d\d$/.test(body.quando.date || "") && /^\d\d:\d\d$/.test(body.quando.time || "") && (body.quando.date + body.quando.time) > (nowQ.date + nowQ.time) ? { date: body.quando.date, time: body.quando.time } : null;
   const slot = body.publishNow ? spNow() : q || nextSlot(posts, type); // horário pedido (conteúdo do Muse aprovado) ou o próximo livre
@@ -4418,7 +4427,7 @@ async function postCriar(cl, me, body) {
   }
   // Pinterest: imagem 2:3 feita no navegador (só para foto; a mídia principal continua a mesma nas outras redes)
   const pinMedia = !media.length && body.kind !== "video" && /^https:\/\//.test(String(body.pinMedia || "")) ? String(body.pinMedia).slice(0, 600) : null;
-  const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), ...(pinMedia ? { pinMedia } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null, ...(body.origem === "muse" ? { origem: "muse" } : {}) };
+  const p = { id, type: type.id, date: slot.date, time: slot.time, caption, ...(versoes ? { versoes, versoesAt: Date.now(), versoesBy: me.name } : {}), ...(pinMedia ? { pinMedia } : {}), mediaUrl: body.mediaUrl, kind: media.length ? "carousel" : body.kind === "video" ? "video" : "image", ...(media.length ? { media } : {}), ...(mediaTipos ? { mediaTipos, capa } : {}), thumb: typeof body.thumb === "string" && body.thumb.length < 40000 ? body.thumb : null, author: me.name, captionBy, created: Date.now(), status: "agendada", cardId: typeof body.cardId === "string" ? body.cardId.slice(0, 20) : null, ...(body.origem === "muse" ? { origem: "muse" } : {}) };
   if (body.story === true && p.kind === "video") { p.stories = true; const dur = Number(body.dur); if (dur > 0 && dur < 36000) p.dur = Math.round(dur * 10) / 10; }
   if (p.cardId) { // post que nasce da pauta leva o roteiro e o título do card
     const cd0 = (await getJ("board/" + cl.id, [])).find(x => x.id === p.cardId);
@@ -4484,18 +4493,32 @@ async function museRota(req, m, body, [x, y, z3]) {
   if (m === "POST" && x === "conteudo" && !y) {
     const ch = await museAuth(req, "escrita", rota);
     museCorpo(req, body);
-    let it, ent; try { it = MU.leConteudo(body); ent = MU.leMidias(body); } catch (err) { fail(400, err.message); }
+    let it, ent, capa; try { it = MU.leConteudo(body); ent = MU.leMidias(body); capa = MU.leCapa(body); } catch (err) { fail(400, err.message); }
     const cl = await museCli(it.cliente);
     // mídias: confere tudo antes de salvar qualquer coisa (tipo real, tamanho, ordem); depois salva no mesmo armazenamento da mídia dos posts
+    // (27/12) os links são conferidos ao mesmo tempo: um carrossel de 10 vídeos não estoura o tempo da chamada
     const avisosMidia = [];
-    for (const m of ent) if (m.url) { try { const r = await MU.confereLink(m, fetch); m.tipo = r.tipo; m.bytes = r.bytes; if (/^midia-\d+\.bin$/.test(m.nome)) m.nome = `midia-${m.n}.${MU.extDaMidia(r.tipo)}`; if (r.aviso) avisosMidia.push(r.aviso); } catch (err) { fail(400, err.message); } }
+    const links = ent.filter(m => m.url).concat(capa?.url ? [capa] : []);
+    const lidos = await Promise.all(links.map(m => MU.confereLink(m, fetch).then(r => ({ m, r }), err => ({ m, erro: m.capa ? String(err.message).replace(/^Mídia 1 /, "Capa ") : err.message }))));
+    const ruim = lidos.find(x => x.erro); if (ruim) fail(400, ruim.erro);
+    for (const { m, r } of lidos) { m.tipo = r.tipo; m.bytes = r.bytes; if (/^midia-\d+\.bin$/.test(m.nome)) m.nome = `midia-${m.n}.${MU.extDaMidia(r.tipo)}`; if (r.aviso) avisosMidia.push(m.capa ? r.aviso.replace(/^Mídia 1 /, "Capa ") : r.aviso); }
+    if (capa && !String(capa.tipo).startsWith("image/")) fail(400, `Capa (${capa.nome}): precisa ser imagem JPG ou PNG, não vídeo. Nada foi salvo.`);
     let kind; try { kind = MU.kindDe(ent); } catch (err) { fail(400, err.message); }
+    const vidCarrossel = kind === "carousel" && MU.temVideo(ent);
+    if (vidCarrossel && String(ent[0].tipo).startsWith("video/") && !capa) fail(400, MU.MSG_FALTA_CAPA);
     if ((versoesOn(cl) || Object.keys(it.versoes).length) && MU.faltaGoogle(kind, it.versoes) && await temGoogle(cl)) fail(400, MU.MSG_FALTA_GOOGLE); // antes de salvar as mídias
+    // a capa sobe primeiro: sem ela o carrossel de vídeos não tem o que mandar para as redes que não aceitam esse formato
+    let capaUrl = "";
+    if (capa) { try { capaUrl = capa.url || await museSobe(capa); } catch (err) { fail(502, `A capa (${capa.nome}) não foi salva: ${String(err.message || err).slice(0, 160)}. Nada foi salvo. Tente de novo.`); } }
     const sub = await Promise.all(ent.map(m => m.url ? { url: m.url } : museSobe(m).then(url => ({ url })).catch(err => ({ erro: err.message || String(err) }))));
     const salvas = [];
     sub.forEach((r, i) => { const m = ent[i]; if (r.url) salvas.push({ n: m.n, nome: m.nome, tipo: m.tipo, bytes: m.bytes ?? null, url: r.url }); else avisosMidia.push(`Mídia ${m.n} (${m.nome}) não foi salva: ${String(r.erro).slice(0, 160)}`); });
     if (ent.length && !salvas.length) fail(502, "Nenhuma mídia foi salva, então o conteúdo não entrou. " + avisosMidia.join(" ") + " Tente de novo.");
     it.midias = salvas.map(x => x.url); it.midiasInfo = salvas; it.kind = salvas.length === ent.length ? kind : MU.kindDe(salvas);
+    if (it.kind === "carousel" && MU.temVideo(salvas)) { // capa do 1º slide (a enviada, ou o próprio 1º slide quando ele é imagem)
+      it.capa = capaUrl || (String(salvas[0].tipo).startsWith("image/") ? salvas[0].url : "");
+      if (!it.capa) fail(502, "O 1º slide que sobrou é vídeo e a capa não veio, então o conteúdo não entrou. " + avisosMidia.join(" ") + " Tente de novo.");
+    } else if (capaUrl) avisosMidia.push("A capa só é usada no carrossel com vídeo; neste conteúdo ela foi ignorada.");
     if (avisosMidia.length) it.avisosMidia = avisosMidia;
     const novo = { id: "mc" + uid(8), at: Date.now(), por: ch.nome, cid: cl.id, cliente: cl.name, status: "aprovar", ...it };
     // trava de linguagem: os avisos aparecem na tela de aprovação (o bloqueio vale na hora de agendar)
@@ -4504,7 +4527,7 @@ async function museRota(req, m, body, [x, y, z3]) {
     if (it.pedidoId) await mutItem(MUSE_PED, it.pedidoId, p => { p.status = "respondido"; p.conteudoId = novo.id; }).catch(() => {});
     await notify({ kind: "muse", view: "muse", noEmail: true, title: `Muse: conteúdo para aprovar (${cl.name})`, text: (it.tema || it.legenda).split("\n")[0].slice(0, 140) });
     await museEvento("conteudo_para_aprovar", `${cl.name}: conteúdo do Muse esperando aprovação`, { conteudoId: novo.id, cliente: cl.id });
-    return json({ ok: true, id: novo.id, status: "aprovar", midiasRecebidas: ent.length, midiasSalvas: salvas.length, midias: salvas.map(({ url, ...x }) => ({ ...x, url })), versoesSalvas: it.versoesSalvas, versoesIgnoradas: it.versoesIgnoradas, avisos: avisosMidia.concat(it.versoesIgnoradas.map(v => `Versão "${v.rede}" não foi salva: ${v.motivo}.`), novo.avisos || []) }, 201);
+    return json({ ok: true, id: novo.id, status: "aprovar", formato: it.kind === "carousel" ? (MU.temVideo(salvas) ? "carrossel de vídeos" : "carrossel de imagens") : it.kind === "video" ? "vídeo" : salvas.length ? "imagem" : "sem mídia", midiasRecebidas: ent.length, midiasSalvas: salvas.length, midias: salvas.map(({ url, ...x }) => ({ ...x, url })), ...(it.capa ? { capa: it.capa } : {}), versoesSalvas: it.versoesSalvas, versoesIgnoradas: it.versoesIgnoradas, avisos: avisosMidia.concat(it.versoesIgnoradas.map(v => `Versão "${v.rede}" não foi salva: ${v.motivo}.`), novo.avisos || []) }, 201);
   }
   if (m === "POST" && x === "midias" && !y) { // arquivo grande (vídeo até 100 MB): o Muse pede o endereço e manda o arquivo direto, sem passar pelo limite de 6 MB da chamada
     await museAuth(req, "escrita", rota);
@@ -4544,11 +4567,18 @@ const MUSE_MIDIAS_AJUDA = {
   campo: "midias (também lê imagens, se midias não vier). A ordem da lista é a ordem dos slides.",
   item: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "<arquivo em base64, pode ter o prefixo data:image/jpeg;base64,>" }, { url: "https://... (arquivo já enviado)", tipo: "video/mp4" }],
   tipos: Object.keys(MU.MIDIA_TIPOS), limites: { arquivos: MU.MIDIA_LIM.arquivos, imagemMB: 8, videoMB: 100, chamadaMB: 6 },
-  regras: ["O tipo é conferido pelo arquivo de verdade, não só pelo declarado.", "Fora da regra: erro 400 dizendo qual mídia e por quê; nada é salvo.", "Falha ao salvar uma mídia: o conteúdo entra com as outras e o campo avisos diz qual e por quê.", "Carrossel é só de imagens; vídeo vai sozinho.", "Arquivo grande (vídeo, ou mais de uns 4 MB no total): POST /api/muse/midias, PUT do arquivo no uploadUrl e o link em midias."],
+  regras: ["O tipo é conferido pelo arquivo de verdade, não só pelo declarado.", "Fora da regra: erro 400 dizendo qual mídia e por quê; nada é salvo.", "Falha ao salvar uma mídia: o conteúdo entra com as outras e o campo avisos diz qual e por quê.", "Carrossel (2 a 10 slides) aceita imagens, vídeos MP4 ou os dois misturados, na ordem dos slides. Um vídeo sozinho vira post de vídeo.", "Carrossel de vídeos que começa com vídeo precisa de \"capa\": a imagem (JPG ou PNG) do 1º slide. Se o 1º slide é imagem, ele mesmo é a capa.", "Carrossel de vídeos sai inteiro no Instagram e no Threads. Facebook, LinkedIn, X, TikTok, Pinterest e Google Meu Negócio recebem a capa do 1º slide com a versão de cada rede. YouTube não recebe carrossel.", "Arquivo grande (vídeo, ou mais de uns 4 MB no total): POST /api/muse/midias, PUT do arquivo no uploadUrl e o link em midias. Num carrossel de vídeos, faça isso para cada vídeo."],
   exemplo: { cliente: "lnd", tema: "Carrossel de Natal", legenda: "Texto principal", versoes: { instagram: { texto: "..." } }, midias: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }, { nome: "slide-2.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }], data: "2027-01-05", hora: "18:00" },
   resposta: { ok: true, id: "mc...", status: "aprovar", midiasRecebidas: 2, midiasSalvas: 2, midias: [{ n: 1, nome: "slide-1.jpg", tipo: "image/jpeg", bytes: 182344, url: "https://..." }], versoesSalvas: ["instagram"], versoesIgnoradas: [], avisos: [] },
   versoes: { campo: 'versoes: objeto por rede. Chaves aceitas: instagram, tiktok, youtube (ou "youtube shorts"), threads, facebook, linkedin, pinterest, google (ou googlebusiness, "google meu negocio"), x (ou twitter). Valor: o texto direto ou { "texto", "titulo" (YouTube e Pinterest) }. Também aceita lista [{ "rede", "texto" }]. Post de foto (imagem ou carrossel) de cliente com Google Meu Negócio conectado precisa da versão "google" com texto (até 1.500 caracteres, sem hashtags; "usar": false se não combinar com o Google); sem ela o conteúdo é recusado e nada é salvo.', resposta: "versoesSalvas (redes gravadas) e versoesIgnoradas (rede e motivo); as ignoradas também vão em avisos.", exemplo: { instagram: { texto: "..." }, x: "texto do X", google: { texto: "..." }, youtube: { titulo: "...", texto: "..." } } },
   envioGrande: { pedido: "POST /api/muse/midias { nome, tipo, tamanho }", resposta: "{ uploadUrl, metodo: PUT, cabecalhos, url }", depois: 'midias: [{ "url": "<url>", "tipo": "video/mp4" }]' },
+  carrosselDeVideos: {
+    regra: "Até 10 MP4 (cada um até 100 MB) em midias, na ordem dos slides, com o mesmo tema, legenda, versoes, data e hora do carrossel de imagens. Mande cada vídeo antes pelo POST /api/muse/midias e use o link. A capa do 1º slide vai em capa (JPG ou PNG, base64 ou link).",
+    destinos: { carrosselInteiro: ["instagram", "threads"], capaDo1oSlide: ["facebook", "linkedin", "x", "tiktok", "pinterest", "google"], naoRecebe: ["youtube"] },
+    exemplo: { cliente: "lnd", tema: "Carrossel animado", legenda: "Texto principal", versoes: { instagram: { texto: "..." }, threads: "...", facebook: "...", linkedin: "...", tiktok: "...", pinterest: { titulo: "...", texto: "..." }, google: { texto: "...", botao: "whatsapp" }, youtube: { titulo: "...", texto: "..." } }, midias: [{ url: "https://.../slide-1.mp4", tipo: "video/mp4" }, { url: "https://.../slide-2.mp4", tipo: "video/mp4" }], capa: { nome: "capa.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }, data: "2027-01-05", hora: "18:00" },
+    resposta: { ok: true, id: "mc...", status: "aprovar", formato: "carrossel de vídeos", midiasRecebidas: 2, midiasSalvas: 2, capa: "https://...", versoesSalvas: ["instagram", "threads"], versoesIgnoradas: [], avisos: [] },
+    erros: "Regra fora (capa faltando, mais de 10 slides, arquivo que não é MP4/JPG/PNG, vídeo acima de 100 MB): erro 400 explicando o motivo, nada é salvo. Chamada acima de 6 MB: 413, use o envio direto.",
+  },
 };
 const MUSE_ROTAS = [
   "GET /api/muse/resumo (leitura): o dia de cada cliente, fila, falhas, atrasadas e aviso de IA indisponível",
@@ -4563,7 +4593,7 @@ const MUSE_ROTAS = [
   "GET /api/muse/resumo-voz (leitura): texto curto para a Siri, sem dado sensível",
   "GET /api/muse/pedidos (leitura): pedidos que a IA interna não conseguiu e passou para o Muse",
   "GET /api/muse/eventos?desde=ISO (leitura): os mesmos eventos do webhook",
-  "POST /api/muse/conteudo (escrita): conteúdo pronto entra para aprovar, com as mídias em \"midias\" (JPG, PNG ou MP4 em base64 ou link https; até 10, imagem até 8 MB, vídeo até 100 MB)",
+  "POST /api/muse/conteudo (escrita): conteúdo pronto entra para aprovar, com as mídias em \"midias\" (JPG, PNG ou MP4 em base64 ou link https; até 10, imagem até 8 MB, vídeo até 100 MB). Carrossel aceita vídeos (carrossel de vídeos, com \"capa\" do 1º slide)",
   "POST /api/muse/midias (escrita): endereço para enviar arquivo grande direto (vídeo até 100 MB); depois mande o link em \"midias\"",
   "POST /api/muse/prospectos (escrita): prospectos entram em Para aprovar",
   "POST /api/muse/aprovar (aprovar): aprova ou rejeita prospecto ou conteúdo, com registro de quem e quando (conteúdo: \"destino\": \"producao\" vira só card na Produção, sem agendar)",
@@ -7854,7 +7884,7 @@ Escreva UMA resposta curta (até 280 caracteres), humana, simpática e no tom da
       if (e === "muse" && m === "GET") { // versões que o Muse mandou para este card (para revisar e aprovar na tela lado a lado)
         const cd = cards[i]; if (!cd.museId) fail(400, "Este card não veio do Muse.");
         const it = (await getJ(MUSE_CT, [])).find(x => x.id === cd.museId);
-        return json({ versoesMuse: it?.versoes || {}, aprovadas: cd.versoes || null, kind: it?.kind || ((cd.midias || []).length > 1 ? "carousel" : "image"), exige: versoesOn(cl) });
+        return json({ versoesMuse: it?.versoes || {}, aprovadas: cd.versoes || null, kind: it?.kind || ((cd.midias || []).length > 1 ? "carousel" : "image"), ...(it?.capa ? { capa: it.capa } : {}), exige: versoesOn(cl) });
       }
       if (e === "versoes" && m === "POST") { // versões aprovadas na tela lado a lado ficam no card; o agendamento é outro toque
         needOperate(me, cl, "aprovar versões"); const cd0 = cards[i]; if (cd0.postId) fail(409, "Este card já virou post. Edite as versões no post.");
@@ -7914,8 +7944,8 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       let rel = null;
       for (const k of [`relatorio/${cl.id}/${mo}`, `relatorio/${cl.id}/${prevMo}`, `feedback/${cl.id}/30`]) { const r = await getJ(k, null); if (r && r.text && (!rel || (r.at || 0) > (rel.at || 0))) rel = r; }
       const pubs = posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
-        .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}), links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
-      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media } : {}) }));
+        .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media, ...(p.mediaTipos ? { mediaTipos: p.mediaTipos } : {}) } : {}), links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
+      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media, ...(p.mediaTipos ? { mediaTipos: p.mediaTipos } : {}) } : {}) }));
       const porVir = OP.porVir(posts, await getJ("board/" + cl.id, []), (await getJ("agenda", [])).filter(ev => ev.cid === cl.id), now.date, 30);
       return json({ porVir, quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null, de: rel.from || null, ate: rel.to || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
     }

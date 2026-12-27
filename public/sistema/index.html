@@ -132,6 +132,9 @@ button.thumb .play{transition:transform .15s ease}button.thumb:hover .play,butto
 .mv-media{max-width:100%;max-height:calc(100vh - 130px);max-height:calc(100dvh - 130px);border-radius:12px;background:#000}
 .mv-imgs{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;max-width:100%}
 .mv-imgs img{flex:none;object-fit:contain;scroll-snap-align:center}
+.mv-sl{width:100%}.mv-slide{flex:none;width:100%;margin:0;display:grid;gap:6px;justify-items:center;scroll-snap-align:center}
+.mv-slide .mv-media{max-height:calc(100dvh - 190px);object-fit:contain}.mv-slide figcaption{color:#ddd;font-size:13px}
+.mv-nav{justify-content:center;gap:12px}.mv-nav .btn{background:#222;color:#fff;border-color:#444}.mv-pos{color:#fff;font-size:14px;min-width:96px;text-align:center}
 .mv-x{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;width:44px;height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:20px;cursor:pointer;z-index:1}
 .mv-cap{color:#ddd;margin:0;font-size:14px;max-width:640px;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .mv-err{color:#fff;text-align:center}.mv-err a{color:#fff;text-decoration:underline}
@@ -387,11 +390,36 @@ const okUrl=u=>typeof u==='string'&&/^https:\/\//i.test(u);
 function thumbEl(inner,m,style=''){
   const st=style?` style="${style}"`:'';
   if(!m||!okUrl(m.url))return `<div class="thumb"${st}>${inner}</div>`;
-  const k=m.kind==='video'?'video':'image',lst=k==='image'&&Array.isArray(m.media)?m.media.filter(okUrl).slice(0,10):[];
-  return `<button type="button" class="thumb"${st} data-mview="${esc(m.url)}" data-mkind="${k}"${m.cap?` data-mcap="${esc(String(m.cap).split('\n')[0].slice(0,160))}"`:''}${lst.length>1?` data-mlist="${esc(JSON.stringify(lst))}"`:''} aria-label="${k==='video'?'Ver o vídeo':lst.length>1?'Ver as imagens':'Ver a imagem'}">${inner}</button>`;
+  const k=m.kind==='video'?'video':'image';let lst=k==='image'&&Array.isArray(m.media)?m.media.filter(okUrl).slice(0,10):[];
+  const tp=Array.isArray(m.tipos)&&m.tipos.length===lst.length?m.tipos:null,cv=lst.length>1&&lst.some((u,i)=>(tp?tp[i]==='video':/\.mp4(\?|#|$)/i.test(u)));
+  if(cv)lst=lst.map((u,i)=>({url:u,kind:(tp?tp[i]==='video':/\.mp4(\?|#|$)/i.test(u))?'video':'image'})); /* carrossel de vídeos: cada slide com o tipo dele */
+  return `<button type="button" class="thumb"${st} data-mview="${esc(m.url)}" data-mkind="${k}"${m.cap?` data-mcap="${esc(String(m.cap).split('\n')[0].slice(0,160))}"`:''}${lst.length>1?` data-mlist="${esc(JSON.stringify(lst))}"`:''} aria-label="${k==='video'?'Ver o vídeo':cv?'Ver os slides':lst.length>1?'Ver as imagens':'Ver a imagem'}">${inner}</button>`;
+}
+/* carrossel de vídeos (27/12): slides na ordem, cada vídeo toca e, ao terminar, passa para o próximo */
+function slidesView(items,start=0,cap=''){
+  const L=(items||[]).filter(x=>x&&okUrl(x.url));if(!L.length)return;
+  const bg=document.createElement('div'),volta=document.activeElement,ov=document.body.style.overflow;bg.className='mv-bg';
+  bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');bg.setAttribute('aria-label','Slides do carrossel');
+  bg.innerHTML=`<button type="button" class="mv-x" aria-label="Fechar">✕</button><div class="mv-box"><div class="mv-imgs mv-sl">${L.map((x,i)=>`<figure class="mv-slide" data-i="${i}">${x.kind==='video'?'<video class="mv-media" controls playsinline muted preload="metadata"></video>':'<img class="mv-media" alt="">'}<figcaption>${i+1} de ${L.length}${x.kind==='video'?' · vídeo':''}</figcaption></figure>`).join('')}</div><div class="row mv-nav"><button type="button" class="btn" data-sl="-1" aria-label="Slide anterior">‹ Anterior</button><span class="mv-pos" aria-live="polite"></span><button type="button" class="btn" data-sl="1" aria-label="Próximo slide">Próximo ›</button></div><div class="mv-err" hidden>Não deu para carregar um slide aqui. <a target="_blank" rel="noopener">Abrir em outra aba ↗</a></div>${cap?'<p class="mv-cap"></p>':''}</div>`;
+  const err=bg.querySelector('.mv-err'),fig=[...bg.querySelectorAll('.mv-slide')],trilho=bg.querySelector('.mv-sl'),pos=bg.querySelector('.mv-pos');if(cap)bg.querySelector('.mv-cap').textContent=cap;
+  let cur=-1;
+  fig.forEach((f,i)=>{const el=f.querySelector('.mv-media');el.addEventListener('error',()=>{err.hidden=false;err.querySelector('a').href=L[i].url});el.src=L[i].url;
+    if(L[i].kind==='video')el.addEventListener('ended',()=>{if(i===cur&&i<L.length-1)vai(i+1)})});
+  const ativa=i=>{if(i===cur)return;cur=i;pos.textContent=`Slide ${i+1} de ${L.length}`;fig.forEach((f,k)=>{const v=f.querySelector('video');if(!v)return;if(k===i){try{v.currentTime=0}catch(e){}const p=v.play();p&&p.catch(()=>{})}else{try{v.pause()}catch(e){}}})};
+  const vai=i=>{i=Math.max(0,Math.min(L.length-1,i));fig[i].scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'});ativa(i)};
+  let tm=0;trilho.addEventListener('scroll',()=>{clearTimeout(tm);tm=setTimeout(()=>{const c=trilho.scrollLeft+trilho.clientWidth/2;let m=0,d=1e9;fig.forEach((f,k)=>{const x=Math.abs(f.offsetLeft+f.offsetWidth/2-c);if(x<d){d=x;m=k}});ativa(m)},120)},{passive:true});
+  const fecha=()=>{if(!bg.isConnected)return;bg.querySelectorAll('video').forEach(v=>{try{v.pause()}catch(e){}v.removeAttribute('src');v.load()});document.removeEventListener('keydown',tecla,true);bg.remove();document.body.style.overflow=ov;volta&&volta.focus&&volta.focus()};
+  const tecla=e=>{if(e.key==='Escape'){e.stopPropagation();e.preventDefault();fecha()}else if(e.key==='ArrowRight'){e.preventDefault();vai(cur+1)}else if(e.key==='ArrowLeft'){e.preventDefault();vai(cur-1)}};
+  bg.querySelector('.mv-x').onclick=fecha;bg.querySelectorAll('[data-sl]').forEach(b=>b.onclick=e=>{e.stopPropagation();vai(cur+Number(b.dataset.sl))});
+  bg.addEventListener('click',e=>{const t=e.target;if(t===bg||t.classList.contains('mv-box'))fecha()});
+  document.addEventListener('keydown',tecla,true);document.body.style.overflow='hidden';document.body.appendChild(bg);
+  requestAnimationFrame(()=>{fig[start]?.scrollIntoView({inline:'center',block:'nearest'});ativa(Math.max(0,Math.min(L.length-1,start)))});
+  bg.querySelector('.mv-x').focus({preventScroll:true});
+  return fecha;
 }
 function mediaView(url,kind,cap,list){
   if(!okUrl(url))return;
+  if(Array.isArray(list)&&list.some(x=>x&&typeof x==='object'))return slidesView(list,0,cap);
   const urls=(Array.isArray(list)&&list.length?list:[url]).filter(okUrl),vid=kind==='video';
   const bg=document.createElement('div'),volta=document.activeElement,ov=document.body.style.overflow;bg.className='mv-bg';
   bg.setAttribute('role','dialog');bg.setAttribute('aria-modal','true');bg.setAttribute('aria-label',vid?'Vídeo do post':'Imagem do post');
@@ -1007,7 +1035,7 @@ function postHTML(p,inSheet){
   const pct=p.status==='publicada'?100:tot?Math.round(okN/tot*100):0;
   const th=p.thumb?`<img src="${esc(p.thumb)}" alt="">`:isCli()?(p.kind==='video'?'🎬':'🖼️'):esc(tname(p.type).slice(0,8).toUpperCase());
   const capTxt=isCli()&&fileCap(p.caption)?'Post publicado sem legenda':p.caption;
-  return `<article class="post"><div class="ptop">${thumbEl(th+(p.kind==='video'?'<span class="play">▶</span>':''),{url:p.mediaUrl,kind:p.kind,media:p.media,cap:capTxt})}<div>
+  return `<article class="post"><div class="ptop">${thumbEl(th+(p.kind==='video'?'<span class="play">▶</span>':''),{url:p.mediaUrl,kind:p.kind,media:p.media,tipos:p.mediaTipos,cap:capTxt})}<div>
    <div class="cap">${esc(capTxt)}</div>
    <div class="st"><span class="dot d-${esc(p.status)}"></span>${esc(stLabel(p))}</div>
    <div class="meta">${isCli()?`${esc(br(p.date))} às ${esc(p.time)}`:`⚡ Automático · <b>${esc(tname(p.type).toUpperCase())}</b> · ${esc(p.author)} · ${new Date(p.created).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${inSheet?'':' · '+esc(br(p.date))+' '+esc(p.time)}`}</div></div></div>
@@ -1335,7 +1363,7 @@ const STG=[['pauta','Pauta'],['roteiro','Roteiro'],['captacao','Captação'],['e
 const PST={agendada:'agendado',aprovacao:'aguardando aprovação do cliente',ajuste:'cliente pediu ajuste',publicada:'publicado',ressalva:'publicado com ressalva',falhou:'falhou ao publicar',cancelada:'cancelado'};
 /* post ligado à pauta: miniatura, situação, data e botão para abrir no calendário */
 function cardPostBox(v){if(!v.postId)return '';const p=v.post||S.posts?.find(x=>x.id===v.postId);if(!p)return '<div class="qbar"><b>Post ligado a esta pauta.</b> Abra o Calendário para ver.</div>';
-  return `<div class="qbar" style="display:flex;gap:10px;align-items:center">${thumbEl((p.thumb?`<img src="${esc(p.thumb)}" alt="">`:'')+(p.kind==='video'?'<span class="play">▶</span>':''),{url:p.mediaUrl,kind:p.kind,media:p.media,cap:p.caption},'width:48px;height:48px;flex:none')}<div style="flex:1"><b>Post ligado: ${esc(PST[p.status]||p.status)}</b><div class="mut">${esc(br(p.date))} às ${esc(p.time)} · leva o roteiro e a legenda desta pauta</div></div><button type="button" class="btn" data-gopost="${esc(p.date)}">Ver post</button></div>`}
+  return `<div class="qbar" style="display:flex;gap:10px;align-items:center">${thumbEl((p.thumb?`<img src="${esc(p.thumb)}" alt="">`:'')+(p.kind==='video'?'<span class="play">▶</span>':''),{url:p.mediaUrl,kind:p.kind,media:p.media,tipos:p.mediaTipos,cap:p.caption},'width:48px;height:48px;flex:none')}<div style="flex:1"><b>Post ligado: ${esc(PST[p.status]||p.status)}</b><div class="mut">${esc(br(p.date))} às ${esc(p.time)} · leva o roteiro e a legenda desta pauta</div></div><button type="button" class="btn" data-gopost="${esc(p.date)}">Ver post</button></div>`}
 const waNum=t=>String(t||'').replace(/\D/g,'').replace(/^(?!55)/,'55');
 const apvLink=p=>location.origin+'/aprovar/?t='+encodeURIComponent(p.approval?.token||'');
 function vBoard(){
@@ -1370,7 +1398,7 @@ function cardDialog(cd){
       const j0=await api(`clients/${S.cur}/board/${cd.id}`,{method:'PUT',body:Object.fromEntries(['title','stage','owner','due','notes','script','caption'].map(k=>[k,String(f.elements[k]?.value||'')]))});Object.assign(cd,j0.card);
       const mu=await api(`clients/${S.cur}/board/${cd.id}/muse`);
       const doMuse=Object.keys(mu.versoesMuse||{}).length?Object.fromEntries(Object.entries(mu.versoesMuse).map(([r,x])=>[r,{...x,ok:false}])):null;
-      const vs=await versoesTela({caption:cd.caption||'',kind:mu.kind,label:cd.title+(mu.aprovadas?'':doMuse?' · versões vindas do Muse':''),inicial:mu.aprovadas||doMuse,thumb:cd.midias?.[0]?.url||null,botao:'Aprovar versões'});
+      const vs=await versoesTela({caption:cd.caption||'',kind:mu.kind,label:cd.title+(mu.aprovadas?'':doMuse?' · versões vindas do Muse':''),inicial:mu.aprovadas||doMuse,thumb:mu.capa||(cd.midias||[]).find(x=>!/^video\//.test(x.tipo||'')&&!/\.mp4(\?|$)/i.test(x.url||''))?.url||null,botao:'Aprovar versões'});
       if(!vs){b.disabled=false;return}
       const j=await api(`clients/${S.cur}/board/${cd.id}/versoes`,{method:'POST',body:{versoes:vs}});Object.assign(cd,j.card);
       $('cdVsInfo').innerHTML=cdVsInfo(cd);b.textContent='📝 Editar versões por rede';b.classList.remove('red');const ag=$('cdMuse');if(ag){ag.disabled=false;ag.classList.add('red')}
@@ -1514,8 +1542,8 @@ function vPortal(){
      ${p.status==='aprovacao'?`<div class="row"><button class="btn red" data-pdec="ok" data-id="${esc(p.id)}">Aprovar</button><button class="btn" data-pdec="adj" data-id="${esc(p.id)}">Pedir ajuste</button></div>`:'<div class="mut">A equipe está fazendo o ajuste.</div>'}</div></article>`).join('')}</div></section>`:''}
   ${opPorVir(P)}
   ${P.events.length?`<section class="card"><div class="p16"><h2>Próximas captações</h2></div>${P.events.map(e=>{const d=pk(e.date);return `<div class="ev"><div class="dt">${d.getDate()}<small>${MES[d.getMonth()].slice(0,3)}</small></div><div><b>${esc(e.title)}</b><div class="mut">${esc(e.time)}${e.local?' · '+esc(e.local):''} · ${esc(e.status)}</div></div></div>`}).join('')}</section>`:''}
-  ${P.proximas.length?`<section class="card"><div class="p16"><h2>Próximas publicações</h2></div><div class="list">${P.proximas.map(x=>`<div class="row">${thumbEl((x.thumb?`<img src="${esc(x.thumb)}" alt="">`:'')+(x.kind==='video'?'<span class="play">▶</span>':''),{url:x.mediaUrl,kind:x.kind,media:x.media,cap:x.caption},'width:48px;height:48px')}<div style="flex:1"><div class="cap">${esc(capShow(x.caption))}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div></div></div>`).join('')}</div></section>`:''}
-  ${P.publicadas?.length?`<section class="card"><div class="p16"><h2>Publicados nos últimos 30 dias</h2><p class="mut">Toque na rede para abrir o post.</p></div><div class="list">${P.publicadas.map(x=>`<div class="row">${thumbEl((x.thumb?`<img src="${esc(x.thumb)}" alt="">`:'')+(x.kind==='video'?'<span class="play">▶</span>':''),{url:x.mediaUrl,kind:x.kind,media:x.media,cap:x.caption},'width:48px;height:48px')}<div style="flex:1"><div class="cap">${esc(capShow(x.caption))}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div>${x.links.length?`<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${x.links.map(l=>linkBtn(l.url,PLN[l.platform]||l.platform)).join('')}</div>`:''}</div></div>`).join('')}</div></section>`:''}
+  ${P.proximas.length?`<section class="card"><div class="p16"><h2>Próximas publicações</h2></div><div class="list">${P.proximas.map(x=>`<div class="row">${thumbEl((x.thumb?`<img src="${esc(x.thumb)}" alt="">`:'')+(x.kind==='video'?'<span class="play">▶</span>':''),{url:x.mediaUrl,kind:x.kind,media:x.media,tipos:x.mediaTipos,cap:x.caption},'width:48px;height:48px')}<div style="flex:1"><div class="cap">${esc(capShow(x.caption))}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div></div></div>`).join('')}</div></section>`:''}
+  ${P.publicadas?.length?`<section class="card"><div class="p16"><h2>Publicados nos últimos 30 dias</h2><p class="mut">Toque na rede para abrir o post.</p></div><div class="list">${P.publicadas.map(x=>`<div class="row">${thumbEl((x.thumb?`<img src="${esc(x.thumb)}" alt="">`:'')+(x.kind==='video'?'<span class="play">▶</span>':''),{url:x.mediaUrl,kind:x.kind,media:x.media,tipos:x.mediaTipos,cap:x.caption},'width:48px;height:48px')}<div style="flex:1"><div class="cap">${esc(capShow(x.caption))}</div><div class="mut">${esc(br(x.date))} às ${esc(x.time)}</div>${x.links.length?`<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${x.links.map(l=>linkBtn(l.url,PLN[l.platform]||l.platform)).join('')}</div>`:''}</div></div>`).join('')}</div></section>`:''}
   ${P.relatorio?`<section class="card"><div class="p16"><div class="row"><h2 style="flex:1">Último relatório de resultados</h2>${impBtn('Imprimir',impHref('relatorio',S.cur)+(P.relatorio.mes?'?mes='+P.relatorio.mes:''))}</div>${P.relatorio.mes?`<p class="mut">Relatório de ${esc((MES[+P.relatorio.mes.slice(5,7)-1]||'').toLowerCase())} de ${esc(P.relatorio.mes.slice(0,4))}, com o plano para o mês.</p>`:`<p class="mut">Análise ${P.relatorio.de&&P.relatorio.ate?`de ${esc(br(P.relatorio.de))} a ${esc(br(P.relatorio.ate))}`:'dos últimos 30 dias'}, feita em ${esc(new Date(P.relatorio.at).toLocaleDateString('pt-BR'))}. Atualiza toda segunda-feira.</p>`}</div><div class="fb">${fmtRel(P.relatorio.text)}</div></section>`:''}`;
 }
 // Prazo para aprovar sem perder o horário: o sistema só mantém o horário se a aprovação chegar até 10 min antes; depois, vai para o próximo horário livre.
@@ -2739,7 +2767,7 @@ function vMuse(){
     ${(M.webhookLog||[]).length?`<details><summary>Últimos envios</summary>${M.webhookLog.map(l=>`<div style="font-size:13px">${muHora(l.at)} · ${esc(l.tipo)} · ${l.status?'resposta '+l.status:esc(l.erro||'sem resposta')}</div>`).join('')}</details>`:''}</div></section>
   <section class="card"><div class="p16" style="display:grid;gap:10px"><h2>Conteúdo do Muse para aprovar ${apv.length?`<span class="chip" style="cursor:default">${apv.length}</span>`:''}</h2>
     ${apv.length?apv.map(x=>`<div style="border-top:1px solid var(--line);padding-top:8px;display:grid;gap:6px"><div><b>${esc(x.cliente)}</b> · ${esc(x.tema||'(sem tema)')} <span class="mut" style="font-size:13px">· chegou ${muHora(x.at)}${x.data?' · pedido para '+esc(x.data.split('-').reverse().join('/'))+' '+esc(x.hora):''}${x.midias?.length?' · '+x.midias.length+(x.midias.length===1?' mídia':' mídias'):' · sem mídia (vira card na Produção)'}</span></div>
-      ${muMidias(x.midiasInfo||(x.midias||[]).map(url=>({url})))}
+      ${muMidias(x.midiasInfo||(x.midias||[]).map(url=>({url})),x.capa)}
       ${(x.avisosMidia||[]).length?`<div class="warnbox" style="font-size:13px">${x.avisosMidia.map(esc).join('<br>')}</div>`:''}
       ${x.legenda?`<div style="white-space:pre-wrap;font-size:14px;max-height:180px;overflow:auto;background:var(--bg2,#f6f6f6);padding:8px;border-radius:8px">${esc(x.legenda)}</div>`:''}
       ${(x.slides||[]).length?`<ol style="margin:0 0 0 18px;font-size:14px">${x.slides.map(s=>`<li>${esc([s.titulo,s.texto].filter(Boolean).join(' — '))}</li>`).join('')}</ol>`:''}
@@ -2760,7 +2788,8 @@ function cdVsInfo(v){const n=v.versoes?VS_ORDEM.filter(r=>vsSai(v.versoes[r],r))
   return v.versoes?`<div class="qbar">Versões por rede aprovadas: ${n} ${n===1?'rede':'redes'}${v.versoesBy?' · por '+esc(v.versoesBy):''}. Já pode agendar.</div>`
    :`<div class="warnbox">${v.versoesMuse?`O Muse mandou ${v.versoesMuse} ${v.versoesMuse===1?'versão':'versões'} por rede. Confira e aprove antes de agendar.`:'Faltam as versões por rede. Gere e aprove antes de agendar.'}</div>`}
 // miniaturas das mídias do Muse, na ordem (slide 1, 2, 3...)
-function muMidias(L){if(!(L||[]).length)return '';return `<div style="display:flex;gap:6px;flex-wrap:wrap">${L.map((m,i)=>{const v=/^video\//.test(m.tipo||'')||/\.mp4(\?|$)/i.test(m.url||'');return `<a href="${esc(m.url)}" target="_blank" rel="noopener" title="${esc((i+1)+'. '+(m.nome||''))}" style="position:relative;display:block;width:84px;height:84px;border-radius:8px;overflow:hidden;background:var(--line);flex:none">${v?`<video src="${esc(m.url)}#t=0.5" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;right:4px;bottom:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:6px">▶</span>`:`<img src="${esc(m.url)}" alt="Mídia ${i+1}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`}<span style="position:absolute;left:4px;top:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:6px">${i+1}</span></a>`}).join('')}</div>`}
+function muMidias(L,capa){if(!(L||[]).length)return '';const it=L.map(m=>({url:m.url,kind:/^video\//.test(m.tipo||'')||/\.mp4(\?|$)/i.test(m.url||'')?'video':'image'})),cv=L.length>1&&it.some(x=>x.kind==='video'),lst=esc(JSON.stringify(it));
+  return `${cv?`<div class="mut" style="font-size:13px">Carrossel de vídeos · ${L.length} slides. Toque num slide para ver tocando, na ordem.</div>`:''}<div style="display:flex;gap:6px;flex-wrap:wrap">${L.map((m,i)=>{const v=it[i].kind==='video';return `<button type="button" data-muslide="${i}" data-mulist="${lst}" aria-label="${esc('Ver o slide '+(i+1)+(v?' (vídeo)':''))}" title="${esc((i+1)+'. '+(m.nome||''))}" style="position:relative;display:block;width:84px;height:84px;border-radius:8px;overflow:hidden;background:var(--line);flex:none;border:0;padding:0;cursor:pointer">${v?`<video src="${esc(m.url)}#t=0.5" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;right:4px;bottom:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:6px">▶</span>`:`<img src="${esc(m.url)}" alt="Mídia ${i+1}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`}<span style="position:absolute;left:4px;top:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:6px">${i+1}</span></button>`}).join('')}${cv&&okUrl(capa)?`<div style="display:grid;gap:2px;justify-items:center;flex:none"><img src="${esc(capa)}" alt="Capa do 1º slide" loading="lazy" style="width:84px;height:84px;object-fit:cover;border-radius:8px;outline:2px dashed var(--line)"><span class="mut" style="font-size:11px">Capa</span></div>`:''}</div>`}
 function muEscoposForm(atuais){const E=S.mu.escopos||{};return Object.entries(E).map(([k,v])=>`<label class="chk" style="align-items:flex-start"><input type="checkbox" name="esc" value="${k}" ${atuais.includes(k)?'checked':''}><span><b>${esc(v.nome)}</b><br><span class="mut" style="font-size:13px">${esc(v.desc)}</span></span></label>`).join('')}
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-mu]');if(!b||S.view!=='muse')return;e.preventDefault();
@@ -3556,6 +3585,7 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
   try{
     if(ds.mview){let l=null;try{l=ds.mlist?JSON.parse(ds.mlist):null}catch(x){}mediaView(ds.mview,ds.mkind,ds.mcap,l);return}
+    if(ds.muslide!==undefined){let l=null;try{l=JSON.parse(ds.mulist)}catch(x){}if(l)slidesView(l,Number(ds.muslide)||0);return}
     else if(ds.orcnew!==undefined)orcEditor(null);
     else if(ds.orccfg!==undefined)orcCfgDialog();
     else if(ds.orcedit)orcEditor(S.orc.orcamentos.find(x=>x.id===ds.orcedit));
