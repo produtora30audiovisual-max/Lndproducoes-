@@ -370,6 +370,12 @@ export const FOLLOWUP = [
   { assunto: "Uma ideia para {empresa}", msg: "Oi, {nome}! Gabi de novo.\n\nSeparei uma ideia que costuma funcionar bem no seu segmento: vídeos curtos de bastidor, mostrando quem faz e como faz. Se quiser, a gente monta a primeira pauta junto, sem compromisso.\n\nÉ só responder aqui ou chamar no WhatsApp (21) 97013-1471.\n\nGabi · LND Produções" },
   { assunto: "Posso encerrar por aqui?", msg: "Oi, {nome}! Para não encher a sua caixa, este é o meu último e-mail sobre isso.\n\nQuando fizer sentido falar de vídeo para {empresa}, a LND está no WhatsApp (21) 97013-1471 e em producoeslnd.com.br.\n\nObrigada pela conversa!\nGabi · LND Produções" },
 ];
+// No Direct: mensagem curta, para a Gabi mandar (a Meta não deixa mensagem automática depois de 24h)
+export const FOLLOWUP_DM = [
+  "Oi, {nome}! Aqui é a Gabi, da LND Produções. Passando para retomar a nossa conversa: ficou alguma dúvida sobre os vídeos {da_empresa}?",
+  "Oi, {nome}! Separei uma ideia de vídeo de bastidor que costuma funcionar bem no seu segmento. Quer que eu mande a pauta, sem compromisso?",
+  "Oi, {nome}! Para não te incomodar, essa é a minha última mensagem sobre isso. Quando quiser falar de vídeo, é só chamar aqui ou no WhatsApp (21) 97013-1471.",
+];
 export function proxToque(x, agora, cfg) { // x: prospecto com em.status "respondeu"
   const fu = x.fu || {};
   if (fu.parou || (fu.n || 0) >= Math.min(cfg.toques, FOLLOWUP.length)) return null;
