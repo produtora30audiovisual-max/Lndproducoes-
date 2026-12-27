@@ -4850,7 +4850,7 @@ async function xcTrava(base, tipo, texto) {
   const k = XC.chaveDe(base); if (!k) return;
   try {
     const ult = (await getJ(PARC_ENT, [])).filter(e => XC.chaveDe(e) === k).reduce((n, e) => Math.max(n, e.ofertadoEm || e.criado || 0), 0);
-    await mutJ(XC_REG, {}, R => { const r = R[k] ||= { titulo: "", travas: [], acoes: [], custos: [], em: Date.now() }; r.titulo ||= String(base.titulo || "").slice(0, 120);
+    await mutJ(XC_REG, {}, R => { const r = R[k] ||= { titulo: "", travas: [], acoes: [], custos: [], em: Date.now() }; r.titulo ||= String(base.titulo || "").slice(0, 120); if (base.cid) r.cid ||= base.cid; if (base.data) { r.data ||= base.data; r.hora ||= base.hora || ""; }
       if (!(r.travas || []).some(t => t.tipo === tipo && t.at > ult)) r.travas = [...(r.travas || []), { tipo, at: Date.now(), texto: String(texto || "").slice(0, 400) }].slice(-40); // uma trava aberta por vez
       xcPoda(R); });
   } catch (err) { console.error("xcTrava", err); }

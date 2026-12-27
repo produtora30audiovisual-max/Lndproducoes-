@@ -66,8 +66,8 @@ export function registro(E, P, reg = {}, { casos = [], agora = Date.now() } = {}
     const pri = L.find(e => e.ofertadoEm && e.valor > 0), fin = conf || ok, auto = pri && fin && fin.valor > pri.valor ? r2(fin.valor - pri.valor) : 0;
     const extra = r2((R.custos || []).reduce((n, c) => n + (Number(c.valor) || 0), 0));
     const acoes = (R.acoes || []).map(a => ({ ...a, nome: ACOES[a.tipo] || a.tipo }));
-    out.push({ chave: k, titulo: R.titulo || L[0]?.titulo || "Chamado", cid: L[0]?.cid || "", pago: k.startsWith("ped:") || k.startsWith("orc:"), criado: Math.min(...[...L.map(t0), ...(R.travas || []).map(t => t.at)].filter(Boolean), agora),
-      status, parceiro: fin ? nome(fin.pid) : oferta ? nome(oferta.pid) : "", data: (fin || L[0] || {}).data || "", hora: (fin || L[0] || {}).hora || "",
+    out.push({ chave: k, titulo: R.titulo || L[0]?.titulo || "Chamado", cid: L[0]?.cid || R.cid || "", pago: k.startsWith("ped:") || k.startsWith("orc:"), criado: Math.min(...[...L.map(t0), ...(R.travas || []).map(t => t.at)].filter(Boolean), agora),
+      status, parceiro: fin ? nome(fin.pid) : oferta ? nome(oferta.pid) : "", data: (fin || L[0] || {}).data || R.data || "", hora: (fin || L[0] || {}).hora || R.hora || "",
       ex, travadoEm: status === "travado" ? aberta.sort((a, b) => a.inicio - b.inicio)[0] : null,
       acoes, minutos: acoes.reduce((n, a) => n + (Number(a.min) || 0), 0), minEstimado: acoes.some(a => a.estimado),
       custo: { auto, extra, total: r2(auto + extra), linhas: [...(auto ? [[`Chamado subiu de ${PC.money(pri.valor)} para ${PC.money(fin.valor)} para alguém aceitar`, auto]] : []), ...(R.custos || []).map(c => [c.nota || "Custo extra", Number(c.valor) || 0])] },
