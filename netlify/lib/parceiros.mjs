@@ -93,6 +93,14 @@ export function cleanTabela(b, old = TABELA_PADRAO) {
   return o;
 }
 
+// Divisão do chamado (Léo, 27/12/2026: "60% pra plataforma, 40% pro parceiro"): quando o chamado tem o preço do serviço
+// que o cliente paga (pedido fora do plano), o parceiro recebe esta % dele e a LND fica com o resto. Transporte e
+// alimentação não entram (são custo repassado); sábado e domingo entram (fazem parte do preço do serviço).
+// Sem preço do cliente (dentro do plano, pauta da Produção, diária da Agenda, entrega teste), vale a tabela acima.
+export const PCT_PADRAO = 40;
+export const cleanPct = v => { const n = Math.round(num(v)); return n >= 1 && n <= 100 ? n : PCT_PADRAO; };
+export const parteParceiro = (base, pct) => r2(money(base) * cleanPct(pct) / 100);
+
 /* ---------- entregas ---------- */
 export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada" };
 export const ENT_STATUS = { oferta: "Chamado enviado, esperando o aceite", atribuida: "Aguardando material", entregue: "Material entregue, falta revisar", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada", recusada: "Recusado pelo parceiro", expirada: "Sem resposta no prazo" };
@@ -117,9 +125,10 @@ export function descontoTestePendente(entregas, pid) {
   return usado ? 0 : teste.valor;
 }
 // Valor que vem preenchido da tabela. O admin pode ajustar antes de confirmar.
-export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0 } = {}) {
-  const t = cleanTabela(tab0 || {}), L = [];
+export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0, baseCliente = 0, pct = PCT_PADRAO } = {}) {
+  const t = cleanTabela(tab0 || {}), L = [], base = o.tipo === "teste" ? 0 : money(baseCliente);
   if (o.tipo === "teste") L.push(["Teste de entrada", t.teste]);
+  else if (base > 0) L.push([`${cleanPct(pct)}% do valor do serviço`, parteParceiro(base, pct)]);
   else if (o.tipo === "captacao") {
     L.push([`Captação diária ${t.diariaHoras}h`, t.diaria]);
     const he = Math.max(0, Math.round(num(o.horasExtras)));
@@ -133,9 +142,9 @@ export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0 } = {})
   const bruto = r2(L.reduce((n, x) => n + x[1], 0));
   const desc = o.tipo !== "teste" && desconto > 0 ? Math.min(bruto, desconto) : 0;
   if (desc) L.push(["Desconto do teste de entrada", -desc]);
-  return { total: r2(bruto - desc), linhas: L, desconto: desc };
+  return { total: r2(bruto - desc), linhas: L, desconto: desc, ...(base > 0 ? { baseCliente: base, pct: cleanPct(pct) } : {}) };
 }
-export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoje } = {}) {
+export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoje, baseCliente = 0, pct = PCT_PADRAO } = {}) {
   const tipo = Object.hasOwn(ENT_TIPOS, b.tipo) ? b.tipo : (old.tipo || "captacao");
   if (!parceiro) throw new Error("Escolha o parceiro.");
   if (!old.id) {
@@ -151,11 +160,14 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
   const opcoes = { tipo, horasExtras: Math.max(0, Math.min(16, Math.round(num(b.horasExtras ?? old.opcoes?.horasExtras)))), drone: !!(b.drone ?? old.opcoes?.drone), motion: !!(b.motion ?? old.opcoes?.motion),
     recorrente: b.recorrente === undefined ? old.opcoes?.recorrente : !!b.recorrente };
   const desconto = old.id ? (old.descontoTeste || 0) : (b.semDesconto ? 0 : descontoTestePendente(entregas, parceiro.id));
-  const sug = valorSugerido(opcoes, tabela, { edicoesSemana: edicoesNaSemana(entregas, parceiro.id, prazo || data, old.id), desconto });
+  // chamado já criado mantém a conta com que nasceu (tabela antiga ou a % do dia)
+  const base = old.id ? (old.baseCliente || 0) : money(baseCliente), pctE = old.id ? (old.pct || PCT_PADRAO) : cleanPct(pct);
+  const sug = valorSugerido(opcoes, tabela, { edicoesSemana: edicoesNaSemana(entregas, parceiro.id, prazo || data, old.id), desconto, baseCliente: base, pct: pctE });
   const valor = b.valor !== undefined && b.valor !== "" ? money(b.valor) : (old.id ? old.valor : sug.total);
   const pauta = area(b.pauta ?? old.pauta, 4000);
   if (pauta.length < 5) throw new Error("Escreva a pauta para o parceiro (o que gravar ou editar).");
-  return { ...old, id: old.id, pid: parceiro.id, tipo, opcoes, valor, valorTabela: sug.total, linhas: sug.linhas, descontoTeste: sug.desconto,
+  // baseCliente e pct: só para o admin (o parceiro recebe só PC.paraParceiro / paraParceiroOferta, que não levam estes campos)
+  return { ...old, id: old.id, pid: parceiro.id, tipo, opcoes, valor, valorTabela: sug.total, linhas: sug.linhas, descontoTeste: sug.desconto, ...(sug.baseCliente ? { baseCliente: sug.baseCliente, pct: sug.pct } : {}),
     data, hora: isTime(b.hora) ? b.hora : (b.hora === "" ? "" : (old.hora || "")), fim: isTime(b.fim) ? b.fim : (b.fim === "" ? "" : (old.fim || "")),
     local: txt(b.local ?? old.local, 200), regiao: Object.hasOwn(REGIOES, b.regiao) ? b.regiao : (old.regiao || ""), prazo,
     titulo: txt(b.titulo ?? old.titulo, 120) || ENT_TIPOS[tipo], pauta,

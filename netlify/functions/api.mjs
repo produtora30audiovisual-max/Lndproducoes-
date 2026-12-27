@@ -4692,7 +4692,10 @@ const PARC = "parceiros", PARC_ENT = "parceiros-entregas", PARC_CFG = "parceiros
 const WHATS_LND = "(21) 97013-1471";
 const PARC_PRAZO = 2; // horas para o parceiro responder ao chamado (padrão meu; o admin muda na Rede de Parceiros)
 const parcPrazo = v => { const n = Math.round(Number(v)); return n >= 1 && n <= 48 ? n : PARC_PRAZO; };
-const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: c.avisoEmail === true, prazoResposta: parcPrazo(c.prazoResposta) }; };
+const parcCfgOut = c => ({ tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: c.avisoEmail === true, prazoResposta: parcPrazo(c.prazoResposta), pctParceiro: PC.cleanPct(c.pctParceiro) });
+const parcCfg = async () => parcCfgOut(await getJ(PARC_CFG, {}));
+// preço do serviço que o cliente paga no pedido (só fora do plano; sem transporte nem alimentação, com sábado/domingo)
+const pedBaseCliente = pd => pd && !pd.dentroPlano && Number(pd.foraPlano?.preco) > 0 ? Number(pd.foraPlano.preco) : 0;
 const parcPainel = tkp => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/painel/#p=" + tkp;
 const novoTkp = () => crypto.randomBytes(18).toString("base64url");
 const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/#t=" + tk;
@@ -4722,7 +4725,7 @@ function parcExpira(o, horas, agora = Date.now()) {
 }
 // campos do chamado que passam de um parceiro para o próximo (o valor sai de novo da tabela, para quem receber)
 const parcBase = e => ({ tipo: e.tipo, titulo: e.titulo, pauta: e.pauta, data: e.data, hora: e.hora, fim: e.fim, local: e.local, regiao: e.regiao, prazo: e.prazo, cid: e.cid, card: e.card, ev: e.ev, ped: e.ped,
-  horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, obs: e.obs, cadeia: e.cadeia || e.id });
+  horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, obs: e.obs, cadeia: e.cadeia || e.id, baseCliente: e.baseCliente || 0 });
 // Oferece o chamado ao primeiro parceiro livre da região (Airbnb 8). Quem já recebeu este chamado não recebe de novo.
 async function parcOferecer(base, { por = "sistema" } = {}) {
   const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]);
@@ -4730,11 +4733,12 @@ async function parcOferecer(base, { por = "sistema" } = {}) {
   if (base.ped) { // pedido do cliente: um chamado aberto por vez, e nada depois que alguém aceitou ou o pedido saiu
     if (E.some(e => e.ped === base.ped && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true };
     const pd = (await getJ(PED, [])).find(x => x.id === base.ped); if (!pd || pd.status === "cancelado") return { pulou: true };
+    base = { ...base, baseCliente: pedBaseCliente(pd) }; // a % sai sempre do preço gravado no pedido
   } else if (E.some(e => e.cadeia === cadeia && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true };
   const ja = E.filter(e => e.cadeia === cadeia || (base.ped && e.ped === base.ped)).map(e => e.pid);
   const L = PC.elegiveis(P, E, base, { hoje, horasDiaria: cfg.tabela.diariaHoras, excluir: ja });
   for (const p of L) {
-    let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: undefined, semDesconto: false }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { continue; }
+    let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: undefined, semDesconto: false }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E, baseCliente: base.baseCliente || 0, pct: cfg.pctParceiro }); } catch (err) { continue; }
     if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
     Object.assign(e, { id: "pe" + uid(8), cadeia, ofertadoEm: Date.now(), expira: parcExpira(e, cfg.prazoResposta), distKm: await parcDist(p, e.local), por, status: "oferta" });
     await addItem(PARC_ENT, e, 5000);
@@ -4815,8 +4819,9 @@ async function parcRota(req, me, m, body, b, c, d) {
     return json({ parceiro: PC.resumo(p, E) });
   }
   if (b === "config" && m === "PUT") {
-    const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; if (body.prazoResposta !== undefined) cfg.prazoResposta = parcPrazo(body.prazoResposta); cfg.por = me.name; cfg.at = Date.now(); });
-    return json({ cfg: { tabela: PC.cleanTabela(out.tabela || {}), avisoEmail: out.avisoEmail === true, prazoResposta: parcPrazo(out.prazoResposta) } });
+    if (body.pctParceiro !== undefined) { const n = Math.round(Number(String(body.pctParceiro).replace(",", "."))); if (!(n >= 1 && n <= 100)) fail(400, "A parte do parceiro vai de 1% a 100%."); }
+    const out = await mutJ(PARC_CFG, {}, cfg => { if (body.tabela) cfg.tabela = PC.cleanTabela(body.tabela, PC.cleanTabela(cfg.tabela || {})); if (body.avisoEmail !== undefined) cfg.avisoEmail = body.avisoEmail === true; if (body.prazoResposta !== undefined) cfg.prazoResposta = parcPrazo(body.prazoResposta); if (body.pctParceiro !== undefined) cfg.pctParceiro = PC.cleanPct(String(body.pctParceiro).replace(",", ".")); cfg.por = me.name; cfg.at = Date.now(); });
+    return json({ cfg: parcCfgOut(out) });
   }
   if (b === "vinculos" && m === "GET") { // para a Produção e a Agenda mostrarem (só ao admin) quem foi chamado
     const card = {}, ev = {};
@@ -4828,8 +4833,9 @@ async function parcRota(req, me, m, body, b, c, d) {
   if (b === "sugestao" && m === "GET") return json({ sugestoes: PC.sugerir(P, E, { tipo: q.get("tipo") || "captacao", regiao: q.get("regiao") || "", data: q.get("data") || "", hora: q.get("hora") || "", fim: q.get("fim") || "", prazo: q.get("prazo") || "", drone: q.get("drone") === "1", hoje: spNow().date, horasDiaria: (await parcCfg()).tabela.diariaHoras }) });
   if (b === "valor" && m === "POST") {
     const p = P.find(x => x.id === body.pid); if (!p) fail(404, "Parceiro não encontrado.");
-    const { tabela } = await parcCfg(), desc = body.semDesconto || body.tipo === "teste" ? 0 : PC.descontoTestePendente(E, p.id);
-    return json(PC.valorSugerido({ tipo: body.tipo, horasExtras: body.horasExtras, drone: body.drone, motion: body.motion, recorrente: body.recorrente }, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data), desconto: desc }));
+    const { tabela, pctParceiro } = await parcCfg(), desc = body.semDesconto || body.tipo === "teste" ? 0 : PC.descontoTestePendente(E, p.id);
+    const baseCliente = body.ped ? pedBaseCliente((await getJ(PED, [])).find(x => x.id === body.ped)) : 0;
+    return json(PC.valorSugerido({ tipo: body.tipo, horasExtras: body.horasExtras, drone: body.drone, motion: body.motion, recorrente: body.recorrente }, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data), desconto: desc, baseCliente, pct: pctParceiro }));
   }
   if (b === "da-candidatura" && m === "POST") {
     const cand = (await getJ("candidaturas", [])).find(x => x.id === body.cand); if (!cand) fail(404, "Candidatura não encontrada.");
@@ -4846,7 +4852,8 @@ async function parcRota(req, me, m, body, b, c, d) {
       const p = P.find(x => x.id === body.pid); if (!p) fail(404, "Parceiro não encontrado.");
       const pc = await parcCfg(), oferta = body.tipo !== "teste";
       if (body.ped) { const ab = E.find(e => e.ped === body.ped && (e.status === "oferta" || PC.confirmada(e))); if (ab) fail(409, ab.status === "oferta" ? `Este pedido já tem um chamado aberto com ${P.find(x => x.id === ab.pid)?.nome || "um parceiro"}. Cancele o chamado antes de chamar outro.` : "Este pedido já tem parceiro confirmado."); } // Airbnb 8: todo chamado (menos a entrega teste) chega como oferta para aceitar ou recusar
-      let e; try { e = PC.cleanEntrega({ ...body, oferta }, {}, { parceiro: p, tabela: pc.tabela, entregas: E }); } catch (err) { fail(400, err.message); }
+      const baseCliente = body.ped ? pedBaseCliente((await getJ(PED, [])).find(x => x.id === body.ped)) : 0;
+      let e; try { e = PC.cleanEntrega({ ...body, oferta }, {}, { parceiro: p, tabela: pc.tabela, entregas: E, baseCliente, pct: pc.pctParceiro }); } catch (err) { fail(400, err.message); }
       if (oferta && !PC.livrePara(p, E, e, { hoje: spNow().date, horasDiaria: pc.tabela.diariaHoras })) fail(409, `${p.nome} não marcou ${e.tipo === "edicao" ? "nenhum dia livre até o prazo" : "este dia e horário como livre"} na agenda. Escolha quem está livre ou peça para ele marcar a agenda no painel.`);
       if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
       e.id = "pe" + uid(8); e.por = me.name;
