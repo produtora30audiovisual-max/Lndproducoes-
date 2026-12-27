@@ -6196,7 +6196,7 @@ async function auDatasPasso(cfg) {
   const hoje = spNow().date; let ideias = 0, parabens = 0;
   for (const cl of (await getJ("clients", [])).filter(c => (c.status || "ativo") === "ativo")) {
     const d = await auCli(cl.id), info = { ...cl.info, aniversarioEmpresa: d.aniversarioEmpresa, aniversarioDono: d.aniversarioDono, datasNicho: d.datasNicho };
-    const prox = AU.proximasDatas(info, hoje, cfg.datas.diasAntes).filter(x => !(d.datasVistas || {})[x.data + x.nome]);
+    const prox = AU.proximasDatas(info, hoje, cfg.datas.diasAntes).filter(x => x.tipo !== "dono" && !(d.datasVistas || {})[x.data + x.nome]); // aniversário do dono vira só a mensagem de parabéns, não conteúdo
     if (prox.length && ideias < 4) {
       let lista = [];
       try { lista = AU.parseJsonLista(await claude([{ type: "text", text: AU.promptDatas(cl, prox) }], 900, AI_MODELS().at(-1), 12000)); } catch {}
@@ -6408,7 +6408,7 @@ async function auFollowupPasso(cfg) {
     }
     if (x.ig?.status === "respondeu" && x.username) { // Direct: só mensagem pronta para a Gabi (envio assistido)
       const n = AU.proxToque({ ...x, em: x.ig, fu: x.fuIg }, agora, C); if (n == null) continue;
-      if (await auFila({ chave: "fuig:" + x.id + ":" + n, tipo: "direct", cliente: x.nome, titulo: `Direct de follow-up ${n + 1}/${C.toques}: @${x.username}`, texto: AU.FOLLOWUP[n].msg.replace(/\{nome\}/g, x.contato || x.nome).replace(/\{empresa\}/g, x.nome).replace(/\{da_empresa\}/g, "da " + x.nome), link: "https://ig.me/m/" + encodeURIComponent(String(x.username).replace(/^@/, "")) })) {
+      if (await auFila({ chave: "fuig:" + x.id + ":" + n, tipo: "direct", cliente: x.nome, titulo: `Direct de follow-up ${n + 1}/${C.toques}: @${x.username}`, texto: AU.FOLLOWUP_DM[n].replace(/\{nome\}/g, x.contato || x.nome).replace(/\{da_empresa\}/g, "da " + x.nome), link: "https://ig.me/m/" + encodeURIComponent(String(x.username).replace(/^@/, "")) })) {
         await mutItem(PROSP, x.id, y => { y.fuIg = { n: n + 1, ult: Date.now() }; }).catch(() => {}); direct++;
       }
     }
