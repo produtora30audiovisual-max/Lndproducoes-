@@ -5,6 +5,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
+<!-- Aplicativo LND Parceiro (PWA, 28/12/2026): ícone na tela do celular, tela cheia e entrada direta pelo link pessoal -->
+<meta name="theme-color" content="#0b0b0b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="LND Parceiro">
+<meta name="application-name" content="LND Parceiro">
+<link rel="apple-touch-icon" href="/assets/app/parceiro-apple-180-e1687d300f.png">
+<script>
+/* o link pessoal fica guardado neste aparelho: o ícone do app abre direto no painel do parceiro, sem senha nem PIN */
+(function(){var K='lnd_app_parceiro',q=/[?&]p=([\w-]{20,40})/.exec(location.search),h=/p=([\w-]{20,40})/.exec(location.hash),t=(h||q||[])[1]||'';
+try{if(t)localStorage.setItem(K,t);else t=localStorage.getItem(K)||''}catch(e){}
+if(t&&!h){var s=location.search.replace(/([?&])p=[\w-]+&?/,'$1').replace(/[?&]$/,'');history.replaceState(null,'',location.pathname+s+'#p='+t)}
+var l=document.createElement('link');l.rel='manifest';l.href='/api/app-manifest/parceiro'+(t?'/'+t:'');document.head.appendChild(l);
+window.LND_APP={nome:'LND Parceiro',key:K,sw:'/parceiro/painel/sw.js',scope:'/parceiro/painel/',icone:'/assets/app/parceiro-192-cd3131df4b.png',antes:'main'};})();
+</script>
+<script src="/assets/app/instalar-11e3e75e23.js" defer></script>
 <title>Meu painel · Rede de Parceiros LND</title>
 <link rel="icon" href="/favicon-96x96.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">

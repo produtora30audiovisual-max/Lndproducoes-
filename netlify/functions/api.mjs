@@ -49,6 +49,7 @@ import * as FL from "../lib/fila.mjs";
 import * as RA from "../lib/rede-auto.mjs";
 import * as AU from "../lib/auto.mjs";
 import * as PV from "../lib/pinvideo.mjs";
+import * as APPS from "../lib/apps.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -7815,6 +7816,10 @@ async function route(req, parts) {
 
   // Vitrine da rede "Quem grava na tua empresa": só responde com a vitrine pública ligada no admin
   if (a === "rede" && !c) return redePublica(m, b);
+  // Aplicativos instaláveis (PWA, exceção do congelamento decidida pelo Léo em 28/12/2026): manifesto do "LND Parceiro"
+  // e do "LND Cliente". O link pessoal vai no start_url, para o ícone abrir direto no painel de cada um (Android e iPhone).
+  // Não lê nem grava nada: só monta o manifesto com o código que veio no endereço.
+  if (a === "app-manifest" && (b === "parceiro" || b === "cliente") && m === "GET") return json(APPS.manifesto(b, c), 200, { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
   // Rede de Parceiros: painel do parceiro pelo link dele (agenda, perfil e chamados para aceitar ou recusar), sem login
   if (a === "parceiro-painel" && b && !c && (m === "GET" || m === "POST")) return parcPainelRota(req, m, body, b);
   // Rede de Parceiros: página do parceiro pelo link da pauta (sem login)
