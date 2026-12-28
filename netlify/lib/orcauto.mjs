@@ -232,7 +232,7 @@ export function repetido(regs, cli, itemId, agora = Date.now()) {
 /* ---------- situação ---------- */
 export const STATUS = { enviada: "Proposta enviada", aceita: "Contrato assinado, esperando pagamento", entrada: "Entrada paga", paga: "Paga", vencida: "Vencida", equipe: "Com a equipe", travada: "Travada (falta configuração)", bloqueada: "Bloqueada pela trava", cancelada: "Cancelada", substituida: "Substituída por outra proposta" };
 export function statusAtual(r, agora = Date.now()) {
-  if (["enviada", "aceita"].includes(r.status) && r.validoAte && agora > r.validoAte) return "vencida";
+  if (["enviada", "aceita"].includes(r.status) && r.validoAte && agora > r.validoAte && r.pixConf?.status !== "conferencia") return "vencida"; // Pix em conferência não vence
   return r.status;
 }
 export const pagou = r => ["entrada", "paga"].includes(r.status);
@@ -245,6 +245,7 @@ export function paraCliente(r, agora = Date.now()) {
     subtotal: r.subtotal, desconto: r.desconto || 0, descontoPct: r.descontoPct || 0, total: r.total, pagamento: r.pagamento,
     data: r.data || "", local: r.local || "", arrependimentoDias: ARREPENDIMENTO_DIAS, whatsapp: WHATS,
     contrato: r.kt ? { assinado: !!r.ktAssinado } : null, pago: pagou(r), pagoTudo: r.status === "paga" };
+  if (r.pixConf?.status === "conferencia") out.statusNome = "Pagamento em conferência";
   return out;
 }
 
