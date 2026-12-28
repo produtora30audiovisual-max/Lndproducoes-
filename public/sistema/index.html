@@ -1565,7 +1565,8 @@ function cliTopo(titulo,sub){return `<div class="p16"><h1 class="t" style="overf
 function vCInicio(){
   const P=S.cp,est=P?.estado||S.me?.conta?.estado||'ativo',J=S.ped&&S.pedCli===S.cur?S.ped:null;
   const andam=J?J.pedidos.filter(p=>!['publicado','cancelado'].includes(p.status)).length:0;
-  const inst=cliApp()?'':`<section class="card"><div class="p16"><h2>Instale o aplicativo LND Cliente</h2><p class="mut">Grátis e sem loja. Depois de instalado, o ícone abre direto aqui, sem digitar nada.</p>
+  // no celular, o aviso Instalar aplicativo (topo) já mostra o passo a passo; no computador, este quadro explica como levar para o celular
+  const inst=cliApp()||!matchMedia('(hover:hover) and (pointer:fine)').matches?'':`<section class="card"><div class="p16"><h2>Instale o aplicativo LND Cliente</h2><p class="mut">Grátis e sem loja. Depois de instalado, o ícone abre direto aqui, sem digitar nada.</p>
     <ol style="margin:8px 0 0;padding-left:20px;line-height:1.6"><li><b>Android</b>: no Chrome, toque no menu ⋮ e em Instalar app (ou em Instalar agora, quando o aviso aparecer).</li><li><b>iPhone</b>: no Safari, toque em Compartilhar (o quadrado com a seta) e em Adicionar à Tela de Início.</li></ol>
     <p class="mut" style="margin-top:8px">Está no computador? No celular, abra producoeslnd.com.br/conta e toque em Receber link do app.</p></div></section>`;
   const pend=P?.pendentes||[];
