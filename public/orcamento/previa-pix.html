@@ -33,8 +33,8 @@ h2{font-size:18px;margin:0}
 .passos li.on{background:var(--red);color:#fff}.passos li.ok{background:#e3f2e9;color:var(--ok)}
 .linha{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:10px;font-size:15px}
 .linha span{flex:none}.linha b{flex:1 1 auto;text-align:right} /* o rótulo nunca encolhe por baixo do valor ("Pagamento50%" colado) */
-.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-@media(max-width:400px){.duo{grid-template-columns:1fr}}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:stretch}.duo button{margin:0;height:100%}
+@media(max-width:400px){.duo button{font-size:14px;padding-left:8px;padding-right:8px;line-height:1.25}}
 .pixqr{display:grid;place-items:center}.pixqr canvas{width:240px;height:240px;max-width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;image-rendering:pixelated}
 .cod{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;word-break:break-all;background:#f7f7f4;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0;user-select:all}
 .pixl{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
