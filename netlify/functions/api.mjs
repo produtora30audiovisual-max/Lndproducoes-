@@ -51,6 +51,7 @@ import * as AU from "../lib/auto.mjs";
 import * as PV from "../lib/pinvideo.mjs";
 import * as APPS from "../lib/apps.mjs";
 import * as RT from "../lib/rastreio.mjs";
+import * as CN from "../lib/conta.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -170,7 +171,7 @@ async function verify(token) {
 const cookie = (v, age) => `lnd_s=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const readCookie = req => (req.headers.get("cookie") || "").split(/;\s*/).find(c => c.startsWith("lnd_s="))?.slice(6);
 const adminUser = u => ({ ...pubUser(u), pay: CX.cleanPay(u.pay), appLink: u.app?.h && u.app.ver === u.ver ? { em: u.app.em, ultimo: u.app.ultimo || null } : null }); // só administrador vê o cachê e quando o link do app foi gerado
-const pubUser = u => ({ id: u.id, name: u.name, role: u.role, has2fa: !!u.totp, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null, info: u.info || {} });
+const pubUser = u => ({ id: u.id, name: u.name, role: u.role, has2fa: !!u.totp, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null, info: u.info || {}, ...(u.conta ? { conta: { estado: u.conta.estado, email: u.conta.email, empresa: u.conta.empresa || "" } } : {}) });
 
 async function currentUser(req) {
   const p = await verify(readCookie(req));
@@ -512,6 +513,9 @@ async function gravaCad(tipo, id, cad) {
 // Envio automático: só quando ainda não houve convite e o cliente não tem acesso. Nunca derruba o pagamento.
 async function conviteAuto(tipo, id, obj) {
   await auOnbDoPagamento(tipo, id, obj); // Automações: onboarding (cria o painel, formulário de boas-vindas, 1ª gravação)
+  let conta = null;
+  try { conta = await contaAtivaDoPagamento(tipo, id, obj); } catch (err) { console.error("contaAtiva", err); } // conta do site: vira cliente ativo e recebe as boas-vindas
+  if (conta) return null; // quem já tem a conta do site não recebe o convite de cadastro (seria um segundo acesso)
   try {
     const O = await cadOrigem(tipo, id, obj);
     if (!O || !O.pago || O.cad || !O.sistema) return null; // contrato ou compra sem plano do sistema: sem link automático
@@ -3277,6 +3281,7 @@ async function dmLinksLnd() {
   const valor = p => (p.faixa || brl(p.price).replace(/,00$/, "")) + (p.kind === "mensal" ? " por mês" : " (pagamento único)");
   const links = P.filter(p => p.venda !== "proposta").map(p => ({ nome: "Contratar " + p.name, info: valor(p) + (p.desc ? " · " + String(p.desc).slice(0, 220) : ""), url: `${SITE_LND}/contratar/?p=${encodeURIComponent(p.id)}` }));
   links.push({ nome: "Página com todos os pacotes da LND", url: SITE_LND + "/contratar/" });
+  links.push({ nome: "Criar conta LND Cliente ou receber o link do aplicativo", info: "para quem quer se cadastrar, baixar o aplicativo LND Cliente ou, se já é cliente, receber o link do app por e-mail", url: SITE_LND + "/conta/" });
   // orçamento automático pelo site (26/12/2026): só entra na lista quando está ligado e sem pendência de configuração
   try { const oc = await oaCfg(); if (!(await oaPendencias(oc)).length) links.push({ nome: "Pedir orçamento pelo site", info: "a pessoa escolhe o serviço ou o plano, preenche os dados da empresa e recebe a proposta por e-mail na hora, com o contrato para assinar e o pagamento pelo link da proposta. Social Media e Videocast não saem por aqui: acao equipe", url: SITE_LND + "/solicitar/" }); } catch (err) { console.error("dm orc-auto", err); }
   const proposta = P.filter(p => p.venda === "proposta").map(p => `- ${p.name}${p.faixa || p.price > 0 ? " · " + valor(p) : ""}: toda contratação é com contrato assinado antes do pagamento, sem link de pagamento. Use acao "equipe" para a equipe mandar a proposta e o contrato.`);
@@ -6548,7 +6553,7 @@ async function oaSolicitar(req, body) {
 
 async function oaPorToken(t) {
   if (!tokOk(t)) fail(404, "Proposta não encontrada. Confira o link do e-mail.");
-  const h = tokHash(t), r = (await getJ(OA_LIST, [])).find(x => x.tkH === h);
+  const h = tokHash(t), r = (await getJ(OA_LIST, [])).find(x => x.tkH === h || (x.tkH && x.tkHApp === h));
   if (!r) fail(404, "Esta proposta não vale mais. Se recebeu uma proposta nova, use o link do e-mail mais recente.");
   return r;
 }
@@ -7628,6 +7633,160 @@ async function auRota(me, req, b, c, d, body) {
   fail(404, "Rota não encontrada.");
 }
 
+// ---------- Conta LND Cliente (Léo, 28/12/2026, exceção do aplicativo) ----------
+// Cadastro pelo site com confirmação por e-mail; link do app por e-mail (uso único, com validade); liberação automática
+// depois de proposta aceita, contrato assinado e entrada paga; área do cliente limitada (CN.clientePode, na trava da sessão).
+const CONTA_CONF = h => "conta-conf/" + h, CONTA_ENT = h => "conta-ent/" + h;
+const contaBase = () => (env("URL") || "https://producoeslnd.com.br");
+// Ficha do cliente que sai para a conta dele: só identificação e plano (sem observação interna, verba, tom, cota nem operação)
+const CLI_CONTA = ["responsavel", "email", "telefone", "cidade", "endereco", "plano", "vencimento", "inicio", "razao", "cnpj", "instagram", "site", "segmento"];
+const cliDaConta = cl => ({ id: cl.id, name: cl.name, status: cl.status, info: Object.fromEntries(CLI_CONTA.filter(k => cl.info?.[k]).map(k => [k, cl.info[k]])) });
+// limite de tentativas: até n por janela (min), por chave; passa do limite, recusa com a mesma frase
+async function contaRitmo(chave, n, min) {
+  await mutJ("conta-ritmo/" + chave, [], arr => { const t = Date.now(); while (arr.length && arr[0] < t - min * 60e3) arr.shift(); if (arr.length >= n) throw new HttpError(429, "Muitas tentativas agora. Tente de novo daqui a pouco."); arr.push(t); });
+}
+const ipChave = req => tokHash("ip:" + ktIp(req)).slice(0, 24);
+// cliente com acesso, pelo e-mail: o da conta do site, o do cadastro do acesso ou, com um cliente só, o da ficha dele
+function clientePorEmail(users, clients, em) {
+  if (!em) return null;
+  const ativos = users.filter(u => u.active !== false && u.role === "cliente");
+  return ativos.find(u => u.conta?.email === em) || ativos.find(u => normEm(u.info?.email) === em)
+    || ativos.find(u => (u.clients || []).length === 1 && normEm(clients.find(c => c.id === u.clients[0])?.info?.email) === em && ativos.filter(x => (x.clients || []).includes(u.clients[0])).length === 1) || null;
+}
+const normEm = s => CN.normEmail(s);
+// link do app para mais um aparelho (dentro do mutItem do usuário): guarda só o hash; trocar o PIN derruba todos
+function appNovoToken(u, por) {
+  const t = crypto.randomBytes(24).toString("base64url"), h = APPS.hashLink(t), em = Date.now();
+  if (!u.app || u.app.ver !== u.ver || !u.app.h) u.app = { h, ver: u.ver, em, por, hs: [] };
+  else u.app.hs = [...(u.app.hs || []), h].slice(-(CN.MAX_APARELHOS - 1));
+  return t;
+}
+// e-mail com o link de uso único que abre o app (Receber link do app e boas-vindas da liberação)
+async function contaMandaEntrada(u, para, tipo) {
+  const t = crypto.randomBytes(32).toString("base64url"), min = tipo === "boasvindas" ? CN.BEMVINDO_HORAS * 60 : CN.RECEBER_MIN;
+  await setJ(CONTA_ENT(tokHash(t)), { uid: u.id, ver: u.ver, exp: Date.now() + min * 60e3, tipo });
+  const link = contaBase() + "/conta/#e=" + t, d = { nome: u.conta?.nome || u.info?.responsavel || u.name, empresa: u.conta?.empresa || "", link, logo: logoUrl() };
+  const msg = tipo === "boasvindas" ? CN.emailBoasVindas(d) : CN.emailLinkApp(d);
+  return sendEmail({ to: para, subject: msg.subject, text: msg.text, html: msg.html, idem: `conta-${tipo}-${tokHash(t).slice(0, 16)}` });
+}
+async function contaPublico(req, m, body, b) {
+  if (m !== "POST") fail(404, "Não encontrado.");
+  const ip = ipChave(req);
+  if (b === "criar") {
+    await contaRitmo("criar-ip-" + ip, 5, 60); await contaRitmo("criar", 60, 60);
+    let d; try { d = CN.limpaCadastro(body, isEmail, validPin); } catch (err) { fail(400, err.message); }
+    await contaRitmo("criar-em-" + tokHash(d.email).slice(0, 24), 3, 60);
+    const msg = `Pronto! Mandamos um e-mail para ${d.email}. Abra o link em até ${CN.CONF_HORAS} horas para confirmar a conta e instalar o aplicativo. Confira também o spam.`;
+    if (!emailOn()) fail(503, "O cadastro está fora do ar agora. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+    const [users, clients] = await Promise.all([getJ("users", []), getJ("clients", [])]);
+    const ja = clientePorEmail(users, clients, d.email) || users.find(u => u.active !== false && normEm(u.info?.email) === d.email);
+    if (ja) { // já tem acesso: a resposta é a mesma (não confirma nem nega), e o e-mail leva o link do app em vez de criar outra conta
+      if (ja.role === "cliente" && !ja.totp) await contaMandaEntrada(ja, d.email, "receber");
+      return json({ ok: true, msg });
+    }
+    const t = crypto.randomBytes(32).toString("base64url"), salt = uid(16);
+    await setJ(CONTA_CONF(tokHash(t)), { ...d, salt, pinHash: hashPin(body.pin, salt), criado: Date.now(), exp: Date.now() + CN.CONF_HORAS * 3600e3 });
+    const em = CN.emailConfirmacao({ nome: d.nome, link: contaBase() + "/conta/#c=" + t, logo: logoUrl() });
+    const r = await sendEmail({ to: d.email, subject: em.subject, text: em.text, html: em.html, idem: "conta-conf-" + tokHash(t).slice(0, 16) });
+    if (!r.ok) { await store().delete(CONTA_CONF(tokHash(t))).catch(() => {}); await emailFail("conta", "E-mail de confirmação da conta não saiu", `${d.empresa}: ${r.why}`); fail(502, "Não consegui mandar o e-mail agora. Tente de novo em alguns minutos ou fale com a LND no WhatsApp " + WHATS_LND + "."); }
+    return json({ ok: true, msg });
+  }
+  if (b === "receber") {
+    await contaRitmo("rec-ip-" + ip, 5, 60); await contaRitmo("receber", 60, 60);
+    const em = normEm(body.email);
+    if (!isEmail(em)) fail(400, "Digite o e-mail do seu cadastro.");
+    const msg = "Se esse e-mail tiver cadastro na LND, o link do aplicativo chega nele em instantes. Confira também o spam. Não chegou? Fale com a LND no WhatsApp " + WHATS_LND + ".";
+    await contaRitmo("rec-em-" + tokHash(em).slice(0, 24), 3, 60);
+    const u = clientePorEmail(await getJ("users", []), await getJ("clients", []), em);
+    if (u && !u.totp && emailOn()) { const r = await contaMandaEntrada(u, em, "receber"); if (!r.ok) await emailFail("conta", "Link do app não saiu por e-mail", `${u.name}: ${r.why}`); }
+    return json({ ok: true, msg });
+  }
+  if (b === "confirmar" || b === "entrar") {
+    await contaRitmo("tok-ip-" + ip, 20, 60);
+    const t = String(body.t || ""), velho = "Este link já foi usado ou venceu.";
+    if (!tokOk(t)) fail(404, velho);
+    const k = (b === "confirmar" ? CONTA_CONF : CONTA_ENT)(tokHash(t)), rec = await getJ(k, null);
+    await store().delete(k).catch(() => {}); // uso único: sai antes de qualquer outra coisa
+    if (!rec || rec.exp < Date.now()) fail(410, b === "confirmar" ? velho + " Faça o cadastro de novo em producoeslnd.com.br/conta." : velho + " Peça outro em Receber link do app.");
+    let u, tApp;
+    if (b === "confirmar") {
+      const users = await getJ("users", []);
+      if (clientePorEmail(users, await getJ("clients", []), rec.email) || users.some(x => x.active !== false && normEm(x.info?.email) === rec.email)) fail(409, "Esta conta já existe. Use Receber link do app com o mesmo e-mail.");
+      const novo = { id: uid(), name: "", role: "cliente", clients: [], salt: rec.salt, pinHash: rec.pinHash, ver: 1, active: true, created: Date.now(), lastLogin: Date.now(),
+        info: { email: rec.email, telefone: rec.whatsapp }, conta: { tipo: "site", estado: "interessado", email: rec.email, nome: rec.nome, empresa: rec.empresa, whatsapp: rec.whatsapp, criada: rec.criado, confirmada: Date.now() } };
+      await mutJ("users", [], all => {
+        if (all.some(x => x.active !== false && (x.conta?.email === rec.email))) throw new HttpError(409, "Esta conta já existe. Use Receber link do app com o mesmo e-mail.");
+        novo.name = CN.nomeUnico(rec.nome, rec.empresa, new Set(all.map(x => x.name.toLowerCase())));
+        tApp = appNovoToken(novo, "cadastro do site"); all.push(novo);
+      });
+      u = novo;
+      await notify({ kind: "venda", view: "team", title: `Conta nova no site: ${rec.nome} · ${rec.empresa}`, text: `Confirmou o e-mail ${rec.email} e entrou como interessado (pode pedir orçamento ou gravação, acompanhar, assinar e pagar o que é dele). WhatsApp ${rec.whatsapp}. Fica cliente ativo sozinho depois de proposta aceita, contrato assinado e entrada paga.` }).catch(() => {});
+    } else {
+      const u0 = (await getJ("users", [])).find(x => x.id === rec.uid);
+      if (!u0 || u0.active === false || u0.role !== "cliente" || u0.ver !== rec.ver || u0.totp) fail(410, velho + " Peça outro em Receber link do app.");
+      u = await mutItem("users", u0.id, x => { tApp = appNovoToken(x, rec.tipo === "boasvindas" ? "e-mail de boas-vindas" : "Receber link do app"); x.lastLogin = Date.now(); }, "Conta não encontrada.");
+    }
+    const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
+    return json({ ok: true, a: tApp, nome: u.conta?.nome || u.name }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
+  }
+  fail(404, "Não encontrado.");
+}
+// propostas do orçamento automático da conta: as do e-mail dela (nunca as de outro cliente)
+const contaEmails = me => [...new Set([me.conta?.email, normEm(me.info?.email)].filter(Boolean))];
+async function contaRota(req, me, m, body, b, c, d) {
+  if (me.role !== "cliente") fail(403, "Esta parte é a área do cliente.");
+  const clients = (await getJ("clients", [])).filter(x => (me.clients || []).includes(x.id)), cids = clients.map(x => x.id);
+  const ems = new Set([...contaEmails(me), ...clients.map(x => normEm(x.info?.email)).filter(Boolean)]);
+  const minhas = async () => (await getJ(OA_LIST, [])).filter(r => r.item && r.status !== "bloqueada" && ems.has(normEm(r.cliente?.email)));
+  if (b === "painel" && m === "GET") { // entregas para aprovar ou pedir ajuste, dos clientes da conta
+    const pend = [];
+    for (const cl of clients) for (const p of await getJ("posts/" + cl.id, [])) if (["aprovacao", "ajuste"].includes(p.status))
+      pend.push({ cid: cl.id, cliente: cl.name, id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", marks: p.approval?.marks || [] });
+    return json({ estado: me.conta?.estado || "ativo", pendentes: pend });
+  }
+  if (b === "propostas" && !c && m === "GET") {
+    const agora = Date.now();
+    const props = (await minhas()).sort((x, y) => y.criado - x.criado).slice(0, 30).map(r => ({ id: r.id, criado: r.criado, servico: r.item?.nome || r.itemPedido?.nome || "", data: r.data || "", hora: r.hora || "", local: r.local || "",
+      total: r.status === "equipe" || r.status === "travada" ? null : r.total, status: OA.statusAtual(r, agora), statusNome: OA.STATUS[OA.statusAtual(r, agora)] || "", validoAte: r.validoAte || null, pode: !!r.tkH && ["enviada", "aceita", "entrada"].includes(OA.statusAtual(r, agora)),
+      pagamentos: (r.pagamentos || []).map(p => ({ data: p.data, valor: p.valor, forma: p.forma, parte: p.parte })) }));
+    const contratos = (await getJ("contracts", [])).filter(ct => ct.cid && cids.includes(ct.cid)).map(ct => ({ id: ct.id, servico: ct.servico || "", tipo: ct.tipo || "", valor: ct.valor || null, dia: ct.dia || null, inicio: ct.inicio || "",
+      pagamentos: Object.values(ct.pagamentos || {}).map(p => ({ data: p.data, valor: p.valor, forma: String(p.forma || "").replace(/ \(Mercado Pago\)$/, ""), recibo: p.recibo?.status === "enviado" ? { at: p.recibo.at } : null })).sort((x, y) => String(y.data).localeCompare(String(x.data))) }));
+    return json({ propostas: props, contratos });
+  }
+  if (b === "propostas" && c && d === "abrir" && m === "POST") { // abre a proposta (ver, assinar, pagar) com um link novo só do app; o do e-mail continua valendo
+    const r = (await minhas()).find(x => x.id === c);
+    if (!r || !r.tkH) fail(404, "Esta proposta não está disponível. Fale com a LND no WhatsApp " + WHATS_LND + ".");
+    const t = crypto.randomBytes(32).toString("base64url");
+    await mutItem(OA_LIST, r.id, x => { x.tkHApp = tokHash(t); }, "Proposta não encontrada.");
+    return json({ link: oaLink(t) });
+  }
+  fail(404, "Não encontrado.");
+}
+// Liberação automática (Léo, item 5): no 1º pagamento de contrato ou compra (a proposta já foi aceita e o contrato assinado antes),
+// a conta do site com o mesmo e-mail passa de interessado a cliente ativo, ligada ao cadastro do cliente, e recebe as boas-vindas.
+async function contaAtivaDoPagamento(tipo, id, obj) {
+  const O = await cadOrigem(tipo, id, obj); if (!O || !O.pago) return null;
+  const em = normEm(O.para); if (!em) return null;
+  const u0 = (await getJ("users", [])).find(u => u.active !== false && u.role === "cliente" && u.conta?.email === em);
+  if (!u0) return null;
+  let cid = O.cid || (tipo === "contrato" ? (await getJ("contracts", [])).find(c => c.id === O.id)?.cid : (await getJ("orders", [])).find(o => o.id === O.id)?.cid) || "";
+  const clients = await getJ("clients", []);
+  if (!cid) cid = (clients.find(c => normEm(c.info?.email) === em) || {}).id || "";
+  if (!cid) { // nenhum cadastro de cliente ainda (o onboarding pode estar desligado): cria o painel com os dados da conta
+    try {
+      const cl = await criarCliente(O.empresa || u0.conta.empresa, { responsavel: u0.conta.nome, telefone: u0.conta.whatsapp, email: em, plano: O.plano?.plano || O.servico || "", valor: O.plano?.valor || "", inicio: O.plano?.inicio || spNow().date, vencimento: O.plano?.vencimento || "" });
+      cid = cl.id;
+      if (tipo === "pedido") await mutItem("orders", O.id, x => { if (!x.cid) x.cid = cid; }).catch(() => {}); else await mutItem("contracts", O.id, x => { if (!x.cid) x.cid = cid; }).catch(() => {});
+    } catch (err) { await notify({ kind: "venda", view: "team", title: `Conta do site sem liberar: ${u0.conta.empresa}`, text: `Pagou, mas não consegui criar o cadastro do cliente (${String(err.message || err).slice(0, 160)}). Crie o cliente em Clientes e ligue o acesso ${u0.name} a ele em Equipe.` }); return null; }
+  }
+  let virou = false;
+  const u = await mutItem("users", u0.id, x => { if (!(x.clients || []).includes(cid)) x.clients = [...(x.clients || []), cid]; if (x.conta.estado !== "ativo") { x.conta.estado = "ativo"; x.conta.ativada = Date.now(); virou = true; } }, "Conta não encontrada.");
+  if (!virou) return u;
+  const r = u.totp ? { ok: false, why: "acesso com verificação em 2 etapas" } : await contaMandaEntrada(u, em, "boasvindas");
+  await notify({ kind: "venda", view: "team", title: `Cliente ativo: ${u.conta.empresa}`, text: `A conta ${u.name} foi liberada sozinha depois do pagamento.${r.ok ? " O e-mail de boas-vindas com o link do app saiu." : " O e-mail de boas-vindas não saiu: " + r.why}` }).catch(() => {});
+  return u;
+}
+
 async function route(req, parts) {
   const m = req.method;
   const body = ["POST", "PUT", "PATCH"].includes(m) ? await req.json().catch(() => ({})) : {};
@@ -7654,7 +7813,7 @@ async function route(req, parts) {
   if (a === "login" && m === "POST") {
     const name = String(body.name || "").trim().toLowerCase();
     const users = await getJ("users", []);
-    const u = users.find(x => x.name.toLowerCase() === name && x.active !== false);
+    const u = users.find(x => x.name.toLowerCase() === name && x.active !== false) || users.find(x => x.active !== false && x.role === "cliente" && x.conta?.email && x.conta.email === name);
     const genericErr = "Usuário ou PIN incorretos.";
     if (!u) { checkPin(String(body.pin || "0000"), { salt: "x", pinHash: "00".repeat(32) }); fail(401, genericErr); }
     const tries = await getJ("tries/" + u.id, { n: 0, until: 0 });
@@ -7691,7 +7850,7 @@ async function route(req, parts) {
     const msg = "Se esse usuário tiver e-mail no cadastro, mandamos agora um link para criar um PIN novo. Confira a caixa de entrada e o spam. Sem e-mail? Fale com a LND.";
     if (!name) fail(400, "Digite o seu usuário.");
     await mutJ("pin-reset-ritmo", [], arr => { const t = Date.now(); while (arr.length && arr[0] < t - 3600e3) arr.shift(); if (arr.length >= 20) throw new HttpError(429, "Muitos pedidos agora. Tente de novo em alguns minutos."); arr.push(t); });
-    const u = (await getJ("users", [])).find(x => x.active !== false && x.name.toLowerCase() === name);
+    const us0 = await getJ("users", []), u = us0.find(x => x.active !== false && x.name.toLowerCase() === name) || us0.find(x => x.active !== false && x.role === "cliente" && x.conta?.email && x.conta.email === name);
     if (!u || u.role === "admin" || !emailOn()) return json({ ok: true, msg });
     let para = isEmail(u.info?.email) ? u.info.email.trim() : "";
     if (!para && u.role === "cliente" && (u.clients || []).length === 1) { const cl = (await getJ("clients", [])).find(x => x.id === u.clients[0]); if (isEmail(cl?.info?.email)) para = cl.info.email.trim(); }
@@ -7869,12 +8028,14 @@ async function route(req, parts) {
     const t = String(body.t || ""), naoVale = "Este link do app não vale mais. Peça um novo à LND no WhatsApp " + WHATS_LND + ".";
     if (!/^[\w-]{30,40}$/.test(t)) fail(404, naoVale);
     const hh = APPS.hashLink(t), users = await getJ("users", []);
-    const u = users.find(x => x.active !== false && x.role === "cliente" && typeof x.app?.h === "string" && x.app.h.length === hh.length && crypto.timingSafeEqual(Buffer.from(x.app.h), Buffer.from(hh)));
+    const igual = v => typeof v === "string" && v.length === hh.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(hh));
+    const u = users.find(x => x.active !== false && x.role === "cliente" && x.app && (igual(x.app.h) || (Array.isArray(x.app.hs) && x.app.hs.some(igual))));
     if (!u || u.app.ver !== u.ver || u.totp) fail(404, naoVale);
     await mutJ("users", [], all => { const x = all.find(y => y.id === u.id); if (x) { x.lastLogin = Date.now(); if (x.app) x.app.ultimo = Date.now(); } });
     const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
     return json({ user: pubUser(u) }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
   }
+  if (a === "conta" && ["criar", "receber", "confirmar", "entrar"].includes(b) && !c) return contaPublico(req, m, body, b); // Conta LND Cliente: cadastro e link do app pelo site, sem sessão
   if (a === "app-manifest" && (b === "parceiro" || b === "cliente") && m === "GET") return json(APPS.manifesto(b, c), 200, { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
   // Rede de Parceiros: painel do parceiro pelo link dele (agenda, perfil e chamados para aceitar ou recusar), sem login
   if (a === "parceiro-painel" && b && !c && (m === "GET" || m === "POST")) return parcPainelRota(req, m, body, b);
@@ -8209,6 +8370,9 @@ async function route(req, parts) {
 
   // daqui em diante, só com sessão
   const me = await currentUser(req);
+  // Cliente (Léo, 28/12/2026, "Todos os clientes"): área limitada travada aqui, antes de qualquer rota. Só passa o que CN.clientePode lista.
+  if (me.role === "cliente" && !CN.clientePode(m, a, b, c, d, e)) fail(403, "Esta parte é só da equipe LND. A sua conta vê os seus pedidos, propostas, contratos e pagamentos.");
+  if (a === "conta") return contaRota(req, me, m, body, b, c, d);
   if (a === "automacoes" && !isLeitor(me)) return auRota(me, req, b, c, d, body);
 
   // acesso só de leitura: nenhuma escrita passa (só sair do sistema), e as partes de dinheiro, contratos, equipe,
@@ -8230,6 +8394,7 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
+    if (me.role === "cliente") return json({ user: { ...pubUser(me), site: false }, clients: all.filter(x => canClient(me, x.id) && x.status !== "encerrado").map(cliDaConta), platforms: [] });
     return json({ user: { ...pubUser(me), site: siteEditor(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliDoCliente(me, cliPara(me, x))), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
 
