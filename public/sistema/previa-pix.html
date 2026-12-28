@@ -3534,7 +3534,7 @@ function vOrc(){
     ${oaPixAdm(r)}
     <div class="row" style="flex-wrap:wrap">${r.waCliente?`<a class="btn" href="${esc(r.waCliente)}" target="_blank" rel="noopener">WhatsApp do cliente</a>`:''}
      ${['enviada','vencida'].includes(r.status)&&!r.kt?`<button class="btn" data-oa="desconto" data-id="${esc(r.id)}">Desconto</button><button class="btn" data-oa="reenviar" data-id="${esc(r.id)}">Reenviar</button>`:''}
-     ${!['entrada','paga','cancelada'].includes(r.status)&&r.temLink?`<button class="link del" data-oa="cancelar" data-id="${esc(r.id)}">Cancelar proposta</button>`:''}</div></div>`;
+     ${!['entrada','paga','cancelada'].includes(r.status)&&r.temLink&&r.pixConf?.status!=='conferencia'?`<button class="link del" data-oa="cancelar" data-id="${esc(r.id)}">Cancelar proposta</button>`:''}</div></div>`;
   const sel=O.itens.filter(x=>!x.handoff);
   return `<section class="card"><div class="p16"><h1 class="t">Orçamentos automáticos</h1><p class="mut">O cliente pede pelo site e o sistema manda a proposta sozinho, pelo catálogo. As travas daqui fazem a segurança: nada sai abaixo do piso, desconto só com a sua autorização, proposta vale ${O.validadeDias} dias.</p>
     ${O.pendencias.length?`<div class="warnbox" style="margin-top:10px"><b>A geração automática está travada.</b> Enquanto isso, todo pedido vai para a equipe com a frase oficial.<ul style="margin:6px 0 0;padding-left:18px">${O.pendencias.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>`:'<div class="warnbox" style="margin-top:10px;color:var(--ok);border-color:var(--ok);font-weight:700">Ligado: as propostas estão saindo sozinhas.</div>'}</div>
