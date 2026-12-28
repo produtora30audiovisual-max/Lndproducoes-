@@ -3350,16 +3350,20 @@ function mpTopo(id){const d=MP[id]?.d;if(!d||!d.ativo)return '<div class="mut" s
   return `<div><b>Teu profissional está a caminho</b></div><div class="mut" style="font-size:14px">${d.pos?(d.eta!=null?`Chega em cerca de <b style="color:var(--ink)">${d.eta} min</b>`:'Calculando o tempo de chegada…'):'A localização aparece em instantes.'}${d.endereco?` · Gravação em ${esc(d.endereco)}`:''}</div>`}
 function mpCarrega(){if(mpLeaflet)return mpLeaflet;mpLeaflet=new Promise((ok,no)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='/assets/app/leaflet-1.9.4/leaflet.css';document.head.appendChild(c);
   const j=document.createElement('script');j.src='/assets/app/leaflet-1.9.4/leaflet.js';j.onload=()=>ok(window.L);j.onerror=()=>{mpLeaflet=null;no(new Error('mapa'))};document.head.appendChild(j)});return mpLeaflet}
-async function mpDesenha(id){const m=MP[id],box=document.querySelector(`[data-mapa="${CSS.escape(id)}"]`);if(!box||!m)return;box.innerHTML=mpTopo(id);
-  if(!m.d?.ativo||!m.d.pos){if(m.map){m.map.remove();m.map=null;m.el=null}return}
+async function mpDesenha(id){const m=MP[id];let box=document.querySelector(`[data-mapa="${CSS.escape(id)}"]`);if(!box||!m)return;box.innerHTML=mpTopo(id);
+  if(!m.d?.ativo||!m.d.pos){if(m.map){m.map.remove();m.map=null;m.el=null;m.fit=false}return}
   let L;try{L=await mpCarrega()}catch(e){return}
+  box=document.querySelector(`[data-mapa="${CSS.escape(id)}"]`);if(!box)return;
   if(!m.el){m.el=document.createElement('div');m.el.style.cssText='height:260px;border-radius:14px;overflow:hidden;border:1px solid var(--line)';m.el.setAttribute('aria-label','Mapa com o profissional a caminho')}
   box.appendChild(m.el);const pos=[m.d.pos.lat,m.d.pos.lng],dest=m.d.destino?[m.d.destino.lat,m.d.destino.lng]:null;
   if(!m.map){m.map=L.map(m.el,{zoomControl:true,attributionControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin',attribution:'&copy; OpenStreetMap'}).addTo(m.map);
     m.mk=L.circleMarker(pos,{radius:10,color:'#fff',weight:3,fillColor:'#e10600',fillOpacity:1}).addTo(m.map).bindTooltip(esc(m.d.nome||'Profissional'));
     if(dest)m.dk=L.circleMarker(dest,{radius:9,color:'#fff',weight:3,fillColor:'#111',fillOpacity:1}).addTo(m.map).bindTooltip('Local da gravação');
-    if(dest)m.map.fitBounds([pos,dest],{padding:[30,30],maxZoom:16});else m.map.setView(pos,15)}
-  else{m.mk.setLatLng(pos);m.map.invalidateSize();if(dest&&!m.dk)m.dk=L.circleMarker(dest,{radius:9,color:'#fff',weight:3,fillColor:'#111',fillOpacity:1}).addTo(m.map)}}
+    m.map.setView(pos,15)}
+  else{m.mk.setLatLng(pos);if(dest&&!m.dk)m.dk=L.circleMarker(dest,{radius:9,color:'#fff',weight:3,fillColor:'#111',fillOpacity:1}).addTo(m.map).bindTooltip('Local da gravação')}
+  // enquadra o profissional e o local só com o mapa na tela (fora dela o tamanho é zero e o zoom sai errado)
+  requestAnimationFrame(()=>{if(!m.map||!m.el.isConnected||!m.el.clientWidth)return;m.map.invalidateSize();
+    if(!m.fit||!m.map.getBounds().contains(pos)){if(dest)m.map.fitBounds([pos,dest],{padding:[30,30],maxZoom:16});else m.map.setView(pos,15);m.fit=true}})}
 async function mpBusca(){const ids=[...document.querySelectorAll('[data-mapa]')].map(x=>x.dataset.mapa);if(!ids.length||document.hidden)return;
   for(const id of ids){try{const d=await api(`pedidos/${encodeURIComponent(id)}/rastreio`);MP[id]={...(MP[id]||{}),d};mpDesenha(id)}catch(e){}}}
 function mpLiga(){const ids=[...document.querySelectorAll('[data-mapa]')].map(x=>x.dataset.mapa);for(const id of ids)if(MP[id])mpDesenha(id);
