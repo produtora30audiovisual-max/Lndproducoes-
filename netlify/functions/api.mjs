@@ -7641,6 +7641,20 @@ const contaBase = () => (env("URL") || "https://producoeslnd.com.br");
 // Ficha do cliente que sai para a conta dele: só identificação e plano (sem observação interna, verba, tom, cota nem operação)
 const CLI_CONTA = ["responsavel", "email", "telefone", "cidade", "endereco", "plano", "vencimento", "inicio", "razao", "cnpj", "instagram", "site", "segmento"];
 const cliDaConta = cl => ({ id: cl.id, name: cl.name, status: cl.status, info: Object.fromEntries(CLI_CONTA.filter(k => cl.info?.[k]).map(k => [k, cl.info[k]])) });
+// Léo, 28/12/2026 22h03: "Só quem pode ter acesso a isso aí, calendário, direct, essas coisas aí, são clientes que já pagaram o plano"
+// (Domínio, Impacto, LND Presença; também Plano 15/30/45). O plano vem do cadastro do cliente (Editar cadastro > Plano); cliente encerrado perde.
+// Conta como plano: o Plano do cadastro ser um plano mensal (LND Presença/Impacto/Domínio, Plano 15/30/45, Só automação ou outro pacote
+// mensal do catálogo) ou o cliente ter contrato mensal ativo. Avulso (vídeo, edição, diária, drone, foto), em branco ou "Outro" sem contrato mensal: área limitada.
+async function cliPlanos() {
+  const mensais = new Set((await getPackages()).filter(p => p.kind === "mensal").map(p => semAc(p.name)));
+  const comContrato = new Set((await getJ("contracts", [])).filter(ct => ct.cid && ct.tipo === "mensal" && (ct.status || "ativo") === "ativo" && !(ct.fim && ct.fim < spNow().date)).map(ct => ct.cid));
+  return cl => {
+    if (!cl || cl.status === "encerrado") return false;
+    const pl = semAc(cl.info?.plano).trim();
+    if (pl && !/avuls/.test(pl) && (planoSistema(pl) || /\b(lnd|plano)\s*(presenca|impacto|dominio)\b/.test(pl) || isMonthly(cl.info) || mensais.has(pl) || pl === "so automacao")) return true;
+    return comContrato.has(cl.id);
+  };
+}
 // limite de tentativas: até n por janela (min), por chave; passa do limite, recusa com a mesma frase
 async function contaRitmo(chave, n, min) {
   await mutJ("conta-ritmo/" + chave, [], arr => { const t = Date.now(); while (arr.length && arr[0] < t - min * 60e3) arr.shift(); if (arr.length >= n) throw new HttpError(429, "Muitas tentativas agora. Tente de novo daqui a pouco."); arr.push(t); });
@@ -8370,8 +8384,12 @@ async function route(req, parts) {
 
   // daqui em diante, só com sessão
   const me = await currentUser(req);
-  // Cliente (Léo, 28/12/2026, "Todos os clientes"): área limitada travada aqui, antes de qualquer rota. Só passa o que CN.clientePode lista.
-  if (me.role === "cliente" && !CN.clientePode(m, a, b, c, d, e)) fail(403, "Esta parte é só da equipe LND. A sua conta vê os seus pedidos, propostas, contratos e pagamentos.");
+  // Cliente sem plano pago (Léo, 28/12/2026): área limitada travada aqui, antes de qualquer rota. Só passa o que CN.clientePode lista.
+  // Cliente com plano pago segue com o painel de hoje, mas só nos clientes dele que têm plano.
+  if (me.role === "cliente" && !CN.clientePode(m, a, b, c, d, e)) {
+    const temPlano = await cliPlanos(), comPlano = new Set((await getJ("clients", [])).filter(x => canClient(me, x.id) && temPlano(x)).map(x => x.id));
+    if (!comPlano.size || (a === "clients" && b && !comPlano.has(b)) || (a === "conta")) fail(403, "Esta parte é só da equipe LND. A sua conta vê os seus pedidos, propostas, contratos e pagamentos.");
+  }
   if (a === "conta") return contaRota(req, me, m, body, b, c, d);
   if (a === "automacoes" && !isLeitor(me)) return auRota(me, req, b, c, d, body);
 
@@ -8394,7 +8412,11 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    if (me.role === "cliente") return json({ user: { ...pubUser(me), site: false }, clients: all.filter(x => canClient(me, x.id) && x.status !== "encerrado").map(cliDaConta), platforms: [] });
+    if (me.role === "cliente") {
+      const meus = all.filter(x => canClient(me, x.id) && x.status !== "encerrado"), cliTemPlano = await cliPlanos();
+      if (!meus.some(cliTemPlano)) return json({ user: { ...pubUser(me), site: false }, clients: meus.map(cliDaConta), platforms: [] });
+      return json({ user: { ...pubUser(me), site: siteEditor(me) }, clients: [...meus.filter(cliTemPlano), ...meus.filter(x => !cliTemPlano(x))].map(x => cliTemPlano(x) ? { ...cliDoCliente(me, cliPara(me, x)), temPlano: true } : cliDaConta(x)), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
+    }
     return json({ user: { ...pubUser(me), site: siteEditor(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliDoCliente(me, cliPara(me, x))), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
 

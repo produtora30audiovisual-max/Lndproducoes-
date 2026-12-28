@@ -558,7 +558,7 @@ async function boot(){
 async function start(silent){
   const j=await api('me',{auth:silent});
   if(AJ.uid!==j.user.id){AJ.msgs=[];AJ.info=null;AJ.uid=j.user.id;$('aj').hidden=true;$('ajBtn').hidden=false}
-  if(j.user.role==='cliente'){$('aj').hidden=true;$('ajBtn').hidden=true}
+  if(j.user.role==='cliente'&&!(j.clients||[]).some(c=>c.temPlano)){$('aj').hidden=true;$('ajBtn').hidden=true}
   S.me=j.user;S.clients=j.clients;S.zernio=j.zernio;S.ia=j.ia;S.imagem=j.imagem;S.gemini=j.gemini;S.email=j.email;
   if(window.LND_APP){const A=window.LND_APP;A.pedido=S.me.role==='cliente';setTimeout(()=>{if(A.pedido)A.mostrar?.();else A.esconder?.()},0)} // aviso Instalar aplicativo LND Cliente
   if(!S.clients.find(c=>c.id===S.cur))S.cur=S.clients[0]?.id||null;
@@ -571,7 +571,7 @@ async function start(silent){
   if(q.get('conectado')){S.view='acc';toast((NET[q.get('conectado')]?.[0]||'Rede')+' conectada. Confira a conta na lista.');history.replaceState(null,'','/sistema/')}
   if((S.me.role==='admin'||S.me.role==='leitura')&&!q.get('conectado'))S.view='panel';
   if(S.me.precisa2fa)setTimeout(()=>tfaDialog(true).catch(e=>toast(e.message)),300);
-  else if(S.me.role==='cliente')S.view='inicio';
+  else if(S.me.role==='cliente')S.view=cliLim()?'inicio':'portal';
   else if(S.me.role==='equipe'&&!q.get('conectado')&&!q.get('anuncios'))S.view='hoje';
   {const m=location.hash.match(/^#ligacao(?:=([\d\s()+-]{8,20}))?/);if(m&&['admin','equipe'].includes(S.me.role)){S.view='hoje';S.ligNum=(m[1]||'').replace(/\D/g,'');history.replaceState(null,'','/sistema/');setTimeout(()=>{const i=$('ligNum');if(i){i.scrollIntoView({block:'center'});i.focus()}},600)}}
   if(/^#pedir-gravacao\b/.test(location.hash)){if(S.me.role==='cliente'&&S.cur||S.me.role==='admin')S.view='ped';
@@ -593,9 +593,9 @@ const isCli=()=>S.me?.role==='cliente';
 const canOp=()=>!isCli()||selfSvc(client());
 async function refresh(){
   render();
-  if(isCli()&&S.view==='inicio'){try{const [cp]=await Promise.all([api('conta/painel'),S.cur?pedCarregar().catch(()=>{}):null]);S.cp=cp}catch(e){S.cp={pendentes:[]};toast(e.message)}render();return}
-  if(isCli()&&S.view==='prop'){S.cprop=null;render();try{S.cprop=await api('conta/propostas')}catch(e){S.cprop={erro:e.message}}render();return}
-  if(isCli()&&S.view!=='ped')return;
+  if(cliLim()&&S.view==='inicio'){try{const [cp]=await Promise.all([api('conta/painel'),S.cur?pedCarregar().catch(()=>{}):null]);S.cp=cp}catch(e){S.cp={pendentes:[]};toast(e.message)}render();return}
+  if(cliLim()&&S.view==='prop'){S.cprop=null;render();try{S.cprop=await api('conta/propostas')}catch(e){S.cprop={erro:e.message}}render();return}
+  if(cliLim()&&S.view!=='ped')return;
   if(S.view==='team'&&S.me?.role==='admin'){try{const [j,q,cd]=await Promise.all([api('users'),api('admin/equipe?mes='+(S.eq?.mes||'')),api('admin/candidaturas').catch(()=>null),ktCarregar().catch(()=>null),api('admin/revisao').then(r=>{S.rev=r}).catch(()=>{S.rev=null})]);S.users=j.users;S.eq=q;if(cd)S.cands=cd.candidaturas}catch(e){toast(e.message)}render()}
   if(S.view==='panel'&&(S.me?.role==='admin'||isLeit())){S.ov=null;render();try{const [o,r,pq,fm]=await Promise.all([api('admin/overview'),api('admin/relatorios'),isLeit()?null:api('admin/pesquisas').catch(()=>null),isLeit()?null:api('admin/financeiro').catch(()=>null)]);S.ov=o;S.rels=r;S.pesq=pq;S.finPainel=fm}catch(e){toast(e.message)}render();return}
   if(S.view==='sales'&&S.me?.role==='admin'){S.sales=null;render();try{const [sa,le]=await Promise.all([api('admin/sales'),api('admin/leads')]);S.sales=sa;S.leads=le.leads}catch(e){toast(e.message)}render();return}
@@ -1556,6 +1556,8 @@ function evDialog(ev,pre){
   if(ev)$('evDel').onclick=async()=>{await api('agenda/'+ev.id,{method:'DELETE'});S.agenda=S.agenda.filter(x=>x!==ev);closeSheet();render();toast('Diária excluída')};
 }
 /* ---------- área do cliente (Léo, 28/12/2026: "Todos os clientes"): só pedidos, propostas, contrato, pagamentos e entrega para aprovar ---------- */
+// cliente com plano pago vê o painel de hoje; sem plano (avulso, conta do site), só a área limitada. O servidor diz qual (temPlano) e trava do mesmo jeito.
+const cliLim=()=>isCli()&&!client()?.temPlano;
 const cliNome=()=>client()?.name||S.me?.conta?.empresa||S.me?.name||'';
 const cliApp=()=>matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true;
 // cabeçalho do cliente: título inteiro numa linha própria; embaixo, os botões lado a lado (ou um embaixo do outro, se não couber)
@@ -3664,21 +3666,24 @@ function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
   $('client').innerHTML=S.clients.map(c=>`<option value="${esc(c.id)}" ${c.id===S.cur?'selected':''}>${esc(c.name)}${c.status==='encerrado'?' (encerrado)':c.status==='pausado'?' (pausado)':''}</option>`).join('');
-  const T=S.me?.role==='cliente'?[['inicio','Início'],...(S.cur?[['ped','Pedidos de gravação']]:[]),['prop','Propostas e pagamentos']]:[['portal','Meu plano'],['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
+  const lim=cliLim();
+  const T=lim?[['inicio','Início'],...(S.cur?[['ped','Pedidos de gravação']]:[]),['prop','Propostas e pagamentos']]:[['portal','Meu plano'],...(S.me?.role==='cliente'?[['ped','Pedir gravação']]:[]),['cal','Calendário'],['inbox','Caixa de entrada'],['board','Produção'],['res','Resultados'],['ads','Tráfego'],['hist','Histórico'],['acc','Contas'],['types','Horários']];
   if(S.me?.role!=='cliente'){T.splice(1,0,['agenda','Agenda'],...(admin?[['avulsos','Vídeos avulsos']]:[]),['entregas','Entregas']);T.unshift(['hoje','Hoje'])} // orçamentos: só administrador
-  // cliente: a área dele tem só Início, Pedidos de gravação e Propostas e pagamentos (sem calendário, produção, tráfego, resultados, contas, tutoriais)
+  else if(!lim&&!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
+  // cliente sem plano pago (Léo, 28/12/2026): a área dele tem só Início, Pedidos de gravação e Propostas e pagamentos. Cliente com plano (Presença, Impacto, Domínio, 15/30/45) segue com o painel de hoje.
   if(isLeit()){T.unshift(['panel','Painel']);const i=T.findIndex(t=>t[0]==='inbox');if(i>=0)T.splice(i,1)}
   if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['auto','Automações'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
   if(S.me?.site)T.push(['site','Site']);
-  if(S.me?.role!=='cliente')T.push(['tut','Tutoriais']);
-  const tabs=S.me?.role==='cliente'?T:S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
+  if(!lim)T.push(['tut','Tutoriais']);
+  const tabs=lim?T:S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
-  const FRENTE=S.me?.role==='cliente'?['inicio','ped','prop']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
+  const FRENTE=lim?['inicio','ped','prop']:S.me?.role==='cliente'?['portal','cal','res','inbox']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
   const tb=([v,l])=>`<button class="tab" role="tab" data-v="${v}" aria-selected="${S.view===v}">${tabIco(v)}<span>${l}</span></button>`;
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
-  if(S.me?.role==='cliente'&&!['inicio','ped','prop'].includes(S.view))S.view='inicio';
-  if(S.me?.role!=='cliente'&&!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  if(lim&&!['inicio','ped','prop'].includes(S.view))S.view='inicio';
+  if(S.me?.role==='cliente'&&!lim&&['inicio','prop'].includes(S.view))S.view='portal';
+  if(!lim&&!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
   $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{inicio:vCInicio,prop:vCProp,auto:()=>window.vAuto?window.vAuto():'<section class="card"><div class="empty">Carregando…</div></section>',fin:vFin,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   window.LNDAuto?.depois?.(); // Automações: aviso de aprovação e de pausa no painel do cliente
   if(S.me?.role==='cliente')mpLiga(); // rastreio no mapa do pedido
