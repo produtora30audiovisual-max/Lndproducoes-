@@ -48,6 +48,7 @@ import * as AT from "../lib/ativacao.mjs";
 import * as FL from "../lib/fila.mjs";
 import * as RA from "../lib/rede-auto.mjs";
 import * as AU from "../lib/auto.mjs";
+import * as PV from "../lib/pinvideo.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -905,6 +906,7 @@ const PT = [
   [/cannot be referenced from this connection|not an Instagram media this connection can read/i, () => "Este post foi publicado numa conta que não está ligada à conta de anúncios (ex.: @leovideomaker.lnd). Impulsione um post publicado pela conta da empresa ligada ao Meta Ads (ex.: @lndproducoes.rj)."],
   [/token.*expired|reconnect|re-?authori[sz]e|session expired/i, () => "A conexão com uma das redes expirou. Vá em Contas e conecte essa rede de novo."],
   [/(media|file).*(too large|size)/i, () => "Arquivo grande demais para alguma das redes. Envie um arquivo menor."],
+  [/could not process this video|re-?export it as an mp4/i, () => "O Pinterest não conseguiu processar o vídeo (ele só aceita MP4 H.264 com áudio AAC). O sistema converte o vídeo e manda de novo só para o Pinterest, sozinho; se quiser adiantar, toque em Reenviar."],
   [/(unsupported|invalid).*(format|media|file|type)/i, () => "Formato de mídia não aceito por alguma das redes. Use JPG, PNG, MP4 ou MOV."],
   [/aspect ratio/i, () => "A proporção da mídia não é aceita por alguma das redes (ex.: Reels e TikTok pedem vertical 9:16)."],
   [/at most 500 characters|no máximo 500 caracteres/i, () => "O Threads aceita no máximo 500 caracteres. Toque em Reenviar: o sistema manda uma versão curta só para o Threads."],
@@ -2307,6 +2309,125 @@ async function pinFix(accountId) { // escolhe a pasta e deixa ela como padrão n
   return b;
 }
 const pinTitle = c => (String(c || "").split("\n").map(t => t.trim()).find(Boolean) || "LND Produções").slice(0, 100);
+// ---------- vídeo para o Pinterest (28/12) ----------
+// O Pinterest só processa MP4 H.264 com áudio AAC (e 25 fps ou mais). Todo post de vídeo que vai para o Pinterest
+// ganha uma cópia convertida (pinvideo-background.mjs, com ffmpeg) e só o Pinterest recebe essa cópia; as outras redes
+// seguem com o vídeo original. O post de vídeo sai na hora marcada; se o Pinterest falhar antes da cópia ficar pronta,
+// o sistema reenvia só o Pinterest quando ela fica pronta.
+const temPin = p => (p.platforms || []).some(x => x.platform === "pinterest" && x.accountId);
+const pinVidPode = p => p.kind === "video" && /^https:\/\//.test(String(p.mediaUrl || "")) && temPin(p) && !!p.zernioPostId;
+async function pinVidQueue(cl, p, motivo = "novo") {
+  if (!pinVidPode(p)) return false;
+  const jobId = crypto.randomUUID();
+  await setJ("pinvjob/" + jobId, { status: "pendente", at: Date.now(), cid: cl.id, pid: p.id, mediaUrl: p.mediaUrl, motivo });
+  const tries = (p.pinVid?.tries || 0) + 1;
+  p.pinVid = { status: "convertendo", job: jobId, at: Date.now(), tries };
+  const base = env("URL") || "https://producoeslnd.com.br";
+  try {
+    const r0 = await fetch(base + "/.netlify/functions/pinvideo-background", { method: "POST", headers: { "Content-Type": "application/json", "x-job-key": await cronKey("pinv-" + jobId) }, body: JSON.stringify({ jobId }), signal: AbortSignal.timeout(8000) });
+    if (!r0.ok && r0.status !== 202) p.pinVid.status = "fila"; // a varredura tenta de novo
+  } catch { p.pinVid.status = "fila"; }
+  return true;
+}
+// Monta a lista de redes do post para o PUT da Zernio, com o mesmo texto e os mesmos campos de cada rede do agendamento
+// (versões por rede, título do YouTube, botão do Google, pasta + link + título do Pinterest) e o vídeo convertido só no Pinterest.
+async function zPlatsPut(cl, p) {
+  const VS = p.versoes && typeof p.versoes === "object" ? p.versoes : null;
+  const thTxt = VS?.threads?.texto || threadsText(p.caption), thCut = thTxt !== String(p.caption || "").trim();
+  const out = [];
+  for (const x of p.platforms || []) {
+    const o = { platform: x.platform, accountId: x.accountId };
+    if (VS?.[x.platform]?.texto) o.customContent = VS[x.platform].texto; else if (x.platform === "threads" && thCut) o.customContent = thTxt;
+    if (x.platform === "youtube" && VS?.youtube?.titulo) o.platformSpecificData = { title: VS.youtube.titulo.slice(0, 100) };
+    if (x.platform === "googlebusiness" && VS) o.platformSpecificData = { topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: VS.googlebusiness?.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } };
+    if (x.platform === "pinterest") {
+      const b = (VS?.pinterest?.board && await pinBoardNome(x.accountId, VS.pinterest.board)) || await pinBoard(x.accountId);
+      o.platformSpecificData = { ...(b ? { boardId: b.id } : {}), link: p.pinLink || pinLinks(cl)[0], title: (VS?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) };
+      if (p.kind === "video" && p.pinVideo) o.customMedia = [{ url: p.pinVideo, type: "video" }];
+      else if (p.kind === "image" && p.pinMedia && VS) o.customMedia = [{ url: p.pinMedia, type: "image" }];
+    }
+    out.push(o);
+  }
+  return out;
+}
+// Põe o vídeo convertido no post da Zernio: antes de sair, troca só o vídeo do Pinterest; se o Pinterest já falhou,
+// troca e reenvia só o Pinterest (retry só nessa rede, sem post novo e sem mexer nas outras).
+async function pinVidAplicar(cl, p) {
+  if (!p.pinVideo || !p.zernioPostId) return "sem vídeo";
+  try { await syncZ(p); } catch { /* segue com o que tem */ }
+  const pins = (p.platforms || []).filter(x => x.platform === "pinterest" && x.accountId);
+  if (!pins.length) return "sem Pinterest";
+  if (pins.every(x => x.status === "published")) { p.pinVid.aplicado = Date.now(); return "já saiu"; }
+  zLast = null;
+  try { await z("/posts/" + p.zernioPostId, { method: "PUT", ms: 8000, body: JSON.stringify({ platforms: await zPlatsPut(cl, p) }) }); }
+  catch (err) { if (zLast?.status === 409 || err.zTimeout) return "aguardando"; throw err; } // ainda publicando outra rede: a varredura tenta depois
+  const bad = pins.filter(platBad);
+  if (bad.length) {
+    zLast = null; let j = null;
+    try { j = await z(`/posts/${p.zernioPostId}/retry`, { method: "POST", ms: 14000, body: JSON.stringify({ platforms: bad.map(x => ({ platform: x.platform, accountId: x.accountId })) }) }); }
+    catch (err) {
+      if (zLast?.status === 409) return "aguardando"; // outra rede ainda publicando: a varredura reenvia depois
+      if (zLast?.status === 400 && /invalid_resource_state|already/i.test(zLast.text)) { try { await syncZ(p); } catch {} p.pinVid.aplicado = Date.now(); return "já saiu"; }
+      if (!err.zTimeout) throw err; // tempo esgotado: a Zernio recebeu o pedido e está processando
+    }
+    if (j) applyZ(p, j.post || j);
+    else p.platforms = (p.platforms || []).map(x => bad.some(b => b.accountId === x.accountId) ? { ...x, status: "pending", error: null } : x);
+    p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
+    p.pinVid.reenviado = Date.now();
+  }
+  p.pinVid.aplicado = Date.now();
+  return bad.length ? "reenviado" : "trocado";
+}
+async function pinVidResultado(jobId) {
+  const job = await getJ("pinvjob/" + jobId, null);
+  if (!job || !job.cid || !job.pid) return { ok: false, motivo: "trabalho não encontrado" };
+  const cl = (await getJ("clients", [])).find(c => c.id === job.cid); if (!cl) return { ok: false, motivo: "cliente não encontrado" };
+  const key = "posts/" + cl.id, p0 = (await getJ(key, [])).find(x => x.id === job.pid); if (!p0) return { ok: false, motivo: "post não encontrado" };
+  if (p0.pinVid?.job && p0.pinVid.job !== jobId) return { ok: false, motivo: "trabalho antigo" };
+  const before = snap(p0), p = snap(p0);
+  let r = "erro";
+  if (job.status === "ok" && job.url) {
+    p.pinVideo = job.url;
+    p.pinVid = { ...(p.pinVid || {}), status: "pronto", job: jobId, antes: job.antes || null, depois: job.depois || null, pronto: Date.now() };
+    try { r = await pinVidAplicar(cl, p); }
+    catch (e) { p.pinVid.erroAplicar = String(e.message || e).slice(0, 300); r = "falhou ao aplicar"; }
+  } else if (job.status === "erro") {
+    p.pinVid = { ...(p.pinVid || {}), status: "erro", job: jobId, erro: job.error || "", antes: job.antes || null };
+    if ((p.pinVid.tries || 1) >= 3) await notify({ kind: "post", cid: cl.id, view: "cal", title: `Pinterest: vídeo não convertido (${cl.name})`, text: `O post de ${brDia(p.date)} às ${p.time} não conseguiu a versão MP4 H.264 + AAC para o Pinterest: ${job.error || "erro na conversão"}. As outras redes seguem normais.` }).catch(() => {});
+  } else return { ok: false, motivo: "ainda convertendo" };
+  await patchItem(key, before, p);
+  if (p.status !== before.status) await syncCard(cl, p).catch(() => {});
+  console.log("pinvideo resultado", JSON.stringify({ cid: cl.id, pid: p.id, resultado: r, antes: p.pinVid?.antes?.problemas || null, erro: p.pinVid?.erro || p.pinVid?.erroAplicar || null }));
+  return { ok: true, resultado: r };
+}
+// Varredura (de 10 em 10 minutos): posts de vídeo com Pinterest sem a versão convertida, conversão parada ou falha a reaplicar
+async function pinVidVarre() {
+  const hoje = spNow().date, ontem = new Date(Date.now() - 36 * 3600e3).toISOString().slice(0, 10), feitos = [];
+  let fila = 0;
+  for (const cl of await getJ("clients", [])) {
+    const key = "posts/" + cl.id, posts = await getJ(key, []);
+    for (const p0 of posts) {
+      if (!pinVidPode(p0) || !["agendada", "ressalva", "falhou"].includes(p0.status) || String(p0.date) < ontem) continue;
+      const v = p0.pinVid || {}, idade = Date.now() - (v.at || 0);
+      const pinOk = (p0.platforms || []).filter(x => x.platform === "pinterest").every(x => x.status === "published");
+      if (pinOk) continue;
+      const before = snap(p0), p = snap(p0);
+      try {
+        if (!v.status || v.status === "fila" || (v.status === "convertendo" && idade > 25 * 60e3) || (v.status === "erro" && (v.tries || 0) < 3 && idade > 15 * 60e3)) {
+          if (fila >= 3) continue; fila++;
+          await pinVidQueue(cl, p, v.status ? "varredura" : "agendado antes");
+          feitos.push({ cid: cl.id, pid: p.id, data: p.date, acao: "convertendo" });
+        } else if (v.status === "pronto" && p.pinVideo && (!v.aplicado || (p0.platforms || []).some(x => x.platform === "pinterest" && platBad(x)) && (!v.reenviado || Date.now() - v.reenviado > 20 * 60e3))) {
+          const r = await pinVidAplicar(cl, p); feitos.push({ cid: cl.id, pid: p.id, data: p.date, acao: r });
+        } else continue;
+      } catch (e) { p.pinVid = { ...(p.pinVid || {}), erroAplicar: String(e.message || e).slice(0, 300) }; }
+      await patchItem(key, before, p);
+      if (p.status !== before.status) await syncCard(cl, p).catch(() => {});
+    }
+  }
+  if (feitos.length) console.log("pinvideo varredura", JSON.stringify(feitos));
+  return { hoje, feitos };
+}
 async function zPublish(cl, p, now) {
   const VS = p.versoes && typeof p.versoes === "object" ? p.versoes : null, semVersao = [], naoUsa = [];
   const nMedia = Array.isArray(p.media) ? p.media.length : 1, puladas = [], primeira = [];
@@ -2382,6 +2503,7 @@ async function zPublish(cl, p, now) {
     else { p.story = { accountId: ig.id, status: "pending" }; await zStory(cl, p, now); if (p.story.status === "failed") p.warnings.push("O Story não foi agendado: " + p.story.error + " Toque em Reenviar depois."); }
   }
   applyZ(p, zp);
+  if (p.kind === "video" && temPin(p)) { p.pinVideo = null; delete p.pinVid; await pinVidQueue(cl, p).catch(() => {}); } // cópia MP4 H.264 + AAC só para o Pinterest
   return p;
 }
 const PLAN_QUOTA = { "plano 15": 15, "plano 30": 30, "plano 45": 45, "lnd presença": 15, "lnd impacto": 30, "lnd domínio": 45 };
@@ -7808,6 +7930,11 @@ async function route(req, parts) {
     await parcVarre().catch(() => {});
     return json({ semCheckin: n });
   }
+  if (a === "internal" && b === "pinvideo" && m === "POST") { if (!(await cronOk(req, "cron-pinvideo"))) fail(403, "Proibido."); return json(await pinVidVarre()); }
+  if (a === "internal" && b === "pinvideo-ok" && m === "POST") {
+    const jobId = String(body.jobId || ""); if (!/^[a-z0-9-]{8,64}$/.test(jobId) || !(await cronOk(req, "pinv-ok-" + jobId))) fail(403, "Proibido.");
+    return json(await pinVidResultado(jobId));
+  }
   if (a === "internal" && b === "fila" && m === "POST") {
     if (!(await cronOk(req, "cron-fila"))) fail(403, "Proibido.");
     return json(await filaWatch());
@@ -10067,13 +10194,22 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
             ...(x.platform === "threads" ? { customContent: thTxt } : {}),
             ...(p.versoes?.[x.platform]?.texto ? { customContent: p.versoes[x.platform].texto } : {}), // versões por rede: cada rede mantém o texto aprovado
             ...(x.platform === "youtube" && p.versoes?.youtube?.titulo ? { platformSpecificData: { title: p.versoes.youtube.titulo.slice(0, 100) } } : {}),
-            ...(x.platform === "pinterest" && pinNovo ? { platformSpecificData: { ...(pins[x.accountId] ? { boardId: pins[x.accountId] } : {}), link: pinNovo, title: (p.versoes?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) } } : {}) })) }) }); }
+            ...(x.platform === "pinterest" && pinNovo ? { platformSpecificData: { ...(pins[x.accountId] ? { boardId: pins[x.accountId] } : {}), link: pinNovo, title: (p.versoes?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) } } : {}),
+            ...(x.platform === "pinterest" && p.kind === "video" && p.pinVideo ? { customMedia: [{ url: p.pinVideo, type: "video" }] } : {}) })) }) }); } // vídeo MP4 H.264 + AAC só no Pinterest
           catch { okPut = false; /* post ainda publicando */ }
           if (okPut && pinNovo) p.pinLink = pinNovo;
         }
-        const failed = plats.filter(x => platBad(x) && x.accountId);
+        let failed = plats.filter(x => platBad(x) && x.accountId);
         const stBad = !!(p.story && platBad(storyEntry(p))); // Story do Instagram (post separado na Zernio)
         if (!failed.length && !stBad) fail(400, "Nenhuma rede com falha para reenviar.");
+        // Pinterest de vídeo sem a cópia MP4 H.264 + AAC: converte primeiro; o Pinterest é reenviado sozinho quando ela fica pronta
+        let pinAviso = null;
+        if (p.kind === "video" && !p.pinVideo && failed.some(x => x.platform === "pinterest")) {
+          if (!(p.pinVid?.status === "convertendo" && Date.now() - (p.pinVid.at || 0) < 25 * 60e3)) await pinVidQueue(cl, p, "reenviar");
+          failed = failed.filter(x => x.platform !== "pinterest");
+          pinAviso = "O vídeo está sendo convertido para o formato do Pinterest (MP4 H.264 com AAC). O Pinterest é reenviado sozinho em alguns minutos.";
+          if (!failed.length && !stBad) { await patchItem(key, before, p); return json({ post: p, aviso: pinAviso }); }
+        }
         let j = null, aviso = null, ja = false;
         if (failed.length) {
           // retry da Zernio só nas redes que falharam (sem body ela reenvia também as pendentes, e isso duplicaria)
@@ -10110,7 +10246,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
         if (p.status !== before.status) await syncCard(cl, p);
-        return json({ post: p, aviso });
+        return json({ post: p, aviso: [aviso, pinAviso].filter(Boolean).join(" ") || null });
       }
     }
   }

@@ -10,6 +10,12 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
+# Vídeo para o Pinterest (28/12): a conversão para MP4 H.264 + AAC usa o ffmpeg do pacote ffmpeg-static,
+# que vai junto só com esta função (as outras não carregam o ffmpeg)
+[functions."pinvideo-background"]
+  external_node_modules = ["ffmpeg-static"]
+  included_files = ["node_modules/ffmpeg-static/ffmpeg"]
+
 [[headers]]
   for = "/sistema/*"
   [headers.values]
