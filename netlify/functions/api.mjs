@@ -5858,6 +5858,7 @@ async function parcRota(req, me, m, body, b, c, d) {
       }
       let pAv = p0; if (ativou && p0 && !p0.tkp) pAv = await mutItem(PARC, p0.id, x => { x.tkp ||= novoTkp(); }).catch(() => p0); // o e-mail leva o link do painel
       const aviso = await parcAvisaRevisao(e, pAv, { ativou }).catch(err => ({ enviado: false, why: err.message })); // aprovação (repasse liberado) ou ajuste: e-mail automático
+      if (ativou && pAv) await parcEmail(pAv, { assunto: "[LND] Bem-vindo à Rede de Parceiros LND", texto: AT.BOAS_VINDAS_MSG }, "parceiro-boasvindas-" + pAv.id, { tipo: "boasvindas", ent: e.id }).catch(() => {}); // boas-vindas do Léo, uma vez por parceiro
       if (e.status === "aprovada") { const n = PC.notaEntrega(e); if (n) await parcHist(e.pid, "nota", `${e.titulo}: nota ${String(n.nota).replace(".", ",")} de 10 (${n.linhas.map(l => l[0] + (l[1] < 0 ? " " + String(l[1]).replace(".", ",") : "")).join("; ")})`, e.id); }
       if (ativou && pAv) await parcEmail(pAv, RA.emailTrilha(pAv, painelOu(pAv)), "parceiro-trilha-" + pAv.id, { tipo: "outro" }).catch(() => {}); // parceiro novo recebe a trilha REC 3.0
       const falhou = Object.entries(rev?.check || {}).filter(([, v]) => v === "falha").map(([k]) => k);

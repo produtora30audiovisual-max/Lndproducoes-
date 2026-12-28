@@ -132,3 +132,7 @@ export function pendencias(e, p, { agora = Date.now(), hoje }) {
   if (SEM_ENTREGA.includes(e.status) && e.prazo && agora > fimDoDia(e.prazo) && !e.vencido) out.push({ acao: "vencido" });
   return out;
 }
+
+// Boas-vindas do parceiro aprovado no teste de entrada (Léo, 28/12/2026): texto exatamente como ele escreveu, sem mudar uma palavra.
+// Sai sozinho por e-mail na aprovação e fica pronto no botão "Boas-vindas no WhatsApp" da ficha (o mesmo texto está em sistema/index.html).
+export const BOAS_VINDAS_MSG = "Oi, aqui é da LND Produções. Teu teste foi aprovado, seja bem-vindo à nossa Rede de Parceiros.\nA partir de agora os chamados chegam direto no teu painel. Tu aceita ou recusa por lá, entrega pelo sistema e recebe por entrega aprovada.\nPra não perder chamado, mantém sempre atualizados no teu painel: agenda de dias livres, chave Pix e contrato assinado.\nQualquer dúvida, fala com a gente por aqui. Bora trabalhar, a rede é tua também agora.";
