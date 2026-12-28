@@ -47,7 +47,7 @@
       if (prompt) { var p = prompt; prompt = null; p.prompt(); (p.userChoice || Promise.resolve({})).then(function (r) { if (r && r.outcome === 'accepted') some(); else desenha(); }); }
     });
   }
-  W.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); prompt = e; desenha(); });
+  W.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); if (ios) return; prompt = e; desenha(); }); // no iPhone a instalação é sempre pelo Compartilhar
   W.addEventListener('appinstalled', some);
   if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function () { if (!C.esperar) mostra(); }); else if (!C.esperar) mostra();
   C.mostrar = mostra; C.esconder = function () { if (box) box.remove(); box = null; };
