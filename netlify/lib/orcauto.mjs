@@ -120,10 +120,14 @@ export function travaDoItem(it, cfg) {
   if (it.handoff === "social_videocast") return "Social Media e Videocast não têm preço de tabela";
   if (it.handoff) return "serviço sem valor no catálogo";
   if (it.aPartir && !cfg.itens?.[it.id]?.aPartirAuto) return "valor \"a partir de\" (o final pode ser maior)";
+  if (precisaLogistica(it)) return ""; // gravação: o custo é a parte do parceiro (2/3 do serviço), não precisa de custo cadastrado
   const c = cfg.itens?.[it.id]?.custo;
   if (c === null || c === undefined) return "sem custo interno cadastrado";
   return "";
 }
+// Divisão do serviço (Léo, 28/12/2026): na gravação, 2/3 do serviço vão para o parceiro e 1/3 fica com a LND; o transporte e a
+// alimentação seguem embutidos no total e vão inteiros para o parceiro. cfg.fracaoParceiro vem da tabela da Rede (padrão 2/3).
+export const fracaoDe = cfg => Number(cfg?.fracaoParceiro) > 0 && Number(cfg.fracaoParceiro) <= 1 ? Number(cfg.fracaoParceiro) : 2 / 3;
 
 /* ---------- transporte e alimentação (Léo, 26/12/2026: "Somar no valor") ---------- */
 // Quem grava fora de um plano mensal (vídeo ou foto) leva o transporte (rota de carro com a tarifa estilo Uber) e a alimentação
@@ -185,12 +189,14 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
   const servico = r2((unit * qtd + extra) * fator * (urg ? 1 + urg.pct / 100 : 1)), log = logi ? r2(logi.total) : 0, subtotal = r2(servico + log), pct = Number(descontoPct) || 0;
   const total = r2(subtotal * (1 - pct / 100)), desconto = r2(subtotal - total);
   const custoUn = cfg.itens?.[it.id]?.custo, margem = Number(cfg.margem) || 0;
-  // piso: custo interno do serviço mais a margem mínima, mais o transporte e a alimentação (repassados a preço de custo)
-  const piso = custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
+  // piso: custo interno do serviço mais a margem mínima, mais o transporte e a alimentação (que vão inteiros para o parceiro).
+  // Na gravação, o custo do serviço é a parte do parceiro: 2/3 do serviço (com sábado, domingo, urgência e edição).
+  const gravacao = precisaLogistica(it), parteParceiro = gravacao ? r2(servico * fracaoDe(cfg)) : null;
+  const piso = gravacao ? r2(parteParceiro * (1 + margem / 100) + log) : custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
   const sinal = it.cat === "video" && it.kind !== "mensal";
   const agora = sinal ? r2(total / 2) : total;
   return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), ...(urg ? { urgPct: urg.pct, urgNome: urg.nome } : {}), cat: it.cat, kind: it.kind, ...(it.pacote ? { pacote: it.pacote } : {}) },
-    servico, ...(logi ? { logistica: logi } : {}), subtotal, descontoPct: pct, desconto, total, piso, pagamento: { forma: sinal ? "sinal" : "integral", agora, depois: r2(total - agora) } };
+    servico, ...(logi ? { logistica: logi } : {}), ...(gravacao ? { divisao: { parceiro: r2(parteParceiro + log), parte: parteParceiro, logistica: log, lnd: r2(servico - parteParceiro) } } : {}), subtotal, descontoPct: pct, desconto, total, piso, pagamento: { forma: sinal ? "sinal" : "integral", agora, depois: r2(total - agora) } };
 }
 
 /* ---------- pedido do site ---------- */

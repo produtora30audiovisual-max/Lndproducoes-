@@ -89,13 +89,23 @@ export const fazEdicao = p => p.tipo === "editor" || p.tipo === "ambos";
 // mais a hora extra, como já era), drone sozinho com valor próprio (até 1h e até 2h; o transporte continua à parte), o adicional de
 // sábado e domingo que o cliente paga no serviço dividido meio a meio, e piso de 45% de margem por chamado (abaixo disso o sistema não
 // manda sozinho: avisa o admin). Edição continua R$ 100 por vídeo e o drone como adicional da diária continua +R$ 150.
-export const TABELA_PADRAO = { cap2h: 200, cap3h: 275, diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, droneSo1h: 300, droneSo2h: 400, droneSoHora: 100, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, fdsPct: 50, piso: 45 };
+export const TABELA_PADRAO = { cap2h: 200, cap3h: 275, diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, droneSo1h: 300, droneSo2h: 400, droneSoHora: 100, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, fdsPct: 50, parceiroPct: 66.67, piso: 33.3 };
 export const TABELA_ROTULOS = { cap2h: "Captação até 2h (R$)", cap3h: "Captação até 3h (R$)", diaria: "Captação diária (R$)", diariaHoras: "Horas da diária", horaExtra: "Hora extra (R$/h)", drone: "Drone próprio, adicional da captação (+R$)",
   droneSo1h: "Drone sozinho até 1h (R$)", droneSo2h: "Drone sozinho até 2h (R$)", droneSoHora: "Drone sozinho, cada hora depois de 2h (+R$)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)",
-  fdsPct: "Parte do parceiro no adicional de sábado e domingo (%)", piso: "Margem mínima da LND por chamado (%)" };
-const PCT = ["fdsPct", "piso"];
+  fdsPct: "Parte do parceiro no adicional de sábado e domingo (%)", parceiroPct: "Parte do parceiro no valor do serviço do cliente (%)", piso: "Margem mínima da LND por chamado (%)" };
+const PCT = ["fdsPct", "parceiroPct", "piso"];
+// Divisão do serviço (Léo, 28/12/2026): "do valor do serviço, dois terços vão pro parceiro e um terço fica com a plataforma". O
+// transporte e a alimentação continuam embutidos no total do cliente, sem linha separada para o cliente nem para o parceiro, e vão
+// inteiros para o parceiro, por cima da parte dele. 66,67% é lido como 2/3 exato (R$ 900 → R$ 600). A margem mínima passa a 33,3%.
+export const fracaoParceiro = t => { const p = num(t?.parceiroPct ?? TABELA_PADRAO.parceiroPct); return Math.abs(p - 200 / 3) < 0.01 ? 2 / 3 : Math.min(100, Math.max(0, p)) / 100; };
+export function divisao({ servico, logistica = 0 }, tab0) {
+  const S = money(servico), log = money(logistica), parte = r2(S * fracaoParceiro(cleanTabela(tab0 || {})));
+  return { servico: S, logistica: log, clientePaga: r2(S + log), parte, parceiro: r2(parte + log), lnd: r2(S - parte) };
+}
 export function cleanTabela(b, old = TABELA_PADRAO) {
   const o = {};
+  // tabela salva antes da divisão 2/3 (sem a parte do parceiro) e com o piso antigo de 45%: passa ao piso novo de 33,3%
+  if (b && b.parceiroPct === undefined && Number(b.piso) === 45) b = { ...b, piso: TABELA_PADRAO.piso };
   for (const k of Object.keys(TABELA_PADRAO)) {
     const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? TABELA_PADRAO[k]);
     o[k] = k === "diariaHoras" || k === "recorrenteMin" ? Math.min(24, Math.max(1, Math.round(v) || TABELA_PADRAO[k])) : PCT.includes(k) ? Math.min(100, Math.max(0, r2(num(v)))) : Math.min(100000, money(v));
@@ -192,10 +202,12 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
 // cliente: preço do serviço que o cliente paga (sem transporte e alimentação, repassados a preço de custo); parceiro: o chamado de
 // captação mais a edição estimada pela tabela (R$ por vídeo, quando o serviço tem edição). Sem preço do cliente (dentro do plano,
 // Agenda, Produção): sem conta, como antes.
-export function conta({ cliente, captacao, edicao = 0, piso = TABELA_PADRAO.piso }) {
+// Desde a divisão 2/3 (28/12/2026): logistica = transporte e alimentação embutidos no total do cliente e pagos inteiros ao parceiro.
+// A margem é sobre o serviço: LND = serviço − (o que o parceiro recebe − transporte e alimentação).
+export function conta({ cliente, captacao, edicao = 0, logistica = 0, piso = TABELA_PADRAO.piso }) {
   const X = money(cliente); if (!(X > 0)) return null;
-  const parceiro = r2(money(captacao) + money(edicao)), lnd = r2(X - parceiro), margem = Math.round(lnd / X * 1000) / 10;
-  return { cliente: X, captacao: money(captacao), edicao: money(edicao), parceiro, lnd, margem, piso, abaixo: margem < piso };
+  const log = money(logistica), parceiro = r2(money(captacao) + money(edicao)), lnd = r2(X - (parceiro - log)), margem = Math.round(lnd / X * 1000) / 10;
+  return { cliente: X, captacao: money(captacao), edicao: money(edicao), logistica: log, clientePaga: r2(X + log), parceiro, lnd, margem, piso, abaixo: margem < piso };
 }
 export const abaixoDoPiso = c => !!c && c.margem < c.piso;
 

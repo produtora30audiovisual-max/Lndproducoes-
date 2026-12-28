@@ -94,7 +94,7 @@ export function numeros(chamados, E, { dias = 30, agora = Date.now() } = {}) {
   for (const c of C.filter(c => c.status === "concluido")) {
     const ok = L.filter(e => chaveDe(e) === c.chave && e.status === "aprovada"), conta = ok.find(e => e.conta?.cliente > 0)?.conta;
     if (!conta) continue;
-    comConta++; cliente += conta.cliente; custo += ok.reduce((n, e) => n + (Number(e.valor) || 0), 0) + (Number(conta.edicao) || 0) + c.custo.extra;
+    comConta++; cliente += conta.cliente; custo += ok.reduce((n, e) => n + (Number(e.valor) || 0), 0) - (Number(conta.logistica) || 0) + (Number(conta.edicao) || 0) + c.custo.extra; // transporte e alimentação passam direto ao parceiro (divisão 2/3)
   }
   const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : null, min = C.reduce((n, c) => n + c.minutos, 0);
   return { dias, chamados: C.length, pagos: C.filter(c => c.pago).length, concluidos: C.filter(c => c.status === "concluido").length, travados: C.filter(c => c.status === "travado").length,

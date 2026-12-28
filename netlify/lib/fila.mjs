@@ -127,7 +127,7 @@ export const adicionalNivel = (nivel, cfg = NIVEL_PADRAO) => nivel === "ouro" ? 
 const PESO_NIVEL = { ouro: 2, prata: 1, bronze: 0 };
 
 /* ---------- urgência (comando 7 da 2ª lista) ---------- */
-// pedido para hoje ou amanhã: o serviço do cliente sobe pela regra; o parceiro leva a parte dele do adicional. O piso de 45% continua valendo.
+// pedido para hoje ou amanhã: o serviço do cliente sobe pela regra; o parceiro leva a parte dele do adicional. O piso de margem continua valendo (33,3% desde a divisão 2/3).
 export const URG_PADRAO = { hoje: 40, amanha: 20, parceiroPct: 50 };
 export const URG_ROTULOS = { hoje: "Pedido para hoje: o serviço do cliente sobe (%)", amanha: "Pedido para amanhã: o serviço do cliente sobe (%)", parceiroPct: "Parte do parceiro no adicional de urgência (%)" };
 export function cleanUrg(b = {}, old = URG_PADRAO) { const o = {}; for (const k of Object.keys(URG_PADRAO)) { const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? URG_PADRAO[k]); o[k] = Math.min(k === "parceiroPct" ? 100 : 300, Math.max(0, r2(v))); } return o; }

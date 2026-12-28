@@ -4958,19 +4958,32 @@ function pedOpcoes(pd, tabela) {
   const adFds = fator > 1 && semUrg > 0 ? Math.round((semUrg - semUrg / fator) * 100) / 100 : 0;
   const videos = Number(pd.videos) || 0, temEd = pd.edicao === true || (pd.edicao === undefined && videos > 0 && pd.cat !== "foto");
   return { horas: Number(pd.horas) || 0, droneSo: pd.tipo === "drone" || pd.drone === true, drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
-    adUrg, urgNome: fp?.urgNome || "", edicaoEst: temEd ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco };
+    adUrg, urgNome: fp?.urgNome || "", edicaoEst: temEd ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco, logistica: 0 };
 }
-// o mesmo, para o orçamento automático pago pelo site: o serviço sem transporte e alimentação (que são repasse a preço de custo)
+// o mesmo, para o orçamento automático pago pelo site: o serviço sem transporte e alimentação. Divisão 2/3 (28/12/2026): o
+// transporte e a alimentação vão inteiros para o parceiro; o serviço é o que o cliente pagou menos eles (com desconto, se houve).
 function oaOpcoes(r, tabela) {
-  const it = r.item || {}, fator = Number(it.fator) || 1, urg = Number(it.urgPct) || 0, preco = Number(r.servico) || 0;
+  const it = r.item || {}, fator = Number(it.fator) || 1, urg = Number(it.urgPct) || 0, log = Math.round((Number(r.logistica?.total) || 0) * 100) / 100;
+  const preco = r.total > 0 ? Math.max(0, Math.round((Number(r.total) - log) * 100) / 100) : Number(r.servico) || 0;
   const semUrg = urg > 0 ? preco / (1 + urg / 100) : preco, adUrg = urg > 0 ? Math.round((preco - semUrg) * 100) / 100 : 0;
   const adFds = fator > 1 ? Math.round((semUrg - semUrg / fator) * 100) / 100 : 0, videos = Number(it.videos) || 0;
   return { horas: Number(it.horas) || 0, droneSo: /drone/i.test(it.base || it.nome || ""), drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
-    adUrg, urgNome: it.urgNome || "", edicaoEst: it.edicao ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco };
+    adUrg, urgNome: it.urgNome || "", edicaoEst: it.edicao ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco, logistica: log };
 }
-const pedConta = (op, captacao, tabela) => PC.conta({ cliente: op.cliente, captacao, edicao: op.edicaoEst, piso: tabela.piso });
-// valor do parceiro: a tabela pelas horas, drone, horas extras, sábado/domingo e urgência, mais o degrau do leilão e o adicional do nível
+// conta do chamado com preço do cliente: a parte do parceiro (2/3 do serviço, já com sábado, domingo, urgência e edição) é tudo o
+// que a rede recebe pelo serviço, então a edição não entra mais como custo à parte; transporte e alimentação são do parceiro.
+const pedConta = (op, captacao, tabela) => PC.conta({ cliente: op.cliente, captacao, logistica: op.logistica || 0, piso: tabela.piso });
+// valor do parceiro. Com preço do cliente (pedido fora do plano ou orçamento pago): 2/3 do serviço + transporte e alimentação
+// (Léo, 28/12/2026). Sem preço do cliente (dentro do plano, Agenda, Produção): a tabela pelas horas, drone, horas extras e
+// sábado/domingo, como antes. Nos dois, mais o degrau do leilão e o adicional do nível (que o piso segura).
 function parcValorCom(base, op, tabela, { degrau = 0, leilaoPct = 0, adNivel = 0, nivel = "", urgPct = FL.URG_PADRAO.parceiroPct } = {}) {
+  if (op?.cliente > 0) {
+    const d = PC.divisao({ servico: op.cliente, logistica: op.logistica || 0 }, tabela), fr = PC.fracaoParceiro(tabela), L = [[`Parte do parceiro no serviço (${fr === 2 / 3 ? "2/3" : String(Math.round(fr * 10000) / 100).replace(".", ",") + "%"})`, d.parte]];
+    if (d.logistica > 0) L.push(["Transporte e alimentação (inteiros para o parceiro)", d.logistica]);
+    if (degrau > 0) L.push([`Chamado difícil: degrau ${degrau} (+${String(degrau * leilaoPct).replace(".", ",")}%)`, Math.round(d.parte * degrau * leilaoPct) / 100]);
+    if (adNivel > 0) L.push([`Adicional do nível ${FL.NIVEIS[nivel] || nivel}`, adNivel]);
+    return { total: Math.round(L.reduce((n, x) => n + x[1], 0) * 100) / 100, linhas: L, desconto: 0 };
+  }
   const sug = PC.valorSugerido({ ...base }, tabela), L = sug.linhas.slice();
   if (op?.adUrg > 0 && urgPct > 0) L.push([`${op.urgNome || "Urgência"} (${String(urgPct).replace(".", ",")}% do adicional)`, Math.round(op.adUrg * urgPct) / 100]);
   if (degrau > 0) L.push([`Chamado difícil: degrau ${degrau} (+${String(degrau * leilaoPct).replace(".", ",")}%)`, Math.round(sug.total * degrau * leilaoPct) / 100]);
@@ -4994,7 +5007,7 @@ async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
   if (op) Object.assign(base, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
   degrau = Math.max(degrau, base.degrau || 0);
   const ja = degrau > (base.degrauAnterior ?? degrau) ? [] : E.filter(daCadeia).map(e => e.pid); // degrau novo do leilão: a fila toda de novo, com o valor maior
-  // piso de margem (Léo, 27/12/2026): abaixo de 45%, o sistema não manda o chamado sozinho; avisa o admin, que decide
+  // piso de margem (Léo, 27/12/2026; 33,3% desde a divisão 2/3 de 28/12/2026): abaixo dele, o sistema não manda o chamado sozinho; avisa o admin, que decide
   const valorDe = (adNivel = 0, nivel = "") => base.valorFixo !== undefined ? { total: base.valorFixo, linhas: [["Valor do chamado", base.valorFixo]] } : parcValorCom(base, op, cfg.tabela, { degrau, leilaoPct: cfg.leilao.pct, adNivel, nivel, urgPct: cfg.urg.parceiroPct });
   if (op && !base.pisoOk) { const c = pedConta(op, valorDe().total, cfg.tabela); if (PC.abaixoDoPiso(c)) { await xcTrava({ ...base, cadeia }, "piso", `Margem de ${String(c.margem).replace(".", ",")}%, abaixo do piso de ${String(c.piso).replace(".", ",")}%: o sistema não mandou sozinho`); return { piso: c }; } }
   const { info, niveis } = await parcInfo(P, E, cfg);
@@ -5637,7 +5650,7 @@ async function parcRota(req, me, m, body, b, c, d) {
     const o = { tipo: body.tipo, horasExtras: body.horasExtras, drone: body.drone, droneSo: body.droneSo, motion: body.motion, recorrente: body.recorrente, hora: body.hora, fim: body.fim };
     const pd = body.ped && body.tipo === "captacao" ? (await getJ(PED, [])).find(x => x.id === body.ped) : null, op = pd ? pedOpcoes(pd, tabela) : null;
     if (op) Object.assign(o, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
-    const r = PC.valorSugerido(o, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data) });
+    const r = op?.cliente > 0 ? parcValorCom(o, op, tabela) : PC.valorSugerido(o, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data) });
     return json({ ...r, ...(op ? { conta: pedConta(op, r.total, tabela), doPedido: { horas: op.horas, droneSo: op.droneSo } } : {}) });
   }
   if (b === "da-candidatura" && m === "POST") {
@@ -5661,6 +5674,7 @@ async function parcRota(req, me, m, body, b, c, d) {
       // pedido do cliente: horas, drone sozinho e fim de semana vêm do próprio pedido (nova tabela, 27/12/2026)
       const pd = body.ped && body.tipo === "captacao" ? (await getJ(PED, [])).find(x => x.id === body.ped) : null, op = pd ? pedOpcoes(pd, pc.tabela) : null;
       if (op) Object.assign(body, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
+      if (op?.cliente > 0 && (body.valor === undefined || body.valor === "")) body.valor = parcValorCom(body, op, pc.tabela).total; // divisão 2/3 quando o pedido tem preço
       let e; try { e = PC.cleanEntrega({ ...body, oferta }, {}, { parceiro: p, tabela: pc.tabela, entregas: E }); } catch (err) { fail(400, err.message); }
       e.tab = 2;
       if (op) { const cc = pedConta(op, e.valor, pc.tabela); if (cc) { e.conta = cc; e.pisoOk = true; } } // o admin viu a margem e decidiu mandar
@@ -5903,7 +5917,7 @@ async function pedRota(req, me, m, body, b, c) {
       return { ...cli, cliente: nomeCli[it.p.cid] || "", por: it.p.por || "", posts: it.p.posts || [], ev: it.p.ev || "", regiao: PC.regiaoDoLocal(it.p.local),
         entrega: it.ent ? { id: it.ent.id, status: it.ent.status, statusNome: PC.ENT_STATUS[it.ent.status], valor: it.ent.valor, parceiro: it.parceiro ? { id: it.parceiro.id, nome: it.parceiro.nome, situacao: it.parceiro.situacao } : null } : null,
         oferta: (o => o ? { id: o.id, parceiro: P.find(x => x.id === o.pid)?.nome || "", expira: o.expira, valor: o.valor } : null)(pedOferta(it.p, E)),
-        conta: (() => { const tab = pcfg.tabela, op = pedOpcoes(it.p, tab), o = pedOferta(it.p, E), v = it.ent ? it.ent.valor : o ? o.valor : PC.valorSugerido({ tipo: "captacao", horas: op.horas, droneSo: op.droneSo, adFds: op.adFds, fdsNome: op.fdsNome }, tab).total;
+        conta: (() => { const tab = pcfg.tabela, op = pedOpcoes(it.p, tab), o = pedOferta(it.p, E), v = it.ent ? it.ent.valor : o ? o.valor : parcValorCom({ tipo: "captacao", horas: op.horas, droneSo: op.droneSo, adFds: op.adFds, fdsNome: op.fdsNome }, op, tab).total;
           const cc = pedConta(op, v, tab); return cc ? { ...cc, de: it.ent ? "chamado aceito" : o ? "chamado enviado" : "tabela" } : null; })(),
         recusas: E.filter(e => e.ped === it.p.id && ["recusada", "expirada"].includes(e.status)).length,
         sugestoes: sug, semParceiro24h: it.atual === "recebido" && agora - (it.p.criado || agora) >= 24 * 3600e3, historico: it.p.historico || [] };
@@ -6248,7 +6262,7 @@ async function parcPublico(req, m, body, tk) {
 // Sem canal de envio automático de WhatsApp no sistema (o Bird saiu): o cliente ganha um botão com a mensagem pronta para o
 // WhatsApp oficial, e o admin tem um botão com a mensagem pronta para o WhatsApp do cliente.
 const OA_CFG = "orc-auto-config", OA_LIST = "orc-auto", OA_MAX = 3000;
-const oaCfg = async () => OA.cleanConfig({}, await getJ(OA_CFG, {}));
+const oaCfg = async () => ({ ...OA.cleanConfig({}, await getJ(OA_CFG, {})), fracaoParceiro: PC.fracaoParceiro((await parcCfg()).tabela) }); // divisão 2/3 da Rede (28/12/2026)
 const oaId = () => "ORC-" + spNow().date.slice(2).replace(/-/g, "") + "-" + crypto.randomBytes(4).toString("hex").slice(0, 5).toUpperCase();
 const oaSite = () => env("URL") || "https://producoeslnd.com.br";
 const oaLink = t => oaSite() + "/orcamento/#t=" + t;
@@ -6272,7 +6286,7 @@ async function oaLogistica(valores, destino, pessoas) {
 }
 async function oaCatalogo() { const [cfgPed, pacotes] = await Promise.all([pedCfg(), getPackages()]); return OA.catalogo(cfgPed, pacotes); }
 // grava o registro do jeito que o cálculo devolveu (o que é interno fica só aqui: piso, motivo, custo nunca vai para o cliente)
-const oaDoCalc = c => c ? { item: c.item, servico: c.servico, ...(c.logistica ? { logistica: c.logistica } : {}), subtotal: c.subtotal, descontoPct: c.descontoPct, desconto: c.desconto, total: c.total, piso: c.piso, pagamento: c.pagamento } : {};
+const oaDoCalc = c => c ? { item: c.item, servico: c.servico, ...(c.logistica ? { logistica: c.logistica } : {}), ...(c.divisao ? { divisao: c.divisao } : {}), subtotal: c.subtotal, descontoPct: c.descontoPct, desconto: c.desconto, total: c.total, piso: c.piso, pagamento: c.pagamento } : {};
 async function oaLead(r) {
   try {
     await mutJ("leads", [], arr => {
