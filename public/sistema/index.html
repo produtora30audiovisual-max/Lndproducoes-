@@ -4,6 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+<script>
+/* App LND Cliente (PWA, 28/12/2026): o link pessoal do app (Equipe > Link do app) fica guardado neste aparelho e entra sem PIN.
+   Sem o link, nada muda nesta página: nem manifesto, nem aviso de instalar. */
+(function(){var K='lnd_app_cliente',q=/[?&]a=([\w-]{30,40})/.exec(location.search),h=/(?:^#|&)a=([\w-]{30,40})/.exec(location.hash),t=(h||q||[])[1]||'',D=document;
+try{if(t)localStorage.setItem(K,t);else t=localStorage.getItem(K)||''}catch(e){}
+if(q||h){var s=location.search.replace(/([?&])a=[\w-]+&?/,'$1').replace(/[?&]$/,''),hs=location.hash.replace(/(^#|&)a=[\w-]+/,'$1').replace(/^#&?$/,'');history.replaceState(null,'',location.pathname+s+hs)}
+window.LND_APP_TK=t;if(!t)return;
+var add=function(tag,at){var e=D.createElement(tag);for(var k in at)e.setAttribute(k,at[k]);D.head.appendChild(e)};
+add('link',{rel:'manifest',href:'/api/app-manifest/cliente/'+t});add('link',{rel:'apple-touch-icon',href:'/assets/app/cliente-apple-180-8a90ead2c8.png'});
+add('meta',{name:'theme-color',content:'#0b0b0b'});add('meta',{name:'mobile-web-app-capable',content:'yes'});add('meta',{name:'apple-mobile-web-app-capable',content:'yes'});
+add('meta',{name:'apple-mobile-web-app-status-bar-style',content:'black'});add('meta',{name:'apple-mobile-web-app-title',content:'LND Cliente'});add('meta',{name:'application-name',content:'LND Cliente'});
+window.LND_APP={nome:'LND Cliente',key:K,sw:'/sistema/sw.js',scope:'/sistema/',icone:'/assets/app/cliente-192-3ac01040c1.png',antes:'#app > main',esperar:true};
+var sc=D.createElement('script');sc.src='/assets/app/instalar-daa7e41882.js';sc.defer=true;D.head.appendChild(sc);})();
+</script>
 <title>Sistema LND · Publicação automática</title>
 <link rel="icon" href="/favicon-96x96.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -485,7 +499,7 @@ async function iaWait(j,b,label){if(j.status==='erro')throw new Error(j.error);i
 async function api(p,o={}){
   const r=await fetch('/api/'+p,{method:o.method||'GET',headers:o.body?{'content-type':'application/json'}:{},body:o.body?JSON.stringify(o.body):undefined,credentials:'same-origin'});
   const j=await r.json().catch(()=>({}));
-  if(r.status===401&&!o.auth){showAuth('Sua sessão expirou. Entre de novo.');throw new Error(j.error||'Sessão expirada')}
+  if(r.status===401&&!o.auth){if(window.LND_APP_TK&&!api.reentra){api.reentra=1;appEntrar().then(ok=>{if(ok)location.reload();else{api.reentra=0;if(ok===false)showAuth('Sua sessão expirou. Entre de novo.')}})}else if(!api.reentra)showAuth('Sua sessão expirou. Entre de novo.');throw new Error(j.error||'Sessão expirada')}
   if(r.status===403&&j.exigir2fa&&!o.sem2fa){setTimeout(()=>tfaDialog(true).catch(e=>toast(e.message)),50);throw new Error(j.error)}
   if(!r.ok)throw new Error(j.error||('Erro '+r.status));
   return j;
@@ -528,9 +542,14 @@ $('authForm').addEventListener('submit',async e=>{
 $('aEsq').addEventListener('click',async()=>{const name=$('aUser').value.trim();
   if(!name){$('aErr').textContent='Digite o seu usuário acima e toque de novo em "Esqueci meu PIN".';$('aUser').focus();return}
   $('aEsq').disabled=true;try{const j=await api('pin-esqueci',{method:'POST',body:{name},auth:true});$('aErr').textContent=j.msg}catch(err){$('aErr').textContent=err.message}$('aEsq').disabled=false});
+// App LND Cliente: entra pelo link pessoal guardado neste aparelho. true = entrou; null = link não vale mais; false = falhou agora
+async function appEntrar(){const t=window.LND_APP_TK;if(!t)return false;
+  try{await api('app-cliente/entrar',{method:'POST',body:{t},auth:true});return true}
+  catch(e){if(/não vale mais/.test(e.message)){try{localStorage.removeItem('lnd_app_cliente')}catch(_){}window.LND_APP_TK='';showAuth(e.message);return null}return false}}
 async function boot(){
   if(novoPinTok){showAuth();return}
   try{await start(true)}catch(e){
+    if(window.LND_APP_TK){const ok=await appEntrar();if(ok===null)return;if(ok){try{await start(true);return}catch(_){}}}
     try{const b=await api('bootstrap',{auth:true});setupMode=b.setupNeeded;
       if(b.setupNeeded&&!b.setupEnabled){showAuth('O primeiro acesso ainda não foi liberado no servidor.');return}}catch(e2){}
     showAuth();
@@ -540,6 +559,7 @@ async function start(silent){
   const j=await api('me',{auth:silent});
   if(AJ.uid!==j.user.id){AJ.msgs=[];AJ.info=null;AJ.uid=j.user.id;$('aj').hidden=true;$('ajBtn').hidden=false}
   S.me=j.user;S.clients=j.clients;S.zernio=j.zernio;S.ia=j.ia;S.imagem=j.imagem;S.gemini=j.gemini;S.email=j.email;
+  if(window.LND_APP){const A=window.LND_APP;A.pedido=S.me.role==='cliente';setTimeout(()=>{if(A.pedido)A.mostrar?.();else A.esconder?.()},0)} // aviso Instalar aplicativo LND Cliente
   if(!S.clients.find(c=>c.id===S.cur))S.cur=S.clients[0]?.id||null;
   $('auth').hidden=true;$('app').hidden=false;
   $('newClient').hidden=S.me.role!=='admin';
@@ -2194,7 +2214,7 @@ function vTeam(){
      ${u.pay?.tipo?`<div class="mut">Cachê: ${brl2(u.pay.valor)} ${esc(PAYT[u.pay.tipo])}</div>`:''}
      <div class="mut">Clientes: ${u.role==='admin'?'todos':esc(u.clients.map(id=>nm[id]).filter(Boolean).join(', ')||'nenhum')} · Último acesso: ${u.lastLogin?new Date(u.lastLogin).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'nunca'}</div>
      ${u.info?.obs?`<div class="mut">Obs.: ${esc(u.info.obs)}</div>`:''}
-     <div class="row"><button class="btn" data-edituser="${esc(u.id)}">Editar cadastro</button><button class="btn" data-reset="${esc(u.id)}">Novo PIN</button>${u.id===S.me.id?'':`<button class="link del" data-deluser="${esc(u.id)}">Remover acesso</button>`}</div></div>`).join('')||'<div class="empty">Ninguém encontrado.</div>'}</section>`;
+     <div class="row"><button class="btn" data-edituser="${esc(u.id)}">Editar cadastro</button><button class="btn" data-reset="${esc(u.id)}">Novo PIN</button>${u.role==='cliente'?`<button class="btn" data-applink="${esc(u.id)}">${u.appLink?'Link do app (ligado)':'Link do app'}</button>`:''}${u.id===S.me.id?'':`<button class="link del" data-deluser="${esc(u.id)}">Remover acesso</button>`}</div></div>`).join('')||'<div class="empty">Ninguém encontrado.</div>'}</section>`;
 }
 function vClients(){
   const q=(S.q||'').toLowerCase(),f=S.cf||'todos';
@@ -3625,6 +3645,16 @@ function openDay(k){
   $('sheet').classList.add('open');
 }
 function closeSheet(){S.openDay=null;$('sheet').classList.remove('open')}
+// App LND Cliente (28/12/2026): o administrador gera o link pessoal do app e manda ao cliente. Gerar de novo desliga o anterior.
+function appLinkDlg(u){if(!u)return;let link='';
+  const msg=l=>`Olá! Agora a LND tem aplicativo: o LND Cliente. Toque no link abaixo pelo celular e instale em menos de um minuto, sem loja e sem senha:\n${l}\nNo Android: toque em Instalar agora (ou no menu ⋮ e em Instalar app).\nNo iPhone: abra no Safari, toque em Compartilhar e em Adicionar à Tela de Início.\nO link é só seu: não repasse.`;
+  const desenha=()=>{const el=$('alBody');if(!el)return;el.innerHTML=link?`<label class="f">Link do app (só deste cliente)<input id="alUrl" readonly value="${esc(link)}"></label><div class="row"><button type="button" class="btn red" id="alCopy">Copiar mensagem com o link</button><a class="btn" id="alWa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg(link))}">Mandar no WhatsApp</a></div><p class="mut">O link só aparece agora. Se perder, gere outro.</p>`
+    :`<div class="row"><button type="button" class="btn red" id="alGen">${u.appLink?'Gerar link novo (desliga o anterior)':'Gerar link do app'}</button>${u.appLink?'<button type="button" class="link del" id="alOff">Desligar o link</button>':''}</div>`;
+    if($('alGen'))$('alGen').onclick=async e=>{e.target.disabled=true;try{const j=await api('users/'+u.id+'/app-link',{method:'POST'});link=j.link;u.appLink={em:j.em};desenha();render()}catch(err){$('dErr').textContent=err.message;e.target.disabled=false}};
+    if($('alOff'))$('alOff').onclick=async e=>{if(!confirm('Desligar o link do app de '+u.name+'? O ícone dele passa a pedir o PIN.'))return;e.target.disabled=true;try{await api('users/'+u.id+'/app-link',{method:'DELETE'});u.appLink=null;toast('Link do app desligado');closeSheet();render()}catch(err){$('dErr').textContent=err.message;e.target.disabled=false}};
+    if($('alCopy'))$('alCopy').onclick=async()=>{try{await navigator.clipboard.writeText(msg(link));toast('Mensagem copiada')}catch(e){$('alUrl').select()}}};
+  dialog(`<h2>App LND Cliente: ${esc(u.name)}</h2><p class="mut">Com este link, o cliente instala o app e entra direto no painel dele pelo ícone, sem PIN. Quem tiver o link entra nesta conta, então mande só para o próprio cliente. Trocar o PIN, remover o acesso ou gerar outro link desliga este.${u.appLink?` Link atual gerado em ${new Date(u.appLink.em).toLocaleDateString('pt-BR')}${u.appLink.ultimo?', último uso '+new Date(u.appLink.ultimo).toLocaleDateString('pt-BR'):''}.`:''}</p><div id="alBody"></div>`,async()=>{});
+  const sb=$('dlg').querySelector('button.red:not([id])');if(sb)sb.hidden=true;const cx=$('dlg').querySelector('[data-close]');if(cx)cx.textContent='Fechar';desenha()}
 function dialog(html,onsub){
   S.openDay=null;
   $('panel').innerHTML=`<form class="p16" id="dlg" style="display:grid;gap:12px">${html}<div class="row"><button class="btn red">Salvar</button><button type="button" class="btn" data-close>Cancelar</button></div><div class="aerr" id="dErr"></div></form>`;
@@ -4093,9 +4123,10 @@ document.addEventListener('click',async e=>{
   else if(ds.open){S.cur=ds.open;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view=ds.to||'cal';await refresh()}
   else if(ds.pick){S.cur=ds.pick;try{localStorage.setItem('lnd-cur',S.cur)}catch(e){}S.view='acc';await refresh()}
   else if(ds.deluser){b.disabled=true;await api('users/'+ds.deluser,{method:'DELETE'});S.users=S.users.filter(u=>u.id!==ds.deluser);render();toast('Acesso removido')}
+  else if(ds.applink)appLinkDlg(S.users.find(x=>x.id===ds.applink));
   else if(ds.reset){const u=S.users.find(x=>x.id===ds.reset);dialog(`<h2>Novo PIN para ${esc(u.name)}</h2><label class="f">PIN (4 a 8 números)<input name="pin" required inputmode="numeric" pattern="\\d{4,8}" maxlength="8"></label><p class="mut">A pessoa precisará entrar de novo com o PIN novo.</p>`,async fd=>{await api('users/'+u.id,{method:'PUT',body:{pin:fd.get('pin')}});toast('PIN alterado')})}
   else if(b.id==='newClient'){S.view='clients';render();clientDialog(null)}
-  else if(b.id==='meBtn'){dialog(`<h2>${esc(S.me.name)}</h2><p class="mut">${ROLE[S.me.role]}</p><label class="f">PIN atual<input name="cur" type="text" class="hidepin" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="8"></label><label class="f">Novo PIN (4 a 8 números)<input name="next" type="text" class="hidepin" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="8"></label><div class="f">Verificação em 2 etapas: <b>${S.me.has2fa?'ligada':'desligada'}</b></div><p class="mut">${S.me.has2fa?'Ao entrar, o sistema pede o código do app autenticador além do PIN.':'Recomendado para administradores: além do PIN, o sistema pede um código do app Google Authenticator (ou similar).'}</p><button type="button" class="btn" id="tfa">${S.me.has2fa?'Desligar verificação em 2 etapas':'Ligar verificação em 2 etapas'}</button><button type="button" class="btn" id="logout">Sair do sistema</button>`,async fd=>{if(!fd.get('next'))return;await api('pin',{method:'POST',body:{current:fd.get('cur'),next:fd.get('next')}});toast('PIN alterado')});$('tfa').onclick=()=>tfaDialog();$('logout').onclick=async()=>{await api('logout',{method:'POST'});S.me=null;showAuth('Você saiu do sistema.')}}
+  else if(b.id==='meBtn'){dialog(`<h2>${esc(S.me.name)}</h2><p class="mut">${ROLE[S.me.role]}</p><label class="f">PIN atual<input name="cur" type="text" class="hidepin" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="8"></label><label class="f">Novo PIN (4 a 8 números)<input name="next" type="text" class="hidepin" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore maxlength="8"></label><div class="f">Verificação em 2 etapas: <b>${S.me.has2fa?'ligada':'desligada'}</b></div><p class="mut">${S.me.has2fa?'Ao entrar, o sistema pede o código do app autenticador além do PIN.':'Recomendado para administradores: além do PIN, o sistema pede um código do app Google Authenticator (ou similar).'}</p><button type="button" class="btn" id="tfa">${S.me.has2fa?'Desligar verificação em 2 etapas':'Ligar verificação em 2 etapas'}</button><button type="button" class="btn" id="logout">Sair do sistema</button>`,async fd=>{if(!fd.get('next'))return;await api('pin',{method:'POST',body:{current:fd.get('cur'),next:fd.get('next')}});toast('PIN alterado')});$('tfa').onclick=()=>tfaDialog();$('logout').onclick=async()=>{await api('logout',{method:'POST'});S.me=null;try{localStorage.removeItem('lnd_app_cliente')}catch(e){}window.LND_APP_TK='';window.LND_APP?.esconder?.();showAuth('Você saiu do sistema.')}}
   }catch(err){toast(err.message,7000);b.disabled=false}
 });
 document.addEventListener('submit',async e=>{

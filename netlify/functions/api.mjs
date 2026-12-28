@@ -168,7 +168,7 @@ async function verify(token) {
 }
 const cookie = (v, age) => `lnd_s=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 const readCookie = req => (req.headers.get("cookie") || "").split(/;\s*/).find(c => c.startsWith("lnd_s="))?.slice(6);
-const adminUser = u => ({ ...pubUser(u), pay: CX.cleanPay(u.pay) }); // só administrador vê o cachê
+const adminUser = u => ({ ...pubUser(u), pay: CX.cleanPay(u.pay), appLink: u.app?.h && u.app.ver === u.ver ? { em: u.app.em, ultimo: u.app.ultimo || null } : null }); // só administrador vê o cachê e quando o link do app foi gerado
 const pubUser = u => ({ id: u.id, name: u.name, role: u.role, has2fa: !!u.totp, clients: u.clients || [], lastLogin: u.lastLogin || null, created: u.created || null, info: u.info || {} });
 
 async function currentUser(req) {
@@ -7819,6 +7819,18 @@ async function route(req, parts) {
   // Aplicativos instaláveis (PWA, exceção do congelamento decidida pelo Léo em 28/12/2026): manifesto do "LND Parceiro"
   // e do "LND Cliente". O link pessoal vai no start_url, para o ícone abrir direto no painel de cada um (Android e iPhone).
   // Não lê nem grava nada: só monta o manifesto com o código que veio no endereço.
+  // App LND Cliente: o link pessoal do app (gerado pelo administrador em Equipe > Link do app) entra sem PIN, só no perfil Cliente.
+  // O sistema guarda só o hash do código; vale enquanto o PIN e o acesso forem os mesmos de quando o link foi gerado.
+  if (a === "app-cliente" && b === "entrar" && !c && m === "POST") {
+    const t = String(body.t || ""), naoVale = "Este link do app não vale mais. Peça um novo à LND no WhatsApp " + WHATS_LND + ".";
+    if (!/^[\w-]{30,40}$/.test(t)) fail(404, naoVale);
+    const hh = APPS.hashLink(t), users = await getJ("users", []);
+    const u = users.find(x => x.active !== false && x.role === "cliente" && typeof x.app?.h === "string" && x.app.h.length === hh.length && crypto.timingSafeEqual(Buffer.from(x.app.h), Buffer.from(hh)));
+    if (!u || u.app.ver !== u.ver || u.totp) fail(404, naoVale);
+    await mutJ("users", [], all => { const x = all.find(y => y.id === u.id); if (x) { x.lastLogin = Date.now(); if (x.app) x.app.ultimo = Date.now(); } });
+    const tok = await sign({ uid: u.id, ver: u.ver, exp: Date.now() + SESSION_HOURS * 3600e3 });
+    return json({ user: pubUser(u) }, 200, { "set-cookie": cookie(tok, SESSION_HOURS * 3600) });
+  }
   if (a === "app-manifest" && (b === "parceiro" || b === "cliente") && m === "GET") return json(APPS.manifesto(b, c), 200, { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
   // Rede de Parceiros: painel do parceiro pelo link dele (agenda, perfil e chamados para aceitar ou recusar), sem login
   if (a === "parceiro-painel" && b && !c && (m === "GET" || m === "POST")) return parcPainelRota(req, m, body, b);
@@ -9233,6 +9245,17 @@ async function route(req, parts) {
       return json({ user: adminUser(u) });
     }
     if (!users.some(x => x.id === b)) fail(404, "Usuário não encontrado.");
+    // App LND Cliente (28/12/2026): link pessoal do app. Gerar de novo desliga o anterior; trocar o PIN ou remover o acesso também.
+    if (c === "app-link" && (m === "POST" || m === "DELETE")) {
+      const alvo = users.find(x => x.id === b);
+      if (alvo.active === false || alvo.role !== "cliente") fail(400, "O link do app LND Cliente é só para acesso com perfil Cliente.");
+      if (m === "DELETE") { await mutItem("users", b, u => { delete u.app; }, "Usuário não encontrado."); return json({ ok: true }); }
+      if (alvo.totp) fail(400, "Este acesso usa a verificação em 2 etapas, então o app abre no login com o código. Para usar o link, desligue a verificação dele em Editar cadastro.");
+      const t = crypto.randomBytes(24).toString("base64url"), em = Date.now();
+      await mutItem("users", b, u => { u.app = { h: APPS.hashLink(t), ver: u.ver, em, por: me.name }; }, "Usuário não encontrado.");
+      return json({ link: (env("URL") || "https://producoeslnd.com.br") + "/sistema/?app=cliente#a=" + t, em });
+    }
+    if (c) fail(404, "Rota não encontrada.");
     if (m === "PUT") {
       if (body.pin && !validPin(body.pin)) fail(400, "PIN de 4 a 8 números.");
       const salt = body.pin ? uid(16) : null, pinHash = body.pin ? hashPin(body.pin, salt) : null;

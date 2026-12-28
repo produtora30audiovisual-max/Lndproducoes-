@@ -15,11 +15,11 @@
   if (ler() && !forcar) return;  // já instalou (ou disse que já instalou) neste aparelho
   var dentroApp = /FBAN|FBAV|Instagram|Line\//.test(ua), safari = ios && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
   var prompt = null, box = null;
-  var css = '.lnd-inst{max-width:620px;margin:14px auto 0;padding:0 14px}.lnd-inst .in{background:#fff;border:1px solid #e2e2de;border-left:4px solid #e10600;border-radius:18px;padding:14px 16px;display:grid;gap:10px;font:15px/1.45 Archivo,system-ui,sans-serif;color:#111;animation:lndInst .45s ease both}' +
-    '.lnd-inst .tp{display:flex;gap:12px;align-items:center}.lnd-inst img{width:44px;height:44px;border-radius:11px;flex:none}.lnd-inst h2{margin:0;font-size:17px;line-height:1.2}.lnd-inst p{margin:0;color:#555;font-size:14px}' +
-    '.lnd-inst ol{margin:0;padding-left:22px;display:grid;gap:4px;font-size:15px}.lnd-inst b{color:#111}.lnd-inst .bt{display:flex;gap:8px;flex-wrap:wrap}' +
+  var css = '.lnd-inst{max-width:620px;margin:14px auto 0;padding:0 14px}.lnd-inst .in{background:var(--card,#fff);border:1px solid var(--line,#e2e2de);border-left:4px solid #e10600;border-radius:18px;padding:14px 16px;display:grid;gap:10px;font:15px/1.45 Archivo,system-ui,sans-serif;color:var(--ink,#111);animation:lndInst .45s ease both}' +
+    '.lnd-inst .tp{display:flex;gap:12px;align-items:center}.lnd-inst img{width:44px;height:44px;border-radius:11px;flex:none}.lnd-inst h2{margin:0;font-size:17px;line-height:1.2}.lnd-inst p{margin:0;color:var(--mut,#555);font-size:14px}' +
+    '.lnd-inst ol{margin:0;padding-left:22px;display:grid;gap:4px;font-size:15px}.lnd-inst b{color:var(--ink,#111)}.lnd-inst .bt{display:flex;gap:8px;flex-wrap:wrap}' +
     '.lnd-inst button{font:800 15px Archivo,system-ui,sans-serif;min-height:46px;border-radius:12px;border:1px solid #e10600;background:#e10600;color:#fff;padding:0 16px;cursor:pointer;flex:1 1 150px}' +
-    '.lnd-inst button.sec{background:#fff;color:#111;border-color:#e2e2de;flex:0 1 auto}@keyframes lndInst{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}' +
+    '.lnd-inst button.sec{background:var(--card,#fff);color:var(--ink,#111);border-color:var(--line,#e2e2de);flex:0 1 auto}@keyframes lndInst{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}' +
     '@media (prefers-reduced-motion:reduce){.lnd-inst .in{animation:none}}';
   function passos() {
     if (ios) return '<ol>' + (safari ? '' : '<li>Abra este link no <b>Safari</b>.</li>') +
@@ -49,6 +49,7 @@
   }
   W.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); if (ios) return; prompt = e; desenha(); }); // no iPhone a instalação é sempre pelo Compartilhar
   W.addEventListener('appinstalled', some);
-  if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function () { if (!C.esperar) mostra(); }); else if (!C.esperar) mostra();
+  var vai = function () { if (!C.esperar || C.pedido) mostra(); }; // esperar: a página pede o aviso quando estiver pronta (C.pedido)
+  if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', vai); else vai();
   C.mostrar = mostra; C.esconder = function () { if (box) box.remove(); box = null; };
 })();

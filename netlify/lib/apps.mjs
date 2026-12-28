@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 // Aplicativos instaláveis da LND (PWA, sem loja): "LND Parceiro" e "LND Cliente".
 // Exceção do congelamento de 30 dias decidida pelo Léo em 28/12/2026: só a casca do app (manifesto, ícone,
 // tela cheia e aviso de instalar). Nenhuma função, regra ou tela nova do sistema.
@@ -25,3 +26,6 @@ export function manifesto(qual, tk) {
     ],
   };
 }
+
+// Link pessoal do app do cliente: o sistema guarda só este hash, nunca o código do link.
+export const hashLink = t => crypto.createHash("sha256").update("lnd-app-cliente:" + String(t)).digest("hex");
