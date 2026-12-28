@@ -52,6 +52,7 @@ import * as PV from "../lib/pinvideo.mjs";
 import * as APPS from "../lib/apps.mjs";
 import * as RT from "../lib/rastreio.mjs";
 import * as CN from "../lib/conta.mjs";
+import * as PX from "../lib/pix.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -6565,6 +6566,46 @@ async function oaSincContrato(r) {
   if (ass && !r.ktAssinado) return mutItem(OA_LIST, r.id, x => { x.ktAssinado = true; if (x.status === "enviada") x.status = "aceita"; x.historico = [...(x.historico || []), { at: Date.now(), o: `Contrato ${d.numero} assinado por ${d.assinatura?.nome || "cliente"}.` }]; }).catch(() => r);
   return r;
 }
+// ---------- Pix direto da LND na proposta (Léo, 28/12/2026) ----------
+// Ao lado do cartão pelo Mercado Pago: QR e copia e cola com o valor exato da cobrança, chave CNPJ da LND, comprovante enviado na
+// própria proposta. Comprovante sozinho não libera nada: só a confirmação do Léo no admin (valor, recebedor, data, hora e ID
+// da transação, sem ID repetido) marca pago e segue o próximo passo, igual ao pagamento aprovado no Mercado Pago.
+const OA_COMP = (id, n) => `oa-comp/${id}/${n}`, PIX_IDS = "pix-ids";
+function oaCobranca(r) {
+  const P = r.pagamento; if (!P || !r.item) return null;
+  const mensal = r.item.kind === "mensal";
+  if (r.status === "aceita" && r.ktAssinado) return P.forma === "sinal" ? { parte: "entrada", nome: "Entrada de 50%", valor: P.agora, letra: "E" } : { parte: "total", nome: mensal ? "1º mês do plano" : "Pagamento", valor: P.agora, letra: "T" };
+  if (r.status === "entrada" && P.forma === "sinal" && Number(P.depois) > 0 && !(r.pagamentos || []).some(p => p.parte === "saldo")) return { parte: "saldo", nome: "50% da entrega", valor: P.depois, letra: "S" };
+  return null;
+}
+const oaPixCli = r => { const c = r.pixConf, cob = oaCobranca(r);
+  return { cobranca: cob ? { parte: cob.parte, nome: cob.nome, valor: cob.valor } : null, conferencia: c?.status === "conferencia" ? { valor: c.valor, nome: c.nome, at: c.at } : null,
+    recusado: c?.status === "recusado" && cob ? { motivo: c.motivo || "", at: c.recusadoAt } : null }; };
+async function oaPixPublico(req, r, b, body) {
+  const cob = oaCobranca(r);
+  if (b === "pix") {
+    if (r.pixConf?.status === "conferencia") return json({ conferencia: oaPixCli(r).conferencia });
+    if (!cob) fail(400, r.status === "enviada" ? "Antes de pagar, aceite a proposta e assine o contrato." : "Não há cobrança em aberto nesta proposta.");
+    const brcode = PX.brcode({ ...PX.LND_PIX, valor: cob.valor, txid: r.id + cob.letra, descricao: "Proposta " + r.id });
+    return json({ valor: cob.valor, nome: cob.nome, parte: cob.parte, proposta: r.id, recebedor: "LND Produções", chave: PX.cnpjFmt(PX.LND_PIX.chave), chaveCopia: PX.LND_PIX.chave, brcode });
+  }
+  // comprovante: só quem tem o link da proposta envia; só o admin vê
+  if (r.pixConf?.status === "conferencia") fail(409, "O seu comprovante já está em conferência na LND. Assim que for confirmado, esta página e o seu e-mail mostram.");
+  if (!cob) fail(400, "Não há cobrança em aberto nesta proposta.");
+  const f = String(body.arquivo || "");
+  if (!/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(f)) fail(400, "Mande o comprovante como foto (JPG ou PNG) ou PDF.");
+  if (f.length > 4_200_000) fail(400, "O comprovante ficou grande demais. Mande uma foto ou um PDF com até 3 MB.");
+  await contaRitmo("oa-comp:" + r.id, 6, 60);
+  const txc = PX.idTransacao(body.txId).slice(0, 40), n = (r.pixHist || []).length + 1, at = Date.now();
+  await store().setJSON(OA_COMP(r.id, n), { d: f, at, nome: String(body.nome || "").slice(0, 80) });
+  await mutItem(OA_LIST, r.id, x => {
+    x.pixConf = { status: "conferencia", parte: cob.parte, nome: cob.nome, valor: cob.valor, letra: cob.letra, at, n, txCliente: PX.idTransacaoOk(txc) ? txc : "" };
+    x.pixHist = [...(x.pixHist || []), { n, at, parte: cob.parte, valor: cob.valor }];
+    x.historico = [...(x.historico || []), { at, o: `Cliente mandou o comprovante do Pix (${cob.nome}, ${brl(cob.valor)}): pagamento em conferência.` }]; });
+  await notify({ kind: "orcamento", view: "orc", title: `Comprovante Pix para conferir · ${r.cliente.empresa} · ${brl(cob.valor)}`, text: `${r.id} · ${r.item.nome} · ${cob.nome}. Confira valor, recebedor (CNPJ da LND), data, hora e ID da transação em Orçamentos automáticos antes de confirmar.` });
+  return json({ ok: true, conferencia: { valor: cob.valor, nome: cob.nome, at } });
+}
+
 async function oaPublico(req, m, body, b) {
   if (b === "solicitar" && m === "POST") return oaSolicitar(req, body);
   if (b === "catalogo" && m === "GET") {
@@ -6579,7 +6620,7 @@ async function oaPublico(req, m, body, b) {
     let prof = null;
     if (r.prof?.pid) { const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), p = P.find(x => x.id === r.prof.pid), e = E.find(x => x.orc === r.id && x.pid === r.prof.pid && ["atribuida", "entregue", "ajuste", "aprovada"].includes(x.status));
       if (p && e) { const n = RD.avaliacao(p.id, E)?.m10 ?? null; prof = { nome: p.nome, foto: await pedFoto(p.id), nota: PD.estrelas(n), novo: n == null, entregas: PC.concluidas(p.id, E), data: e.data, hora: e.hora, recados: recadosPara(e, "cliente", p), podeRecado: recadoAberto(e) }; } }
-    return json({ proposta: { ...OA.paraCliente(r), profissional: prof }, whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
+    return json({ proposta: { ...OA.paraCliente(r), pixLnd: oaPixCli(r), profissional: prof }, whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
   }
   if (b === "recado") { // recado ao profissional confirmado, pela página da proposta (registrado; contato direto sai do texto)
     const r = await oaPorToken(body.t), E = await getJ(PARC_ENT, []), e = r.prof?.pid ? E.find(x => x.orc === r.id && x.pid === r.prof.pid && recadoAberto(x)) : null;
@@ -6617,8 +6658,10 @@ async function oaPublico(req, m, body, b) {
     if (velho && velho !== h2) await store().delete(ktLinkKey(velho)).catch(() => {});
     return json({ contrato: t2 });
   }
+  if (b === "pix" || b === "comprovante") return oaPixPublico(req, await oaSincContrato(await oaPorToken(body.t)), b, body);
   if (b === "pagar") {
     const r = await oaSincContrato(await oaPorToken(body.t)), st = OA.statusAtual(r);
+    if (r.pixConf?.status === "conferencia") fail(409, "O seu comprovante Pix está em conferência na LND. Espere a confirmação antes de pagar de outro jeito.");
     if (st === "vencida") fail(410, "Esta proposta venceu. Peça de novo pelo site para receber o valor atualizado.");
     if (OA.pagou(r)) fail(400, "O pagamento desta proposta já foi registrado.");
     if (st !== "aceita" || !r.ktAssinado) fail(400, "Antes de pagar, assine o contrato.");
@@ -6647,10 +6690,15 @@ async function oaPagamento(pay) {
     return r0;
   }
   const pid = String(pay.id), data = String(pay.date_approved || "").slice(0, 10) || spNow().date, forma = PAY_NAMES[pay.payment_type_id] || PAY_NAMES[pay.payment_method_id] || "Mercado Pago";
+  return oaRegistrar(id, { pid, valor: Number(pay.transaction_amount), data, forma, parte: ref.endsWith("-E") ? "entrada" : "total", hist: `Pagamento aprovado no Mercado Pago: ${brl(Number(pay.transaction_amount))} (${forma}).`, formaCt: forma + " (Mercado Pago)" });
+}
+// registra um pagamento confirmado da proposta (Mercado Pago ou Pix conferido pelo Léo): proposta, Financeiro, recibo, chamado e aviso
+// parte: "entrada" (50% na contratação), "total" (de uma vez ou o mês do plano) ou "saldo" (50% da entrega)
+async function oaRegistrar(id, { pid, valor, data, forma, parte, hist, formaCt, mpId = pid }) {
   let novo = false;
   const r = await mutItem(OA_LIST, id, x => { if ((x.pagamentos || []).some(p => p.id === pid)) return; novo = true;
-    x.pagamentos = [...(x.pagamentos || []), { id: pid, valor: Number(pay.transaction_amount), data, forma, parte: ref.endsWith("-E") ? "entrada" : "total" }];
-    x.status = ref.endsWith("-E") ? "entrada" : "paga"; x.historico = [...(x.historico || []), { at: Date.now(), o: `Pagamento aprovado no Mercado Pago: ${brl(Number(pay.transaction_amount))} (${forma}).` }]; });
+    x.pagamentos = [...(x.pagamentos || []), { id: pid, valor, data, forma, parte }];
+    x.status = parte === "entrada" ? "entrada" : "paga"; x.historico = [...(x.historico || []), { at: Date.now(), o: hist }]; });
   if (!novo) return r;
   // Financeiro: o pagamento entra no contrato que nasceu do contrato assinado (sem contar duas vezes)
   const d = r.kt ? (await getJ(KDOCS, [])).find(x => x.id === r.kt) : null, ctId = d?.ref?.ct;
@@ -6658,20 +6706,20 @@ async function oaPagamento(pay) {
   if (ctId) {
     try {
       await mutItem("contracts", ctId, ct => { ct.pagamentos = ct.pagamentos || {}; const mes = data.slice(0, 7);
-        if (Object.values(ct.pagamentos).some(p => p.mpId === pid)) return;
+        if (Object.values(ct.pagamentos).some(p => p.mpId === mpId)) return;
         primeiro = Object.keys(ct.pagamentos).length === 0;
         let n = 1; chave = mes; while (ct.pagamentos[chave]) chave = mes + "~" + (++n);
-        ct.pagamentos[chave] = { id: "pc" + uid(8), data, valor: Number(pay.transaction_amount), forma: forma + " (Mercado Pago)", por: "Orçamento automático", mpId: pid, ...(ct.tipo === "unico" ? { parte: ref.endsWith("-E") ? "sinal" : "total" } : {}) }; });
+        ct.pagamentos[chave] = { id: "pc" + uid(8), data, valor, forma: formaCt, por: "Orçamento automático", mpId, ...(ct.tipo === "unico" ? { parte: parte === "entrada" ? "sinal" : parte === "saldo" ? "saldo" : "total" } : {}) }; });
       if (chave) { await emitirRecibo("contrato", { id: ctId, mes: chave }); if (primeiro) await conviteAuto("contrato", ctId); }
-    } catch (err) { console.error("oaPagamento financeiro", err); await notify({ kind: "orcamento", view: "orc", title: `Pagamento de proposta sem lançar no Financeiro · ${r.cliente.empresa}`, text: `${id}: ${brl(Number(pay.transaction_amount))} aprovado, mas não entrou no contrato do Financeiro. Lance à mão.` }); }
+    } catch (err) { console.error("oaPagamento financeiro", err); await notify({ kind: "orcamento", view: "orc", title: `Pagamento de proposta sem lançar no Financeiro · ${r.cliente.empresa}`, text: `${id}: ${brl(valor)} aprovado, mas não entrou no contrato do Financeiro. Lance à mão.` }); }
   }
   if (!(r.pagamentos || []).slice(0, -1).length) await oaChamado(r).catch(err => console.error("orc chamado", err)); // 1º pagamento: o chamado do parceiro nasce sozinho
-  await notify({ kind: "venda", view: "orc", title: `Proposta paga: ${r.cliente.empresa} · ${brl(Number(pay.transaction_amount))}`, text: `${id} · ${r.item.nome}${r.pagamento.forma === "sinal" ? ` · entrada de 50% (falta ${brl(r.pagamento.depois)} na entrega)` : ""} · ${forma} · WhatsApp ${r.cliente.whatsapp}${ctId ? "" : " · sem contrato no Financeiro: confira"}` });
+  await notify({ kind: "venda", view: "orc", title: `Proposta paga: ${r.cliente.empresa} · ${brl(valor)}`, text: `${id} · ${r.item.nome}${parte === "saldo" ? " · 50% da entrega: proposta quitada" : r.pagamento.forma === "sinal" ? ` · entrada de 50% (falta ${brl(r.pagamento.depois)} na entrega)` : ""} · ${forma} · WhatsApp ${r.cliente.whatsapp}${ctId ? "" : " · sem contrato no Financeiro: confira"}` });
   return r;
 }
 
 // aba Orçamentos automáticos (só admin)
-const oaPubAdmin = (r, agora = Date.now()) => { const { tkH, ...x } = r; return { ...x, status: OA.statusAtual(r, agora), statusNome: OA.STATUS[OA.statusAtual(r, agora)] || r.status, temLink: !!tkH,
+const oaPubAdmin = (r, agora = Date.now()) => { const { tkH, ...x } = r; return { ...x, status: OA.statusAtual(r, agora), statusNome: r.pixConf?.status === "conferencia" ? "Pagamento em conferência" : OA.STATUS[OA.statusAtual(r, agora)] || r.status, pixCob: oaCobranca(r), temLink: !!tkH,
   waCliente: OA.whatsOk(r.cliente?.whatsapp) ? `https://wa.me/${OA.whatsOk(r.cliente.whatsapp)}?text=${encodeURIComponent(r.item && r.status !== "equipe" ? `Olá, ${r.cliente.nome.split(" ")[0]}! Aqui é da LND. A proposta ${r.id} (${r.item.nome}, ${brl(r.total)}) foi para o seu e-mail ${r.cliente.email}. Qualquer dúvida, é só me chamar por aqui.` : `Olá, ${r.cliente.nome.split(" ")[0]}! Aqui é da LND. Recebemos o seu pedido de orçamento ${r.id}${r.itemPedido?.nome ? " (" + r.itemPedido.nome + ")" : ""} pelo site. Posso te ajudar por aqui?`)}` : "" }; };
 async function oaAdmin(req, m, body, b, c, me) {
   needAdmin(me);
@@ -6707,11 +6755,43 @@ async function oaAdmin(req, m, body, b, c, me) {
     if (calc.total < calc.piso) return json({ resultado: "bloqueada", calc, texto: `Bloqueada: ${brl(calc.total)} fica abaixo do piso de ${brl(calc.piso)} (custo interno mais margem mínima). Não sai proposta; vai para a equipe.` });
     return json({ resultado: "enviada", calc, texto: `Sairia sozinha: ${brl(calc.total)}${calc.pagamento.forma === "sinal" ? `, entrada de ${brl(calc.pagamento.agora)} e ${brl(calc.pagamento.depois)} na entrega` : ""}${calc.total > cfg.alerta ? `. Acima de ${brl(cfg.alerta)}: você recebe o alerta na hora` : ""}.` });
   }
+  if (b && c === "comprovante" && m === "GET") {
+    const r = (await getJ(OA_LIST, [])).find(x => x.id === b); if (!r?.pixConf?.n) fail(404, "Esta proposta não tem comprovante.");
+    const f = await getJ(OA_COMP(b, r.pixConf.n), null); if (!f?.d) fail(404, "Comprovante não encontrado.");
+    return json({ d: f.d, at: f.at });
+  }
+  if (b && (c === "pix-confirmar" || c === "pix-recusar") && m === "POST") {
+    const r = await oaSincContrato((await getJ(OA_LIST, [])).find(x => x.id === b) || fail(404, "Orçamento não encontrado."));
+    if (r.pixConf?.status !== "conferencia") fail(409, "Esta proposta não tem Pix em conferência.");
+    const cob = oaCobranca(r);
+    if (c === "pix-recusar") {
+      const motivo = String(body.motivo || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      if (motivo.length < 3) fail(400, "Escreva o motivo para o cliente (ex.: valor diferente, comprovante ilegível).");
+      await mutItem(OA_LIST, b, x => { x.pixConf = { ...x.pixConf, status: "recusado", motivo, recusadoAt: Date.now(), recusadoPor: me.name };
+        x.historico = [...(x.historico || []), { at: Date.now(), o: `Pix recusado por ${me.name}: ${motivo}. Voltou para aguardando pagamento.` }]; });
+      let env = { ok: false };
+      if (isEmail(r.cliente.email)) env = await sendEmail({ to: r.cliente.email, idem: "pix-recusado-" + r.id + "-" + r.pixConf.n, subject: `Não conseguimos confirmar o seu Pix · proposta ${r.id}`,
+        text: `Olá, ${r.cliente.nome.split(" ")[0]}!\n\nNão conseguimos confirmar o Pix de ${brl(r.pixConf.valor)} da proposta ${r.id} (${r.item.nome}).\nMotivo: ${motivo}\n\nA proposta voltou para aguardando pagamento. Abra a proposta pelo link do e-mail que você recebeu e pague de novo, no Pix ou no cartão pelo Mercado Pago.\n\nQualquer dúvida, fale com a LND no WhatsApp (21) 97013-1471.\n\nLND Produções` }).catch(err => ({ ok: false, why: err.message }));
+      return json({ ok: true, avisado: !!env.ok });
+    }
+    if (!cob || cob.parte !== r.pixConf.parte) fail(409, "A cobrança desta proposta mudou desde o comprovante. Recuse e peça para o cliente pagar de novo.");
+    const valor = money(body.valor), tx = PX.idTransacao(body.txId), data = String(body.data || ""), hora = String(body.hora || "");
+    if (!(Math.abs(valor - Number(cob.valor)) < 0.005)) fail(400, `O valor do comprovante precisa ser exatamente ${brl(cob.valor)}. Se for outro valor, recuse.`);
+    if (body.recebedor !== true) fail(400, "Confirme que o recebedor no comprovante é a LND (CNPJ 53.922.367/0001-29).");
+    if (!/^\d{4}-\d\d-\d\d$/.test(data) || data > spNow().date || data < new Date(r.criado - 864e5).toISOString().slice(0, 10)) fail(400, "Confira a data do Pix: ela não pode ser antes da proposta nem no futuro.");
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) fail(400, "Informe a hora do Pix (ex.: 14:32).");
+    if (!PX.idTransacaoOk(tx)) fail(400, "Informe o ID da transação do comprovante (letras e números, sem espaço).");
+    await mutJ(PIX_IDS, {}, o => { if (o[tx]) throw new HttpError(409, `Este ID de transação já foi usado na proposta ${o[tx].orc}. Pagamento bloqueado.`); o[tx] = { orc: r.id, parte: cob.parte, valor, por: me.name, at: Date.now() }; });
+    await mutItem(OA_LIST, b, x => { x.pixConf = { ...x.pixConf, status: "confirmado", tx, data, hora, confirmadoPor: me.name, confirmadoAt: Date.now() }; });
+    await oaRegistrar(r.id, { pid: "pix-" + tx, mpId: "pix-" + tx, valor, data, forma: "Pix", parte: cob.parte, formaCt: "Pix direto na LND", hist: `Pix de ${brl(valor)} (${cob.nome}) confirmado por ${me.name}: ${data.split("-").reverse().join("/")} às ${hora}, ID ${tx}.` });
+    return json({ ok: true });
+  }
   if (b && ["desconto", "cancelar", "reenviar"].includes(c) && m === "POST") {
     const regs = await getJ(OA_LIST, []), r = regs.find(x => x.id === b); if (!r) fail(404, "Orçamento não encontrado.");
     const st = OA.statusAtual(r);
     if (c === "cancelar") {
       if (OA.pagou(r)) fail(400, "Esta proposta já tem pagamento: cancele pelo Financeiro e pelo Mercado Pago.");
+      if (r.pixConf?.status === "conferencia") fail(409, "Há um Pix em conferência nesta proposta: confirme ou recuse antes de cancelar.");
       await mutItem(OA_LIST, b, x => { x.status = "cancelada"; x.tkH = null; x.historico = [...(x.historico || []), { at: Date.now(), o: `Cancelada por ${me.name}.` }]; });
       return json({ ok: true });
     }
@@ -7761,7 +7841,7 @@ async function contaRota(req, me, m, body, b, c, d) {
   if (b === "propostas" && !c && m === "GET") {
     const agora = Date.now();
     const props = (await minhas()).sort((x, y) => y.criado - x.criado).slice(0, 30).map(r => ({ id: r.id, criado: r.criado, servico: r.item?.nome || r.itemPedido?.nome || "", data: r.data || "", hora: r.hora || "", local: r.local || "",
-      total: r.status === "equipe" || r.status === "travada" ? null : r.total, status: OA.statusAtual(r, agora), statusNome: OA.STATUS[OA.statusAtual(r, agora)] || "", validoAte: r.validoAte || null, pode: !!r.tkH && ["enviada", "aceita", "entrada"].includes(OA.statusAtual(r, agora)),
+      total: r.status === "equipe" || r.status === "travada" ? null : r.total, status: OA.statusAtual(r, agora), statusNome: r.pixConf?.status === "conferencia" ? "Pagamento em conferência" : OA.STATUS[OA.statusAtual(r, agora)] || "", validoAte: r.validoAte || null, pode: !!r.tkH && ["enviada", "aceita", "entrada"].includes(OA.statusAtual(r, agora)),
       pagamentos: (r.pagamentos || []).map(p => ({ data: p.data, valor: p.valor, forma: p.forma, parte: p.parte })) }));
     const contratos = (await getJ("contracts", [])).filter(ct => ct.cid && cids.includes(ct.cid)).map(ct => ({ id: ct.id, servico: ct.servico || "", tipo: ct.tipo || "", valor: ct.valor || null, dia: ct.dia || null, inicio: ct.inicio || "",
       pagamentos: Object.values(ct.pagamentos || {}).map(p => ({ data: p.data, valor: p.valor, forma: String(p.forma || "").replace(/ \(Mercado Pago\)$/, ""), recibo: p.recibo?.status === "enviado" ? { at: p.recibo.at } : null })).sort((x, y) => String(y.data).localeCompare(String(x.data))) }));
