@@ -5918,7 +5918,7 @@ async function pedRota(req, me, m, body, b, c) {
         entrega: it.ent ? { id: it.ent.id, status: it.ent.status, statusNome: PC.ENT_STATUS[it.ent.status], valor: it.ent.valor, parceiro: it.parceiro ? { id: it.parceiro.id, nome: it.parceiro.nome, situacao: it.parceiro.situacao } : null } : null,
         oferta: (o => o ? { id: o.id, parceiro: P.find(x => x.id === o.pid)?.nome || "", expira: o.expira, valor: o.valor } : null)(pedOferta(it.p, E)),
         conta: (() => { const tab = pcfg.tabela, op = pedOpcoes(it.p, tab), o = pedOferta(it.p, E), v = it.ent ? it.ent.valor : o ? o.valor : parcValorCom({ tipo: "captacao", horas: op.horas, droneSo: op.droneSo, adFds: op.adFds, fdsNome: op.fdsNome }, op, tab).total;
-          const cc = pedConta(op, v, tab); return cc ? { ...cc, de: it.ent ? "chamado aceito" : o ? "chamado enviado" : "tabela" } : null; })(),
+          const cc = pedConta(op, v, tab); return cc ? { ...cc, de: it.ent ? "chamado aceito" : o ? "chamado enviado" : "divisão 2/3" } : null; })(),
         recusas: E.filter(e => e.ped === it.p.id && ["recusada", "expirada"].includes(e.status)).length,
         sugestoes: sug, semParceiro24h: it.atual === "recebido" && agora - (it.p.criado || agora) >= 24 * 3600e3, historico: it.p.historico || [] };
     }));
