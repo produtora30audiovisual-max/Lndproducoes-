@@ -50,6 +50,7 @@ import * as RA from "../lib/rede-auto.mjs";
 import * as AU from "../lib/auto.mjs";
 import * as PV from "../lib/pinvideo.mjs";
 import * as APPS from "../lib/apps.mjs";
+import * as RT from "../lib/rastreio.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -5392,6 +5393,21 @@ async function parcOfereceA(base, p) {
   return { e, p, aviso };
 }
 // check-in de chegada pelo painel (comando 6): avisa o cliente e o admin
+// Rastreio no mapa (28/12/2026): posição do parceiro a caminho. Só a última posição fica guardada, e só enquanto o rastreio está ligado.
+async function parcPosicao(body, tkp) {
+  const P = await getJ(PARC, []), p = P.find(x => x.tkp && x.tkp.length === tkp.length && crypto.timingSafeEqual(Buffer.from(x.tkp), Buffer.from(tkp)));
+  if (!p || p.situacao === "fora") fail(404, "Este link não vale mais.");
+  const e = (await getJ(PARC_ENT, [])).find(x => x.id === body.id && x.pid === p.id);
+  if (!e || !RT.ativo(e)) { if (e) await rtLimpa(e); fail(409, "O compartilhamento da localização está desligado."); }
+  const pos = RT.cleanPos(body); if (!pos) fail(400, "Localização inválida.");
+  const ant = await getJ(RT.KEY(e.id), null);
+  await setJ(RT.KEY(e.id), { ...(ant || {}), eid: e.id, pid: p.id, at: Date.now(), ...pos });
+  return json({ ok: true });
+}
+async function rtLimpa(e) { // desliga o rastreio e apaga a posição na hora
+  await store().delete(RT.KEY(e.id)).catch(() => {});
+  if (e.caminho) await mutItem(PARC_ENT, e.id, x => { delete x.caminho; x.atualizado = Date.now(); }).catch(() => {});
+}
 async function parcCheckin(e, p) {
   if (!FL.podeCheckin(e)) fail(409, e.checkin ? "O check-in já foi feito." : "O check-in abre 1h30 antes do horário da gravação.");
   const agora = Date.now();
@@ -6082,6 +6098,17 @@ async function pedRota(req, me, m, body, b, c) {
   const p0 = (await getJ(PED, [])).find(x => x.id === b); if (!p0) fail(404, "Pedido não encontrado.");
   if (!canClient(me, p0.cid)) fail(403, "Você não tem acesso a este pedido.");
   const { itens, P, E, cfg, clients } = await pedCarrega(x => x.id === b), it = itens[0];
+  // Rastreio no mapa: só o próprio cliente do pedido vê, e só entre o Estou a caminho e o Cheguei (posição, endereço e tempo estimado)
+  if (c === "rastreio" && m === "GET") {
+    if (me.role !== "cliente" || !(me.clients || []).includes(p0.cid)) fail(403, "Só o cliente deste pedido acompanha o trajeto.");
+    const e = it.ent; if (!RT.ativo(e)) return json({ ativo: false });
+    const r = await getJ(RT.KEY(e.id), null); if (!r || r.eid !== e.id) return json({ ativo: true, pos: null, endereco: it.p.local || "" });
+    const key = env("ORS_API_KEY"); let mudou = false;
+    if (key && r.dest === undefined && it.p.local) { r.dest = await RT.geocode(key, it.p.local).catch(() => null); mudou = true; }
+    if (key && r.dest && (!r.eta || Date.now() - r.eta.at > RT.ETA_CADA)) { const min = await RT.eta(key, r, r.dest).catch(() => null); r.eta = { min, at: Date.now() }; mudou = true; }
+    if (mudou && RT.ativo((await getJ(PARC_ENT, [])).find(x => x.id === e.id))) { const atual = await getJ(RT.KEY(e.id), null); if (atual) await setJ(RT.KEY(e.id), { ...atual, dest: r.dest ?? null, eta: r.eta || null }); }
+    return json({ ativo: true, pos: { lat: r.lat, lng: r.lng, at: r.at }, destino: r.dest ? { lat: r.dest.lat, lng: r.dest.lng } : null, endereco: it.p.local || "", eta: r.eta?.min ?? null, nome: String(it.parceiro?.nome || "").split(" ")[0] });
+  }
   if (c === "visto" && m === "POST") { if (me.role === "cliente" && it.p.novidade) await pedMuda(b, x => { x.novidade = false; }); return json({ ok: true }); }
   if (c === "cancelar" && m === "POST") {
     const pode = admin ? ["recebido", "confirmado", "a_caminho"] : ["recebido"];
@@ -6204,6 +6231,7 @@ async function parcRecado(eid, de, nome, texto0) {
 }
 async function parcPainelRota(req, m, body, tkp) {
   if (!/^[\w-]{20,40}$/.test(tkp || "")) fail(404, "Link inválido.");
+  if (m === "POST" && body.acao === "posicao") return parcPosicao(body, tkp); // rastreio: a cada ~15 s, leve (só a última posição)
   await parcVarre();
   const acha = L => L.find(x => x.tkp && x.tkp.length === tkp.length && crypto.timingSafeEqual(Buffer.from(x.tkp), Buffer.from(tkp)));
   let [P, E, cfg, clients] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg(), getJ("clients", [])]);
@@ -6228,6 +6256,7 @@ async function parcPainelRota(req, m, body, tkp) {
         // garantia de pagamento visível: o valor do chamado aceito já está segurado pela LND até a entrega aprovada
         segurado: PC.aberta(e) && e.tipo !== "bonus" && !PC.semValor(e) && e.valor > 0, checkin: e.checkin ? { at: e.checkin.at } : null, podeCheckin: FL.podeCheckin(e), reserva: !!e.reservaDe, avisoAtraso: e.avisoAtraso || null,
         recados: recadosPara(e, "parceiro", pp), podeRecado: recadoAberto(e),
+        caminho: RT.ativo(e) ? { at: e.caminho.at } : null, podeCaminho: RT.podeCaminho(e), // rastreio no mapa (Estou a caminho / Cheguei)
         nota: (n => n ? { nota: n.nota, linhas: n.linhas } : null)(PC.notaEntrega(e)), disputa: (pp.disputas || []).some(d => d.ent === e.id && d.status === "aberta"), podeNaoVou: e.status === "atribuida" && e.tipo === "captacao" && !e.checkin })),
     reservas: EE.filter(e => e.reserva?.pid === pp.id && e.status === "atribuida" && e.data >= hoje).map(e => ({ titulo: e.titulo, data: e.data, hora: e.hora, bairro: PC.bairroDoLocal(e.local) })) }; };
   if (m === "GET") return json(await tela(p, E));
@@ -6304,9 +6333,23 @@ async function parcPainelRota(req, m, body, tkp) {
     await mutItem(PARC, p.id, x => { x.contrato = { nome: a.nome, cpf: a.cpf, hash: a.hash, assinadoEm: agora, ip: String(ip).slice(0, 60), copia: "parceiro-contrato/" + p.id + "/" + agora }; x.atualizado = agora; });
     await parcHist(p.id, "contrato", `Assinou o contrato da Rede LND (código ${a.hash})${a.confere ? "" : " · o nome assinado não bate com o do cadastro"}`);
     if (!a.confere) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Contrato com nome diferente: ${p.nome}`.slice(0, 120), text: `${p.nome} assinou o contrato como "${a.nome}". Confira na ficha dele.` });
+  } else if (acao === "caminho" || acao === "cheguei") { // rastreio no mapa: só com o aceite do parceiro; Cheguei apaga a posição na hora
+    const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
+    if (acao === "caminho") {
+      if (body.aceite !== true) fail(400, "Para o cliente acompanhar o trajeto, confirme que aceita compartilhar a sua localização até tocar em Cheguei.");
+      if (!RT.podeCaminho(e)) fail(409, e.caminho ? "O trajeto já está sendo compartilhado." : "O Estou a caminho abre 4 horas antes do horário da gravação.");
+      const pos = RT.cleanPos(body); if (!pos) fail(400, "Não deu para ler a sua localização. Confira se o GPS está ligado e tente de novo.");
+      const agora = Date.now();
+      await setJ(RT.KEY(e.id), { eid: e.id, pid: p.id, at: agora, ...pos });
+      await mutItem(PARC_ENT, e.id, x => { x.caminho = { at: agora, aceite: agora }; x.atualizado = agora; });
+      await parcHist(p.id, "caminho", `${e.titulo} · saiu a caminho às ${brHora(agora)} (localização compartilhada com o cliente até o Cheguei)`, e.id);
+    } else {
+      await rtLimpa(e);
+      if (FL.podeCheckin(e)) await parcCheckin(e, p); // o Cheguei também faz o check-in de chegada, como o botão de antes
+    }
   } else if (acao === "checkin" || acao === "atraso" || acao === "naovou" || acao === "contestar") {
     const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
-    if (acao === "checkin") await parcCheckin(e, p);
+    if (acao === "checkin") { await parcCheckin(e, p); await rtLimpa(e); }
     else if (acao === "atraso") { // avisou o atraso pelo painel antes do prazo: sem penalidade (o atraso ainda entra na nota)
       if (!PC.aberta(e)) fail(409, "Este trabalho não está em andamento.");
       const motivo = String(body.motivo || "").trim().slice(0, 300); if (motivo.length < 5) fail(400, "Conte em poucas palavras o motivo do atraso.");
@@ -7944,6 +7987,7 @@ async function route(req, parts) {
     if (!(await cronOk(req, "cron-checkin"))) fail(403, "Proibido.");
     const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]); let n = 0;
     for (const e of E.filter(x => FL.checkinAtrasado(x))) { const p = P.find(x => x.id === e.pid); await notify({ kind: "parceiro", view: "parc", title: `Sem check-in: ${p?.nome || "parceiro"}`.slice(0, 120), text: `${e.titulo} era às ${e.hora} e não teve check-in em ${FL.CHECKIN_TOLERANCIA_MIN} minutos. O sistema chamou o reserva.` }); await parcSubstitui(e, p, `não fez check-in em ${FL.CHECKIN_TOLERANCIA_MIN} minutos`).catch(() => {}); n++; }
+    for (const e of E.filter(x => x.caminho && !RT.ativo(x))) await rtLimpa(e); // rastreio esquecido: apaga a posição
     await parcVarre().catch(() => {});
     return json({ semCheckin: n });
   }
