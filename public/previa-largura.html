@@ -1,0 +1,5 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Prévia por largura</title>
+<style>body{margin:0;background:#888;font:12px system-ui}#t{color:#fff;padding:2px 6px}iframe{display:block;border:0;background:#fff}</style></head><body>
+<div id="t"></div><iframe id="f"></iframe>
+<script>const q=new URLSearchParams(location.search),w=+q.get('w')||375,f=document.getElementById('f');f.style.width=w+'px';f.style.height=(innerHeight-20)+'px';f.src=q.get('src');document.getElementById('t').textContent='largura '+w+'px';</script>
+</body></html>
