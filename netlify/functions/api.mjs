@@ -4906,9 +4906,9 @@ const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceir
 const parcEntPub = (e, P) => { const p = P.find(x => x.id === e.pid); return { ...e, repSt: RP.repStatus(e), parceiro: p ? { id: p.id, nome: p.nome, whatsapp: p.whatsapp, email: p.email, situacao: p.situacao } : null, link: e.tk ? parcLink(e.tk) : "", tk: undefined }; };
 const parcMsg = (e, p) => { const texto = e.status === "oferta" ? parcMsgOferta(e, p) : PC.mensagem(e, p, parcLink(e.tk)), w = PC.telOk(p.whatsapp); return { texto, wa: w ? `https://wa.me/${w}?text=${encodeURIComponent(texto)}` : "" }; };
 // chamado com valor (Airbnb 8): o parceiro vê e responde no painel dele; o endereço completo só depois do aceite
-const parcMsgOferta = (e, p) => [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Tem um chamado novo para você na Rede de Parceiros:`, "",
+const parcMsgOferta = (e, p) => PC.semValor(e) ? AT.msgTeste(e, p.tkp ? parcPainel(p.tkp) : "") : [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Tem um chamado novo para você na Rede de Parceiros:`, "",
   `${PC.ENT_TIPOS[e.tipo]}: ${e.titulo}`, e.data ? `Quando: ${e.data.split("-").reverse().join("/")}${e.hora ? " às " + e.hora : ""}` : null, e.prazo ? `Prazo: ${e.prazo.split("-").reverse().join("/")}` : null,
-  PC.semValor(e) ? PC.TESTE_SEM_VALOR : `Valor combinado: ${brl(e.valor)}`, e.expira ? `Responda até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}.` : null, "",
+  `Valor combinado: ${brl(e.valor)}`, e.expira ? `Responda até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}.` : null, "",
   `Aceite ou recuse no seu painel: ${p.tkp ? parcPainel(p.tkp) : "(peça o link do painel à LND)"}`, "", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471."].filter(x => x !== null).join("\n");
 async function parcAvisaOferta(e, p) { // chamado novo: e-mail automático ao parceiro com o link do painel para aceitar ou recusar
   return parcEmail(p, { assunto: `[LND] Novo chamado: ${e.titulo}`, texto: parcMsgOferta(e, p) }, "parceiro-oferta-" + e.id, { tipo: "oferta", ent: e.id });

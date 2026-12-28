@@ -75,15 +75,21 @@ export function faltas(p, hoje) {
 }
 
 // 1º aviso: chamado da entrega teste criado sozinho
+// Mensagem do teste (Léo, 28/12/2026: "Seja direto"): sem nome, sem a linha do "sem valor" e sem o "Qualquer dúvida".
+// É a mesma no WhatsApp e no e-mail do chamado; o e-mail da entrega teste traz depois a pauta e o que falta no painel.
+const tituloTeste = e => e.titulo === TITULO_TESTE ? "entrega teste da rede LND" : String(e.titulo || "");
+export function msgTeste(e, painel) {
+  return [`Olá, aqui é da LND. Tem um chamado novo para você na Rede de Parceiros: teste de entrada, ${tituloTeste(e)}.`,
+    e.data ? `Quando: ${brData(e.data)}${e.hora ? " às " + e.hora : ""}` : null, e.prazo ? `Prazo: ${brData(e.prazo)}` : null,
+    `Aceite ou recuse no seu painel: ${painel || "(peça o link do painel à LND)"}`].filter(x => x !== null).join("\n");
+}
 export function emailChamadoTeste(e, p, painel, { hoje } = {}) {
   const F = faltas(p, hoje || e.data);
   return { assunto: `[LND] Sua entrega teste na Rede LND`, texto: [
-    `Olá, ${primeiro(p)}! Que bom ter você na Rede de Parceiros da LND. O primeiro passo é a entrega teste no padrão REC 3.0.`, "",
-    `Aceite o chamado no seu painel pessoal: ${painel}`, "",
-    `${e.titulo}`, `Quando: ${brData(e.data)} das ${e.hora} às ${e.fim} (gravação livre no Rio)`, `Prazo da entrega: ${brData(e.prazo)}`, "", TESTE_SEM_VALOR, "",
+    msgTeste(e, painel), "",
     "Pauta:", e.pauta, "",
     F.length ? "No mesmo painel, falta:\n" + F.map(x => "- " + x).join("\n") : null, F.length ? "" : null,
-    "O link do painel é só seu. Não passe para ninguém.", ...RODAPE].filter(x => x !== null).join("\n") };
+    "O link do painel é só seu. Não passe para ninguém.", "", "LND Produções"].filter(x => x !== null).join("\n") };
 }
 
 // lembrete de 24h e 48h: sem Pix ou sem agenda

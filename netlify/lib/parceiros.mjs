@@ -469,7 +469,7 @@ export function emailEntrega(e, p, link, { aceito = false } = {}) {
   return { assunto: `[LND] ${aceito ? "Chamado confirmado" : "Nova entrega"}: ${e.titulo}`.slice(0, 200), texto: [
     `Olá, ${primeiro(p)}! ${aceito ? "Você aceitou o chamado e ele está confirmado." : "Tem uma entrega para você na Rede de Parceiros da LND."}`, "",
     `${ENT_TIPOS[e.tipo]}: ${e.titulo}`, quandoDe(e) ? "Quando: " + quandoDe(e) : null, e.local ? "Local: " + e.local : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null,
-    semValor(e) ? TESTE_SEM_VALOR : `Seu valor: ${brl(e.valor)}`, e.pauta ? "" : null, e.pauta ? "Pauta:\n" + pautaParceiro(e.pauta) : null, "",
+    semValor(e) ? null : `Seu valor: ${brl(e.valor)}`, e.pauta ? "" : null, e.pauta ? "Pauta:\n" + pautaParceiro(e.pauta) : null, "",
     `Para ver tudo e subir o material: ${link}`, ...RODAPE].filter(x => x !== null).join("\n") };
 }
 // resultado da revisão: aprovada (repasse liberado; na entrega teste, o painel para marcar a agenda e a chave Pix) ou ajuste pedido
