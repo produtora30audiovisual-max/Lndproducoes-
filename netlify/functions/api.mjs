@@ -4807,7 +4807,7 @@ const parcCfg = async () => { const c = await getJ(PARC_CFG, {}); return parcCfg
 function parcCfgDe(c = {}) {
   const regraNota = PC.usarRegra(c.regraNota || {}); // a nota automática de toda a rede segue a regra salva
   return { tabela: PC.cleanTabela(c.tabela || {}), avisoEmail: true, prazoResposta: parcPrazo(c.prazoResposta),
-    pautaTeste: AT.cleanTexto(c.pautaTeste, AT.PAUTA_PADRAO), regras: AT.cleanTexto(c.regras, AT.REGRAS_PADRAO), regraNota,
+    pautaTeste: AT.cleanTexto(c.pautaTeste, AT.PAUTA_PADRAO), regras: AT.cleanRegras(c.regras), regraNota,
     nivel: FL.cleanNivel(c.nivel || {}), urg: FL.cleanUrg(c.urg || {}), leilao: parcLeilaoCfg(c.leilao || {}), bonus: parcNum(c.bonus, RA.BONUS_PADRAO, 0, 5000),
     recrutLimite: parcNum(c.recrutLimite, RA.RECRUT_LIMITE_PADRAO, 1, 100), recrutMsg: AT.cleanTexto(c.recrutMsg, RA.MSG_RECRUT_PADRAO, 1000),
     corte: parcNum(c.corte, RA.CORTE_PADRAO, 0, 10), trilha: RA.cleanTrilhaCfg(c.trilha || {}), contrato: AT.cleanTexto(c.contrato, RA.CONTRATO_PADRAO, 12000),
@@ -4908,7 +4908,7 @@ const parcMsg = (e, p) => { const texto = e.status === "oferta" ? parcMsgOferta(
 // chamado com valor (Airbnb 8): o parceiro vê e responde no painel dele; o endereço completo só depois do aceite
 const parcMsgOferta = (e, p) => [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Tem um chamado novo para você na Rede de Parceiros:`, "",
   `${PC.ENT_TIPOS[e.tipo]}: ${e.titulo}`, e.data ? `Quando: ${e.data.split("-").reverse().join("/")}${e.hora ? " às " + e.hora : ""}` : null, e.prazo ? `Prazo: ${e.prazo.split("-").reverse().join("/")}` : null,
-  `Valor combinado: ${brl(e.valor)}`, e.expira ? `Responda até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}.` : null, "",
+  PC.semValor(e) ? PC.TESTE_SEM_VALOR : `Valor combinado: ${brl(e.valor)}`, e.expira ? `Responda até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}.` : null, "",
   `Aceite ou recuse no seu painel: ${p.tkp ? parcPainel(p.tkp) : "(peça o link do painel à LND)"}`, "", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471."].filter(x => x !== null).join("\n");
 async function parcAvisaOferta(e, p) { // chamado novo: e-mail automático ao parceiro com o link do painel para aceitar ou recusar
   return parcEmail(p, { assunto: `[LND] Novo chamado: ${e.titulo}`, texto: parcMsgOferta(e, p) }, "parceiro-oferta-" + e.id, { tipo: "oferta", ent: e.id });
@@ -5153,7 +5153,7 @@ async function repCron() {
   return { repasse: r };
 }
 /* ---------- ativação automática do parceiro (Léo, 27/12/2026) ---------- */
-// Levou para a rede em teste: o chamado da entrega teste nasce sozinho (valor da tabela interna, pauta padrão das configurações)
+// Levou para a rede em teste: o chamado da entrega teste nasce sozinho (sem valor desde 28/12/2026, pauta padrão das configurações)
 // e o aviso sai por e-mail com o link pessoal do painel. O parceiro aceita no painel, sobe e cai em Para revisar.
 async function parcAtivarTeste(p, { por = "sistema" } = {}) {
   const [E, cfg] = await Promise.all([getJ(PARC_ENT, []), parcCfg()]);
@@ -5167,8 +5167,24 @@ async function parcAtivarTeste(p, { por = "sistema" } = {}) {
   return { e, aviso };
 }
 // de 15 em 15 minutos: lembrete de 24h e 48h (sem Pix ou sem agenda) e prazo vencido sem entrega (avisa uma vez e sinaliza o admin)
+// Teste sem valor (Léo, 28/12/2026): entrega teste que ainda tinha valor (de antes da mudança) passa a R$ 0, e chamado de verdade
+// ainda não pago que levou o desconto do teste volta ao valor cheio. Roda de 15 em 15 minutos e só mexe no que ainda tem valor ou desconto.
+async function parcTesteSemValor(E) {
+  let n = 0;
+  for (const e of E) {
+    const pago = e.pagamento?.situacao === "pago";
+    if (e.tipo === "teste" && !pago && (e.valor > 0 || e.valorTabela > 0)) {
+      await mutItem(PARC_ENT, e.id, x => { if (x.tipo !== "teste" || x.pagamento?.situacao === "pago") return; x.valor = 0; x.valorTabela = 0; x.linhas = [["Entrega de avaliação (sem valor)", 0]]; x.semValorEm ||= Date.now(); }).catch(() => {}); n++;
+    } else if (e.tipo !== "teste" && e.descontoTeste > 0 && !pago) {
+      await mutItem(PARC_ENT, e.id, x => { if (!(x.descontoTeste > 0) || x.pagamento?.situacao === "pago") return; x.valor = Math.round((Number(x.valor) + Number(x.descontoTeste)) * 100) / 100; x.valorTabela = Math.round(((Number(x.valorTabela) || 0) + Number(x.descontoTeste)) * 100) / 100;
+        x.linhas = (x.linhas || []).filter(l => !/desconto do teste/i.test(l[0])); x.descontoDevolvido = x.descontoTeste; x.descontoTeste = 0; }).catch(() => {}); n++;
+    }
+  }
+  return n;
+}
 async function parcAtivacaoCron() {
   const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), agora = Date.now(), hoje = spNow().date;
+  await parcTesteSemValor(E).catch(err => console.error("teste sem valor", err));
   let lembretes = 0, vencidos = 0;
   for (const e of E.filter(x => x.auto && x.tipo === "teste")) {
     const p = P.find(x => x.id === e.pid);
@@ -5617,11 +5633,11 @@ async function parcRota(req, me, m, body, b, c, d) {
   if (b === "sugestao" && m === "GET") return json({ sugestoes: PC.sugerir(P, E, { tipo: q.get("tipo") || "captacao", regiao: q.get("regiao") || "", data: q.get("data") || "", hora: q.get("hora") || "", fim: q.get("fim") || "", prazo: q.get("prazo") || "", drone: q.get("drone") === "1", hoje: spNow().date, horasDiaria: (await parcCfg()).tabela.diariaHoras }) });
   if (b === "valor" && m === "POST") {
     const p = P.find(x => x.id === body.pid); if (!p) fail(404, "Parceiro não encontrado.");
-    const { tabela } = await parcCfg(), desc = body.semDesconto || body.tipo === "teste" ? 0 : PC.descontoTestePendente(E, p.id);
+    const { tabela } = await parcCfg();
     const o = { tipo: body.tipo, horasExtras: body.horasExtras, drone: body.drone, droneSo: body.droneSo, motion: body.motion, recorrente: body.recorrente, hora: body.hora, fim: body.fim };
     const pd = body.ped && body.tipo === "captacao" ? (await getJ(PED, [])).find(x => x.id === body.ped) : null, op = pd ? pedOpcoes(pd, tabela) : null;
     if (op) Object.assign(o, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
-    const r = PC.valorSugerido(o, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data), desconto: desc });
+    const r = PC.valorSugerido(o, tabela, { edicoesSemana: PC.edicoesNaSemana(E, p.id, body.prazo || body.data) });
     return json({ ...r, ...(op ? { conta: pedConta(op, r.total, tabela), doPedido: { horas: op.horas, droneSo: op.droneSo } } : {}) });
   }
   if (b === "da-candidatura" && m === "POST") {
@@ -6071,9 +6087,9 @@ async function parcPainelRota(req, m, body, tkp) {
     disp: pp.disp || {}, ocupados: PC.ocupados(pp.id, EE, hoje, H), pix: RP.pixDoParceiro(pp), pixTipos: RP.PIX_TIPOS,
     chamados: EE.filter(e => e.pid === pp.id && e.status === "oferta").sort((x, y) => (x.expira || 0) - (y.expira || 0)).map(e => PC.paraParceiroOferta(e, { cliente: nomeCli(e.cid) })),
     trabalhos: EE.filter(e => e.pid === pp.id && PC.confirmada(e)).sort((x, y) => String(y.data || y.prazo).localeCompare(String(x.data || x.prazo))).slice(0, 30)
-      .map(e => ({ id: e.id, tipo: PC.ENT_TIPOS[e.tipo], titulo: e.titulo, cliente: nomeCli(e.cid), data: e.data, hora: e.hora, prazo: e.prazo, valor: e.valor, status: e.status, statusNome: PC.ENT_STATUS[e.status], link: e.tk && PC.aberta(e) ? parcLink(e.tk) : "", repasse: RP.paraParceiroRepasse(e, pp),
+      .map(e => ({ id: e.id, tipo: PC.ENT_TIPOS[e.tipo], titulo: e.titulo, cliente: nomeCli(e.cid), data: e.data, hora: e.hora, prazo: e.prazo, valor: PC.semValor(e) ? 0 : e.valor, teste: PC.semValor(e), status: e.status, statusNome: PC.ENT_STATUS[e.status], link: e.tk && PC.aberta(e) ? parcLink(e.tk) : "", repasse: RP.paraParceiroRepasse(e, pp),
         // garantia de pagamento visível: o valor do chamado aceito já está segurado pela LND até a entrega aprovada
-        segurado: PC.aberta(e) && e.tipo !== "bonus" && e.valor > 0, checkin: e.checkin ? { at: e.checkin.at } : null, podeCheckin: FL.podeCheckin(e), reserva: !!e.reservaDe, avisoAtraso: e.avisoAtraso || null,
+        segurado: PC.aberta(e) && e.tipo !== "bonus" && !PC.semValor(e) && e.valor > 0, checkin: e.checkin ? { at: e.checkin.at } : null, podeCheckin: FL.podeCheckin(e), reserva: !!e.reservaDe, avisoAtraso: e.avisoAtraso || null,
         recados: recadosPara(e, "parceiro", pp), podeRecado: recadoAberto(e),
         nota: (n => n ? { nota: n.nota, linhas: n.linhas } : null)(PC.notaEntrega(e)), disputa: (pp.disputas || []).some(d => d.ent === e.id && d.status === "aberta"), podeNaoVou: e.status === "atribuida" && e.tipo === "captacao" && !e.checkin })),
     reservas: EE.filter(e => e.reserva?.pid === pp.id && e.status === "atribuida" && e.data >= hoje).map(e => ({ titulo: e.titulo, data: e.data, hora: e.hora, bairro: PC.bairroDoLocal(e.local) })) }; };

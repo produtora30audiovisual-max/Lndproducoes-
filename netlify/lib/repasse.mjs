@@ -46,7 +46,7 @@ export const pixDoParceiro = p => p?.pix?.chave ? { tipo: p.pix.tipo, tipoNome: 
 /* ---------- situação do repasse de cada chamado ---------- */
 export const REP_STATUS = { aguardando_entrega: "Aguardando entrega", aguardando_aprovacao: "Aguardando aprovação", liberado: "Liberado", enviando: "Enviando o Pix", pago: "Pago", falhou: "Falhou", sem_repasse: "Sem repasse" };
 export function repStatus(e) {
-  if (["oferta", "recusada", "expirada", "cancelada"].includes(e.status)) return "sem_repasse";
+  if (["oferta", "recusada", "expirada", "cancelada"].includes(e.status) || e.tipo === "teste") return "sem_repasse"; // entrega teste: sem valor, sem repasse (Léo, 28/12/2026)
   if (e.status === "atribuida") return "aguardando_entrega";
   if (e.status === "entregue" || e.status === "ajuste") return "aguardando_aprovacao";
   if (e.status !== "aprovada") return "sem_repasse";

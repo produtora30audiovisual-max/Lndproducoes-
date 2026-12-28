@@ -1,6 +1,6 @@
 // Ativação automática do parceiro na Rede LND (Léo, 27/12/2026): do "levar para a rede" até o card, sem o admin preencher nada.
 // O admin só entra para revisar a entrega teste e aprovar ou pedir ajuste. Tudo aqui é função pura (sem leitura de Blobs).
-// Lista fechada do que o parceiro recebe: pauta, dia, prazo, o valor DELE (tabela interna) e o link pessoal do painel.
+// Lista fechada do que o parceiro recebe: pauta, dia, prazo e o link pessoal do painel. A entrega teste não tem valor (Léo, 28/12/2026).
 // Nunca preço do cliente, plano, contrato nem Financeiro.
 
 const area = (v, n) => String(v ?? "").replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f]/g, "").replace(/\r/g, "").trim().slice(0, n);
@@ -32,7 +32,8 @@ Suba o vídeo pelo link da entrega, que chega assim que você aceitar este chama
 
 export const REGRAS_PADRAO = `- O chamado chega no seu painel e por e-mail. Aceite ou recuse por lá, dentro do prazo para responder.
 - Mantenha a agenda do painel em dia: o sistema só chama quem marcou o dia e o horário como livres.
-- Cada chamado já vem com o seu valor. O valor combinado não muda depois do aceite.
+- A entrega teste é só de avaliação: não tem valor, a LND não paga, você não paga e nada é descontado depois.
+- Cada chamado de cliente já vem com o seu valor. O valor combinado não muda depois do aceite.
 - Toda entrega passa pelo checklist REC 3.0: logo original, legenda sem cobrir rosto e tronco, áudio limpo e formato certo.
 - Entregue até o prazo. Atraso e ajuste pedido entram no seu histórico.
 - O repasse sai por Pix para a chave do seu painel depois da entrega aprovada.
@@ -40,6 +41,11 @@ export const REGRAS_PADRAO = `- O chamado chega no seu painel e por e-mail. Acei
 - O link do seu painel é pessoal. Não passe para ninguém. Se a LND gerar um link novo, o antigo para de funcionar.
 - Fale com o cliente só no que o chamado pedir. Qualquer outro assunto, chame a LND.`;
 
+// texto padrão das regras antes de 28/12/2026 (com "Cada chamado já vem com o seu valor" e sem a entrega teste sem valor).
+// Config salva com esse texto exato passa para o padrão novo; texto que o admin editou fica como está.
+export const REGRAS_ANTIGAS = [REGRAS_PADRAO.replace("- A entrega teste é só de avaliação: não tem valor, a LND não paga, você não paga e nada é descontado depois.\n", "").replace("Cada chamado de cliente já vem", "Cada chamado já vem")];
+export const TESTE_SEM_VALOR = "Entrega de avaliação, sem valor: a LND não paga, você não paga e nada é descontado depois.";
+export const cleanRegras = v => { const t = area(v, 4000); return REGRAS_ANTIGAS.includes(t) ? REGRAS_PADRAO : cleanTexto(v, REGRAS_PADRAO); };
 export const cleanTexto = (v, padrao, n = 4000) => { const t = area(v, n); return t.length >= 10 ? t : padrao; };
 
 // próximo dia útil depois de hoje: pula sábado, domingo e feriado nacional fixo
@@ -54,7 +60,7 @@ export function proximoDiaUtil(hoje) {
   return d;
 }
 
-// campos do chamado da entrega teste (o valor sai da tabela interna, em cleanEntrega)
+// campos do chamado da entrega teste (sem valor: cleanEntrega grava R$ 0)
 export function baseTeste({ hoje, pauta }) {
   const data = proximoDiaUtil(hoje);
   return { tipo: "teste", titulo: TITULO_TESTE, data, hora: HORA_TESTE, fim: FIM_TESTE, prazo: somaDias(data, PRAZO_DIAS), local: LOCAL_TESTE, regiao: "", pauta: cleanTexto(pauta, PAUTA_PADRAO) };
@@ -63,7 +69,7 @@ export function baseTeste({ hoje, pauta }) {
 // o que falta no painel para o parceiro receber chamados e o repasse
 export function faltas(p, hoje) {
   const F = [];
-  if (!p?.pix?.chave) F.push("cadastrar a sua chave Pix (é para onde vai o repasse)");
+  if (!p?.pix?.chave) F.push("cadastrar a sua chave Pix (é para onde vai o repasse dos chamados de clientes)");
   if (!Object.keys(p?.disp || {}).some(d => d >= hoje)) F.push("marcar na agenda os dias e horários em que você está livre");
   return F;
 }
@@ -74,7 +80,7 @@ export function emailChamadoTeste(e, p, painel, { hoje } = {}) {
   return { assunto: `[LND] Sua entrega teste na Rede LND`, texto: [
     `Olá, ${primeiro(p)}! Que bom ter você na Rede de Parceiros da LND. O primeiro passo é a entrega teste no padrão REC 3.0.`, "",
     `Aceite o chamado no seu painel pessoal: ${painel}`, "",
-    `${e.titulo}`, `Quando: ${brData(e.data)} das ${e.hora} às ${e.fim} (gravação livre no Rio)`, `Prazo da entrega: ${brData(e.prazo)}`, `Seu valor: ${brl(e.valor)}`, "",
+    `${e.titulo}`, `Quando: ${brData(e.data)} das ${e.hora} às ${e.fim} (gravação livre no Rio)`, `Prazo da entrega: ${brData(e.prazo)}`, "", TESTE_SEM_VALOR, "",
     "Pauta:", e.pauta, "",
     F.length ? "No mesmo painel, falta:\n" + F.map(x => "- " + x).join("\n") : null, F.length ? "" : null,
     "O link do painel é só seu. Não passe para ninguém.", ...RODAPE].filter(x => x !== null).join("\n") };

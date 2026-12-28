@@ -89,9 +89,9 @@ export const fazEdicao = p => p.tipo === "editor" || p.tipo === "ambos";
 // mais a hora extra, como já era), drone sozinho com valor próprio (até 1h e até 2h; o transporte continua à parte), o adicional de
 // sábado e domingo que o cliente paga no serviço dividido meio a meio, e piso de 45% de margem por chamado (abaixo disso o sistema não
 // manda sozinho: avisa o admin). Edição continua R$ 100 por vídeo e o drone como adicional da diária continua +R$ 150.
-export const TABELA_PADRAO = { cap2h: 200, cap3h: 275, diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, droneSo1h: 300, droneSo2h: 400, droneSoHora: 100, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, teste: 50, fdsPct: 50, piso: 45 };
+export const TABELA_PADRAO = { cap2h: 200, cap3h: 275, diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, droneSo1h: 300, droneSo2h: 400, droneSoHora: 100, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, fdsPct: 50, piso: 45 };
 export const TABELA_ROTULOS = { cap2h: "Captação até 2h (R$)", cap3h: "Captação até 3h (R$)", diaria: "Captação diária (R$)", diariaHoras: "Horas da diária", horaExtra: "Hora extra (R$/h)", drone: "Drone próprio, adicional da captação (+R$)",
-  droneSo1h: "Drone sozinho até 1h (R$)", droneSo2h: "Drone sozinho até 2h (R$)", droneSoHora: "Drone sozinho, cada hora depois de 2h (+R$)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)", teste: "Teste de entrada (R$)",
+  droneSo1h: "Drone sozinho até 1h (R$)", droneSo2h: "Drone sozinho até 2h (R$)", droneSoHora: "Drone sozinho, cada hora depois de 2h (+R$)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)",
   fdsPct: "Parte do parceiro no adicional de sábado e domingo (%)", piso: "Margem mínima da LND por chamado (%)" };
 const PCT = ["fdsPct", "piso"];
 export function cleanTabela(b, old = TABELA_PADRAO) {
@@ -121,17 +121,15 @@ export function edicoesNaSemana(entregas, pid, data, menosId = "") {
   const s = semanaDe(data);
   return entregas.filter(e => e.pid === pid && e.tipo === "edicao" && !["recusada", "expirada", "cancelada"].includes(e.status) && e.id !== menosId && semanaDe(e.prazo || e.data) === s).length;
 }
-// desconto do teste de entrada: R$ do teste aprovado sai da 1ª entrega real (uma vez só)
-export function descontoTestePendente(entregas, pid) {
-  const teste = entregas.find(e => e.pid === pid && e.tipo === "teste" && e.status === "aprovada" && e.valor > 0);
-  if (!teste) return 0;
-  const usado = entregas.some(e => e.pid === pid && e.tipo !== "teste" && !["recusada", "expirada", "cancelada"].includes(e.status) && e.descontoTeste > 0);
-  return usado ? 0 : teste.valor;
-}
+// Teste de entrada sem valor (Léo, 28/12/2026): "O teste vira só entrega de avaliação, sem dinheiro envolvido, nem a LND paga, nem o
+// candidato paga, nem desconta depois." A entrega teste vale R$ 0, não gera repasse nem A pagar e não desconta nada da 1ª entrega real.
+export const semValor = e => e?.tipo === "teste";
+export const TESTE_SEM_VALOR = "Entrega de avaliação, sem valor: a LND não paga, você não paga e nada é descontado depois.";
+export function descontoTestePendente() { return 0; }
 // Valor que vem preenchido da tabela. O admin pode ajustar antes de confirmar.
 export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0 } = {}) {
   const t = cleanTabela(tab0 || {}), L = [];
-  if (o.tipo === "teste") L.push(["Teste de entrada", t.teste]);
+  if (o.tipo === "teste") L.push(["Entrega de avaliação (sem valor)", 0]);
   else if (o.tipo === "captacao") {
     const h = horasDe(o);
     if (o.droneSo) { // saída só de drone: valor próprio por faixa; o transporte continua à parte
@@ -154,9 +152,7 @@ export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0 } = {})
     if (o.motion) L.push(["Motion / legenda animada", t.motion]);
   }
   const bruto = r2(L.reduce((n, x) => n + x[1], 0));
-  const desc = o.tipo !== "teste" && desconto > 0 ? Math.min(bruto, desconto) : 0;
-  if (desc) L.push(["Desconto do teste de entrada", -desc]);
-  return { total: r2(bruto - desc), linhas: L, desconto: desc };
+  return { total: bruto, linhas: L, desconto: 0 };
 }
 export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoje } = {}) {
   const tipo = Object.hasOwn(ENT_TIPOS, b.tipo) ? b.tipo : (old.tipo || "captacao");
@@ -176,13 +172,12 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
     recorrente: b.recorrente === undefined ? old.opcoes?.recorrente : !!b.recorrente,
     ...(horas ? { horas } : {}), ...((b.droneSo ?? old.opcoes?.droneSo) ? { droneSo: true } : {}), ...(adFds ? { adFds, fdsNome: txt(b.fdsNome ?? old.opcoes?.fdsNome, 20) } : {}) };
   if (opcoes.droneSo) opcoes.drone = false; // drone sozinho não leva o adicional de drone da diária
-  const desconto = old.id ? (old.descontoTeste || 0) : (b.semDesconto ? 0 : descontoTestePendente(entregas, parceiro.id));
   const hr = { hora: isTime(b.hora) ? b.hora : (old.hora || ""), fim: isTime(b.fim) ? b.fim : (b.fim === "" ? "" : (old.fim || "")) };
-  const sug = valorSugerido({ ...opcoes, ...hr }, tabela, { edicoesSemana: edicoesNaSemana(entregas, parceiro.id, prazo || data, old.id), desconto });
-  const valor = b.valor !== undefined && b.valor !== "" ? money(b.valor) : (old.id ? old.valor : sug.total);
+  const sug = valorSugerido({ ...opcoes, ...hr }, tabela, { edicoesSemana: edicoesNaSemana(entregas, parceiro.id, prazo || data, old.id) });
+  const valor = tipo === "teste" ? 0 : b.valor !== undefined && b.valor !== "" ? money(b.valor) : (old.id ? old.valor : sug.total);
   const pauta = area(b.pauta ?? old.pauta, 4000);
   if (pauta.length < 5) throw new Error("Escreva a pauta para o parceiro (o que gravar ou editar).");
-  return { ...old, id: old.id, pid: parceiro.id, tipo, opcoes, valor, valorTabela: sug.total, linhas: sug.linhas, descontoTeste: sug.desconto,
+  return { ...old, id: old.id, pid: parceiro.id, tipo, opcoes, valor, valorTabela: sug.total, linhas: sug.linhas, descontoTeste: 0,
     data, hora: isTime(b.hora) ? b.hora : (b.hora === "" ? "" : (old.hora || "")), fim: isTime(b.fim) ? b.fim : (b.fim === "" ? "" : (old.fim || "")),
     local: txt(b.local ?? old.local, 200), regiao: Object.hasOwn(REGIOES, b.regiao) ? b.regiao : (old.regiao || ""), prazo,
     titulo: txt(b.titulo ?? old.titulo, 120) || ENT_TIPOS[tipo], pauta,
@@ -293,7 +288,7 @@ export function resumo(p, entregas) {
   const E = entregas.filter(e => e.pid === p.id);
   return { ...p, nota: notaMedia(p.id, entregas), entregas: E.length, aprovadas: E.filter(e => e.status === "aprovada").length,
     abertas: E.filter(aberta).length, ajustes: E.reduce((n, e) => n + (e.revisoes || []).filter(r => r.decisao === "ajuste").length, 0),
-    aPagar: r2(E.filter(e => e.status === "aprovada" && e.pagamento?.situacao !== "pago").reduce((n, e) => n + e.valor, 0)) };
+    aPagar: r2(E.filter(e => e.status === "aprovada" && !semValor(e) && e.pagamento?.situacao !== "pago").reduce((n, e) => n + e.valor, 0)) };
 }
 
 /* ---------- Airbnb 1, 7 e 8 (Léo, 26/12/2026): perfil, disponibilidade e chamado com valor ---------- */
@@ -390,7 +385,7 @@ export function bairroDoLocal(local) {
 export function paraParceiroOferta(e, { cliente = "" } = {}) {
   const bairro = bairroDoLocal(e.local), reg = REGIOES[e.regiao || regiaoDoLocal(e.local)] || "";
   return { id: e.id, tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, cliente, bairro: [bairro, reg].filter(Boolean).join(" · ") || (e.tipo === "edicao" ? "" : "Rio de Janeiro"),
-    data: e.data, hora: e.hora, fim: e.fim, prazo: e.prazo, distKm: e.distKm ?? null, valor: e.valor, expira: e.expira, status: e.status, statusNome: ENT_STATUS[e.status], teste: e.tipo === "teste" };
+    data: e.data, hora: e.hora, fim: e.fim, prazo: e.prazo, distKm: e.distKm ?? null, valor: semValor(e) ? 0 : e.valor, expira: e.expira, status: e.status, statusNome: ENT_STATUS[e.status], teste: e.tipo === "teste" };
 }
 
 /* ---------- sugestão automática (o admin sempre confirma) ---------- */
@@ -430,7 +425,7 @@ export const pautaParceiro = p => semContato(p).texto;
 export function paraParceiro(e, p, { whatsLnd }) {
   const ult = (e.revisoes || []).slice(-1)[0];
   return { tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, data: e.data, hora: e.hora, fim: e.fim, local: e.local, prazo: e.prazo, pauta: pautaParceiro(e.pauta),
-    valor: e.valor, status: e.status, statusNome: ENT_STATUS[e.status], parceiro: p?.nome?.split(" ")[0] || "",
+    valor: semValor(e) ? 0 : e.valor, teste: semValor(e), status: e.status, statusNome: ENT_STATUS[e.status], parceiro: p?.nome?.split(" ")[0] || "",
     materiais: (e.materiais || []).map(m => ({ url: m.url, nome: m.nome, at: m.at, versao: m.versao || 1 })), versao: (e.revisoes || []).length + 1, nota: e.notaParceiro || "",
     ajuste: e.status === "ajuste" && ult ? { itens: CHECK.filter(([k]) => ult.check[k] === "falha").map(([, l]) => l), comentario: ult.comentario } : null,
     checklist: CHECK.map(([, l]) => l), whatsLnd };
@@ -462,7 +457,7 @@ export function emailEntrega(e, p, link, { aceito = false } = {}) {
   return { assunto: `[LND] ${aceito ? "Chamado confirmado" : "Nova entrega"}: ${e.titulo}`.slice(0, 200), texto: [
     `Olá, ${primeiro(p)}! ${aceito ? "Você aceitou o chamado e ele está confirmado." : "Tem uma entrega para você na Rede de Parceiros da LND."}`, "",
     `${ENT_TIPOS[e.tipo]}: ${e.titulo}`, quandoDe(e) ? "Quando: " + quandoDe(e) : null, e.local ? "Local: " + e.local : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null,
-    `Seu valor: ${brl(e.valor)}`, e.pauta ? "" : null, e.pauta ? "Pauta:\n" + pautaParceiro(e.pauta) : null, "",
+    semValor(e) ? TESTE_SEM_VALOR : `Seu valor: ${brl(e.valor)}`, e.pauta ? "" : null, e.pauta ? "Pauta:\n" + pautaParceiro(e.pauta) : null, "",
     `Para ver tudo e subir o material: ${link}`, ...RODAPE].filter(x => x !== null).join("\n") };
 }
 // resultado da revisão: aprovada (repasse liberado; na entrega teste, o painel para marcar a agenda e a chave Pix) ou ajuste pedido
@@ -493,7 +488,7 @@ export function paraFinanceiro(entregas, parceiros, mes, clientes = []) {
   const cli = id => clientes.find(c => c.id === id)?.name || "";
   const sai = [], aPagar = [];
   for (const e of entregas) {
-    if (e.status !== "aprovada") continue;
+    if (e.status !== "aprovada" || semValor(e)) continue; // entrega teste: sem valor, não entra em A pagar nem no Financeiro
     const pg = e.pagamento || {};
     if (pg.situacao === "pago" && String(pg.data || "").slice(0, 7) === mes) sai.push({ origem: "parceiro", id: e.id, cat: "parceiro_pag", data: pg.data, valor: e.valor, cid: e.cid || "", cliente: cli(e.cid), desc: `Pagamento a parceiro: ${nome(e.pid)} · ${ENT_TIPOS[e.tipo]} · ${e.titulo}` });
     else if (pg.situacao !== "pago" && e.valor > 0) { const ref = new Date((e.aprovadaEm || e.atualizado || Date.now()) - 3 * 3600e3).toISOString().slice(0, 7); if (ref <= mes) aPagar.push({ id: e.id, pid: e.pid, nome: nome(e.pid), tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, valor: e.valor, cliente: cli(e.cid), aprovadaEm: e.aprovadaEm || null }); }
