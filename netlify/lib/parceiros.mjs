@@ -15,7 +15,7 @@ const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]
 
 /* ---------- cadastro do parceiro ---------- */
 export const TIPOS = { videomaker: "Videomaker", editor: "Editor", ambos: "Videomaker e editor", socialmedia: "Social Media", piloto_drone: "Piloto de Drone", fotografo: "Fotógrafo", filmmaker: "Filmmaker", storymaker: "Storymaker" };
-export const SITUACOES = { teste: "Em teste", ativo: "Ativo", pausado: "Pausado", fora: "Fora da rede" };
+export const SITUACOES = { teste: "Em teste", ativo: "Ativo", pausado: "Pausado", fora: "Fora da rede", banido: "Banido" };
 export const EQUIP = { camera: "Câmera", drone: "Drone", luz: "Luz", audio: "Áudio" };
 export const REGIOES = { centro: "Centro", "zona-sul": "Zona Sul", "zona-norte": "Zona Norte", "zona-oeste": "Zona Oeste", barra: "Barra e Recreio", niteroi: "Niterói", baixada: "Baixada Fluminense", todo: "Rio todo" };
 // bairros mais comuns de cada região, para adivinhar a região pelo local da diária (o admin sempre pode trocar)
@@ -48,6 +48,8 @@ export function cleanParceiro(b, old = {}) {
   // situação nova: sempre "em teste". Só vira ativo pela entrega teste aprovada (ou o admin troca depois que ele já passou)
   let situacao = Object.hasOwn(SITUACOES, b.situacao) ? b.situacao : (old.situacao || "teste");
   if (!old.id) situacao = "teste";
+  if (old.situacao === "banido") situacao = "banido";
+  else if (situacao === "banido") throw new Error("Use a ação de registro de erro ou exclusão imediata para banir.");
   if (situacao === "ativo" && old.situacao !== "ativo" && !old.testeAprovado) throw new Error("Parceiro novo só fica ativo depois de 1 entrega teste aprovada no checklist.");
   return { id: old.id, criado: old.criado, nome, whatsapp, email, tipo,
     regioes: lista(b.regioes ?? old.regioes, REGIOES), bairros: txt(b.bairros ?? old.bairros, 200),
