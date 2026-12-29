@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b0b0b">
+<title>Criar conta LND Cliente · LND Produções</title>
+<meta name="description" content="Crie a sua conta LND Cliente para pedir orçamento ou gravação, acompanhar a proposta, assinar e pagar pelo celular. Já é cliente? Receba o link do aplicativo por e-mail.">
+<link rel="icon" href="/favicon-96x96.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f3f1;--card:#fff;--ink:#111;--mut:#686868;--line:#e2e2de;--red:#e10600;--ok:#178a4a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+[hidden]{display:none!important}
+header{background:#0b0b0b;color:#fff;display:flex;align-items:center;gap:12px;padding:12px 16px}
+header img{width:40px;height:40px;border-radius:50%}
+header b{font-size:17px}
+header a{color:#fff;text-decoration:none;display:flex;align-items:center;gap:12px}
+main{max-width:620px;margin:0 auto;padding:16px 14px 60px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:12px}
+h1{font-size:26px;line-height:1.15;margin:0;overflow-wrap:anywhere}
+h2{font-size:19px;line-height:1.2;margin:0}
+.mut{color:var(--mut);font-size:14px;margin:0}
+label{display:grid;gap:6px;font-size:13px;color:var(--mut);font-weight:600}
+input{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;background:#fff;width:100%}
+input.pin{letter-spacing:.35em;font-weight:700}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+button{font:800 16px Archivo,sans-serif;min-height:54px;border-radius:14px;border:1px solid var(--red);background:var(--red);color:#fff;cursor:pointer;width:100%}
+button.sec{background:#fff;color:var(--ink);border-color:var(--line)}
+button:disabled{opacity:.6;cursor:wait}
+.err{color:#c0141b;font-weight:600;margin:0}
+.ok{color:var(--ok);font-weight:600;margin:0}
+.box{background:#f7f7f5;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:15px}
+ul{margin:0;padding-left:20px;line-height:1.6}
+a{color:var(--ink)}
+.done{text-align:center}
+.done b.i{display:grid;place-items:center;width:60px;height:60px;border-radius:50%;margin:0 auto 4px;background:var(--ok);color:#fff;font-size:28px}
+</style>
+</head>
+<body><div style="background:#a15c00;color:#fff;font:600 13px system-ui;padding:6px 12px;text-align:center;position:relative;z-index:9999">PRÉVIA com dados de exemplo · Criar conta LND Cliente · nada é salvo</div>
+<header><a href="/"><img src="../assets/home/imagem-47ec16c45a.png" alt="LND Produções"><b>LND Cliente</b></a></header>
+<main>
+  <section class="card" id="abrindo" hidden><h1>Abrindo a sua conta…</h1><p class="mut">Só um instante.</p></section>
+  <section class="card" id="aviso" hidden><p class="err" id="avisoTxt" role="alert"></p></section>
+
+  <section class="card" id="criar">
+    <h1>Criar conta LND Cliente</h1>
+    <p class="mut">Com a conta você pede orçamento ou gravação, acompanha a proposta, assina o contrato e paga, tudo pelo celular. Depois da confirmação por e-mail, você instala o aplicativo LND Cliente.</p>
+    <form id="fCriar" novalidate style="display:grid;gap:12px">
+      <div class="grid">
+        <label>Seu nome<input name="nome" autocomplete="name" maxlength="60" required></label>
+        <label>Empresa<input name="empresa" autocomplete="organization" maxlength="80" required></label>
+        <label>E-mail<input name="email" type="email" autocomplete="email" inputmode="email" maxlength="120" required></label>
+        <label>WhatsApp com DDD<input name="whatsapp" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="(21) 99999-9999" required></label>
+        <label>Crie um PIN (4 a 8 números)<input class="pin" name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" maxlength="8" autocomplete="new-password" required></label>
+        <label>Repita o PIN<input class="pin" name="pin2" type="password" inputmode="numeric" pattern="\d{4,8}" maxlength="8" autocomplete="new-password" required></label>
+      </div>
+      <p class="mut">O PIN é só seu: a LND nunca pede o PIN por e-mail ou WhatsApp. Ao criar a conta, você concorda com os <a href="/termos/">Termos de Uso</a> e a <a href="/privacidade/">Privacidade</a>.</p>
+      <p class="err" id="eCriar" role="alert"></p>
+      <button type="submit">Criar minha conta</button>
+    </form>
+  </section>
+
+  <section class="card done" id="criada" hidden>
+    <b class="i" aria-hidden="true">✓</b>
+    <h2>Confira o seu e-mail</h2>
+    <p id="criadaTxt"></p>
+  </section>
+
+  <section class="card" id="receber">
+    <h2>Já é cliente da LND? Receba o link do aplicativo</h2>
+    <p class="mut">Digite o e-mail do seu cadastro. O link chega por e-mail, vale por 1 hora e funciona uma vez só.</p>
+    <form id="fRec" novalidate style="display:grid;gap:12px">
+      <label>E-mail do cadastro<input name="email" type="email" autocomplete="email" inputmode="email" maxlength="120" required></label>
+      <p class="err" id="eRec" role="alert"></p>
+      <p class="ok" id="okRec" role="status"></p>
+      <button type="submit" class="sec">Receber link do app</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Como instalar o aplicativo</h2>
+    <ul>
+      <li><b>Android</b>: abra o link do e-mail no Chrome e toque em Instalar agora (ou no menu ⋮ e em Instalar app).</li>
+      <li><b>iPhone</b>: abra o link do e-mail no Safari, toque em Compartilhar (o quadrado com a seta) e em Adicionar à Tela de Início.</li>
+      <li>Depois é só abrir pelo ícone LND Cliente, sem digitar nada.</li>
+    </ul>
+    <p class="mut">Dúvida? Fale com a LND no WhatsApp <a href="https://wa.me/5521970131471">(21) 97013-1471</a>.</p>
+  </section>
+</main>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  async function post(p,b){var r=await fetch('/api/conta/'+p,{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify(b||{})});var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Não deu certo agora. Tente de novo em alguns minutos.');return j}
+  // link do e-mail: #c= confirma a conta; #e= abre o app (uso único). O código sai da barra de endereço na hora.
+  var m=/^#([ce])=([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  if(/^#receber/.test(location.hash))setTimeout(function(){$('receber').scrollIntoView({block:'start'});$('fRec').email.focus()},50);
+  if(m){
+    history.replaceState(null,'',location.pathname);
+    $('abrindo').hidden=false;$('criar').hidden=true;$('receber').hidden=true;
+    post(m[1]==='c'?'confirmar':'entrar',{t:m[2]}).then(function(j){location.replace('/sistema/?app=cliente#a='+encodeURIComponent(j.a))}).catch(function(e){
+      $('abrindo').hidden=true;$('aviso').hidden=false;$('avisoTxt').textContent=e.message;$('receber').hidden=false;$('criar').hidden=m[1]!=='c';});
+  }
+  $('fCriar').addEventListener('submit',async function(ev){ev.preventDefault();var f=ev.target,b=f.querySelector('button');$('eCriar').textContent='';
+    var d={nome:f.nome.value,empresa:f.empresa.value,email:f.email.value,whatsapp:f.whatsapp.value,pin:f.pin.value,pin2:f.pin2.value};
+    b.disabled=true;try{var j=await post('criar',d);$('criar').hidden=true;$('criada').hidden=false;$('criadaTxt').textContent=j.msg;window.scrollTo(0,0)}catch(e){$('eCriar').textContent=e.message}b.disabled=false});
+  $('fRec').addEventListener('submit',async function(ev){ev.preventDefault();var f=ev.target,b=f.querySelector('button');$('eRec').textContent='';$('okRec').textContent='';
+    b.disabled=true;try{var j=await post('receber',{email:f.email.value});$('okRec').textContent=j.msg}catch(e){$('eRec').textContent=e.message}b.disabled=false});
+})();
+</script>
+</body>
+</html>

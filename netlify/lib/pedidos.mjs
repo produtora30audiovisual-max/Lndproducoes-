@@ -290,9 +290,12 @@ export function statusAtual(p, { ent = null, posts = [] } = {}) {
     if (L.every(x => ["publicada", "ressalva"].includes(x.status))) return "publicado";
     return "aprovacao"; // em aprovação, com ajuste pedido ou já aprovado esperando o horário: o vídeo está com o cliente
   }
-  if (MANUAIS.includes(p.status)) return p.status;
+  // o app do parceiro marca sozinho (Léo, 29/12/2026): Estou a caminho → A caminho; Cheguei (ou o check-in de chegada) → Gravando;
+  // material entregue pela pauta → Em edição (o vídeo só vai para a aprovação do cliente quando a LND liga o post do Calendário)
+  const doApp = !ent ? "recebido" : ["entregue", "aprovada"].includes(ent.status) ? "edicao" : ent.checkin || ent.chegou ? "gravando" : ent.caminho?.at ? "a_caminho" : "confirmado";
+  if (MANUAIS.includes(p.status) && ETAPAS.indexOf(p.status) > ETAPAS.indexOf(doApp)) return p.status; // a LND marcou uma etapa mais adiante
   if (["aprovacao", "publicado"].includes(p.status)) return "edicao"; // os vídeos foram desligados: volta para a edição
-  return ent ? "confirmado" : "recebido";
+  return doApp;
 }
 // o cliente aprovou o vídeo entregue: todos os vídeos ligados saíram da aprovação (agendados ou publicados)
 export const aprovadoPeloCliente = (posts = []) => { const L = posts.filter(x => x && x.status !== "cancelada"); return !!L.length && L.every(x => ["agendada", "publicada", "ressalva"].includes(x.status)); };
