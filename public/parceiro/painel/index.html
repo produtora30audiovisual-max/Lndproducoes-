@@ -104,6 +104,20 @@ const api=async(body)=>{const r=await fetch('/api/parceiro-painel/'+tk,body?{met
 const add=(k,n)=>{const d=new Date(k+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const wd=k=>new Date(k+'T12:00:00Z').getUTCDay();
 function prazo(ms){const m=Math.round((ms-Date.now())/60000);if(m<=0)return 'o prazo acabou';if(m<60)return `responda em ${m} min`;const h=Math.floor(m/60);return `responda em ${h}h${m%60?String(m%60).padStart(2,'0'):''}`}
+/* Autorização de voo: o servidor só manda t.voo para piloto de drone; nenhuma outra categoria vê este bloco. */
+function vooHTML(t){if(!('voo' in t))return '';const v=t.voo||{},st=v.status||'pendente';
+  const nome={pendente:'Autorização pendente',solicitada:'Solicitada no SARPAS',aprovada:'Autorizada pelo DECEA',negada:'Negada pelo DECEA'}[st];
+  return `<div class="aviso"><b>Autorização de voo (SARPAS/DECEA): ${esc(nome)}</b><br>
+  <span class="mut">Quem autoriza é o DECEA pelo SARPAS. Preencha os dados, copie o pedido pronto, peça lá e registre aqui o número. Sem autorização aprovada registrada, o check-in deste chamado não libera.</span>
+  <div class="row"><label>Local do voo<input id="vooLocal-${esc(t.id)}" value="${esc(v.local||'')}" maxlength="200"></label>
+  <label>Data<input type="date" id="vooData-${esc(t.id)}" value="${esc(v.data||t.data||'')}"></label>
+  <label>Horário<input type="time" id="vooHora-${esc(t.id)}" value="${esc(v.hora||t.hora||'')}"></label></div>
+  <div class="row"><label>Altura máxima (m)<input type="number" min="1" max="500" id="vooAlt-${esc(t.id)}" value="${esc(v.altura||'')}"></label>
+  <label>Cadastro SISANT do drone<input id="vooSisant-${esc(t.id)}" value="${esc(v.sisant||'')}" maxlength="60"></label>
+  <label>Número da autorização<input id="vooNum-${esc(t.id)}" value="${esc(v.numero||'')}" maxlength="60"></label></div>
+  <label>Situação<select id="vooSt-${esc(t.id)}">${[['pendente','Pendente'],['solicitada','Solicitada no SARPAS'],['aprovada','Aprovada pelo DECEA'],['negada','Negada pelo DECEA']].map(([k,l])=>`<option value="${k}"${k===st?' selected':''}>${l}</option>`).join('')}</select></label>
+  <label>Pedido pronto para o SARPAS<textarea id="vooPed-${esc(t.id)}" readonly rows="7">${esc(t.pedidoSarpas||'')}</textarea></label>
+  <div class="row"><button type="button" data-voo="${esc(t.id)}">Salvar autorização de voo</button><button class="sec" type="button" data-voocopia="${esc(t.id)}">Copiar pedido</button></div></div>`}
 function tela(){
   const P=S.perfil,ocup={};(S.ocupados||[]).forEach(o=>{(ocup[o.data]||=[]).push(o)});
   const foto=P.foto?`<div class="foto" style="background-image:url('${esc(P.foto)}')" role="img" aria-label="Sua foto"></div>`:`<div class="foto" aria-hidden="true">${esc(P.nome.charAt(0))}</div>`;
@@ -154,6 +168,7 @@ function tela(){
     <button type="button" id="bSalva">Salvar agenda</button><p class="mut" id="salvo" aria-live="polite"></p></div>
   <div class="card"><h2>Meus trabalhos</h2>${S.trabalhos.length?S.trabalhos.map(t=>`<div class="ch"><b>${esc(t.titulo)}</b><p class="mut">${esc(t.tipo)}${t.cliente?' · '+esc(t.cliente):''} · ${t.data?esc(brD(t.data))+(t.hora?' às '+esc(t.hora):''):'prazo '+esc(brD(t.prazo))} · ${t.teste?'sem valor':esc(brl(t.valor))}</p><p class="mut">${esc(t.statusNome)}</p>${t.segurado?`<p class="ok" style="font-size:14px;margin:0">Valor de ${esc(brl(t.valor))} segurado pela LND até a entrega aprovada.</p>`:''}${t.checkin?`<p class="mut">Check-in às ${esc(new Date(t.checkin.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}))}</p>`:''}${t.avisoAtraso?`<p class="mut">Atraso avisado: ${esc(t.avisoAtraso.motivo)}</p>`:''}
       ${t.nota?`<details><summary>Nota desta entrega: ${esc(String(t.nota.nota).replace('.',','))} de 10</summary><ul>${t.nota.linhas.map(l=>`<li>${esc(l[0])}${l[1]<0?' ('+esc(String(l[1]).replace('.',','))+')':''}</li>`).join('')}</ul></details>`:''}
+      ${vooHTML(t)}
       ${t.caminho?`<div class="ok" role="status"><b>Você está a caminho.</b> O cliente deste chamado acompanha o seu trajeto no mapa até você tocar em Cheguei. Deixe este app aberto na tela durante o trajeto.</div>`:''}
       ${t.podeCaminho&&RT.confirma===t.id?`<div class="aviso" role="alertdialog" aria-label="Compartilhar localização"><b>Estou a caminho</b><br>Ao continuar, o cliente deste chamado vai acompanhar o seu trajeto no mapa até você tocar em Cheguei. Só ele vê, e o trajeto não fica guardado depois. Deixe este app aberto na tela durante o trajeto.
         <div class="row" style="margin-top:10px"><button type="button" class="rtbig" data-rt="aceito" data-id="${esc(t.id)}">Compartilhar e ir</button><button type="button" class="sec" data-rt="naoagora">Agora não</button></div></div>`:''}
@@ -258,6 +273,9 @@ D.addEventListener('click',async e=>{const b=e.target.closest('[data-rt]');if(!b
     try{const j=await api({acao:'caminho',id,aceite:true,lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy});RT.confirma=null;S=j;disp={...S.disp};tela()}catch(err){alert(err.message);b.disabled=false}return}
   if(a==='cheguei'){try{rtPara();const j=await api({acao:'cheguei',id});S=j;disp={...S.disp};tela();alert('Pronto. A sua localização parou de ser compartilhada.')}catch(err){alert(err.message);b.disabled=false}}
 });
+D.addEventListener('click',async e=>{const c=e.target.closest('[data-voocopia]');if(c){const ta=$('vooPed-'+c.dataset.voocopia);ta.select();try{await navigator.clipboard.writeText(ta.value)}catch(_){document.execCommand('copy')}alert('Pedido copiado. Cole no SARPAS.');return}
+  const b=e.target.closest('[data-voo]');if(!b)return;const id=b.dataset.voo;b.disabled=true;
+  try{const j=await api({acao:'voo',id,local:$('vooLocal-'+id).value,data:$('vooData-'+id).value,hora:$('vooHora-'+id).value,altura:$('vooAlt-'+id).value,sisant:$('vooSisant-'+id).value,numero:$('vooNum-'+id).value,status:$('vooSt-'+id).value});S=j;disp={...S.disp};tela();alert('Autorização de voo salva.')}catch(err){alert(err.message);b.disabled=false}});
 new MutationObserver(()=>rtSync()).observe($('m'),{childList:true});
 if(!tk)$('m').innerHTML='<div class="card"><p class="mut">Link incompleto. Abra o link que a LND mandou pelo WhatsApp.</p></div>';
 else api().then(j=>{S=j;disp={...j.disp};tela();liga();setInterval(()=>{if(!D.hidden&&!sel.size&&!aceito)api().then(j=>{const mud=JSON.stringify(j.chamados)!==JSON.stringify(S.chamados);if(mud){S={...j,disp:S.disp};tela()}}).catch(()=>{})},30000)}).catch(err=>{$('m').innerHTML=`<div class="card"><p class="mut">${esc(err.message)}</p></div>`});

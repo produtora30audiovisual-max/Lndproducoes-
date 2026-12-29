@@ -123,6 +123,30 @@ export const horasDe = (o = {}) => { const h = Math.round(num(o.horas)); if (h >
 export const ENT_TIPOS = { captacao: "Captação", edicao: "Edição", teste: "Teste de entrada", bonus: "Bônus de indicação" };
 export const ENT_STATUS = { oferta: "Chamado enviado, esperando o aceite", atribuida: "Aguardando material", entregue: "Material entregue, aguardando aprovação", ajuste: "Ajuste pedido", aprovada: "Aprovada", cancelada: "Cancelada", recusada: "Recusado pelo parceiro", expirada: "Sem resposta no prazo" };
 const ABERTA = ["atribuida", "entregue", "ajuste"];
+/* Autorização de voo (Léo, 29/12/2026): SÓ piloto de drone vê este bloco. Nenhuma outra categoria, cliente ou parceiro.
+   Quem autoriza é o DECEA pelo SARPAS; o sistema guarda os dados, gera o pedido pronto e trava o check-in sem aprovação. */
+export const ehPilotoDrone = p => p?.tipo === "piloto_drone";
+export const VOO_STATUS = { pendente: "Autorização pendente", solicitada: "Solicitada no SARPAS", aprovada: "Autorizada pelo DECEA", negada: "Negada pelo DECEA" };
+export function cleanVoo(b = {}, old = {}) {
+  const status = Object.hasOwn(VOO_STATUS, b.status) ? b.status : (old.status || "pendente");
+  const voo = { status, local: txt(b.local ?? old.local, 200), data: isDate(b.data) ? b.data : (old.data || ""),
+    hora: isTime(b.hora) ? b.hora : (old.hora || ""), altura: Math.max(0, Math.min(500, Math.round(num(b.altura ?? old.altura)))),
+    sisant: txt(b.sisant ?? old.sisant, 60), numero: txt(b.numero ?? old.numero, 60), em: Date.now() };
+  if (status !== "pendente" && (!voo.local || !voo.data || !voo.hora || !voo.altura || !voo.sisant))
+    throw new Error("Para o pedido de voo, preencha local, data, horário, altura (m) e o cadastro SISANT do drone.");
+  if (status === "aprovada" && !voo.numero) throw new Error("Informe o número da autorização aprovada no SARPAS.");
+  return voo;
+}
+export const vooLiberado = (e, p) => !ehPilotoDrone(p) || (e?.voo?.status === "aprovada" && !!e.voo.numero);
+export function pedidoSarpas(e, p) {
+  if (!ehPilotoDrone(p)) return "";
+  const v = e.voo || {};
+  return ["Pedido de autorização de voo — SARPAS/DECEA", `Local: ${v.local || e.local || ""}`,
+    `Data: ${v.data ? v.data.split("-").reverse().join("/") : (e.data ? e.data.split("-").reverse().join("/") : "")}`,
+    `Horário: ${v.hora || e.hora || ""}${e.fim ? " às " + e.fim : ""}`, `Altura máxima: ${v.altura ? v.altura + " m" : ""}`,
+    `Cadastro SISANT/ANAC do drone: ${v.sisant || ""}`, `Piloto: ${p.nome || ""}`,
+    "Finalidade: captação de imagens aéreas para a LND Produções."].join("\n");
+}
 export const aberta = e => ABERTA.includes(e.status);
 // chamado que não virou trabalho (Airbnb 8, Léo 26/12/2026): oferta esperando o aceite, recusada ou sem resposta no prazo
 export const SEM_ACEITE = ["oferta", "recusada", "expirada", "cancelada"];
@@ -199,6 +223,7 @@ export function cleanEntrega(b, old = {}, { parceiro, tabela, entregas = [], hoj
     cid: txt(b.cid ?? old.cid, 40), card: txt(b.card ?? old.card, 40).replace(/[^\w-]/g, ""), ev: txt(b.ev ?? old.ev, 40).replace(/[^\w-]/g, ""),
     ped: txt(b.ped ?? old.ped, 40).replace(/[^\w-]/g, ""), // pedido de gravação do cliente (Pedir gravação no painel)
     obs: area(b.obs ?? old.obs, 1000), // observação interna: nunca vai para o parceiro nem para o cliente
+    ...(ehPilotoDrone(parceiro) ? { voo: cleanVoo(b.voo || {}, old.voo || {}) } : {}), // autorização de voo: só piloto de drone
     status: old.status || (b.oferta ? "oferta" : "atribuida"), criado: old.criado || Date.now(), atualizado: Date.now() };
 }
 
@@ -444,7 +469,7 @@ export function paraParceiro(e, p, { whatsLnd }) {
     valor: semValor(e) ? 0 : e.valor, teste: semValor(e), status: e.status, statusNome: ENT_STATUS[e.status], parceiro: p?.nome?.split(" ")[0] || "",
     materiais: (e.materiais || []).map(m => ({ url: m.url, nome: m.nome, at: m.at, versao: m.versao || 1 })), versao: (e.revisoes || []).length + 1, nota: e.notaParceiro || "",
     ajuste: e.status === "ajuste" && ult ? { itens: CHECK.filter(([k]) => ult.check[k] === "falha").map(([, l]) => l), comentario: ult.comentario } : null,
-    checklist: CHECK.map(([, l]) => l), whatsLnd };
+    checklist: CHECK.map(([, l]) => l), whatsLnd, ...(ehPilotoDrone(p) ? { voo: e.voo || null, pedidoSarpas: pedidoSarpas(e, p) } : {}) };
 }
 // semLink: o parceiro já subiu o arquivo nesta versão pela página, então o link é opcional (Léo, 29/12/2026)
 export function cleanMaterial(b, { semLink = false } = {}) {

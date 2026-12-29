@@ -5415,6 +5415,7 @@ async function rtLimpa(e) { // desliga o rastreio e apaga a posição na hora
   if (e.caminho) await mutItem(PARC_ENT, e.id, x => { delete x.caminho; x.atualizado = Date.now(); }).catch(() => {});
 }
 async function parcCheckin(e, p) {
+  if (!PC.vooLiberado(e, p)) fail(409, "Sem autorização de voo aprovada no SARPAS registrada neste chamado, o check-in não libera. Preencha o bloco de autorização de voo no seu painel.");
   if (!FL.podeCheckin(e)) fail(409, e.checkin ? "O check-in já foi feito." : "O check-in abre 1h30 antes do horário da gravação.");
   const agora = Date.now();
   await mutItem(PARC_ENT, e.id, x => { x.checkin = { at: agora }; x.atualizado = agora; });
@@ -6290,7 +6291,7 @@ async function parcPainelRota(req, m, body, tkp) {
     trabalhos: EE.filter(e => e.pid === pp.id && PC.confirmada(e)).sort((x, y) => String(y.data || y.prazo).localeCompare(String(x.data || x.prazo))).slice(0, 30)
       .map(e => ({ id: e.id, tipo: PC.ENT_TIPOS[e.tipo], titulo: e.titulo, cliente: nomeCli(e.cid), data: e.data, hora: e.hora, prazo: e.prazo, valor: PC.semValor(e) ? 0 : e.valor, teste: PC.semValor(e), status: e.status, statusNome: PC.ENT_STATUS[e.status], link: e.tk && PC.aberta(e) ? parcLink(e.tk) : "", repasse: RP.paraParceiroRepasse(e, pp),
         // garantia de pagamento visível: o valor do chamado aceito já está segurado pela LND até a entrega aprovada
-        segurado: PC.aberta(e) && e.tipo !== "bonus" && !PC.semValor(e) && e.valor > 0, checkin: e.checkin ? { at: e.checkin.at } : null, podeCheckin: FL.podeCheckin(e), reserva: !!e.reservaDe, avisoAtraso: e.avisoAtraso || null,
+        segurado: PC.aberta(e) && e.tipo !== "bonus" && !PC.semValor(e) && e.valor > 0, checkin: e.checkin ? { at: e.checkin.at } : null, podeCheckin: FL.podeCheckin(e) && PC.vooLiberado(e, pp), ...(PC.ehPilotoDrone(pp) ? { voo: e.voo || null, pedidoSarpas: PC.pedidoSarpas(e, pp) } : {}), reserva: !!e.reservaDe, avisoAtraso: e.avisoAtraso || null,
         recados: recadosPara(e, "parceiro", pp), podeRecado: recadoAberto(e),
         caminho: RT.ativo(e) ? { at: e.caminho.at } : null, podeCaminho: RT.podeCaminho(e), // rastreio no mapa (Estou a caminho / Cheguei)
         nota: (n => n ? { nota: n.nota, linhas: n.linhas } : null)(PC.notaEntrega(e)), disputa: (pp.disputas || []).some(d => d.ent === e.id && d.status === "aberta"), podeNaoVou: e.status === "atribuida" && e.tipo === "captacao" && !e.checkin })),
@@ -6369,6 +6370,13 @@ async function parcPainelRota(req, m, body, tkp) {
     await mutItem(PARC, p.id, x => { x.contrato = { nome: a.nome, cpf: a.cpf, hash: a.hash, assinadoEm: agora, ip: String(ip).slice(0, 60), copia: "parceiro-contrato/" + p.id + "/" + agora }; x.atualizado = agora; });
     await parcHist(p.id, "contrato", `Assinou o contrato da Rede LND (código ${a.hash})${a.confere ? "" : " · o nome assinado não bate com o do cadastro"}`);
     if (!a.confere) await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Contrato com nome diferente: ${p.nome}`.slice(0, 120), text: `${p.nome} assinou o contrato como "${a.nome}". Confira na ficha dele.` });
+  } else if (acao === "voo") { // autorização de voo SARPAS/DECEA: SÓ piloto de drone vê e mexe nisto
+    if (!PC.ehPilotoDrone(p)) fail(403, "Este bloco é só para piloto de drone.");
+    const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
+    let voo; try { voo = PC.cleanVoo(body, e.voo || {}); } catch (err) { fail(400, err.message); }
+    await mutItem(PARC_ENT, e.id, x => { x.voo = voo; x.atualizado = Date.now(); });
+    await parcHist(p.id, "voo", `${e.titulo} · autorização de voo: ${PC.VOO_STATUS[voo.status]}${voo.numero ? " · nº " + voo.numero : ""}`, e.id);
+    if (voo.status === "negada") await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Voo negado no SARPAS: ${p.nome}`.slice(0, 120), text: `${e.titulo}: o DECEA negou a autorização de voo. O chamado não libera para voar.` });
   } else if (acao === "caminho" || acao === "cheguei") { // rastreio no mapa: só com o aceite do parceiro; Cheguei apaga a posição na hora
     const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
     if (acao === "caminho") {
@@ -6381,10 +6389,13 @@ async function parcPainelRota(req, m, body, tkp) {
       await parcHist(p.id, "caminho", `${e.titulo} · saiu a caminho às ${brHora(agora)} (localização compartilhada com o cliente até o Cheguei)`, e.id);
     } else {
       const agora = Date.now();
-      await mutItem(PARC_ENT, e.id, x => { if (!x.chegou) x.chegou = agora; x.atualizado = agora; }); // o pedido do cliente passa para Gravando
       await rtLimpa(e);
-      if (FL.podeCheckin(e)) await parcCheckin(e, p); // o Cheguei também faz o check-in de chegada, como o botão de antes
-      else await parcHist(p.id, "chegou", `${e.titulo} · tocou Cheguei às ${brHora(agora)} (o trajeto parou de ser compartilhado)`, e.id);
+      if (!PC.vooLiberado(e, p)) { await parcHist(p.id, "chegou", `${e.titulo} · tocou Cheguei às ${brHora(agora)}, mas o check-in ficou travado: sem autorização de voo aprovada registrada`, e.id); }
+      else {
+        await mutItem(PARC_ENT, e.id, x => { if (!x.chegou) x.chegou = agora; x.atualizado = agora; }); // o pedido do cliente passa para Gravando
+        if (FL.podeCheckin(e)) await parcCheckin(e, p); // o Cheguei também faz o check-in de chegada, como o botão de antes
+        else await parcHist(p.id, "chegou", `${e.titulo} · tocou Cheguei às ${brHora(agora)} (o trajeto parou de ser compartilhado)`, e.id);
+      }
     }
   } else if (acao === "checkin" || acao === "atraso" || acao === "naovou" || acao === "contestar") {
     const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
