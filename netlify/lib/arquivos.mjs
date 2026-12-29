@@ -80,7 +80,7 @@ export const podeCliente = cd => ({ subirBruto: false, subirPronto: false, baixa
 // parceiro: editor baixa o bruto e sobe o pronto; captação só sobe o bruto
 export const podeParceiro = tipoEntrega => tipoEntrega === "edicao"
   ? { subirBruto: false, subirPronto: true, baixarBruto: true, baixarPronto: true, apagar: false, decidir: false, verHist: false }
-  : tipoEntrega === "captacao" ? { subirBruto: true, subirPronto: false, baixarBruto: false, baixarPronto: false, apagar: false, decidir: false, verHist: false }
+  : tipoEntrega === "captacao" ? { subirBruto: true, subirPronto: true, /* quem grava e edita entrega o vídeo editado */ baixarBruto: false, baixarPronto: false, apagar: false, decidir: false, verHist: false }
   : { subirBruto: false, subirPronto: false, baixarBruto: false, baixarPronto: false, apagar: false, decidir: false, verHist: false };
 
 const semQuem = ({ por, porTipo, quem, ...x }) => x;

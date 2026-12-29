@@ -164,9 +164,9 @@ export function fila(parceiros, entregas, o, ctx = {}) {
   const mesmaRegiao = p => o.tipo === "edicao" || !o.regiao || (p.regioes || []).includes(o.regiao) || (p.regioes || []).includes("todo");
   // rota: já tem trabalho aceito no mesmo dia e na mesma região (a agenda já foi conferida acima, sem bater horário)
   const rota = p => o.tipo !== "edicao" && isDate(o.data) && entregas.some(e => e.pid === p.id && confirmada(e) && e.status !== "aprovada" && e.tipo === "captacao" && e.data === o.data && (!o.regiao || e.regiao === o.regiao));
-  const L = ok.map(p => ({ p, pen: penalAtiva(p, agora) ? 1 : 0, fixo: fixo && p.id === fixo ? 1 : 0, rota: rota(p) ? 1 : 0, reg: mesmaRegiao(p) ? 1 : 0, niv: PESO_NIVEL[niveis[p.id] || "bronze"] || 0,
+  const L = ok.map(p => ({ p, pen: penalAtiva(p, agora) ? 1 : 0, fixo: fixo && p.id === fixo ? 1 : 0, cat: o.categoria && p.tipo === o.categoria ? 1 : 0, rota: rota(p) ? 1 : 0, reg: mesmaRegiao(p) ? 1 : 0, niv: PESO_NIVEL[niveis[p.id] || "bronze"] || 0,
     nota: notaMedia(p.id, entregas), abertas: entregas.filter(e => e.pid === p.id && aberta(e)).length }))
-    .sort((a, b) => (a.pen - b.pen) || (b.fixo - a.fixo) || (b.rota - a.rota) || (b.reg - a.reg) || (b.niv - a.niv) || ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.p.nome.localeCompare(b.p.nome));
+    .sort((a, b) => (a.pen - b.pen) || (b.fixo - a.fixo) || (b.cat - a.cat) || (b.rota - a.rota) || (b.reg - a.reg) || (b.niv - a.niv) || ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.p.nome.localeCompare(b.p.nome));
   return { lista: L.map(x => x.p), rota: Object.fromEntries(L.filter(x => x.rota).map(x => [x.p.id, true])), fora };
 }
 export const MOTIVOS = { ja: "já recebeu este chamado (recusou ou não respondeu)", tipo: "não faz este tipo de trabalho", drone: "sem drone", pix: "sem chave Pix",

@@ -83,6 +83,7 @@ export function cleanCandidato(b = {}) {
 }
 export const fazCaptacao = p => ["videomaker", "ambos", "filmmaker", "storymaker", "fotografo", "piloto_drone"].includes(p.tipo);
 export const fazEdicao = p => ["editor", "ambos", "filmmaker"].includes(p.tipo);
+export const fazSocial = p => p.tipo === "socialmedia";
 
 /* ---------- tabela interna de pagamento por entrega (padrão, editável pelo admin) ---------- */
 // Nova tabela (Léo, 27/12/2026, "Monta assim"): captação por faixa de horas (até 2h, até 3h e a diária de 4h; acima de 4h a diária
@@ -109,7 +110,7 @@ export function divisao({ servico, logistica = 0 }, tab0) {
 export function cleanTabela(b, old = TABELA_PADRAO) {
   const o = {};
   // tabela salva antes da divisão 2/3 (sem a parte do parceiro) e com o piso antigo de 45%: passa ao piso novo de 33,3%
-  if (b && b.parceiroPct === undefined && Number(b.piso) === 45) b = { ...b, piso: TABELA_PADRAO.piso };
+  if (b && Number(b.piso) === 45) b = { ...b, piso: TABELA_PADRAO.piso }; /* piso antigo de 45% nunca sobrevive */
   for (const k of Object.keys(TABELA_PADRAO)) {
     const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? TABELA_PADRAO[k]);
     o[k] = k === "diariaHoras" || k === "recorrenteMin" ? Math.min(24, Math.max(1, Math.round(v) || TABELA_PADRAO[k])) : PCT.includes(k) ? Math.min(100, Math.max(0, r2(num(v)))) : Math.min(100000, money(v));
@@ -168,6 +169,7 @@ export function descontoTestePendente() { return 0; }
 export function valorSugerido(o, tab0, { edicoesSemana = 0, desconto = 0 } = {}) {
   const t = cleanTabela(tab0 || {}), L = [];
   if (o.tipo === "teste") L.push(["Entrega de avaliação (sem valor)", 0]);
+  else if (o.tipo === "captacao" && ["fotografo","socialmedia"].includes(o.categoria)) { const h = horasDe(o) || 1, vh = o.categoria === "fotografo" ? t.fotografoHora : t.socialMediaHora; L.push([`${o.categoria === "fotografo" ? "Fotógrafo" : "Social Media"} parceiro × ${h}h`, r2(h * vh)]); }
   else if (o.tipo === "captacao") {
     const h = horasDe(o);
     if (o.droneSo) { // saída só de drone: valor próprio por faixa; o transporte continua à parte
@@ -400,7 +402,7 @@ export function ocupados(pid, entregas, hoje, horasDiaria = 4) {
 export function elegiveis(parceiros, entregas, o, { hoje, horasDiaria = 4, excluir = [] } = {}) {
   return parceiros.filter(p => p.situacao === "ativo" && !excluir.includes(p.id) && (o.tipo === "edicao" ? fazEdicao(p) : fazCaptacao(p))
     && (o.tipo === "edicao" || !o.regiao || (p.regioes || []).includes(o.regiao) || (p.regioes || []).includes("todo"))
-    && (!(o.drone || o.droneSo) || (p.equipamento || []).includes("drone")) && !!p.pix?.chave && livrePara(p, entregas, o, { hoje, horasDiaria })) // sem chave Pix no painel: não recebe chamado (Léo, 27/12/2026)
+    && (!(o.drone || o.droneSo) || (p.equipamento || []).includes("drone")) && !!p.pix?.chave && !!p.contrato?.assinadoEm && livrePara(p, entregas, o, { hoje, horasDiaria })) // sem chave Pix no painel: não recebe chamado (Léo, 27/12/2026)
     .map(p => ({ p, nota: notaMedia(p.id, entregas), abertas: entregas.filter(e => e.pid === p.id && aberta(e)).length }))
     .sort((a, b) => ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.p.nome.localeCompare(b.p.nome)).map(x => x.p);
 }
@@ -440,9 +442,9 @@ export function sugerir(parceiros, entregas, { tipo, regiao, data, hora = "", fi
     const nota = notaMedia(p.id, entregas), temDrone = (p.equipamento || []).includes("drone");
     // agenda (Airbnb 7): só recebe o chamado quem marcou o dia e o horário como livres (edição: algum dia livre até o prazo)
     const agenda = tipo === "teste" || !hoje ? null : livrePara(p, entregas, { tipo, data, hora, fim, prazo }, { hoje, horasDiaria, menosId });
-    const semPix = tipo !== "teste" && !p.pix?.chave;
-    const motivo = [semPix ? "sem chave Pix (não recebe chamado)" : "", agenda === true ? "livre na agenda" : agenda === false ? "não marcou livre na agenda" : "", mesmaRegiao ? (regiao ? "atende " + REGIOES[regiao] : "") : "fora da região", ocupado ? "já tem captação neste dia" : "", nota != null ? "nota " + nota.toLocaleString("pt-BR") : "sem nota ainda", E.length ? E.length + (E.length === 1 ? " entrega aberta" : " entregas abertas") : "sem entrega aberta", drone && !temDrone ? "sem drone" : ""].filter(Boolean);
-    return { id: p.id, nome: p.nome, tipo: p.tipo, situacao: p.situacao, regioes: p.regioes, mesmaRegiao, ocupado, nota, novo: nota == null, abertas: E.length, temDrone, livre: agenda !== false, semPix, motivo: motivo.join(" · ") };
+    const semPix = tipo !== "teste" && !p.pix?.chave, semContrato = tipo !== "teste" && !p.contrato?.assinadoEm;
+    const motivo = [semPix ? "sem chave Pix (não recebe chamado)" : "", semContrato ? "sem contrato assinado (não recebe chamado)" : "", agenda === true ? "livre na agenda" : agenda === false ? "não marcou livre na agenda" : "", mesmaRegiao ? (regiao ? "atende " + REGIOES[regiao] : "") : "fora da região", ocupado ? "já tem captação neste dia" : "", nota != null ? "nota " + nota.toLocaleString("pt-BR") : "sem nota ainda", E.length ? E.length + (E.length === 1 ? " entrega aberta" : " entregas abertas") : "sem entrega aberta", drone && !temDrone ? "sem drone" : ""].filter(Boolean);
+    return { id: p.id, nome: p.nome, tipo: p.tipo, situacao: p.situacao, regioes: p.regioes, mesmaRegiao, ocupado, nota, novo: nota == null, abertas: E.length, temDrone, livre: agenda !== false && !semPix && !semContrato, semPix, semContrato, motivo: motivo.join(" · ") };
   }).sort((a, b) => (a.semPix - b.semPix) || (b.livre - a.livre) || (b.mesmaRegiao - a.mesmaRegiao) || (a.ocupado - b.ocupado) || ((drone ? b.temDrone - a.temDrone : 0)) || ((b.nota ?? -1) - (a.nota ?? -1)) || (a.abertas - b.abertas) || a.nome.localeCompare(b.nome));
 }
 

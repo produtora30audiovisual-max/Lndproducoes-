@@ -74,7 +74,7 @@ export const ITENS_PEDIDO = {
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", foto: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 6; // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+const CFG_VER = 7; // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
 // Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
@@ -115,6 +115,7 @@ function v5(L) {
 // Cada serviço por hora pode ter um mínimo de horas (horasMin, editável na fila Pedidos de gravação). Só muda o que ainda está como veio.
 export const AVULSO_MIN_HORAS = 2;
 function v6(L) { return L.map(s => { const x = { ...s }; if (x.id === "produto" && x.cobranca === "hora" && x.horasMin === undefined) x.horasMin = AVULSO_MIN_HORAS; return x; }); }
+function v7(L) { return L.map(s => { const x = { ...s }; if (x.id === "produto") delete x.horasMin; return x; }); } // mínimo de 2h vira indução, não bloqueio: 1h é aceita
 // mínimo de horas do serviço (nunca abaixo de HORAS.min nem acima de HORAS.max)
 export const horasMinDe = sv => Math.min(HORAS.max, Math.max(HORAS.min, Math.round(Number(sv?.horasMin)) || HORAS.min));
 // Serviço por hora com uma opção só (o Drone): o cliente não escolhe a opção e o nome dela não aparece
@@ -170,13 +171,13 @@ export function cleanServico(x = {}, usados = new Set()) {
   return o;
 }
 export function cleanConfig(b, old = {}) {
-  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 5 ? v6(old.servicos) : Array.isArray(old.servicos) && old.ver === 4 ? v6(v5(old.servicos)) : Array.isArray(old.servicos) && old.ver === 3 ? v6(v5(v4(old.servicos))) : v6(v5(v4(migrar(old))));
+  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 6 ? v7(old.servicos) : Array.isArray(old.servicos) && old.ver === 5 ? v7(v6(old.servicos)) : Array.isArray(old.servicos) && old.ver === 4 ? v7(v6(v5(old.servicos))) : Array.isArray(old.servicos) && old.ver === 3 ? v7(v6(v5(v4(old.servicos)))) : v7(v6(v5(v4(migrar(old)))));
   if (Array.isArray(b?.servicos)) {
     if (b.servicos.length > MAX_SERVICOS) throw new Error(`Dá para ter até ${MAX_SERVICOS} serviços.`);
     const usados = new Set(); servicos = b.servicos.map(x => cleanServico(x, usados));
     if (!servicos.some(x => x.ativo)) throw new Error("Deixe pelo menos um serviço aparecendo para o cliente.");
   }
-  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : [2, 3, 4, 5, CFG_VER].includes(old.ver) ? old.avisoEmail === true : true;
+  const avisoEmail = b?.avisoEmail !== undefined ? b.avisoEmail === true : [2, 3, 4, 5, 6, CFG_VER].includes(old.ver) ? old.avisoEmail === true : true;
   return { servicos, avisoEmail, ver: CFG_VER };
 }
 export const servicos = cfg => cleanConfig({}, cfg).servicos;
@@ -296,7 +297,7 @@ export function statusAtual(p, { ent = null, posts = [], card = null } = {}) {
   if (v === "esperando") return "aprovacao";
   // o app do parceiro marca sozinho (Léo, 29/12/2026): Estou a caminho → A caminho; Cheguei (ou o check-in de chegada) → Gravando;
   // material entregue pela pauta → Em edição (o vídeo só vai para a aprovação do cliente quando a LND liga o post do Calendário)
-  const doApp = !ent ? "recebido" : ["entregue", "aprovada"].includes(ent.status) ? "edicao" : ent.checkin || ent.chegou ? "gravando" : ent.caminho?.at ? "a_caminho" : "confirmado";
+  const doApp = !ent ? "recebido" : ["entregue", "aprovada", "ajuste"].includes(ent.status) ? "edicao" : ent.checkin || ent.chegou ? "gravando" : ent.caminho?.at ? "a_caminho" : "confirmado";
   if (MANUAIS.includes(p.status) && ETAPAS.indexOf(p.status) > ETAPAS.indexOf(doApp)) return p.status; // a LND marcou uma etapa mais adiante
   if (["aprovacao", "publicado"].includes(p.status)) return "edicao"; // os vídeos foram desligados: volta para a edição
   return doApp;
@@ -334,7 +335,7 @@ export function cleanAvaliacao(b, temProfissional) {
 // parceiro: só nome, foto e nota. Nunca cachê, diária, WhatsApp, e-mail, observação interna nem valor da entrega.
 export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = null, concluidas = 0, foto = "", posts = [], recados = [], podeRecado = false, entregaVideo = null }) {
   // perfil resumido de quem vem (Airbnb 1): foto, nome, nota e entregas. Sem nota ainda: "novo na rede" (nada de nota inventada)
-  const prof = ent && parceiro ? { nome: parceiro.nome, foto: foto || "", nota: estrelas(nota10), novo: nota10 == null, entregas: Number(concluidas) || 0, chegada: ent.hora || p.hora, data: ent.data || p.data, recados, podeRecado: !!podeRecado } : null;
+  const prof = ent && parceiro ? { nome: String(parceiro.nome || "").split(" ")[0], /* só primeiro nome: sem contato direto */ foto: foto || "", nota: estrelas(nota10), novo: nota10 == null, entregas: Number(concluidas) || 0, chegada: ent.hora || p.hora, data: ent.data || p.data, recados, podeRecado: !!podeRecado } : null;
   return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: nomeTipo(p), ...(p.modo ? { modo: p.modo, horas: p.horas } : {}), ...(p.drone ? { drone: true } : {}), data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
     dentroPlano: !!p.dentroPlano, foraPlano: p.foraPlano ? { nome: p.foraPlano.nome, preco: p.foraPlano.preco, ...(p.foraPlano.aPartir ? { aPartir: true } : {}) } : null,
     status: atual, statusNome: STATUS[atual], etapas: etapas(p, atual), profissional: prof,

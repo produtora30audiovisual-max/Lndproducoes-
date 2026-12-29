@@ -72,7 +72,7 @@ export function catalogoPublico(L) {
 /* ---------- configuração (só admin) ---------- */
 // Os números do Léo começam vazios: sem eles a geração automática fica travada (nada de número inventado).
 // O teto de desconto começa nos 5% que ele disse e não passa disso.
-export const CONFIG_PADRAO = () => ({ ligado: true, margem: null, teto: TETO_MAX, alerta: null, limiteDia: null, itens: {} });
+export const CONFIG_PADRAO = () => ({ ligado: true, margem: 50, /* markup sobre o custo que entrega 1/3 pra LND (divisão 2/3) */ teto: TETO_MAX, alerta: null, limiteDia: null, itens: {} });
 export function cleanConfig(b = {}, old = {}) {
   const o = { ...CONFIG_PADRAO(), ...old, itens: { ...(old.itens || {}) } };
   if (b.ligado !== undefined) o.ligado = b.ligado === true;
@@ -84,6 +84,7 @@ export function cleanConfig(b = {}, old = {}) {
     o[k] = v;
   };
   campo("margem", 0, 500, "Margem mínima (%)");
+  if (b.margem === undefined && [45, 33.3].includes(Number(o.margem))) o.margem = 50; // valor antigo confundido com margem sobre o preço: 50% sobre o custo = 33,3% da plataforma
   campo("teto", 0, TETO_MAX, "Teto de desconto (%)");
   campo("alerta", 1, 1e7, "Alerta acima de (R$)");
   campo("limiteDia", 1, 50, "Limite de pedidos por dia", true);

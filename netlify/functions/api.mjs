@@ -5057,7 +5057,7 @@ function parcExpira(o, horas, agora = Date.now(), comercial = true) {
 }
 // campos do chamado que passam de um parceiro para o próximo (o valor sai de novo da tabela, para quem receber)
 // Chamado feito antes da nova tabela (27/12/2026) passa para o próximo com o mesmo valor que tinha.
-const parcBase = e => ({ tipo: e.tipo, titulo: e.titulo, pauta: e.pauta, data: e.data, hora: e.hora, fim: e.fim, local: e.local, regiao: e.regiao, prazo: e.prazo, cid: e.cid, card: e.card, ev: e.ev, ped: e.ped,
+const parcBase = e => ({ tipo: e.tipo, categoria: e.categoria || "", titulo: e.titulo, pauta: e.pauta, data: e.data, hora: e.hora, fim: e.fim, local: e.local, regiao: e.regiao, prazo: e.prazo, cid: e.cid, card: e.card, ev: e.ev, ped: e.ped,
   horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, horas: e.opcoes?.horas, droneSo: e.opcoes?.droneSo, adFds: e.opcoes?.adFds, fdsNome: e.opcoes?.fdsNome,
   obs: e.obs, cadeia: e.cadeia || e.id, ...(e.pisoOk ? { pisoOk: true } : {}), ...(e.tab === 2 && e.valorFixo === undefined ? {} : { valorFixo: e.valorFixo ?? e.valor }),
   ...(e.orc ? { orc: e.orc } : {}), degrau: e.degrau || 0, degrauAnterior: e.degrau || 0, inicioCadeia: e.inicioCadeia || e.ofertadoEm || e.criado, cidade: e.cidade || "rio", ...(e.fixo ? { fixo: e.fixo } : {}), ...(e.feriasDe ? { feriasDe: e.feriasDe } : {}) });
@@ -5360,7 +5360,7 @@ async function oaAvisaProfissional(e, p) {
   const E = await getJ(PARC_ENT, []), n = PC.notaMedia(p.id, E), est = n == null ? "novo na Rede LND" : `nota ${String(PD.estrelas(n)).replace(".", ",")} de 5`;
   await mutItem(OA_LIST, r.id, x => { x.prof = { pid: p.id, em: Date.now() }; x.historico = [...(x.historico || []), { at: Date.now(), o: `Profissional confirmado: ${p.nome}.` }]; }).catch(() => {});
   await sendEmail({ to: r.cliente.email, subject: `LND Produções: profissional confirmado para ${brDate(e.data)}`, idem: "orc-prof-" + e.id,
-    text: `Olá, ${(r.cliente.nome || "").split(" ")[0]}!\n\nA sua gravação de ${brDate(e.data)}${e.hora ? " às " + e.hora : ""} já tem profissional confirmado: ${p.nome} (${est}).\n\nA foto e os detalhes ficam na página da sua proposta, no link do e-mail.\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` }).catch(() => {});
+    text: `Olá, ${(r.cliente.nome || "").split(" ")[0]}!\n\nA sua gravação de ${brDate(e.data)}${e.hora ? " às " + e.hora : ""} já tem profissional confirmado: ${String(p.nome || "").split(" ")[0]} (${est}).\n\nA foto e os detalhes ficam na página da sua proposta, no link do e-mail.\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` }).catch(() => {});
 }
 // reserva automática da mesma região (comando 5): fica avisado e é chamado na hora se o titular cancelar ou não fizer check-in
 async function parcReserva(e) {
@@ -5389,7 +5389,7 @@ async function parcSubstitui(e, p, motivo) {
 // manda o chamado direto para um parceiro escolhido pelo sistema (o reserva), com as mesmas travas de agenda e Pix
 async function parcOfereceA(base, p) {
   const [E, cfg] = await Promise.all([getJ(PARC_ENT, []), parcCfg()]);
-  if (!p.pix?.chave || !PC.livrePara(p, E, base, { hoje: spNow().date, horasDiaria: cfg.tabela.diariaHoras })) return null;
+  if (!p.pix?.chave || !p.contrato?.assinadoEm || p.situacao !== "ativo" || !PC.livrePara(p, E, base, { hoje: spNow().date, horasDiaria: cfg.tabela.diariaHoras })) return null;
   let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: base.valorFixo, semDesconto: true }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch { return null; }
   const agora = Date.now();
   Object.assign(e, { id: "pe" + uid(8), tab: 2, valorFixo: base.valorFixo, cadeia: base.cadeia, inicioCadeia: base.inicioCadeia || agora, ofertadoEm: agora, expira: parcExpira(e, base.prazoHoras || 0.5, agora, false), status: "oferta", por: "sistema (reserva)", reservaDe: base.reservaDe || "", cidade: cidadeDe(base), ...(base.orc ? { orc: base.orc } : {}) });
@@ -5422,7 +5422,7 @@ async function parcCheckin(e, p) {
   await parcHist(p.id, "checkin", `${e.titulo} · ${brHora(agora)}`, e.id);
   await notify({ kind: e.ped ? "pedido" : "parceiro", view: e.ped ? "ped" : "parc", noEmail: true, title: `Check-in: ${p.nome}`.slice(0, 120), text: `${p.nome} chegou para "${e.titulo}" (${brHora(agora)}).` });
   const para = await parcEmailCliente(e); // o cliente: o profissional chegou
-  if (para) await sendEmail({ to: para.email, subject: "LND Produções: o profissional chegou", idem: "checkin-" + e.id, text: `Olá, ${para.nome}!\n\n${p.nome}, da Rede LND, acabou de fazer o check-in para a sua gravação.\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` }).catch(() => {});
+  if (para) await sendEmail({ to: para.email, subject: "LND Produções: o profissional chegou", idem: "checkin-" + e.id, text: `Olá, ${para.nome}!\n\n${String(p.nome || "").split(" ")[0]}, da Rede LND, acabou de fazer o check-in para a sua gravação.\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` }).catch(() => {});
 }
 // e-mail e nome do cliente do trabalho (pedido do painel ou orçamento do site)
 async function parcEmailCliente(e) {
@@ -5828,6 +5828,7 @@ async function parcRota(req, me, m, body, b, c, d) {
       let e; try { e = PC.cleanEntrega({ ...body, oferta }, {}, { parceiro: p, tabela: pc.tabela, entregas: E }); } catch (err) { fail(400, err.message); }
       e.tab = 2;
       if (op) { const cc = pedConta(op, e.valor, pc.tabela); if (cc) { e.conta = cc; e.pisoOk = true; } } // o admin viu a margem e decidiu mandar
+      if (oferta && !p.contrato?.assinadoEm) fail(409, `${p.nome} ainda não assinou o contrato da Rede LND no painel dele. Sem contrato assinado, ele não recebe chamado.`);
       if (oferta && !p.pix?.chave) fail(409, `${p.nome} ainda não cadastrou a chave Pix no painel dele. Sem a chave, ele não recebe chamado: mande o link do painel (botão Painel do parceiro).`);
       if (oferta && !PC.livrePara(p, E, e, { hoje: spNow().date, horasDiaria: pc.tabela.diariaHoras })) fail(409, `${p.nome} não marcou ${e.tipo === "edicao" ? "nenhum dia livre até o prazo" : "este dia e horário como livre"} na agenda. Escolha quem está livre ou peça para ele marcar a agenda no painel.`);
       if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
@@ -5904,11 +5905,11 @@ async function parcRota(req, me, m, body, b, c, d) {
     }
     if (d === "nao-compareceu" && m === "POST") { // não compareceu: penalidade pela regra e o pedido volta para a fila
       if (e0.tipo !== "captacao" || !["atribuida"].includes(e0.status)) fail(409, "Só dá para marcar em captação aceita e ainda sem material.");
-      await mutItem(PARC_ENT, c, x => { x.status = "cancelada"; x.canceladaPor = me.name + " (não compareceu)"; x.canceladaEm = Date.now(); x.atualizado = Date.now(); });
-      await xcAcao(e0, "naocompareceu", me.name, p0?.nome || "");
       const pen = await parcPenaliza({ ...e0, status: "cancelada" }, "naoCompareceu", { por: me.name });
+      await xcAcao(e0, "naocompareceu", me.name, p0?.nome || "");
+      const of = await parcSubstitui(e0, p0, "não compareceu (marcado pela LND)").catch(() => null); // reserva/fila chamados na hora, sem resgate manual
       if (e0.ped) await pedCarrega(x => x.id === e0.ped).catch(() => {});
-      return json({ ok: true, penal: pen });
+      return json({ ok: true, penal: pen, substituto: of?.p?.nome || null });
     }
     if (d === "cancelar" && m === "POST") {
       if (e0.status === "aprovada") fail(409, "Entrega aprovada não pode ser cancelada.");
@@ -6003,16 +6004,16 @@ async function pedCarrega(filtro = () => true) {
     let ok = false; await mutJ(PED, [], arr => { const x = arr.find(y => y.id === p.id); if (x && !x.avaliacaoPedida) { x.avaliacaoPedida = Date.now(); x.novidade = true; ok = true; } });
     const cl = clients.find(c => c.id === p.cid), it = itens.find(x => x.p.id === p.id);
     if (ok && cl && isEmail(cl.info?.email) && it?.parceiro) await sendEmail({ to: cl.info.email.trim(), idem: "ped-aval-" + p.id, subject: `Como foi o trabalho de ${it.parceiro.nome.split(" ")[0]}?`,
-      text: `Olá, ${cl.info?.responsavel || cl.name}!\n\nVocê aprovou o vídeo de ${PD.nomeTipo(p)}. Conta pra gente como foi o profissional ${it.parceiro.nome}: é um toque de 1 a 5 estrelas, com comentário se quiser.\n\nAvalie no seu painel, em Pedir gravação: ${pedLink()}\n\nLND Produções` }).catch(() => {});
+      text: `Olá, ${cl.info?.responsavel || cl.name}!\n\nVocê aprovou o vídeo de ${PD.nomeTipo(p)}. Conta pra gente como foi o profissional ${it.parceiro.nome.split(" ")[0]}: é um toque de 1 a 5 estrelas, com comentário se quiser.\n\nAvalie no seu painel, em Pedir gravação: ${pedLink()}\n\nLND Produções` }).catch(() => {});
   }
   return { itens, P, E, cfg, clients };
 }
 async function pedAvisa(it, cfg, clients) { // e-mail ao cliente: só com o aviso ligado
   if (!cfg.avisoEmail) return;
   const cl = clients.find(c => c.id === it.p.cid); if (!cl || !isEmail(cl.info?.email)) return;
-  const prof = it.ent && it.parceiro ? { nome: it.parceiro.nome, chegada: it.ent.hora || it.p.hora } : null;
+  const prof = it.ent && it.parceiro ? { nome: String(it.parceiro.nome || "").split(" ")[0], chegada: it.ent.hora || it.p.hora } : null;
   const m = PD.emailStatus(it.p, it.atual, { nomeCliente: cl.info?.responsavel || cl.name, link: pedLink(), prof });
-  const r = await sendEmail({ to: cl.info.email.trim(), subject: m.subject, text: m.text, idem: "ped-" + it.p.id + "-" + it.atual });
+  const r = await sendEmail({ to: cl.info.email.trim(), subject: m.subject, text: m.text, idem: "ped-" + it.p.id + "-" + it.atual + "-" + (it.p.historico || []).length });
   if (!r.ok && !r.off) await emailFail("pedido", "Aviso de pedido de gravação não saiu", `${cl.name}: ${r.why}`);
 }
 async function pedFoto(pid) { try { const f = await getJ(PED_FOTO(pid), null); return typeof f?.d === "string" && f.d.startsWith("data:image/") ? f.d : ""; } catch { return ""; } }
@@ -6041,7 +6042,7 @@ function pedBaseChamado(p, cl, diariaHoras = 4, E = []) {
   const pauta = [`${PD.nomeTipo(p)} para ${cl.name}.`, horas ? `Duração: ${horas} ${horas === 1 ? "hora" : "horas"}.` : "", Number(p.videos) ? `Vídeos: ${p.videos}${p.edicao === false ? " (só a captação, sem edição)" : ""}.` : "",
     cl.info?.segmento ? `Segmento do cliente: ${cl.info.segmento}.` : "", cl.info?.tom ? `Tom da marca: ${cl.info.tom}.` : "", p.obs ? "Recado do cliente: " + PC.semContato(p.obs).texto : ""].filter(Boolean).join("\n"); // sem contato direto do cliente
   return { tipo: "captacao", titulo: `${PD.nomeTipo(p)} · ${cl.name}`.slice(0, 120), pauta, data: p.data, hora: p.hora, fim, prazo: p.data ? addDays(p.data, 1) : "", // material até o dia seguinte
-    local: p.local, regiao: PC.regiaoDoLocal(p.local), cid: p.cid, ped: p.id, horasExtras: 0, drone: false, fixo: FL.fixoDoCliente(p.cid, E), urgente: !!p.foraPlano?.urgPct || p.data === spNow().date }; // horas, drone sozinho e fim de semana: pedOpcoes, no parcOferecer
+    local: p.local, regiao: PC.regiaoDoLocal(p.local), cid: p.cid, ped: p.id, categoria: p.cat === "foto" || /foto/i.test(p.tipo || "") ? "fotografo" : p.tipo === "drone" || p.drone ? "piloto_drone" : /story/i.test(p.tipo || "") ? "storymaker" : "", horasExtras: 0, drone: false, fixo: FL.fixoDoCliente(p.cid, E), urgente: !!p.foraPlano?.urgPct || p.data === spNow().date }; // horas, drone sozinho e fim de semana: pedOpcoes, no parcOferecer
 }
 // orçamento automático pago pelo site (1º pagamento aprovado): o chamado nasce sozinho, com o briefing do pedido (sem preço)
 function oaBaseChamado(r) {
@@ -6050,11 +6051,11 @@ function oaBaseChamado(r) {
   const pauta = [`${it.nome || it.base || "Gravação"} para ${r.cliente?.empresa || "o cliente"}.`, horas ? `Duração: ${horas} ${horas === 1 ? "hora" : "horas"}.` : "", it.videos ? `Vídeos: ${it.videos}${it.edicao === false ? " (só a captação, sem edição)" : ""}.` : "",
     r.obs ? "Recado do cliente: " + PC.semContato(r.obs).texto : ""].filter(Boolean).join("\n"); // sem contato direto do cliente
   return { tipo: "captacao", titulo: `${it.base || it.nome || "Gravação"} · ${r.cliente?.empresa || ""}`.slice(0, 120), pauta, data: r.data || "", hora: r.hora || "", fim, prazo: r.data ? addDays(r.data, 1) : "",
-    local: r.local || "", regiao: PC.regiaoDoLocal(r.local || ""), cid: r.cid || "", orc: r.id, horasExtras: 0, drone: false, urgente: !!it.urgPct };
+    local: r.local || "", regiao: PC.regiaoDoLocal(r.local || ""), cid: r.cid || "", orc: r.id, categoria: it.cat === "foto" ? "fotografo" : /drone/i.test(it.base || it.nome || "") ? "piloto_drone" : /story/i.test(it.base || it.nome || "") ? "storymaker" : "", horasExtras: 0, drone: false, urgente: !!it.urgPct };
 }
 async function oaChamado(r) { // tipo de gravação com local e data: chama o parceiro; o resto (planos, social media) segue com a equipe
   if (!r || !OA.precisaLogistica(r.item) || !r.data) return null;
-  let of = null; try { of = await parcOferecer(oaBaseChamado(r)); } catch (err) { console.error("oferta orc", err); return null; }
+  let of = null; try { of = await parcOferecer(oaBaseChamado(r)); } catch (err) { console.error("oferta orc", err); await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `Chamado do orçamento ${r.id} não nasceu`, text: `O cliente pagou e o chamado automático falhou (${String(err.message || err).slice(0, 200)}). Chame um parceiro na Rede de Parceiros agora.` }).catch(() => {}); return null; }
   if (of?.pulou) return of;
   await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : of?.e ? "" : "Sem parceiro · "}Chamado do orçamento ${r.id}`.slice(0, 120),
     text: of?.piso ? pisoTexto(of.piso) : of?.e ? `Chamado enviado sozinho para ${of.p.nome} (${r.cliente?.empresa || ""}, ${brDate(r.data)}${r.hora ? " às " + r.hora : ""}).` : `${of?.esgotou || "Ninguém na fila."} Chame alguém na Rede de Parceiros.` });
@@ -6193,8 +6194,8 @@ async function pedRota(req, me, m, body, b, c) {
       }
     }
     if (it.ent && av.prof && it.parceiro) { // o parceiro é avisado da avaliação nova (prova real no card, separada da nota interna)
-      await parcHist(it.parceiro.id, "avaliacao", `${av.prof} ${av.prof === 1 ? "estrela" : "estrelas"} do cliente${av.comentario ? ": " + av.comentario.slice(0, 150) : ""}`, it.ent.id);
-      await parcEmailLivre(it.parceiro, `[LND] Você recebeu uma avaliação nova`, `Olá, ${it.parceiro.nome.split(" ")[0]}! O cliente avaliou o seu trabalho em "${it.ent.titulo}": ${"★".repeat(av.prof)}${"☆".repeat(5 - av.prof)} (${av.prof} de 5).${av.comentario ? `\n\nComentário: "${av.comentario.slice(0, 400)}"` : ""}\n\nA avaliação entra no seu card da Rede LND.\n\nLND Produções`, "parceiro-aval-" + it.ent.id, "outro", it.ent.id);
+      await parcHist(it.parceiro.id, "avaliacao", `${av.prof} ${av.prof === 1 ? "estrela" : "estrelas"} do cliente${av.comentario ? ": " + PC.semContato(av.comentario).texto.slice(0, 150) : ""}`, it.ent.id);
+      await parcEmailLivre(it.parceiro, `[LND] Você recebeu uma avaliação nova`, `Olá, ${it.parceiro.nome.split(" ")[0]}! O cliente avaliou o seu trabalho em "${it.ent.titulo}": ${"★".repeat(av.prof)}${"☆".repeat(5 - av.prof)} (${av.prof} de 5).${av.comentario ? `\n\nComentário: "${PC.semContato(av.comentario).texto.slice(0, 400)}"` : ""}\n\nA avaliação entra no seu card da Rede LND.\n\nLND Produções`, "parceiro-aval-" + it.ent.id, "outro", it.ent.id);
     }
     await notify({ kind: "pedido", cid: it.p.cid, view: "ped", noEmail: true, title: `Avaliação do cliente: ${clients.find(x => x.id === it.p.cid)?.name || ""}`, text: `Entrega ${av.entrega}/5${av.prof ? ` · profissional ${av.prof}/5 (${it.parceiro?.nome || ""})` : ""}${av.comentario ? " · " + av.comentario.slice(0, 200) : ""}${pausou ? " · parceiro pausado por nota baixa repetida" : ""}` });
     return json({ ok: true });
@@ -6387,6 +6388,7 @@ async function parcPainelRota(req, m, body, tkp) {
       await setJ(RT.KEY(e.id), { eid: e.id, pid: p.id, at: agora, ...pos });
       await mutItem(PARC_ENT, e.id, x => { x.caminho = { at: agora, aceite: agora }; x.atualizado = agora; });
       await parcHist(p.id, "caminho", `${e.titulo} · saiu a caminho às ${brHora(agora)} (localização compartilhada com o cliente até o Cheguei)`, e.id);
+      if (e.ped) await pedCarrega(x => x.id === e.ped).catch(() => {}); // etapa A caminho avisa o cliente na hora
     } else {
       const agora = Date.now();
       await rtLimpa(e);
@@ -6399,7 +6401,7 @@ async function parcPainelRota(req, m, body, tkp) {
     }
   } else if (acao === "checkin" || acao === "atraso" || acao === "naovou" || acao === "contestar") {
     const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
-    if (acao === "checkin") { await parcCheckin(e, p); await rtLimpa(e); }
+    if (acao === "checkin") { await parcCheckin(e, p); await rtLimpa(e); if (e.ped) await pedCarrega(x => x.id === e.ped).catch(() => {}); }
     else if (acao === "atraso") { // avisou o atraso pelo painel antes do prazo: sem penalidade (o atraso ainda entra na nota)
       if (!PC.aberta(e)) fail(409, "Este trabalho não está em andamento.");
       const motivo = String(body.motivo || "").trim().slice(0, 300); if (motivo.length < 5) fail(400, "Conte em poucas palavras o motivo do atraso.");
@@ -6664,7 +6666,7 @@ async function oaPublico(req, m, body, b) {
     // profissional confirmado (Léo, 27/12/2026): o cliente vê só nome, foto e nota. Nunca cachê, diária nem margem.
     let prof = null;
     if (r.prof?.pid) { const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), p = P.find(x => x.id === r.prof.pid), e = E.find(x => x.orc === r.id && x.pid === r.prof.pid && ["atribuida", "entregue", "ajuste", "aprovada"].includes(x.status));
-      if (p && e) { const n = RD.avaliacao(p.id, E)?.m10 ?? null; prof = { nome: p.nome, foto: await pedFoto(p.id), nota: PD.estrelas(n), novo: n == null, entregas: PC.concluidas(p.id, E), data: e.data, hora: e.hora, recados: recadosPara(e, "cliente", p), podeRecado: recadoAberto(e) }; } }
+      if (p && e) { const n = RD.avaliacao(p.id, E)?.m10 ?? null; prof = { nome: String(p.nome || "").split(" ")[0], foto: await pedFoto(p.id), nota: PD.estrelas(n), novo: n == null, entregas: PC.concluidas(p.id, E), data: e.data, hora: e.hora, recados: recadosPara(e, "cliente", p), podeRecado: recadoAberto(e) }; } }
     return json({ proposta: { ...OA.paraCliente(r), pixLnd: oaPixCli(r), profissional: prof }, whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
   }
   if (b === "recado") { // recado ao profissional confirmado, pela página da proposta (registrado; contato direto sai do texto)
