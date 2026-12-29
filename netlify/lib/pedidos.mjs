@@ -313,7 +313,8 @@ export const aprovadoPeloCliente = (posts = [], card = null) => { if (videoCard(
 // Linha do tempo: quando cada etapa aconteceu (as puladas ficam marcadas como feitas, sem hora)
 export function etapas(p, atual) {
   const i = ETAPAS.indexOf(atual), H = p.historico || [];
-  return ETAPAS.map((k, j) => ({ k, nome: STATUS[k], feito: atual !== "cancelado" && j <= i, atual: k === atual, at: [...H].reverse().find(h => h.status === k)?.at || null }));
+  // etapa ainda não feita não mostra horário (ex.: depois de um pedido de ajuste, "Aguardando aprovação" volta a ficar à frente)
+  return ETAPAS.map((k, j) => { const feito = atual !== "cancelado" && j <= i; return { k, nome: STATUS[k], feito, atual: k === atual, at: feito ? [...H].reverse().find(h => h.status === k)?.at || null : null }; });
 }
 // texto curto do vídeo para o cliente
 const POST_ST = { aprovacao: "Esperando a sua aprovação", ajuste: "Você pediu ajuste: a equipe está mexendo", agendada: "Aprovado: sai no horário marcado", publicada: "Publicado", ressalva: "Publicado", falhou: "A equipe está resolvendo a publicação" };
