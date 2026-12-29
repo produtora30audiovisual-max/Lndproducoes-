@@ -84,6 +84,19 @@ a.btn{display:grid;place-items:center;min-height:48px;border-radius:14px;border:
 details summary{cursor:pointer;font-size:14px;color:var(--mut);font-weight:600}
 .rtbig{min-height:64px;font-size:19px;width:100%}
 .nivel{font-size:12px;font-weight:800;border-radius:999px;padding:2px 10px;background:#f7f7f5;border:1px solid var(--line)}
+.alerta{position:fixed;inset:0;z-index:99;background:#0b0b0b;color:#fff;display:grid;place-items:center;padding:20px}
+.alerta .cx{width:min(520px,100%);display:grid;gap:14px;text-align:center}
+.alerta .rec{font:800 15px Archivo,sans-serif;letter-spacing:.18em;color:#fb0101}
+.alerta .rec i{display:inline-block;width:16px;height:16px;border-radius:50%;background:#fb0101;vertical-align:-2px;margin-right:8px;animation:alp 1s infinite}
+@keyframes alp{50%{opacity:.15}}
+.alerta h2{font-size:34px;line-height:1.1;margin:0}
+.alerta .det{color:#ddd;font-size:17px;margin:0}
+.alerta .val{font-size:40px;font-weight:800;margin:0}
+.alerta .prazo{color:#ffb3b0;font-weight:800;margin:0}
+.alerta button{min-height:72px;font-size:22px}
+.alerta button.sec{background:transparent;color:#fff;border-color:#555;min-height:60px;font-size:18px}
+.alerta .mudo{background:none;border:0;color:#aaa;min-height:44px;font-size:14px;text-decoration:underline}
+@media (prefers-reduced-motion:reduce){.alerta .rec i{animation:none}}
 </style>
 </head>
 <body>
@@ -246,8 +259,8 @@ function liga(){
     if(b.id==='bSemana'){const ini=$('hIni').value||'08:00',fim=$('hFim').value||'18:00';for(let i=0;i<28;i++){const d=add(S.hoje,i);if(wd(d)>=1&&wd(d)<=5)disp[d]={ini,fim}}tela();$('salvo').textContent='Falta salvar.';return}
     if(b.id==='bSalva'){b.disabled=true;try{S=await api({acao:'disp',disp});disp={...S.disp};tela();$('salvo').textContent='Agenda salva.'}catch(err){$('salvo').textContent=err.message;b.disabled=false}return}
     if(b.dataset.a){const id=b.dataset.id;let motivo='';if(b.dataset.a==='recusar'){motivo=prompt('Quer dizer o motivo? (opcional)')??null;if(motivo===null)return}
-      D.querySelectorAll('[data-a]').forEach(x=>x.disabled=true);
-      try{const j=await api({acao:b.dataset.a,id,motivo});S=j;disp={...S.disp};aceito=j.aceito||null;tela();scrollTo(0,0)}catch(err){$('err').textContent=err.message;D.querySelectorAll('[data-a]').forEach(x=>x.disabled=false)}}
+      alPara();D.querySelectorAll('[data-a]').forEach(x=>x.disabled=true);
+      try{const j=await api({acao:b.dataset.a,id,motivo});S=j;disp={...S.disp};aceito=j.aceito||null;tela();alertaSync();scrollTo(0,0)}catch(err){$('err').textContent=err.message;D.querySelectorAll('[data-a]').forEach(x=>x.disabled=false)}}
   });
   D.addEventListener('change',async e=>{if(e.target.id!=='foto'||!e.target.files[0])return;try{const f=await reduz(e.target.files[0]);S=await api({acao:'foto',foto:f});tela()}catch(err){alert(err.message)}});
 }
@@ -276,9 +289,54 @@ D.addEventListener('click',async e=>{const b=e.target.closest('[data-rt]');if(!b
 D.addEventListener('click',async e=>{const c=e.target.closest('[data-voocopia]');if(c){const ta=$('vooPed-'+c.dataset.voocopia);ta.select();try{await navigator.clipboard.writeText(ta.value)}catch(_){document.execCommand('copy')}alert('Pedido copiado. Cole no SARPAS.');return}
   const b=e.target.closest('[data-voo]');if(!b)return;const id=b.dataset.voo;b.disabled=true;
   try{const j=await api({acao:'voo',id,local:$('vooLocal-'+id).value,data:$('vooData-'+id).value,hora:$('vooHora-'+id).value,altura:$('vooAlt-'+id).value,sisant:$('vooSisant-'+id).value,numero:$('vooNum-'+id).value,status:$('vooSt-'+id).value});S=j;disp={...S.disp};tela();alert('Autorização de voo salva.')}catch(err){alert(err.message);b.disabled=false}});
+
+/* Alerta de chamado tipo Uber (Léo, 29/12/2026): toque repetindo + vibração + tela grande Aceitar/Recusar.
+   Para ao aceitar, recusar, silenciar ou o chamado sair da lista (expirou/foi pra outro).
+   Limite do celular: som só toca com o app aberto e depois de um toque do parceiro no app
+   (o iPhone bloqueia som automático); vibração não existe no iPhone. Push com app fechado
+   depende de permissão de notificação e de servidor de push, que ainda não existe. */
+const AL={id:null,ctx:null,t:null,vt:null,ct:null,mudo:false,vistos:new Set()};
+function alCtx(){try{if(!AL.ctx)AL.ctx=new (window.AudioContext||window.webkitAudioContext)();if(AL.ctx.state==='suspended')AL.ctx.resume()}catch(e){}return AL.ctx}
+addEventListener('pointerdown',()=>{if(AL.id)alCtx()},{passive:true});
+function alToque(){const ctx=alCtx();if(!ctx||ctx.state!=='running')return;
+  [0,.28,.56].forEach((d,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+d;
+    o.type='sine';o.frequency.value=i===1?1174.66:880;
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.24);
+    o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.26)})}
+function alPara(){clearInterval(AL.t);clearInterval(AL.vt);clearInterval(AL.ct);AL.t=AL.vt=AL.ct=null;AL.id=null;AL.mudo=false;
+  try{navigator.vibrate&&navigator.vibrate(0)}catch(e){}
+  const el=$('alertaChamado');if(el)el.remove();D.title='Meu painel · Rede de Parceiros LND'}
+function alMostra(c){alPara();AL.id=c.id;
+  const el=D.createElement('div');el.className='alerta';el.id='alertaChamado';el.setAttribute('role','alertdialog');el.setAttribute('aria-label','Novo chamado para você');
+  el.innerHTML=`<div class="cx"><p class="rec"><i></i>NOVO CHAMADO</p>
+    <h2>${esc(c.titulo)}</h2>
+    <p class="det">${esc(c.tipo)}${c.teste?' · entrega de avaliação':''}${c.bairro?' · '+esc(c.bairro):''}<br>${c.data?esc(brD(c.data))+' · '+esc(WD[wd(c.data)])+(c.hora?' · '+esc(c.hora)+(c.fim?' às '+esc(c.fim):''):''):esc(brD(c.prazo))}${c.distKm!=null?' · cerca de '+esc(String(c.distKm).replace('.',','))+' km':''}</p>
+    ${c.teste?'':`<p class="val">${esc(brl(c.valor))}</p>`}
+    <p class="prazo" id="alPrazo">${c.teste?'entrega até '+esc(brD(c.prazo)):esc(prazo(c.expira))}</p>
+    <button type="button" data-a="aceitar" data-id="${esc(c.id)}">Aceitar chamado</button>
+    <button type="button" class="sec" data-a="recusar" data-id="${esc(c.id)}">Recusar</button>
+    <button type="button" class="mudo" id="alMudo">Silenciar o toque</button></div>`;
+  D.body.appendChild(el);D.title='🔴 Novo chamado · LND Parceiro';
+  const toca=()=>{if(!AL.mudo)alToque()};toca();AL.t=setInterval(toca,1600);
+  const vibra=()=>{try{navigator.vibrate&&navigator.vibrate([350,120,350,120,600])}catch(e){}};vibra();AL.vt=setInterval(vibra,1600);
+  if(!c.teste&&c.expira)AL.ct=setInterval(()=>{const e=$('alPrazo');if(e)e.textContent=prazo(c.expira);
+    if(c.expira<=Date.now())alPara()},1000);
+  $('alMudo').onclick=()=>{AL.mudo=true;try{navigator.vibrate&&navigator.vibrate(0)}catch(e){}$('alMudo').textContent='Toque silenciado. Aceite ou recuse o chamado.'};
+  try{if('Notification' in window&&Notification.permission==='granted'&&D.hidden)
+    new Notification('Novo chamado LND',{body:c.titulo+(c.bairro?' · '+c.bairro:''),tag:'chamado-'+c.id})}catch(e){}}
+function alertaSync(){const lista=(S&&S.chamados)||[];
+  if(AL.id&&!lista.some(c=>c.id===AL.id))alPara();
+  const novo=lista.find(c=>!AL.vistos.has(c.id));
+  lista.forEach(c=>AL.vistos.add(c.id));
+  if(novo&&AL.id!==novo.id)alMostra(novo)}
+
 new MutationObserver(()=>rtSync()).observe($('m'),{childList:true});
 if(!tk)$('m').innerHTML='<div class="card"><p class="mut">Link incompleto. Abra o link que a LND mandou pelo WhatsApp.</p></div>';
-else api().then(j=>{S=j;disp={...j.disp};tela();liga();setInterval(()=>{if(!D.hidden&&!sel.size&&!aceito)api().then(j=>{const mud=JSON.stringify(j.chamados)!==JSON.stringify(S.chamados);if(mud){S={...j,disp:S.disp};tela()}}).catch(()=>{})},30000)}).catch(err=>{$('m').innerHTML=`<div class="card"><p class="mut">${esc(err.message)}</p></div>`});
+else api().then(j=>{S=j;disp={...j.disp};tela();liga();alertaSync();
+  const confere=()=>{if(sel.size||aceito)return;api().then(j=>{const mud=JSON.stringify(j.chamados)!==JSON.stringify(S.chamados);if(mud){S={...j,disp:S.disp};tela()}alertaSync()}).catch(()=>{})};
+  setInterval(confere,15000);
+  D.addEventListener('visibilitychange',()=>{if(!D.hidden)confere()});
+  }).catch(err=>{$('m').innerHTML=`<div class="card"><p class="mut">${esc(err.message)}</p></div>`});
 }
 </script>
 </body>
