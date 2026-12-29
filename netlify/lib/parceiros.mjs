@@ -89,9 +89,13 @@ export const fazEdicao = p => ["editor", "ambos", "filmmaker"].includes(p.tipo);
 // mais a hora extra, como já era), drone sozinho com valor próprio (até 1h e até 2h; o transporte continua à parte), o adicional de
 // sábado e domingo que o cliente paga no serviço dividido meio a meio, e piso de 45% de margem por chamado (abaixo disso o sistema não
 // manda sozinho: avisa o admin). Edição continua R$ 100 por vídeo e o drone como adicional da diária continua +R$ 150.
-export const TABELA_PADRAO = { cap2h: 200, cap3h: 275, diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, droneSo1h: 300, droneSo2h: 400, droneSoHora: 100, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, fdsPct: 50, parceiroPct: 66.67, piso: 33.3 };
+// Valor/hora das categorias novas (pesquisa de mercado RJ 29/12/2026, ordem do Léo): Social Media freelancer R$ 50-150/h
+// (pacote básico R$ 800-1.500/mês) -> parceiro R$ 75/h; Fotógrafo RJ R$ 43-159/h e fotografia avulsa LND a partir de
+// R$ 150/h -> parceiro R$ 100/h (2/3); Piloto de Drone saída no RJ a partir de R$ 600 e bloco de 4h R$ 950 -> referência
+// parceiro R$ 200/h, valendo a saída mínima droneSo1h/droneSo2h acima. Preço ao cliente continua o do catálogo.
+export const TABELA_PADRAO = { cap2h: 200, cap3h: 275, diaria: 350, diariaHoras: 4, horaExtra: 90, drone: 150, droneSo1h: 300, droneSo2h: 400, droneSoHora: 100, socialMediaHora: 75, fotografoHora: 100, pilotoDroneHora: 200, edicao: 100, recorrente: 80, recorrenteMin: 4, motion: 40, fdsPct: 50, parceiroPct: 66.67, piso: 33.3 };
 export const TABELA_ROTULOS = { cap2h: "Captação até 2h (R$)", cap3h: "Captação até 3h (R$)", diaria: "Captação diária (R$)", diariaHoras: "Horas da diária", horaExtra: "Hora extra (R$/h)", drone: "Drone próprio, adicional da captação (+R$)",
-  droneSo1h: "Drone sozinho até 1h (R$)", droneSo2h: "Drone sozinho até 2h (R$)", droneSoHora: "Drone sozinho, cada hora depois de 2h (+R$)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)",
+  droneSo1h: "Drone sozinho até 1h (R$)", droneSo2h: "Drone sozinho até 2h (R$)", droneSoHora: "Drone sozinho, cada hora depois de 2h (+R$)", socialMediaHora: "Social Media parceiro (R$/h)", fotografoHora: "Fotógrafo parceiro (R$/h)", pilotoDroneHora: "Piloto de Drone parceiro, referência (R$/h)", edicao: "Edição vídeo padrão (R$)", recorrente: "Edição recorrente (R$)", recorrenteMin: "Recorrente a partir de (edições por semana)", motion: "Motion / legenda animada (+R$)",
   fdsPct: "Parte do parceiro no adicional de sábado e domingo (%)", parceiroPct: "Parte do parceiro no valor do serviço do cliente (%)", piso: "Margem mínima da LND por chamado (%)" };
 const PCT = ["fdsPct", "parceiroPct", "piso"];
 // Divisão do serviço (Léo, 28/12/2026): "do valor do serviço, dois terços vão pro parceiro e um terço fica com a plataforma". O
