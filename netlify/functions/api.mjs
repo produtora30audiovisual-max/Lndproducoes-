@@ -5066,7 +5066,7 @@ function parcExpira(o, horas, agora = Date.now(), comercial = true) {
 const parcBase = e => ({ tipo: e.tipo, categoria: e.categoria || "", titulo: e.titulo, pauta: e.pauta, data: e.data, hora: e.hora, fim: e.fim, local: e.local, regiao: e.regiao, prazo: e.prazo, cid: e.cid, card: e.card, ev: e.ev, ped: e.ped,
   horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, horas: e.opcoes?.horas, droneSo: e.opcoes?.droneSo, adFds: e.opcoes?.adFds, fdsNome: e.opcoes?.fdsNome,
   obs: e.obs, cadeia: e.cadeia || e.id, ...(e.pisoOk ? { pisoOk: true } : {}), ...(e.tab === 2 && e.valorFixo === undefined ? {} : { valorFixo: e.valorFixo ?? e.valor }),
-  ...(e.orc ? { orc: e.orc } : {}), ...(e.orcSlot ? { orcSlot: e.orcSlot } : {}), ...(e.evento ? { evento: e.evento } : {}), degrau: e.degrau || 0, degrauAnterior: e.degrau || 0, inicioCadeia: e.inicioCadeia || e.ofertadoEm || e.criado, cidade: e.cidade || "rio", ...(e.fixo ? { fixo: e.fixo } : {}), ...(e.feriasDe ? { feriasDe: e.feriasDe } : {}) });
+  ...(e.orc ? { orc: e.orc } : {}), degrau: e.degrau || 0, degrauAnterior: e.degrau || 0, inicioCadeia: e.inicioCadeia || e.ofertadoEm || e.criado, cidade: e.cidade || "rio", ...(e.fixo ? { fixo: e.fixo } : {}), ...(e.feriasDe ? { feriasDe: e.feriasDe } : {}) });
 // Histórico do parceiro (Léo, 27/12/2026): cada disparo, aceite, recusa, sem resposta, penalidade, pagamento e aviso fica registrado.
 const PARC_HIST_TIPOS = { disparo: "Chamado enviado", aceite: "Aceitou", recusa: "Recusou", timeout: "Sem resposta no prazo", reserva: "Ficou de reserva", checkin: "Check-in", semcheckin: "Sem check-in",
   atraso: "Avisou atraso", penalidade: "Penalidade", anulada: "Penalidade anulada", parado: "Parado", voltou: "Voltou para a fila", nivel: "Nível", avaliacao: "Avaliação do cliente", nota: "Nota da entrega",
@@ -5098,8 +5098,7 @@ function pedOpcoes(pd, tabela) {
 }
 // o mesmo, para o orçamento automático pago pelo site: o serviço sem transporte e alimentação. Divisão 2/3 (28/12/2026): o
 // transporte e a alimentação vão inteiros para o parceiro; o serviço é o que o cliente pagou menos eles (com desconto, se houve).
-function oaOpcoes(r, tabela, slot = null) {
-  if (slot) return { horas: Number(r.item?.horas) || 0, droneSo: slot.categoria === "piloto_drone", drone: false, horasExtras: 0, adFds: 0, fdsNome: "", adUrg: 0, urgNome: "", edicaoEst: 0, cliente: slot.servico, logistica: slot.logistica || 0 };
+function oaOpcoes(r, tabela) {
   const it = r.item || {}, fator = Number(it.fator) || 1, urg = Number(it.urgPct) || 0, log = Math.round((Number(r.logistica?.total) || 0) * 100) / 100;
   const preco = r.total > 0 ? Math.max(0, Math.round((Number(r.total) - log) * 100) / 100) : Number(r.servico) || 0;
   const semUrg = urg > 0 ? preco / (1 + urg / 100) : preco, adUrg = urg > 0 ? Math.round((preco - semUrg) * 100) / 100 : 0;
@@ -5130,7 +5129,7 @@ function parcValorCom(base, op, tabela, { degrau = 0, leilaoPct = 0, adNivel = 0
 // de onde vem o "op" do chamado: o pedido do painel (ped) ou o orçamento automático pago (orc)
 async function parcOpDe(base, tabela) {
   if (base.ped) { const pd = (await getJ(PED, [])).find(x => x.id === base.ped); return pd ? { op: pedOpcoes(pd, tabela), ok: pd.status !== "cancelado" } : { op: null, ok: false }; }
-  if (base.orc) { const r = (await getJ(OA_LIST, [])).find(x => x.id === base.orc); return r ? { op: oaOpcoes(r, tabela, base.orcSlot || null), ok: OA.pagou(r) } : { op: null, ok: false }; }
+  if (base.orc) { const r = (await getJ(OA_LIST, [])).find(x => x.id === base.orc); return r ? { op: oaOpcoes(r, tabela), ok: OA.pagou(r) } : { op: null, ok: false }; }
   return { op: null, ok: true };
 }
 // Oferece o chamado ao primeiro da fila (Léo, 27/12/2026): ativo, perfil completo, contrato assinado, Pix conferido, dia livre,
@@ -5138,13 +5137,12 @@ async function parcOpDe(base, tabela) {
 async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
   const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]);
   const hoje = spNow().date, agora = Date.now(), cadeia = base.cadeia || (base.ped ? "ped:" + base.ped : base.orc ? "orc:" + base.orc : "ch" + uid(8));
-  const daCadeia = e => base.cadeia ? e.cadeia === cadeia : e.cadeia === cadeia || (base.ped && e.ped === base.ped) || (base.orc && e.orc === base.orc);
+  const daCadeia = e => e.cadeia === cadeia || (base.ped && e.ped === base.ped) || (base.orc && e.orc === base.orc);
   if (E.some(e => daCadeia(e) && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true }; // um chamado aberto por vez, e nada depois do aceite
   const { op, ok } = await parcOpDe(base, cfg.tabela); if (!ok) return { pulou: true };
   if (op) Object.assign(base, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
   degrau = Math.max(degrau, base.degrau || 0);
-  const ja = [...(degrau > (base.degrauAnterior ?? degrau) ? [] : E.filter(daCadeia).map(e => e.pid)),
-    ...(base.evento ? E.filter(e => e.evento === base.evento && e.cadeia !== cadeia && (e.status === "oferta" || PC.confirmada(e))).map(e => e.pid) : [])]; // mesmo parceiro não ocupa duas vagas do evento // degrau novo do leilão: a fila toda de novo, com o valor maior
+  const ja = degrau > (base.degrauAnterior ?? degrau) ? [] : E.filter(daCadeia).map(e => e.pid); // degrau novo do leilão: a fila toda de novo, com o valor maior
   // piso de margem (Léo, 27/12/2026; 33,3% desde a divisão 2/3 de 28/12/2026): abaixo dele, o sistema não manda o chamado sozinho; avisa o admin, que decide
   const valorDe = (adNivel = 0, nivel = "") => base.valorFixo !== undefined ? { total: base.valorFixo, linhas: [["Valor do chamado", base.valorFixo]] } : parcValorCom(base, op, cfg.tabela, { degrau, leilaoPct: cfg.leilao.pct, adNivel, nivel, urgPct: cfg.urg.parceiroPct });
   if (op && !base.pisoOk) { const c = pedConta(op, valorDe().total, cfg.tabela); if (PC.abaixoDoPiso(c)) { await xcTrava({ ...base, cadeia }, "piso", `Margem de ${String(c.margem).replace(".", ",")}%, abaixo do piso de ${String(c.piso).replace(".", ",")}%: o sistema não mandou sozinho`); return { piso: c }; } }
@@ -5155,7 +5153,7 @@ async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
     if (op && !base.pisoOk && v.total !== valorDe().total && PC.abaixoDoPiso(pedConta(op, v.total, cfg.tabela))) v = valorDe(); // o adicional do nível não passa do piso
     let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: v.total, semDesconto: true }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { continue; }
     e.linhas = v.linhas; e.tab = 2; if (base.valorFixo !== undefined) e.valorFixo = base.valorFixo; if (base.pisoOk) e.pisoOk = true; if (base.orc) e.orc = base.orc; if (degrau) e.degrau = degrau;
-    e.cidade = cidadeDe(base); if (base.categoria) e.categoria = base.categoria; if (base.evento) e.evento = base.evento; if (base.orcSlot) e.orcSlot = base.orcSlot; if (base.fixo) e.fixo = base.fixo; if (base.feriasDe) e.feriasDe = base.feriasDe; if (base.reservaDe) e.reservaDe = base.reservaDe; if (F.rota[p.id]) e.rota = true;
+    e.cidade = cidadeDe(base); if (base.fixo) e.fixo = base.fixo; if (base.feriasDe) e.feriasDe = base.feriasDe; if (base.reservaDe) e.reservaDe = base.reservaDe; if (F.rota[p.id]) e.rota = true;
     if (op) { const c = pedConta(op, e.valor, cfg.tabela); if (c) e.conta = c; }
     if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
     const horas = base.prazoHoras || cfg.prazoResposta;
@@ -6063,23 +6061,6 @@ function oaBaseChamado(r) {
 }
 async function oaChamado(r) { // tipo de gravação com local e data: chama o parceiro; o resto (planos, social media) segue com a equipe
   if (!r || !OA.precisaLogistica(r.item) || !r.data) return null;
-  if (Array.isArray(r.item.equipe) && r.item.equipe.length) { // evento com equipe: um chamado por profissional, cascata da categoria de cada um
-    const fator = (Number(r.item.fator) || 1) * (1 + (Number(r.item.urgPct) || 0) / 100);
-    const pessoas = r.item.equipe.reduce((a, x) => a + x.qtd, 0), logPessoa = pessoas ? Math.round((Number(r.logistica?.total) || 0) / pessoas * 100) / 100 : 0;
-    const base0 = oaBaseChamado(r), feitos = [];
-    for (const slot of r.item.equipe) for (let i = 1; i <= slot.qtd; i++) {
-      const servico = Math.round(slot.servico * fator * 100) / 100;
-      const base = { ...base0, tipo: slot.categoria === "editor" ? "edicao" : "captacao", categoria: slot.categoria, evento: r.id, cadeia: `orc:${r.id}:${slot.categoria}:${i}`,
-        titulo: `${r.item.tipoEvento || "Evento"} · ${slot.nome} ${slot.qtd > 1 ? i + "/" + slot.qtd + " " : ""}· ${r.cliente?.empresa || ""}`.slice(0, 120),
-        pauta: `${slot.nome} no ${r.item.tipoEvento || "evento"} de ${r.cliente?.empresa || "cliente"}.\n` + base0.pauta,
-        orcSlot: { categoria: slot.categoria, servico, logistica: logPessoa } };
-      let of = null; try { of = await parcOferecer(base); } catch (err) { console.error("oferta evento", err); }
-      feitos.push({ categoria: slot.categoria, n: i, parceiro: of?.p?.nome || "", esgotou: of?.esgotou || "", piso: !!of?.piso });
-    }
-    await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `Evento ${r.id}: ${feitos.length} chamados abertos`,
-      text: feitos.map(f => `${f.categoria} ${f.n}: ${f.parceiro ? "enviado para " + f.parceiro : f.piso ? "margem abaixo do piso, decidir na Rede" : "sem parceiro na fila (" + (f.esgotou || "ninguém livre") + ")"}`).join("\n") });
-    return { evento: feitos };
-  }
   let of = null; try { of = await parcOferecer(oaBaseChamado(r)); } catch (err) { console.error("oferta orc", err); await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `Chamado do orçamento ${r.id} não nasceu`, text: `O cliente pagou e o chamado automático falhou (${String(err.message || err).slice(0, 200)}). Chame um parceiro na Rede de Parceiros agora.` }).catch(() => {}); return null; }
   if (of?.pulou) return of;
   await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : of?.e ? "" : "Sem parceiro · "}Chamado do orçamento ${r.id}`.slice(0, 120),
@@ -6589,7 +6570,7 @@ async function oaSolicitar(req, body) {
     if (pend.length || ti || logTrava) { r.status = "travada"; r.motivo = [ti ? `Este serviço: ${ti}.` : "", logTrava, ...pend].filter(Boolean).join(" "); }
     else {
       if (OA.precisaLogistica(it)) {
-        try { calc = OA.calcular(it, s, cfg, 0, await oaLogistica(valoresAv, s.local, it.tipo === "evento" ? Math.max(1, Object.values(s.equipe || {}).reduce((a, x) => a + x, 0)) : cfg.itens[it.id]?.pessoas || 1)); Object.assign(r, oaDoCalc(calc)); }
+        try { calc = OA.calcular(it, s, cfg, 0, await oaLogistica(valoresAv, s.local, cfg.itens[it.id]?.pessoas || 1)); Object.assign(r, oaDoCalc(calc)); }
         catch (err) { console.error("orc rota", err.message); r.status = "travada"; r.motivo = `Não deu para calcular o transporte até o endereço da gravação (${err.message}).`; }
       }
       if (!r.status) {
@@ -8552,12 +8533,10 @@ async function route(req, parts) {
 
   // daqui em diante, só com sessão
   const me = await currentUser(req);
-  // Cliente sem plano pago (Léo, 28/12/2026): área limitada travada aqui, antes de qualquer rota. Só passa o que CN.clientePode lista.
-  // Cliente com plano pago segue com o painel de hoje, mas só nos clientes dele que têm plano.
-  if (me.role === "cliente" && !CN.clientePode(m, a, b, c, d, e)) {
-    const temPlano = await cliPlanos(), comPlano = new Set((await getJ("clients", [])).filter(x => canClient(me, x.id) && temPlano(x)).map(x => x.id));
-    if (!comPlano.size || (a === "clients" && b && !comPlano.has(b)) || (a === "conta")) fail(403, "Esta parte é só da equipe LND. A sua conta vê os seus pedidos, propostas, contratos e pagamentos.");
-  }
+  // Todo cliente, com ou sem plano (Léo, 29/12/2026): só a área limitada LND Cliente, nunca o painel interno.
+  // Trava aqui, antes de qualquer rota: só passa o que CN.clientePode lista.
+  if (me.role === "cliente" && !CN.clientePode(m, a, b, c, d, e))
+    fail(403, "Esta parte é só da equipe LND. A sua conta vê os seus pedidos, propostas, contratos e pagamentos.");
   if (a === "conta") return contaRota(req, me, m, body, b, c, d);
   if (a === "automacoes" && !isLeitor(me)) return auRota(me, req, b, c, d, body);
 
@@ -8580,10 +8559,9 @@ async function route(req, parts) {
 
   if (a === "me" && m === "GET") {
     const all = await getJ("clients", []);
-    if (me.role === "cliente") {
-      const meus = all.filter(x => canClient(me, x.id) && x.status !== "encerrado"), cliTemPlano = await cliPlanos();
-      if (!meus.some(cliTemPlano)) return json({ user: { ...pubUser(me), site: false }, clients: meus.map(cliDaConta), platforms: [] });
-      return json({ user: { ...pubUser(me), site: siteEditor(me) }, clients: [...meus.filter(cliTemPlano), ...meus.filter(x => !cliTemPlano(x))].map(x => cliTemPlano(x) ? { ...cliDoCliente(me, cliPara(me, x)), temPlano: true } : cliDaConta(x)), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
+    if (me.role === "cliente") { // plano ou avulso: mesma área limitada, ficha só de identificação e plano
+      const meus = all.filter(x => canClient(me, x.id) && x.status !== "encerrado");
+      return json({ user: { ...pubUser(me), site: false }, clients: meus.map(cliDaConta), platforms: [] });
     }
     return json({ user: { ...pubUser(me), site: siteEditor(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliDoCliente(me, cliPara(me, x))), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
