@@ -131,6 +131,52 @@ function vooHTML(t){if(!('voo' in t))return '';const v=t.voo||{},st=v.status||'p
   <label>Situação<select id="vooSt-${esc(t.id)}">${[['pendente','Pendente'],['solicitada','Solicitada no SARPAS'],['aprovada','Aprovada pelo DECEA'],['negada','Negada pelo DECEA']].map(([k,l])=>`<option value="${k}"${k===st?' selected':''}>${l}</option>`).join('')}</select></label>
   <label>Pedido pronto para o SARPAS<textarea id="vooPed-${esc(t.id)}" readonly rows="7">${esc(t.pedidoSarpas||'')}</textarea></label>
   <div class="row"><button type="button" data-voo="${esc(t.id)}">Salvar autorização de voo</button><button class="sec" type="button" data-voocopia="${esc(t.id)}">Copiar pedido</button></div></div>`}
+/* Toque de chamado com o app fechado (Web Push, Léo 29/12/2026): o parceiro ativa uma vez neste aparelho
+   e o chamado novo toca e vibra igual Uber, mesmo com o app fechado. No iPhone só funciona pelo ícone
+   instalado na Tela de Início (iOS 16.4 ou mais novo); no Android, pelo app instalado ou pelo Chrome. */
+const PUSHST={estado:'...',endpoint:''};
+const pushSuporta=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const pushNoApp=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushIos=()=>/iPhone|iPad|iPod/.test(navigator.userAgent);
+function pushHTML(){
+  if(!pushSuporta())return `<div class="card"><h2>Toque de chamado no celular</h2><p class="mut">${pushIos()&&!pushNoApp()?'Para o chamado tocar com o app fechado, instale o app primeiro: Compartilhar → Adicionar à Tela de Início, abra pelo ícone LND Parceiro e volte aqui.':'Este aparelho não aceita aviso com o app fechado. O chamado continua chegando por e-mail e na tela grande quando o app estiver aberto.'}</p></div>`;
+  const perm=Notification.permission,ativo=PUSHST.estado==='ativo';
+  return `<div class="card" id="pushCard"><h2>Toque de chamado no celular</h2>
+  ${ativo?`<p class="ok">Ativado neste aparelho. Chamado novo toca e vibra mesmo com o app fechado.</p>
+    <div class="row"><button type="button" id="bPushTeste">Testar o toque</button><button class="sec" type="button" id="bPushOff">Desligar neste aparelho</button></div>`
+  :perm==='denied'?`<div class="aviso">O aviso está bloqueado neste aparelho. Libere nas configurações do celular (Notificações → LND Parceiro) e volte aqui para ativar.</div>`
+  :`<p class="mut">Ative uma vez e o chamado novo toca e vibra no seu celular mesmo com o app fechado, igual aplicativo de corrida. Sem ativar, você só vê o chamado com o app aberto ou pelo e-mail.</p>
+    ${pushIos()&&!pushNoApp()?'<p class="mut">No iPhone, abra pelo ícone <b style="color:var(--ink)">LND Parceiro</b> da Tela de Início para ativar.</p>':''}
+    <button type="button" id="bPushOn">Ativar o toque de chamado</button>`}
+  <p class="mut" id="pushMsg" aria-live="polite"></p></div>`}
+const b64uBytes=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function pushReg(){return navigator.serviceWorker.ready}
+async function pushSync(){ // inscrição trocada pelo serviço de push volta sozinha para o servidor
+  if(!pushSuporta()||Notification.permission!=='granted'){PUSHST.estado='off';return}
+  try{const reg=await pushReg(),sub=await reg.pushManager.getSubscription();
+    if(sub){PUSHST.estado='ativo';PUSHST.endpoint=sub.endpoint;
+      const j=await api({acao:'push-inscrever',inscricao:sub.toJSON()});if(S&&j.pushAparelhos!==S.pushAparelhos){S={...j,disp:S.disp};tela()}}
+    else PUSHST.estado='off';
+  }catch(e){PUSHST.estado='off'}}
+async function pushAtiva(btn){btn.disabled=true;const msg=$('pushMsg');if(msg)msg.textContent='Ativando…';
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted')throw new Error('Permissão negada. Libere o aviso nas configurações do celular e tente de novo.');
+    const {chave}=await api({acao:'push-chave'});
+    const reg=await pushReg();
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uBytes(chave)});
+    S=await api({acao:'push-inscrever',inscricao:sub.toJSON()});disp={...S.disp};
+    PUSHST.estado='ativo';PUSHST.endpoint=sub.endpoint;tela();
+    const m=$('pushMsg');if(m)m.textContent='Pronto. Toque em Testar o toque para ouvir.';
+  }catch(err){if(msg)msg.textContent=err.message;btn.disabled=false}}
+D.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='bPushOn'){pushAtiva(b);return}
+  if(b.id==='bPushTeste'){b.disabled=true;const msg=$('pushMsg');try{const j=await api({acao:'push-teste'});
+    if(msg)msg.textContent=j.ok?'Toque de teste mandado. Feche o app e veja se toca.':'Não saiu. Ative o toque de novo neste aparelho.'}catch(err){if(msg)msg.textContent=err.message}b.disabled=false;return}
+  if(b.id==='bPushOff'){b.disabled=true;try{const reg=await pushReg(),sub=await reg.pushManager.getSubscription();
+    const endpoint=sub?sub.endpoint:PUSHST.endpoint;if(sub)await sub.unsubscribe();
+    S=await api({acao:'push-desligar',endpoint});disp={...S.disp};PUSHST.estado='off';PUSHST.endpoint='';tela()}catch(err){const msg=$('pushMsg');if(msg)msg.textContent=err.message;b.disabled=false}}});
 function tela(){
   const P=S.perfil,ocup={};(S.ocupados||[]).forEach(o=>{(ocup[o.data]||=[]).push(o)});
   const foto=P.foto?`<div class="foto" style="background-image:url('${esc(P.foto)}')" role="img" aria-label="Sua foto"></div>`:`<div class="foto" aria-hidden="true">${esc(P.nome.charAt(0))}</div>`;
@@ -151,6 +197,7 @@ function tela(){
     ${S.penal?`<div class="aviso">Você está no fim da fila de chamados até ${esc(new Date(S.penal.ate).toLocaleDateString('pt-BR'))}: ${esc(S.penal.motivo)}. Se discorda, conteste a nota no trabalho.</div>`:''}
     ${S.situacao!=='ativo'?`<div class="aviso">${S.situacao==='teste'?(S.chamados.some(c=>c.teste)?'Você está em teste. A sua entrega teste está em Chamados para você: aceite, grave e suba até o prazo. Os chamados de clientes e o seu card na rede começam depois que ela for aprovada no padrão REC 3.0.':'Você está em teste: os chamados e o seu card na rede começam depois que a sua entrega teste for aprovada no padrão REC 3.0.'):'Sua situação na rede: '+esc(S.situacaoNome)+'. Fale com a LND no WhatsApp '+esc(S.whatsLnd)+'.'}</div>`:''}
     <label>Sua foto (o cliente vê quando você for na gravação)<input type="file" id="foto" accept="image/*"></label></div>
+  ${pushHTML()}
   ${S.rede?redeHTML(P):''}
   <div class="card" id="pixCard"><h2>Chave Pix para receber</h2>
     ${S.pix&&!pixEdita?`<p class="mut">${esc(S.pix.tipoNome)}: <b style="color:var(--ink)">${esc(S.pix.masc)}</b></p><p class="mut">O repasse de cada chamado sai para esta chave depois que a sua entrega for aprovada. Só você e a LND veem a sua chave.</p>${S.pixConfere&&!S.pixConfere.ok?`<div class="aviso">A chave precisa estar no seu nome: use o CPF do contrato, o CNPJ do seu MEI, o seu e-mail ou o seu celular do cadastro. Hoje: ${esc(S.pixConfere.motivo)}.</div>`:''}<button class="sec" type="button" id="bPixTroca">Trocar a chave Pix</button>`:`
@@ -293,8 +340,8 @@ D.addEventListener('click',async e=>{const c=e.target.closest('[data-voocopia]')
 /* Alerta de chamado tipo Uber (Léo, 29/12/2026): toque repetindo + vibração + tela grande Aceitar/Recusar.
    Para ao aceitar, recusar, silenciar ou o chamado sair da lista (expirou/foi pra outro).
    Limite do celular: som só toca com o app aberto e depois de um toque do parceiro no app
-   (o iPhone bloqueia som automático); vibração não existe no iPhone. Push com app fechado
-   depende de permissão de notificação e de servidor de push, que ainda não existe. */
+   (o iPhone bloqueia som automático); vibração não existe no iPhone. Com o app fechado quem
+   toca é o Web Push (card Toque de chamado no celular, ativado uma vez por aparelho). */
 const AL={id:null,ctx:null,t:null,vt:null,ct:null,mudo:false,vistos:new Set()};
 function alCtx(){try{if(!AL.ctx)AL.ctx=new (window.AudioContext||window.webkitAudioContext)();if(AL.ctx.state==='suspended')AL.ctx.resume()}catch(e){}return AL.ctx}
 addEventListener('pointerdown',()=>{if(AL.id)alCtx()},{passive:true});
@@ -332,7 +379,7 @@ function alertaSync(){const lista=(S&&S.chamados)||[];
 
 new MutationObserver(()=>rtSync()).observe($('m'),{childList:true});
 if(!tk)$('m').innerHTML='<div class="card"><p class="mut">Link incompleto. Abra o link que a LND mandou pelo WhatsApp.</p></div>';
-else api().then(j=>{S=j;disp={...j.disp};tela();liga();alertaSync();
+else api().then(j=>{S=j;disp={...j.disp};tela();liga();alertaSync();pushSync().then(()=>{if(S)tela()}).catch(()=>{});
   const confere=()=>{if(sel.size||aceito)return;api().then(j=>{const mud=JSON.stringify(j.chamados)!==JSON.stringify(S.chamados);if(mud){S={...j,disp:S.disp};tela()}alertaSync()}).catch(()=>{})};
   setInterval(confere,15000);
   D.addEventListener('visibilitychange',()=>{if(!D.hidden)confere()});

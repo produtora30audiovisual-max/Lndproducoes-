@@ -53,6 +53,7 @@ import * as APPS from "../lib/apps.mjs";
 import * as RT from "../lib/rastreio.mjs";
 import * as CN from "../lib/conta.mjs";
 import * as PX from "../lib/pix.mjs";
+import * as PUSH from "../lib/push.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -5047,7 +5048,43 @@ const parcMsgOferta = (e, p) => PC.semValor(e) ? AT.msgTeste(e, p.tkp ? parcPain
   `Valor combinado: ${brl(e.valor)}`, e.expira ? `Responda até ${new Date(e.expira).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}.` : null, "",
   `Aceite ou recuse no seu painel: ${p.tkp ? parcPainel(p.tkp) : "(peça o link do painel à LND)"}`, "", "Qualquer dúvida, é só chamar a LND no WhatsApp (21) 97013-1471."].filter(x => x !== null).join("\n");
 async function parcAvisaOferta(e, p) { // chamado novo: e-mail automático ao parceiro com o link do painel para aceitar ou recusar
+  await parcPushOferta(e, p).catch(err => console.error("push oferta", err)); // toque no celular com o app fechado (Web Push)
   return parcEmail(p, { assunto: `[LND] Novo chamado: ${e.titulo}`, texto: parcMsgOferta(e, p) }, "parceiro-oferta-" + e.id, { tipo: "oferta", ent: e.id });
+}
+/* ---------- toque de chamado no celular, app fechado (Web Push, Léo 29/12/2026) ---------- */
+// As chaves VAPID nascem aqui na primeira vez e ficam guardadas no Blobs, igual ao segredo da sessão.
+// A inscrição de cada aparelho fica na ficha do parceiro (pushSubs); inscrição morta (404/410) sai sozinha.
+async function parcPushChaves() {
+  let k = await getJ("push-vapid", null);
+  if (!PUSH.chavesOk(k)) {
+    await store().setJSON("push-vapid", PUSH.novasChaves(), { onlyIfNew: true });
+    k = await getJ("push-vapid", null);
+  }
+  return k;
+}
+async function parcPushManda(p, aviso, ttl = 3600) {
+  const atual = (await getJ(PARC, [])).find(x => x.id === p.id) || p;
+  const subs = Array.isArray(atual.pushSubs) ? atual.pushSubs : [];
+  if (!subs.length) return { aparelhos: 0, enviados: 0 };
+  const chaves = await parcPushChaves(), mortos = [];
+  let enviados = 0;
+  for (const s of subs) {
+    try { const r = await PUSH.mandaPush(s, aviso, chaves, { ttl }); if (r.ok) enviados++; else if (r.status === 404 || r.status === 410) mortos.push(s.endpoint); }
+    catch (err) { console.error("push manda", err); }
+  }
+  if (mortos.length) await mutItem(PARC, p.id, x => { x.pushSubs = (x.pushSubs || []).filter(s => !mortos.includes(s.endpoint)); }).catch(() => {});
+  return { aparelhos: subs.length, enviados };
+}
+async function parcPushOferta(e, p) { // chamado entrou na cascata para este parceiro: toca agora, mesmo com o app fechado
+  const bairro = PC.bairroDoLocal(e.local);
+  const quando = e.data ? e.data.split("-").reverse().join("/") + (e.hora ? " às " + e.hora : "") : e.prazo ? "prazo " + e.prazo.split("-").reverse().join("/") : "";
+  const ttl = e.expira ? Math.max(60, Math.round((e.expira - Date.now()) / 1000)) : 86400;
+  return parcPushManda(p, {
+    titulo: "🔴 Novo chamado LND",
+    corpo: [e.titulo, bairro, quando, PC.semValor(e) ? "entrega de avaliação" : brl(e.valor)].filter(Boolean).join(" · "),
+    url: p.tkp ? parcPainel(p.tkp) : "/parceiro/painel/",
+    tag: "chamado-" + e.id,
+  }, ttl);
 }
 // distância aproximada do parceiro até a gravação (rota de carro, pelo bairro dele); sem rota, fica sem distância
 async function parcDist(p, local) {
@@ -5315,6 +5352,7 @@ async function parcAtivarTeste(p, { por = "sistema" } = {}) {
   Object.assign(e, { id: "pe" + uid(8), tab: 2, auto: true, cadeia: "", ofertadoEm: Date.now(), por, status: "oferta" }); e.cadeia = e.id; // sem prazo para aceitar: o prazo é o da entrega
   if (!p.tkp) p = await mutItem(PARC, p.id, x => { x.tkp ||= novoTkp(); }).catch(() => p);
   await addItem(PARC_ENT, e, 5000);
+  await parcPushOferta(e, p).catch(err => console.error("push teste", err));
   const aviso = await parcEmail(p, AT.emailChamadoTeste(e, p, parcPainel(p.tkp), { hoje }), "parceiro-teste-" + e.id, { tipo: "teste", ent: e.id }).catch(err => ({ enviado: false, why: err.message }));
   return { e, aviso };
 }
@@ -6327,6 +6365,7 @@ async function parcPainelRota(req, m, body, tkp) {
     nfs: (pp.nfs || []).map(x => ({ id: x.id, mes: x.mes, nome: x.nome, em: x.em })).slice(-12),
     indicacao: pp.situacao === "ativo" ? (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?ind=" + RA.codigoIndicacao(pp.id, await parcSegredo()) : "",
     hoje, dispDias: PC.DISP_DIAS, whatsLnd: WHATS_LND, situacao: pp.situacao, situacaoNome: PC.SITUACOES[pp.situacao],
+    pushAparelhos: Array.isArray(pp.pushSubs) ? pp.pushSubs.length : 0,
     perfil: { ...PC.perfilPublico(pp, EE, await pedFoto(pp.id)), faz: PC.TIPOS[pp.tipo], bairros: pp.bairros || "", regioes: (pp.regioes || []).map(r => PC.REGIOES[r]), equipamento: [...(pp.equipamento || []).map(k => PC.EQUIP[k]), pp.equipObs].filter(Boolean) },
     rede: RD.temCard(pp) ? { card: { ...RD.cardDaRede(pp, EE), foto: "" }, port: (pp.port || []).map(RD.portMeta), max: RD.PORT_MAX, publica: (await redeEstado(await getJ(PARC, []), EE)).publica, min: RD.MIN_VITRINE } : null,
     disp: pp.disp || {}, ocupados: PC.ocupados(pp.id, EE, hoje, H), pix: RP.pixDoParceiro(pp), pixTipos: RP.PIX_TIPOS,
@@ -6486,6 +6525,20 @@ async function parcPainelRota(req, m, body, tkp) {
     await mutItem(PARC, p.id, x => { x.ferias = f; x.atualizado = Date.now(); });
     await parcHist(p.id, "ferias", f ? `Marcou indisponível de ${brDate(f.de)} a ${brDate(f.ate)}` : "Tirou o período indisponível");
     if (f) await parcFerias(p.id, f);
+  } else if (acao === "push-chave") { // chave pública VAPID para o celular se inscrever no toque de chamado
+    const k = await parcPushChaves();
+    return json({ chave: k.publicKey, aparelhos: Array.isArray(p.pushSubs) ? p.pushSubs.length : 0 });
+  } else if (acao === "push-inscrever") { // aparelho do parceiro inscrito: o chamado toca mesmo com o app fechado
+    let insc; try { insc = PUSH.cleanInscricao(body); } catch (err) { fail(400, err.message); }
+    const ua = String(req.headers.get("user-agent") || "").slice(0, 160);
+    await mutItem(PARC, p.id, x => { x.pushSubs = [...(x.pushSubs || []).filter(s => s.endpoint !== insc.endpoint), { ...insc, ua, em: Date.now() }].slice(-5); x.atualizado = Date.now(); });
+    await parcHist(p.id, "perfil", "Ativou o toque de chamado no celular (aviso com o app fechado)");
+  } else if (acao === "push-desligar") {
+    const endpoint = String(body.endpoint || "");
+    await mutItem(PARC, p.id, x => { x.pushSubs = (x.pushSubs || []).filter(s => s.endpoint !== endpoint); x.atualizado = Date.now(); });
+  } else if (acao === "push-teste") { // o próprio parceiro testa o toque, sem chamado de verdade
+    const r = await parcPushManda(p, { titulo: "🔴 Toque de teste LND", corpo: "É assim que o chamado novo vai tocar no seu celular, mesmo com o app fechado.", url: parcPainel(tkp), tag: "teste-toque" }, 300);
+    return json({ ok: r.enviados > 0, ...r });
   } else fail(400, "Ação inválida.");
   [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
   return json(await tela(acha(P), E));
