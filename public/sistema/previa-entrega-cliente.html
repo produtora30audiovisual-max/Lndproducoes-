@@ -553,7 +553,7 @@ async function appEntrar(){const t=window.LND_APP_TK;if(!t)return false;
   catch(e){if(/não vale mais/.test(e.message)){try{localStorage.removeItem('lnd_app_cliente')}catch(_){}window.LND_APP_TK='';showAuth(e.message);return null}return false}}
 async function boot(){
   if(novoPinTok){showAuth();return}
-  try{await start(true)}catch(e){
+  try{await start(true)}catch(e){window.onerror('start: '+(e&&e.stack||e),'',0,0);
     if(window.LND_APP_TK){const ok=await appEntrar();if(ok===null)return;if(ok){try{await start(true);return}catch(_){}}}
     try{const b=await api('bootstrap',{auth:true});setupMode=b.setupNeeded;
       if(b.setupNeeded&&!b.setupEnabled){showAuth('O primeiro acesso ainda não foi liberado no servidor.');return}}catch(e2){}
@@ -3287,7 +3287,7 @@ const PV_ST={'':['Ainda não entregue ao cliente','var(--mut)'],esperando:['Com 
 function pcVidLinha(e){const v=e.vidCli,st=PV_ST[v.status]||PV_ST[''];return `<div class="row" style="flex-wrap:wrap;align-items:center;gap:8px"><span class="mut" style="font-size:13px;flex:1 1 220px;min-width:0">Vídeo editado: <b style="color:${st[1]}">${st[0]}</b></span><button class="btn ${!v.status||v.status==='ajuste'?'red':''}" data-pc="vidcli" data-id="${esc(e.id)}">${!v.status?'🎬 Entregar vídeo editado':v.status==='ajuste'?'🎬 Entregar a versão ajustada':'🎬 Ver a entrega ao cliente'}</button></div>`}
 async function pcVidDialog(e){
   if(!e?.card||!e.cid)return toast('Este chamado não tem card ligado.');
-  $('panel').innerHTML=`<div class="p16" style="display:grid;gap:12px"><div class="phead" style="padding:0;justify-content:space-between"><h2>Entregar vídeo editado</h2><button class="sq" data-close aria-label="Fechar">✕</button></div><p class="mut" style="margin:0">${esc(e.titulo)}${e.cliente?' · '+esc(e.cliente):''}</p><div id="pvBox" style="display:grid;gap:10px"><span class="mut">Carregando…</span></div></div>`;
+  $('panel').innerHTML=`<div class="p16" style="display:grid;gap:12px"><div class="phead" style="padding:0;justify-content:space-between"><h2>Entregar vídeo editado</h2><button class="sq" data-close aria-label="Fechar">✕</button></div><p class="mut" style="margin:0">${esc(e.titulo)}${e.cliente&&!String(e.titulo||'').includes(e.cliente)?' · '+esc(e.cliente):''}</p><div id="pvBox" style="display:grid;gap:10px"><span class="mut">Carregando…</span></div></div>`;
   $('sheet').classList.add('open');
   const rota=`clients/${encodeURIComponent(e.cid)}/board/${encodeURIComponent(e.card)}/arquivos`,tm=n=>window.LNDArq?LNDArq.tam(n):Math.round(n/1048576)+' MB';
   const mostra=V=>{const box=$('pvBox');if(!box)return;const P=V.pronto||[],st=!P.length?'':V.aprov?.status==='aprovado'?'aprovado':V.stage==='aprovacao'?'esperando':V.aprov?.status==='ajuste'?'ajuste':'',S2=PV_ST[st]||PV_ST[''];
