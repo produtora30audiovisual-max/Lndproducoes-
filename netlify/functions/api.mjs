@@ -5989,7 +5989,7 @@ async function pedCarrega(filtro = () => true) {
   if (mudou.length) {
     const agora = Date.now();
     await mutJ(PED, [], arr => { for (const [id, st] of mudou) { const x = arr.find(y => y.id === id); if (!x || x.status === st || x.status === "cancelado") continue; x.status = st; x.historico = [...(x.historico || []), { status: st, at: agora, por: "sistema" }].slice(-40); x.novidade = true; x.atualizado = agora; } });
-    for (const it of itens) if (mudou.some(([id]) => id === it.p.id)) { it.p.status = it.atual; it.p.novidade = true; await pedAvisa(it, cfg, clients); }
+    for (const it of itens) if (mudou.some(([id]) => id === it.p.id)) { it.p.status = it.atual; it.p.novidade = true; it.p.historico = [...(it.p.historico || []), { status: it.atual, at: agora, por: "sistema" }].slice(-40); await pedAvisa(it, cfg, clients); }
   }
   for (const p of pedirAval) { // o cliente aprovou o vídeo: pedido de avaliação do profissional, no painel e por e-mail (uma vez)
     let ok = false; await mutJ(PED, [], arr => { const x = arr.find(y => y.id === p.id); if (x && !x.avaliacaoPedida) { x.avaliacaoPedida = Date.now(); x.novidade = true; ok = true; } });
@@ -6351,8 +6351,11 @@ async function parcPainelRota(req, m, body, tkp) {
       await mutItem(PARC_ENT, e.id, x => { x.caminho = { at: agora, aceite: agora }; x.atualizado = agora; });
       await parcHist(p.id, "caminho", `${e.titulo} · saiu a caminho às ${brHora(agora)} (localização compartilhada com o cliente até o Cheguei)`, e.id);
     } else {
+      const agora = Date.now();
+      await mutItem(PARC_ENT, e.id, x => { if (!x.chegou) x.chegou = agora; x.atualizado = agora; }); // o pedido do cliente passa para Gravando
       await rtLimpa(e);
       if (FL.podeCheckin(e)) await parcCheckin(e, p); // o Cheguei também faz o check-in de chegada, como o botão de antes
+      else await parcHist(p.id, "chegou", `${e.titulo} · tocou Cheguei às ${brHora(agora)} (o trajeto parou de ser compartilhado)`, e.id);
     }
   } else if (acao === "checkin" || acao === "atraso" || acao === "naovou" || acao === "contestar") {
     const e = E.find(x => x.id === body.id && x.pid === p.id); if (!e) fail(404, "Trabalho não encontrado.");
