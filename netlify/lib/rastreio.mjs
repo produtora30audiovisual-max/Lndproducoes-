@@ -9,7 +9,7 @@ const inicio = e => new Date(`${e.data}T${e.hora}:00-03:00`).getTime();
 const okHora = e => /^\d{4}-\d{2}-\d{2}$/.test(e.data || "") && /^\d\d:\d\d$/.test(e.hora || "");
 // "Estou a caminho": gravação presencial aceita, sem check-in, de 4h antes até 3h depois do horário
 export function podeCaminho(e, agora = Date.now()) {
-  if (e.tipo !== "captacao" || e.status !== "atribuida" || e.checkin || e.caminho || !okHora(e)) return false;
+  if (e.tipo !== "captacao" || e.status !== "atribuida" || e.checkin || e.chegou || e.caminho || !okHora(e)) return false; // depois do Cheguei não volta a pedir Estou a caminho
   const t = inicio(e); return agora >= t - JANELA_ANTES && agora <= t + JANELA_DEPOIS;
 }
 // rastreio ligado: começou há menos de 4h, trabalho ainda atribuído e sem chegada
