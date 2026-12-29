@@ -90,7 +90,7 @@ function preco(x){
 }
 function op(x){return `<label class="op"><input type="radio" name="servico" value="${esc(x.id)}" ${x.id===pre?'checked':''}><span><b>${esc(x.nome)}</b>${x.desc?`<small>${esc(x.desc)}</small>`:''}<span class="pr">${preco(x)}</span></span></label>`}
 function tela(){
-  const L=C.itens,G=[['gravacao','Gravação'],['plano','Planos mensais'],['servico','Outros serviços']];
+  const L=C.itens,G=[['gravacao','Gravação'],['profissional','Contratar um profissional'],['plano','Planos mensais'],['servico','Outros serviços']];
   $('carrega').outerHTML=`<form class="card fade" id="f" novalidate autocomplete="on">
     <h2>1. O que você quer contratar</h2>
     ${G.map(([g,n])=>{const I=L.filter(x=>x.grupo===g);return I.length?`<p class="gt">${n}</p><div class="gr">${I.map(op).join('')}</div>`:''}).join('')}

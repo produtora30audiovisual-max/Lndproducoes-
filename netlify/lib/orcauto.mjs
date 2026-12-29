@@ -44,7 +44,7 @@ export function catalogo(cfgPed, pacotes = []) {
   const L = [], usados = new Set();
   const ativoP = p => p && p.active !== false && Number(p.price) > 0;
   for (const s of PD.ativos(cfgPed)) {
-    const base = { id: "svc:" + s.id, nome: s.nome, desc: s.desc || "", grupo: "gravacao", cat: s.cat === "foto" ? "foto" : "video", kind: "avulso" };
+    const base = { id: "svc:" + s.id, nome: s.id === "drone" ? "Piloto de Drone" : s.nome, desc: s.desc || "", grupo: "gravacao", cat: s.cat === "foto" ? "foto" : "video", kind: "avulso", ...(s.id === "drone" ? { categoria: "piloto_drone" } : s.id === "foto" ? { categoria: "fotografo" } : {}) };
     if (ehHandoff(s.nome)) { L.push({ ...base, handoff: "social_videocast" }); continue; }
     const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao, ...(s.edSempre ? { edSempre: true } : {}) } : {}) };
     if (s.cobranca === "fixo") L.push({ ...base, desc: s.itemDesc || s.desc || "", tipo: "fixo", preco: s.preco, ...(s.aPartir ? { aPartir: true } : {}), ...qe });
@@ -62,6 +62,17 @@ export function catalogo(cfgPed, pacotes = []) {
     if (ehHandoff(p.name) || ["social-media", "videocast"].includes(p.id)) L.push({ ...it, handoff: "social_videocast" });
     else L.push({ ...it, tipo: "fixo", preco: Number(p.price), ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) });
   }
+  // Contratar um profissional (Léo, 29/12/2026): todas as categorias contratáveis sozinhas, sem duplicar os serviços acima
+  // (Piloto de Drone é o Drone renomeado; Foto continua a meia diária). Preço só do catálogo/divisão 2/3.
+  const PROF = [
+    { categoria: "filmmaker", nome: "Filmmaker", desc: "Captação com câmera, olhar de cinema para a sua empresa ou evento.", cat: "video", opcoes: [{ id: "camera", nome: "com câmera", hora: 250 }], edicao: 200, qtd: true },
+    { categoria: "videomaker", nome: "Videomaker", desc: "Captação com celular ou câmera, do jeito que o seu conteúdo pede.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }, { id: "camera", nome: "com câmera", hora: 250 }], edicao: 200, qtd: true },
+    { categoria: "storymaker", nome: "Storymaker", desc: "Stories em tempo real, direto do seu evento ou da sua empresa.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }] },
+    { categoria: "fotografo", nome: "Fotógrafo", desc: "Fotografia por hora: produto, ambiente, equipe ou evento.", cat: "foto", opcoes: [{ id: "foto", nome: "fotografia", hora: 150 }] },
+    { categoria: "socialmedia", nome: "Social Media", desc: "Profissional de redes sociais na sua empresa ou evento, por hora.", cat: "video", opcoes: [{ id: "social", nome: "social media", hora: 112.5 }] },
+  ];
+  for (const pf of PROF) L.push({ id: "svc:prof-" + pf.categoria, nome: pf.nome, desc: pf.desc, grupo: "profissional", cat: pf.cat, kind: "avulso", tipo: "hora", categoria: pf.categoria, opcoes: pf.opcoes, ...(pf.edicao ? { edicao: pf.edicao } : {}), ...(pf.qtd ? { qtd: true } : {}) });
+  L.push({ id: "svc:prof-editor", nome: "Editor", desc: "Você já tem as imagens: edição com cortes, cor, áudio, trilha e legendas, 1 rodada de ajustes.", grupo: "profissional", cat: "outro", kind: "avulso", tipo: "fixo", preco: 200, qtd: true, categoria: "editor" });
   // Evento com equipe (Léo, 29/12/2026): qualquer tipo de evento (casamento, corporativo, aniversário, show, formatura),
   // equipe montável com qualquer categoria e quantidade, valor único pro cliente. Preço ao cliente só do catálogo/divisão 2/3:
   // filmmaker/videomaker câmera R$ 250/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 700 a saída,
@@ -128,7 +139,7 @@ export function travaDoItem(it, cfg) {
   if (it.handoff === "social_videocast") return "Social Media e Videocast não têm preço de tabela";
   if (it.handoff) return "serviço sem valor no catálogo";
   if (it.aPartir && !cfg.itens?.[it.id]?.aPartirAuto) return "valor \"a partir de\" (o final pode ser maior)";
-  if (precisaLogistica(it)) return ""; // gravação: o custo é a parte do parceiro (2/3 do serviço), não precisa de custo cadastrado
+  if (precisaLogistica(it) || it.categoria) return ""; // gravação/profissional: o custo é a parte do parceiro (2/3 do serviço), não precisa de custo cadastrado
   const c = cfg.itens?.[it.id]?.custo;
   if (c === null || c === undefined) return "sem custo interno cadastrado";
   return "";
@@ -220,11 +231,11 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
   const custoUn = cfg.itens?.[it.id]?.custo, margem = Number(cfg.margem) || 0;
   // piso: custo interno do serviço mais a margem mínima, mais o transporte e a alimentação (que vão inteiros para o parceiro).
   // Na gravação, o custo do serviço é a parte do parceiro: 2/3 do serviço (com sábado, domingo, urgência e edição).
-  const gravacao = precisaLogistica(it), parteParceiro = gravacao ? r2(servico * fracaoDe(cfg)) : null;
+  const gravacao = precisaLogistica(it) || !!it.categoria, parteParceiro = gravacao ? r2(servico * fracaoDe(cfg)) : null;
   const piso = gravacao ? r2(parteParceiro * (1 + margem / 100) + log) : custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
-  const sinal = it.cat === "video" && it.kind !== "mensal";
+  const sinal = (it.cat === "video" || it.categoria === "editor") && it.kind !== "mensal";
   const agora = sinal ? r2(total / 2) : total;
-  return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), ...(urg ? { urgPct: urg.pct, urgNome: urg.nome } : {}), cat: it.cat, kind: it.kind, ...(equipeSlots ? { equipe: equipeSlots, tipoEvento: txt(sel.tipoEvento, 40) || "Evento", horas: horasEvento, videos } : {}), ...(it.pacote ? { pacote: it.pacote } : {}) },
+  return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), ...(urg ? { urgPct: urg.pct, urgNome: urg.nome } : {}), cat: it.cat, kind: it.kind, ...(it.categoria ? { categoria: it.categoria } : {}), ...(equipeSlots ? { equipe: equipeSlots, tipoEvento: txt(sel.tipoEvento, 40) || "Evento", horas: horasEvento, videos } : {}), ...(it.pacote ? { pacote: it.pacote } : {}) },
     servico, ...(logi ? { logistica: logi } : {}), ...(gravacao ? { divisao: { parceiro: r2(parteParceiro + log), parte: parteParceiro, logistica: log, lnd: r2(servico - parteParceiro) } } : {}), subtotal, descontoPct: pct, desconto, total, piso, pagamento: { forma: sinal ? "sinal" : "integral", agora, depois: r2(total - agora) } };
 }
 

@@ -6060,9 +6060,15 @@ function oaBaseChamado(r) {
   const pauta = [`${it.nome || it.base || "Gravação"} para ${r.cliente?.empresa || "o cliente"}.`, horas ? `Duração: ${horas} ${horas === 1 ? "hora" : "horas"}.` : "", it.videos ? `Vídeos: ${it.videos}${it.edicao === false ? " (só a captação, sem edição)" : ""}.` : "",
     r.obs ? "Recado do cliente: " + PC.semContato(r.obs).texto : ""].filter(Boolean).join("\n"); // sem contato direto do cliente
   return { tipo: "captacao", titulo: `${it.base || it.nome || "Gravação"} · ${r.cliente?.empresa || ""}`.slice(0, 120), pauta, data: r.data || "", hora: r.hora || "", fim, prazo: r.data ? addDays(r.data, 1) : "",
-    local: r.local || "", regiao: PC.regiaoDoLocal(r.local || ""), cid: r.cid || "", orc: r.id, categoria: it.cat === "foto" ? "fotografo" : /drone/i.test(it.base || it.nome || "") ? "piloto_drone" : /story/i.test(it.base || it.nome || "") ? "storymaker" : "", horasExtras: 0, drone: false, urgente: !!it.urgPct };
+    local: r.local || "", regiao: PC.regiaoDoLocal(r.local || ""), cid: r.cid || "", orc: r.id, categoria: it.categoria || (it.cat === "foto" ? "fotografo" : /drone/i.test(it.base || it.nome || "") ? "piloto_drone" : /story/i.test(it.base || it.nome || "") ? "storymaker" : ""), ...(it.categoria ? { categoriaEstrita: true } : {}), horasExtras: 0, drone: false, urgente: !!it.urgPct };
 }
 async function oaChamado(r) { // tipo de gravação com local e data: chama o parceiro; evento abre um chamado por vaga da equipe
+  if (r?.item?.categoria === "editor") { // editor sozinho: sem local, chamado de edição na cascata de editores
+    const base = { ...oaBaseChamado(r), tipo: "edicao", categoria: "editor", categoriaEstrita: true, local: "", regiao: "", data: r.data || spNow().date, prazo: addDays(r.data || spNow().date, 2), cadeia: `orc:${r.id}:editor` };
+    let of = null; try { of = await parcOferecer(base); } catch (err) { console.error("oferta editor", err); }
+    await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `Editor do orçamento ${r.id}`.slice(0, 120), text: of?.e ? `Chamado de edição enviado sozinho para ${of.p.nome}.` : "Sem editor na fila. Chame alguém na Rede de Parceiros." });
+    return of;
+  }
   if (!r || !OA.precisaLogistica(r.item) || !r.data) return null;
   const slots = Array.isArray(r.item.equipe) && r.item.equipe.length ? r.item.equipe : null;
   if (!slots) {
