@@ -73,7 +73,7 @@ export function catalogo(cfgPed, pacotes = []) {
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
 export function catalogoPublico(L) {
-  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(x.horasMin ? { horasMin: x.horasMin } : {}) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.profs ? { profs: x.profs } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
+  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : x.tipo === "evento" ? {} : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(x.horasMin ? { horasMin: x.horasMin } : {}) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.profs ? { profs: x.profs } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
 }
 
 /* ---------- configuração (só admin) ---------- */
