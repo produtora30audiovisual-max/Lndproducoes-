@@ -62,11 +62,18 @@ export function catalogo(cfgPed, pacotes = []) {
     if (ehHandoff(p.name) || ["social-media", "videocast"].includes(p.id)) L.push({ ...it, handoff: "social_videocast" });
     else L.push({ ...it, tipo: "fixo", preco: Number(p.price), ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) });
   }
+  // Evento com equipe (Léo, 29/12/2026): qualquer tipo de evento (casamento, corporativo, aniversário, show, formatura),
+  // equipe montável com qualquer categoria e quantidade, valor único pro cliente. Preço ao cliente só do catálogo/divisão 2/3:
+  // filmmaker/videomaker câmera R$ 250/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 700 a saída,
+  // social media R$ 112,50/h (parceiro R$ 75/h = 2/3), edição R$ 200/vídeo.
+  L.push({ id: "svc:evento-equipe", nome: "Evento com equipe", desc: "Casamento, corporativo, aniversário, show, formatura: monte a equipe e receba um valor único.", grupo: "gravacao", cat: "video", kind: "avulso", tipo: "evento", edicao: 200,
+    profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 250 }, { id: "videomaker", nome: "Videomaker", hora: 250 }, { id: "storymaker", nome: "Storymaker", hora: 175 },
+      { id: "fotografo", nome: "Fotógrafo", hora: 150 }, { id: "piloto_drone", nome: "Piloto de Drone", fixo: 700 }, { id: "socialmedia", nome: "Social Media", hora: 112.5 }, { id: "editor", nome: "Editor (por vídeo)", fixo: 200 }] });
   return L;
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
 export function catalogoPublico(L) {
-  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(x.horasMin ? { horasMin: x.horasMin } : {}) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
+  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(x.horasMin ? { horasMin: x.horasMin } : {}) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.profs ? { profs: x.profs } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
 }
 
 /* ---------- configuração (só admin) ---------- */
@@ -158,7 +165,28 @@ const nVid = n => `${n} ${n === 1 ? "vídeo" : "vídeos"}`;
 export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
   let unit, qtd = 1, opcao = null, nome = it.nome, videos = 0, comEd = null, extra = 0, desc = it.desc;
   const pedeVideos = () => { const v = Math.round(Number(sel.videos ?? 1)); if (!(v >= VIDEOS.min && v <= VIDEOS.max)) throw new Error(`Escolha de ${VIDEOS.min} a ${VIDEOS.max} vídeos.`); return v; };
-  if (it.tipo === "hora") {
+  let equipeSlots = null;
+  if (it.tipo === "evento") {
+    qtd = Math.round(Number(sel.horas)); if (!(qtd >= 1 && qtd <= HORAS.max)) throw new Error(`Escolha de 1 a ${HORAS.max} horas de evento.`);
+    const eq = sel.equipe && typeof sel.equipe === "object" ? sel.equipe : {};
+    equipeSlots = [];
+    for (const pf of it.profs) {
+      const n = Math.max(0, Math.min(10, Math.round(Number(eq[pf.id]) || 0)));
+      if (!n) continue;
+      const valor = pf.fixo ? pf.fixo : r2(pf.hora * qtd); // por profissional, antes de sábado/domingo/urgência
+      equipeSlots.push({ categoria: pf.id, nome: pf.nome, qtd: n, servico: valor });
+    }
+    const totalProf = equipeSlots.reduce((a, x) => a + x.qtd, 0);
+    if (!totalProf) throw new Error("Monte a equipe do evento: escolha pelo menos um profissional.");
+    if (totalProf > 20) throw new Error("Equipe de até 20 profissionais pelo site. Acima disso, fale com a LND.");
+    videos = Math.max(0, Math.min(VIDEOS.max, Math.round(Number(sel.videos) || 0)));
+    unit = r2(equipeSlots.reduce((a, x) => a + x.servico * x.qtd, 0) + (videos ? 200 * videos : 0));
+    const tipoEv = txt(sel.tipoEvento, 40) || "Evento";
+    nome = `${tipoEv} com equipe, ${qtd}h`;
+    desc = [equipeSlots.map(x => `${x.qtd} ${x.nome}`).join(", ") + ".", videos ? `Edição de ${nVid(videos)} incluída, com 3 alterações grátis.` : "Sem edição incluída.", "Equipe confirmada pelo sistema, profissional por profissional."].join(" ");
+    comEd = videos > 0; extra = 0;
+    var horasEvento = qtd; qtd = 1;
+  } else if (it.tipo === "hora") {
     // uma opção só (o Drone): o cliente não escolhe a opção e o nome dela não aparece
     const uma = it.opcoes.length === 1;
     opcao = uma ? it.opcoes[0] : it.opcoes.find(o => o.id === sel.modo); if (!opcao) throw new Error(`Escolha uma das opções de ${it.nome}.`);
@@ -196,7 +224,7 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
   const piso = gravacao ? r2(parteParceiro * (1 + margem / 100) + log) : custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
   const sinal = it.cat === "video" && it.kind !== "mensal";
   const agora = sinal ? r2(total / 2) : total;
-  return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), ...(urg ? { urgPct: urg.pct, urgNome: urg.nome } : {}), cat: it.cat, kind: it.kind, ...(it.pacote ? { pacote: it.pacote } : {}) },
+  return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), ...(urg ? { urgPct: urg.pct, urgNome: urg.nome } : {}), cat: it.cat, kind: it.kind, ...(equipeSlots ? { equipe: equipeSlots, tipoEvento: txt(sel.tipoEvento, 40) || "Evento", horas: horasEvento, videos } : {}), ...(it.pacote ? { pacote: it.pacote } : {}) },
     servico, ...(logi ? { logistica: logi } : {}), ...(gravacao ? { divisao: { parceiro: r2(parteParceiro + log), parte: parteParceiro, logistica: log, lnd: r2(servico - parteParceiro) } } : {}), subtotal, descontoPct: pct, desconto, total, piso, pagamento: { forma: sinal ? "sinal" : "integral", agora, depois: r2(total - agora) } };
 }
 
@@ -209,7 +237,9 @@ export function cleanSolicitacao(b = {}) {
   if (!whatsOk(whatsapp)) throw new Error("Confira o WhatsApp, com DDD.");
   if (b.aceite !== true) throw new Error("Para continuar, aceite os Termos de Uso e a Política de Privacidade.");
   const data = /^\d{4}-\d{2}-\d{2}$/.test(b.data || "") ? b.data : "";
-  return { item: txt(b.item, 50), modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, videos: Math.round(Number(b.videos)) || 1, ...(b.edicao === true || b.edicao === false ? { edicao: b.edicao } : {}), cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
+  const equipe = {};
+  if (b.equipe && typeof b.equipe === "object") for (const [k, v] of Object.entries(b.equipe).slice(0, 10)) if (/^[a-z_]{3,20}$/.test(k)) equipe[k] = Math.max(0, Math.min(10, Math.round(Number(v) || 0)));
+  return { item: txt(b.item, 50), tipoEvento: txt(b.tipoEvento, 40), equipe, modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, videos: Math.round(Number(b.videos)) || 1, ...(b.edicao === true || b.edicao === false ? { edicao: b.edicao } : {}), cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
     data, hora: /^([01]\d|2[0-3]):[0-5]\d$/.test(b.hora || "") ? b.hora : "", local: txt(b.local, 200), obs: area(b.obs, 800) };
 }
 // sinais de robô ou de abuso (o visitante não fica sabendo do motivo: recebe a frase da equipe)

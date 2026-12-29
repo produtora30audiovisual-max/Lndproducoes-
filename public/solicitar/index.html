@@ -84,6 +84,7 @@ const Q=new URLSearchParams(location.search),pre=Q.get('s')||'';
 const preLocal=(Q.get('local')||'').slice(0,200),origem=(Q.get('o')||'').replace(/[^a-z0-9-]/g,'').slice(0,40)||(()=>{try{const r=document.referrer&&new URL(document.referrer);return r&&r.origin===location.origin?(r.pathname==='/'?'home':r.pathname.replace(/[^a-z0-9-]/gi,'').slice(0,40)||'home'):'direto'}catch(_){return 'direto'}})();
 function preco(x){
   if(x.equipe)return 'Valor com a nossa equipe';
+  if(x.tipo==='evento')return 'Monte a equipe · <b>valor único</b> na proposta';
   if(x.tipo==='hora')return x.opcoes.map(o=>`${x.opcoes.length>1?esc(o.nome)+': ':''}${x.aPartir?'a partir de ':''}<b>${esc(brl(o.hora))}</b> por hora`).join(' · ')+(x.edicao?` · edição: <b>${esc(brl(x.edicao))}</b> por vídeo`:'');
   return `${x.aPartir?'a partir de ':''}<b>${esc(brl(x.preco))}</b>${x.kind==='mensal'?' por mês':x.qtd?' por vídeo':''}`;
 }
@@ -94,6 +95,7 @@ function tela(){
     <h2>1. O que você quer contratar</h2>
     ${G.map(([g,n])=>{const I=L.filter(x=>x.grupo===g);return I.length?`<p class="gt">${n}</p><div class="gr">${I.map(op).join('')}</div>`:''}).join('')}
     <div id="horas" hidden class="grid"><label class="f" id="opW"><span class="l">Opção</span><select name="modo"></select></label><label class="f"><span class="l">Horas</span><select name="horas">${Array.from({length:C.horas.max-C.horas.min+1},(_,i)=>i+C.horas.min).map(h=>`<option value="${h}">${h} ${h===1?'hora':'horas'}</option>`).join('')}</select></label></div>
+    <div id="evento" hidden><div class="grid"><label class="f"><span class="l">Tipo de evento</span><select name="tipoEvento"><option>Casamento</option><option>Corporativo</option><option>Aniversário</option><option>Show</option><option>Formatura</option><option>Outro evento</option></select></label><label class="f"><span class="l">Horas de evento</span><select name="horasEv">${Array.from({length:12},(_,i)=>i+1).map(h=>`<option value="${h}" ${h===4?'selected':''}>${h} ${h===1?'hora':'horas'}${h===2?' (recomendado)':''}</option>`).join('')}</select></label><label class="f"><span class="l">Vídeos editados</span><select name="videosEv">${Array.from({length:11},(_,i)=>i).map(n=>`<option value="${n}">${n} ${n===1?'vídeo':'vídeos'}</option>`).join('')}</select></label></div><div class="grid" id="profs"></div></div>
     <div id="extra" hidden class="grid"><label class="f" id="edW"><span class="l">Edição</span><select name="edicao"><option value="">Escolha</option><option value="sim">Com edição</option><option value="nao">Sem edição (só a captação)</option></select></label><label class="f" id="qtW"><span class="l">Quantidade de vídeos</span><select name="videos">${Array.from({length:(C.videos?.max||10)-(C.videos?.min||1)+1},(_,i)=>i+(C.videos?.min||1)).map(n=>`<option value="${n}">${n} ${n===1?'vídeo':'vídeos'}</option>`).join('')}</select></label></div>
     <p class="mut" id="edN" hidden></p>
     <div class="tot" id="tot" hidden><span class="mut" id="totL">Valor do catálogo</span><b id="totV"></b></div>
@@ -121,12 +123,15 @@ function tela(){
   const fds=d=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return 1;const w=new Date(d+'T12:00:00Z').getUTCDay();return w===0?2:w===6?1.5:1};
   const conta=()=>{const x=atual(),H=$('horas'),T=$('tot');$('totN').hidden=!(x&&x.local);$('locL').textContent=x&&x.local?'*':'(opcional)';$('dataL').innerHTML=x&&x.local?'Data da gravação *':'Data que você prefere <small>(opcional)</small>';if(!x){H.hidden=T.hidden=true;return}
     if(x.tipo==='hora'){const sel=f.elements.modo;if(!sel.dataset.for||sel.dataset.for!==x.id){sel.innerHTML=x.opcoes.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)} · ${esc(brl(o.hora))} por hora</option>`).join('');sel.dataset.for=x.id}$('opW').hidden=x.opcoes.length<2;H.hidden=false;const hs=f.elements.horas,mn=Math.max(C.horas.min,x.horasMin||0);if(hs.dataset.min!==String(mn)){const v0=+hs.value||mn;hs.innerHTML=Array.from({length:C.horas.max-mn+1},(_,i)=>i+mn).map(h=>`<option value="${h}">${h} ${h===1?'hora':'horas'}${h===2?' (recomendado)':''}</option>`).join('');hs.value=String(Math.max(mn,v0===mn&&mn===1?2:v0));hs.dataset.min=String(mn)}}else H.hidden=true;
+    $('evento').hidden=x.tipo!=='evento';
+    if(x.tipo==='evento'){const P=$('profs');if(P.dataset.for!==x.id){P.innerHTML=x.profs.map(p=>`<label class="f"><span class="l">${esc(p.nome)} · ${esc(brl(p.fixo||p.hora))}${p.fixo?'':'/hora'}</span><select name="prof_${esc(p.id)}">${Array.from({length:11},(_,i)=>i).map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label>`).join('');P.dataset.for=x.id}}
     const temEd=!x.equipe&&x.tipo==='hora'&&x.edicao>0,sempre=temEd&&!!x.edSempre,ed=temEd&&!sempre,comEd=sempre||(ed&&f.elements.edicao.value==='sim'),qt=!x.equipe&&x.qtd&&(x.tipo==='fixo'||comEd);
     $('edW').hidden=!ed;$('qtW').hidden=!qt;$('extra').hidden=!(ed||qt);
     $('edN').hidden=!temEd;$('edN').textContent=sempre?`Edição: ${brl(x.edicao)} por vídeo, com 3 alterações grátis. As alterações seguintes são cobradas à parte.`:ed?(f.elements.edicao.value==='nao'?'Sem edição: só a captação.':`Com edição: ${brl(x.edicao)} por vídeo, com 3 alterações grátis. As alterações seguintes são cobradas à parte.`):'';
     if(x.equipe){T.hidden=false;$('totL').textContent='O valor deste serviço vem da nossa equipe, depois do pedido.';$('totV').textContent='';return}
     const nv=qt?Number(f.elements.videos.value||1):1;
-    let v=x.preco*nv;if(x.tipo==='hora'){const o=x.opcoes.find(o=>o.id===f.elements.modo.value)||x.opcoes[0];v=o.hora*Number(f.elements.horas.value||1)+(comEd?x.edicao*nv:0)}
+    let v=x.preco*nv;if(x.tipo==='evento'){const he=Number(f.elements.horasEv.value||4);v=x.profs.reduce((a,p)=>a+(p.fixo?p.fixo:p.hora*he)*Number(f.elements['prof_'+p.id]?.value||0),0)+200*Number(f.elements.videosEv.value||0)}
+    else if(x.tipo==='hora'){const o=x.opcoes.find(o=>o.id===f.elements.modo.value)||x.opcoes[0];v=o.hora*Number(f.elements.horas.value||1)+(comEd?x.edicao*nv:0)}
     const fa=x.local?fds(f.elements.data.value):1;v=v*fa;
     // urgência: gravação para hoje ou amanhã sai com o preço de urgência (regra das configurações)
     const dv=f.elements.data.value,am=new Date(Date.now()-3*36e5+864e5).toISOString().slice(0,10),up=x.local&&C.urg?(dv===hj?+C.urg.hoje||0:dv===am?+C.urg.amanha||0:0):0;v=Math.round(v*(1+up/100)*100)/100;
@@ -139,7 +144,7 @@ function tela(){
     if(atual()?.local&&g('local').length<8){$('err').textContent='Informe o endereço completo da gravação, com rua, número, bairro e cidade.';f.elements.local.focus();return}
     if(!f.elements.aceite.checked){$('err').textContent='Para continuar, aceite os Termos de Uso e a Política de Privacidade.';return}
     b.disabled=true;b.textContent='Enviando…';
-    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:g('horas'),videos:g('videos')||1,...(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre?{edicao:g('edicao')==='sim'}:{}),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),hora:g('hora'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0,origem})});
+    try{const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:f.elements.servico.value,modo:g('modo'),horas:xa?.tipo==='evento'?g('horasEv'):g('horas'),videos:xa?.tipo==='evento'?g('videosEv'):g('videos')||1,tipoEvento:g('tipoEvento'),equipe:Object.fromEntries((xa?.profs||[]).map(p=>[p.id,Number(g('prof_'+p.id)||0)])),...(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre?{edicao:g('edicao')==='sim'}:{}),nome:g('nome'),empresa:g('empresa'),cnpj:g('cnpj'),email:g('email'),whatsapp:g('whatsapp'),cidade:g('cidade'),data:g('data'),hora:g('hora'),local:g('local'),obs:g('obs'),aceite:true,site:g('site'),t:t0,origem})});
       const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
       const ok=j.status==='enviada';
       try{window.lndEvento&&window.lndEvento('pedido_orcamento',{formulario:'solicitar-gravacao',status:ok?'proposta-enviada':'com-a-equipe'})}catch(_){}
