@@ -442,9 +442,10 @@ export function paraParceiro(e, p, { whatsLnd }) {
     ajuste: e.status === "ajuste" && ult ? { itens: CHECK.filter(([k]) => ult.check[k] === "falha").map(([, l]) => l), comentario: ult.comentario } : null,
     checklist: CHECK.map(([, l]) => l), whatsLnd };
 }
-export function cleanMaterial(b) {
+// semLink: o parceiro já subiu o arquivo nesta versão pela página, então o link é opcional (Léo, 29/12/2026)
+export function cleanMaterial(b, { semLink = false } = {}) {
   const L = (Array.isArray(b.links) ? b.links : [b.url]).map(x => String(x || "").trim()).filter(Boolean).slice(0, 10);
-  if (!L.length) throw new Error("Cole o link do material (Drive, WeTransfer, Dropbox...).");
+  if (!L.length && !semLink) throw new Error("Cole o link do material (Drive, WeTransfer, Dropbox...).");
   for (const u of L) if (!/^https:\/\/[^\s<>"]+$/i.test(u) || u.length > 600) throw new Error("Cada link precisa começar com https://.");
   return { links: L, nota: area(b.nota, 600) };
 }

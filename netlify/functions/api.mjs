@@ -6416,10 +6416,12 @@ async function parcPublico(req, m, body, tk) {
   if (m === "GET") return json(PC.paraParceiro(e, p, { whatsLnd: WHATS_LND }));
   if (m === "POST") {
     if (!["atribuida", "ajuste", "entregue"].includes(e.status)) fail(409, "Esta entrega já foi aprovada. Obrigado!");
-    let mt; try { mt = PC.cleanMaterial(body); } catch (err) { fail(400, err.message); }
+    const temArq = x => (x.materiais || []).some(m => m.arq && (m.versao || 1) === (x.revisoes || []).length + 1); // arquivo já subido nesta versão
+    let mt; try { mt = PC.cleanMaterial(body, { semLink: temArq(e) }); } catch (err) { fail(400, err.message); }
     let primeiro = false;
     const nx = await mutItem(PARC_ENT, e.id, x => {
-      const ult = (x.materiais || []).slice(-1)[0]; if (x.status === "entregue" && ult && Date.now() - ult.at < 20e3) throw new HttpError(429, "Recebemos agora há pouco. Espere alguns segundos.");
+      if (!mt.links.length && !temArq(x)) throw new HttpError(400, "Cole o link do material (Drive, WeTransfer, Dropbox...).");
+      const ult = (x.materiais || []).slice(-1)[0]; if (mt.links.length && x.status === "entregue" && ult && ult.url && Date.now() - ult.at < 20e3) throw new HttpError(429, "Recebemos agora há pouco. Espere alguns segundos.");
       x.materiais = [...(x.materiais || []), ...mt.links.map(url => ({ id: "mt" + uid(6), url, nome: "", por: p.nome, versao: (x.revisoes || []).length + 1, at: Date.now() }))].slice(-60);
       if (mt.nota) x.notaParceiro = mt.nota;
       primeiro = x.status !== "entregue"; x.status = "entregue"; x.entregueEm = Date.now(); x.atualizado = Date.now();
