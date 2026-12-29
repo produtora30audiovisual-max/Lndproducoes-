@@ -5065,7 +5065,7 @@ function parcExpira(o, horas, agora = Date.now(), comercial = true) {
 // Chamado feito antes da nova tabela (27/12/2026) passa para o próximo com o mesmo valor que tinha.
 const parcBase = e => ({ tipo: e.tipo, categoria: e.categoria || "", titulo: e.titulo, pauta: e.pauta, data: e.data, hora: e.hora, fim: e.fim, local: e.local, regiao: e.regiao, prazo: e.prazo, cid: e.cid, card: e.card, ev: e.ev, ped: e.ped,
   horasExtras: e.opcoes?.horasExtras, drone: e.opcoes?.drone, motion: e.opcoes?.motion, recorrente: e.opcoes?.recorrente, horas: e.opcoes?.horas, droneSo: e.opcoes?.droneSo, adFds: e.opcoes?.adFds, fdsNome: e.opcoes?.fdsNome,
-  obs: e.obs, cadeia: e.cadeia || e.id, ...(e.pisoOk ? { pisoOk: true } : {}), ...(e.tab === 2 && e.valorFixo === undefined ? {} : { valorFixo: e.valorFixo ?? e.valor }),
+  obs: e.obs, ...(e.slot ? { slot: e.slot, categoriaEstrita: true } : {}), cadeia: e.cadeia || e.id, ...(e.pisoOk ? { pisoOk: true } : {}), ...(e.tab === 2 && e.valorFixo === undefined ? {} : { valorFixo: e.valorFixo ?? e.valor }),
   ...(e.orc ? { orc: e.orc } : {}), degrau: e.degrau || 0, degrauAnterior: e.degrau || 0, inicioCadeia: e.inicioCadeia || e.ofertadoEm || e.criado, cidade: e.cidade || "rio", ...(e.fixo ? { fixo: e.fixo } : {}), ...(e.feriasDe ? { feriasDe: e.feriasDe } : {}) });
 // Histórico do parceiro (Léo, 27/12/2026): cada disparo, aceite, recusa, sem resposta, penalidade, pagamento e aviso fica registrado.
 const PARC_HIST_TIPOS = { disparo: "Chamado enviado", aceite: "Aceitou", recusa: "Recusou", timeout: "Sem resposta no prazo", reserva: "Ficou de reserva", checkin: "Check-in", semcheckin: "Sem check-in",
@@ -5098,12 +5098,15 @@ function pedOpcoes(pd, tabela) {
 }
 // o mesmo, para o orçamento automático pago pelo site: o serviço sem transporte e alimentação. Divisão 2/3 (28/12/2026): o
 // transporte e a alimentação vão inteiros para o parceiro; o serviço é o que o cliente pagou menos eles (com desconto, se houve).
-function oaOpcoes(r, tabela) {
-  const it = r.item || {}, fator = Number(it.fator) || 1, urg = Number(it.urgPct) || 0, log = Math.round((Number(r.logistica?.total) || 0) * 100) / 100;
-  const preco = r.total > 0 ? Math.max(0, Math.round((Number(r.total) - log) * 100) / 100) : Number(r.servico) || 0;
+function oaOpcoes(r, tabela, slot = null) {
+  const it = r.item || {}, fator = Number(it.fator) || 1, urg = Number(it.urgPct) || 0, logTotal = Math.round((Number(r.logistica?.total) || 0) * 100) / 100;
+  const precoTotal = r.total > 0 ? Math.max(0, Math.round((Number(r.total) - logTotal) * 100) / 100) : Number(r.servico) || 0;
+  // vaga de evento: só a parte do serviço daquela vaga (proporcional, já com fim de semana/urgência/desconto) e a logística dividida por pessoa
+  const log = slot ? Math.round((logTotal / Math.max(1, slot.pessoas || 1)) * 100) / 100 : logTotal;
+  const preco = slot && Number(it.unit) > 0 ? Math.round((precoTotal * slot.servico / Number(it.unit)) * 100) / 100 : precoTotal;
   const semUrg = urg > 0 ? preco / (1 + urg / 100) : preco, adUrg = urg > 0 ? Math.round((preco - semUrg) * 100) / 100 : 0;
   const adFds = fator > 1 ? Math.round((semUrg - semUrg / fator) * 100) / 100 : 0, videos = Number(it.videos) || 0;
-  return { horas: Number(it.horas) || 0, droneSo: /drone/i.test(it.base || it.nome || ""), drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
+  return { horas: Number(it.horas) || 0, droneSo: slot ? slot.categoria === "piloto_drone" : /drone/i.test(it.base || it.nome || ""), drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
     adUrg, urgNome: it.urgNome || "", edicaoEst: it.edicao ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco, logistica: log };
 }
 // conta do chamado com preço do cliente: a parte do parceiro (2/3 do serviço, já com sábado, domingo, urgência e edição) é tudo o
@@ -5129,7 +5132,7 @@ function parcValorCom(base, op, tabela, { degrau = 0, leilaoPct = 0, adNivel = 0
 // de onde vem o "op" do chamado: o pedido do painel (ped) ou o orçamento automático pago (orc)
 async function parcOpDe(base, tabela) {
   if (base.ped) { const pd = (await getJ(PED, [])).find(x => x.id === base.ped); return pd ? { op: pedOpcoes(pd, tabela), ok: pd.status !== "cancelado" } : { op: null, ok: false }; }
-  if (base.orc) { const r = (await getJ(OA_LIST, [])).find(x => x.id === base.orc); return r ? { op: oaOpcoes(r, tabela), ok: OA.pagou(r) } : { op: null, ok: false }; }
+  if (base.orc) { const r = (await getJ(OA_LIST, [])).find(x => x.id === base.orc); return r ? { op: oaOpcoes(r, tabela, base.slot || null), ok: OA.pagou(r) } : { op: null, ok: false }; }
   return { op: null, ok: true };
 }
 // Oferece o chamado ao primeiro da fila (Léo, 27/12/2026): ativo, perfil completo, contrato assinado, Pix conferido, dia livre,
@@ -5137,12 +5140,12 @@ async function parcOpDe(base, tabela) {
 async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
   const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]);
   const hoje = spNow().date, agora = Date.now(), cadeia = base.cadeia || (base.ped ? "ped:" + base.ped : base.orc ? "orc:" + base.orc : "ch" + uid(8));
-  const daCadeia = e => e.cadeia === cadeia || (base.ped && e.ped === base.ped) || (base.orc && e.orc === base.orc);
+  const daCadeia = e => e.cadeia === cadeia || (!base.cadeia && ((base.ped && e.ped === base.ped) || (base.orc && e.orc === base.orc))); // evento: cada vaga é uma cadeia própria
   if (E.some(e => daCadeia(e) && (e.status === "oferta" || PC.confirmada(e)))) return { pulou: true }; // um chamado aberto por vez, e nada depois do aceite
   const { op, ok } = await parcOpDe(base, cfg.tabela); if (!ok) return { pulou: true };
   if (op) Object.assign(base, { horas: op.horas, droneSo: op.droneSo, drone: false, horasExtras: 0, adFds: op.adFds, fdsNome: op.fdsNome });
   degrau = Math.max(degrau, base.degrau || 0);
-  const ja = degrau > (base.degrauAnterior ?? degrau) ? [] : E.filter(daCadeia).map(e => e.pid); // degrau novo do leilão: a fila toda de novo, com o valor maior
+  const ja = [...(degrau > (base.degrauAnterior ?? degrau) ? [] : E.filter(daCadeia).map(e => e.pid)), ...(base.orc && base.slot ? E.filter(e => e.orc === base.orc && e.cadeia !== cadeia && (e.status === "oferta" || PC.confirmada(e))).map(e => e.pid) : [])]; // mesmo parceiro não ocupa duas vagas do evento // degrau novo do leilão: a fila toda de novo, com o valor maior
   // piso de margem (Léo, 27/12/2026; 33,3% desde a divisão 2/3 de 28/12/2026): abaixo dele, o sistema não manda o chamado sozinho; avisa o admin, que decide
   const valorDe = (adNivel = 0, nivel = "") => base.valorFixo !== undefined ? { total: base.valorFixo, linhas: [["Valor do chamado", base.valorFixo]] } : parcValorCom(base, op, cfg.tabela, { degrau, leilaoPct: cfg.leilao.pct, adNivel, nivel, urgPct: cfg.urg.parceiroPct });
   if (op && !base.pisoOk) { const c = pedConta(op, valorDe().total, cfg.tabela); if (PC.abaixoDoPiso(c)) { await xcTrava({ ...base, cadeia }, "piso", `Margem de ${String(c.margem).replace(".", ",")}%, abaixo do piso de ${String(c.piso).replace(".", ",")}%: o sistema não mandou sozinho`); return { piso: c }; } }
@@ -5152,7 +5155,7 @@ async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
     const nivel = niveis[p.id] || "bronze"; let v = valorDe(FL.adicionalNivel(nivel, cfg.nivel), nivel);
     if (op && !base.pisoOk && v.total !== valorDe().total && PC.abaixoDoPiso(pedConta(op, v.total, cfg.tabela))) v = valorDe(); // o adicional do nível não passa do piso
     let e; try { e = PC.cleanEntrega({ ...base, oferta: true, valor: v.total, semDesconto: true }, {}, { parceiro: p, tabela: cfg.tabela, entregas: E }); } catch (err) { continue; }
-    e.linhas = v.linhas; e.tab = 2; if (base.valorFixo !== undefined) e.valorFixo = base.valorFixo; if (base.pisoOk) e.pisoOk = true; if (base.orc) e.orc = base.orc; if (degrau) e.degrau = degrau;
+    e.linhas = v.linhas; e.tab = 2; if (base.slot) { e.slot = base.slot; e.categoria = base.categoria || base.slot.categoria; } if (base.valorFixo !== undefined) e.valorFixo = base.valorFixo; if (base.pisoOk) e.pisoOk = true; if (base.orc) e.orc = base.orc; if (degrau) e.degrau = degrau;
     e.cidade = cidadeDe(base); if (base.fixo) e.fixo = base.fixo; if (base.feriasDe) e.feriasDe = base.feriasDe; if (base.reservaDe) e.reservaDe = base.reservaDe; if (F.rota[p.id]) e.rota = true;
     if (op) { const c = pedConta(op, e.valor, cfg.tabela); if (c) e.conta = c; }
     if (e.cid && !(await getJ("clients", [])).some(x => x.id === e.cid)) e.cid = "";
@@ -6059,13 +6062,40 @@ function oaBaseChamado(r) {
   return { tipo: "captacao", titulo: `${it.base || it.nome || "Gravação"} · ${r.cliente?.empresa || ""}`.slice(0, 120), pauta, data: r.data || "", hora: r.hora || "", fim, prazo: r.data ? addDays(r.data, 1) : "",
     local: r.local || "", regiao: PC.regiaoDoLocal(r.local || ""), cid: r.cid || "", orc: r.id, categoria: it.cat === "foto" ? "fotografo" : /drone/i.test(it.base || it.nome || "") ? "piloto_drone" : /story/i.test(it.base || it.nome || "") ? "storymaker" : "", horasExtras: 0, drone: false, urgente: !!it.urgPct };
 }
-async function oaChamado(r) { // tipo de gravação com local e data: chama o parceiro; o resto (planos, social media) segue com a equipe
+async function oaChamado(r) { // tipo de gravação com local e data: chama o parceiro; evento abre um chamado por vaga da equipe
   if (!r || !OA.precisaLogistica(r.item) || !r.data) return null;
-  let of = null; try { of = await parcOferecer(oaBaseChamado(r)); } catch (err) { console.error("oferta orc", err); await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `Chamado do orçamento ${r.id} não nasceu`, text: `O cliente pagou e o chamado automático falhou (${String(err.message || err).slice(0, 200)}). Chame um parceiro na Rede de Parceiros agora.` }).catch(() => {}); return null; }
-  if (of?.pulou) return of;
-  await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : of?.e ? "" : "Sem parceiro · "}Chamado do orçamento ${r.id}`.slice(0, 120),
-    text: of?.piso ? pisoTexto(of.piso) : of?.e ? `Chamado enviado sozinho para ${of.p.nome} (${r.cliente?.empresa || ""}, ${brDate(r.data)}${r.hora ? " às " + r.hora : ""}).` : `${of?.esgotou || "Ninguém na fila."} Chame alguém na Rede de Parceiros.` });
-  return of;
+  const slots = Array.isArray(r.item.equipe) && r.item.equipe.length ? r.item.equipe : null;
+  if (!slots) {
+    let of = null; try { of = await parcOferecer(oaBaseChamado(r)); } catch (err) { console.error("oferta orc", err); await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `Chamado do orçamento ${r.id} não nasceu`, text: `O cliente pagou e o chamado automático falhou (${String(err.message || err).slice(0, 200)}). Chame um parceiro na Rede de Parceiros agora.` }).catch(() => {}); return null; }
+    if (of?.pulou) return of;
+    await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `${of?.piso ? "Margem abaixo do piso · " : of?.e ? "" : "Sem parceiro · "}Chamado do orçamento ${r.id}`.slice(0, 120),
+      text: of?.piso ? pisoTexto(of.piso) : of?.e ? `Chamado enviado sozinho para ${of.p.nome} (${r.cliente?.empresa || ""}, ${brDate(r.data)}${r.hora ? " às " + r.hora : ""}).` : `${of?.esgotou || "Ninguém na fila."} Chame alguém na Rede de Parceiros.` });
+    return of;
+  }
+  // evento com equipe: uma vaga por profissional, cascata só da categoria, edição no primeiro filmmaker/videomaker (ou editor próprio)
+  const vagas = [];
+  for (const sl of slots) for (let i = 0; i < sl.qtd; i++) vagas.push({ categoria: sl.categoria, nome: sl.nome, servico: sl.servico });
+  const videos = Number(r.item.videos) || 0;
+  if (videos > 0 && !vagas.some(v => v.categoria === "editor")) {
+    const alvo = vagas.find(v => ["filmmaker", "videomaker"].includes(v.categoria));
+    if (alvo) alvo.servico = Math.round((alvo.servico + 200 * videos) * 100) / 100;
+    else vagas.push({ categoria: "editor", nome: "Editor", servico: 200 * videos });
+  }
+  const pessoas = Math.max(1, vagas.filter(v => v.categoria !== "editor").length);
+  const base0 = oaBaseChamado(r), resultados = [];
+  for (let i = 0; i < vagas.length; i++) {
+    const v = vagas[i], ed = v.categoria === "editor";
+    const base = { ...base0, tipo: ed ? "edicao" : "captacao", categoria: v.categoria, categoriaEstrita: true, cadeia: `orc:${r.id}:vaga${i}`,
+      titulo: `${r.item.tipoEvento || "Evento"} · ${v.nome} · ${r.cliente?.empresa || ""}`.slice(0, 120),
+      pauta: base0.pauta + `\nSua vaga na equipe: ${v.nome}.`, slot: { ...v, pessoas, vaga: i },
+      ...(ed ? { local: "", regiao: "", prazo: addDays(r.data, 2) } : {}) };
+    let of = null; try { of = await parcOferecer(base); } catch (err) { console.error("oferta evento", err); }
+    resultados.push({ vaga: v.nome, of });
+  }
+  const enviados = resultados.filter(x => x.of?.e), sem = resultados.filter(x => !x.of?.e && !x.of?.pulou);
+  await notify({ kind: "orcamento", view: "parc", noEmail: true, title: `Evento ${r.id}: ${enviados.length} de ${vagas.length} vagas chamadas`.slice(0, 120),
+    text: resultados.map(x => `${x.vaga}: ${x.of?.e ? "chamado para " + x.of.p.nome : x.of?.pulou ? "já chamado" : x.of?.piso ? "margem abaixo do piso" : x.of?.esgotou || "sem parceiro na fila"}`).join(" · ") + (sem.length ? ". Chame alguém na Rede de Parceiros para a vaga que faltou." : "") });
+  return { evento: true, vagas: resultados };
 }
 async function pedMuda(id, fn) { return mutItem(PED, id, x => { fn(x); x.atualizado = Date.now(); }, "Pedido não encontrado."); }
 async function pedRota(req, me, m, body, b, c) {
@@ -6570,7 +6600,7 @@ async function oaSolicitar(req, body) {
     if (pend.length || ti || logTrava) { r.status = "travada"; r.motivo = [ti ? `Este serviço: ${ti}.` : "", logTrava, ...pend].filter(Boolean).join(" "); }
     else {
       if (OA.precisaLogistica(it)) {
-        try { calc = OA.calcular(it, s, cfg, 0, await oaLogistica(valoresAv, s.local, cfg.itens[it.id]?.pessoas || 1)); Object.assign(r, oaDoCalc(calc)); }
+        try { calc = OA.calcular(it, s, cfg, 0, await oaLogistica(valoresAv, s.local, it.tipo === "evento" ? Math.max(1, Object.entries(s.equipe || {}).filter(([k]) => k !== "editor").reduce((a, [, n]) => a + (Number(n) || 0), 0)) : cfg.itens[it.id]?.pessoas || 1)); Object.assign(r, oaDoCalc(calc)); }
         catch (err) { console.error("orc rota", err.message); r.status = "travada"; r.motivo = `Não deu para calcular o transporte até o endereço da gravação (${err.message}).`; }
       }
       if (!r.status) {
@@ -6673,7 +6703,14 @@ async function oaPublico(req, m, body, b) {
     let prof = null;
     if (r.prof?.pid) { const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), p = P.find(x => x.id === r.prof.pid), e = E.find(x => x.orc === r.id && x.pid === r.prof.pid && ["atribuida", "entregue", "ajuste", "aprovada"].includes(x.status));
       if (p && e) { const n = RD.avaliacao(p.id, E)?.m10 ?? null; prof = { nome: String(p.nome || "").split(" ")[0], foto: await pedFoto(p.id), nota: PD.estrelas(n), novo: n == null, entregas: PC.concluidas(p.id, E), data: e.data, hora: e.hora, recados: recadosPara(e, "cliente", p), podeRecado: recadoAberto(e) }; } }
-    return json({ proposta: { ...OA.paraCliente(r), pixLnd: oaPixCli(r), profissional: prof }, whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
+    const equipeConf = [];
+    { const [P2, E2] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]);
+      for (const e of E2.filter(x => x.orc === r.id && ["atribuida", "entregue", "ajuste", "aprovada"].includes(x.status))) {
+        const p = P2.find(x => x.id === e.pid); if (!p) continue;
+        const n = RD.avaliacao(p.id, E2)?.m10 ?? null;
+        equipeConf.push({ nome: String(p.nome || "").split(" ")[0], foto: await pedFoto(p.id), nota: PD.estrelas(n), novo: n == null, categoria: PC.TIPOS[e.slot?.categoria || e.categoria] || "Profissional", data: e.data, hora: e.hora });
+      } }
+    return json({ proposta: { ...OA.paraCliente(r), pixLnd: oaPixCli(r), profissional: prof, equipe: equipeConf }, whatsapp: oaWaLnd(`Olá! Quero falar sobre a proposta ${r.id} da LND (${r.item?.base || r.item?.nome || ""}, ${brl(r.total)}).`) });
   }
   if (b === "recado") { // recado ao profissional confirmado, pela página da proposta (registrado; contato direto sai do texto)
     const r = await oaPorToken(body.t), E = await getJ(PARC_ENT, []), e = r.prof?.pid ? E.find(x => x.orc === r.id && x.pid === r.prof.pid && recadoAberto(x)) : null;

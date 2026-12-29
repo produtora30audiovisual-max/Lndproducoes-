@@ -239,7 +239,7 @@ export function cleanSolicitacao(b = {}) {
   const data = /^\d{4}-\d{2}-\d{2}$/.test(b.data || "") ? b.data : "";
   const equipe = {};
   if (b.equipe && typeof b.equipe === "object") for (const [k, v] of Object.entries(b.equipe).slice(0, 10)) if (/^[a-z_]{3,20}$/.test(k)) equipe[k] = Math.max(0, Math.min(10, Math.round(Number(v) || 0)));
-  return { item: txt(b.item, 50), tipoEvento: txt(b.tipoEvento, 40), equipe, modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, videos: Math.round(Number(b.videos)) || 1, ...(b.edicao === true || b.edicao === false ? { edicao: b.edicao } : {}), cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
+  return { item: txt(b.item, 50), tipoEvento: txt(b.tipoEvento, 40), equipe, modo: txt(b.modo, 20), horas: Math.round(Number(b.horas)) || 0, videos: b.videos === undefined ? 1 : Math.max(0, Math.round(Number(b.videos)) || 0), ...(b.edicao === true || b.edicao === false ? { edicao: b.edicao } : {}), cliente: { nome, empresa, email, whatsapp, cidade, cnpj: txt(b.cnpj, 20) },
     data, hora: /^([01]\d|2[0-3]):[0-5]\d$/.test(b.hora || "") ? b.hora : "", local: txt(b.local, 200), obs: area(b.obs, 800) };
 }
 // sinais de robô ou de abuso (o visitante não fica sabendo do motivo: recebe a frase da equipe)

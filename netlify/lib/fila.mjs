@@ -3,7 +3,7 @@
 // Regras: ativo, perfil completo, contrato assinado, Pix conferido, dia livre na agenda, sem entrega aberta atrasada, sem estar parado.
 // Ordem: sem penalidade, mesmo dia e região de outro trabalho aceito (rota), mesma região, nível, nota, menos trabalhos abertos.
 // Nada aqui vai para o cliente. O parceiro só recebe o chamado dele (PC.paraParceiroOferta).
-import { REGIOES, fazCaptacao, fazEdicao, livrePara, notaMedia, aberta, confirmada, limiteDe, entregueEm, janelaDe, concluidas } from "./parceiros.mjs";
+import { REGIOES, fazCaptacao, fazEdicao, fazSocial, livrePara, notaMedia, aberta, confirmada, limiteDe, entregueEm, janelaDe, concluidas } from "./parceiros.mjs";
 
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 const somaDias = (k, n) => { const d = new Date(k + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -146,7 +146,8 @@ export function fila(parceiros, entregas, o, ctx = {}) {
     if (p.situacao !== "ativo") continue;
     const motivo = (() => {
       if (excluir.includes(p.id)) return "ja";
-      if (o.tipo === "edicao" ? !fazEdicao(p) : !fazCaptacao(p)) return "tipo";
+      if (o.categoriaEstrita && o.categoria && p.tipo !== o.categoria) return "tipo"; // vaga de evento: só a categoria pedida (piloto não vira filmmaker)
+      if (o.tipo === "edicao" ? !fazEdicao(p) : o.categoria === "socialmedia" ? !fazSocial(p) : !fazCaptacao(p)) return "tipo";
       if ((o.drone || o.droneSo) && !(p.equipamento || []).includes("drone")) return "drone";
       if (!p.pix?.chave) return "pix";
       const F = info[p.id]?.faltas || [];
