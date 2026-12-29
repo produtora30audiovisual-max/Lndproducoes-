@@ -5663,7 +5663,11 @@ async function parcRota(req, me, m, body, b, c, d) {
     return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, hist: undefined, contrato: p.contrato ? { nome: p.contrato.nome, cpf: RA.cpfMasc(p.contrato.cpf), em: p.contrato.assinadoEm, atual: p.contrato.hash === RA.hashTexto(cfg.contrato) } : null,
       faltas: FL.faltasTexto(info[p.id]?.faltas || []), faltasK: info[p.id]?.faltas || [], pixConfere: info[p.id]?.pix || null, nivel: niveis[p.id] || "", penalAtiva: FL.penalAtiva(p), parado: FL.parado(p, E), historico: (p.hist || []).slice(-80).reverse(),
       trilha: RA.trilhaDo(p, cfg.trilha), indicadoPorNome: p.indicadoPor ? P.find(x => x.id === p.indicadoPor)?.nome || "" : "", indicacao: p.situacao === "ativo" ? (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?ind=" + RA.codigoIndicacao(p.id, seg) : "", pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), histTipos: undefined, qualidade: XC.precisaRevisao(p, E, cfg.qualidade), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
-      entregas: E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300).map(e => ({ ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "" })), cfg, padrao: PC.TABELA_PADRAO, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO }, envioTipos: AT.ENVIO_TIPOS,
+      entregas: await (async () => { // vídeo editado do chamado aprovado: o admin entrega ao cliente pelo card (Léo, 29/12/2026)
+        const L = E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300), bd = {};
+        for (const cid of [...new Set(L.filter(e => e.status === "aprovada" && e.card && e.cid && e.tipo === "captacao").map(e => e.cid))]) bd[cid] = await getJ("board/" + cid, []);
+        return L.map(e => { const cd = bd[e.cid] && e.status === "aprovada" && e.tipo === "captacao" ? bd[e.cid].find(x => x.id === e.card) : null;
+          return { ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "", ...(cd ? { vidCli: { status: PD.videoCard(cd) || "", n: (cd.arq?.pronto || []).length, ped: !!e.ped } } : {}) }; }); })(), cfg, padrao: PC.TABELA_PADRAO, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO }, envioTipos: AT.ENVIO_TIPOS,
       grade: PC.grade(P, E, hoje, 14, cfg.tabela.diariaHoras),
       opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
       candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200),
@@ -5976,15 +5980,18 @@ const pedOferta = (p, E) => E.filter(e => e.ped === p.id && e.status === "oferta
 // Lê as listas, calcula a etapa de cada pedido e grava as que mudaram (com histórico e aviso no painel do cliente)
 async function pedCarrega(filtro = () => true) {
   const [L0, P, E, cfg, clients] = await Promise.all([getJ(PED, []), getJ(PARC, []), getJ(PARC_ENT, []), pedCfg(), getJ("clients", [])]);
-  const L = L0.filter(filtro), postsDe = {}, pedirAval = [];
+  const L = L0.filter(filtro), postsDe = {}, boardDe = {}, pedirAval = [];
   for (const cid of [...new Set(L.filter(p => (p.posts || []).length).map(p => p.cid))]) postsDe[cid] = await getJ("posts/" + cid, []);
+  // card do chamado (o vídeo editado sai daqui para o cliente aprovar no LND Cliente)
+  for (const cid of [...new Set(L.filter(p => pedEnt(p, E)?.card).map(p => p.cid))]) boardDe[cid] = await getJ("board/" + cid, []);
   const mudou = [];
   const itens = L.map(p => {
     const ent = pedEnt(p, E), posts = (p.posts || []).map(id => (postsDe[p.cid] || []).find(x => x.id === id)).filter(Boolean);
-    const atual = PD.statusAtual(p, { ent, posts });
+    const card = ent?.card ? (boardDe[p.cid] || []).find(x => x.id === ent.card) || null : null;
+    const atual = PD.statusAtual(p, { ent, posts, card });
     if (atual !== p.status) mudou.push([p.id, atual]);
-    if (ent && !p.avaliacao && !p.avaliacaoPedida && PD.aprovadoPeloCliente(posts)) pedirAval.push(p);
-    return { p, ent, posts, atual, parceiro: ent ? P.find(x => x.id === ent.pid) || null : null };
+    if (ent && !p.avaliacao && !p.avaliacaoPedida && PD.aprovadoPeloCliente(posts, card)) pedirAval.push(p);
+    return { p, ent, posts, card, atual, parceiro: ent ? P.find(x => x.id === ent.pid) || null : null };
   });
   if (mudou.length) {
     const agora = Date.now();
@@ -6008,8 +6015,21 @@ async function pedAvisa(it, cfg, clients) { // e-mail ao cliente: só com o avis
   if (!r.ok && !r.off) await emailFail("pedido", "Aviso de pedido de gravação não saiu", `${cl.name}: ${r.why}`);
 }
 async function pedFoto(pid) { try { const f = await getJ(PED_FOTO(pid), null); return typeof f?.d === "string" && f.d.startsWith("data:image/") ? f.d : ""; } catch { return ""; } }
+// vídeo editado no card do chamado, para o cliente assistir e aprovar no pedido (só o vídeo: nada de bruto, quem editou ou custo)
+async function pedVideoCard(it) {
+  const st = PD.videoCard(it.card); if (!st) return null;
+  const out = { status: st, nota: it.card.aprov?.status === "ajuste" ? String(it.card.aprov.nota || "") : "", at: it.card.aprov?.at || null, itens: [] };
+  if (st === "ajuste") return out;
+  const cl = (await getJ("clients", [])).find(x => x.id === it.p.cid); if (!cl) return out;
+  const ctx = { cl, cardId: it.card.id, quem: { key: "c:" + cl.id, nome: "Cliente", tipo: "cliente" }, pode: AQ.podeCliente(it.card) };
+  // depois de um ajuste, o cliente vê só a versão nova (o que subiu depois do último pedido de ajuste)
+  const ultAj = Math.max(0, ...(it.card.hist || []).filter(h => h.acao === "ajuste").map(h => +h.at || 0));
+  const P = it.card.arq.pronto || [], novos = P.filter(f => (+f.at || 0) > ultAj);
+  for (const f of (novos.length ? novos : P).slice(-3)) { try { const l = await arqLink(ctx, f.id, "v"); out.itens.push({ id: f.id, nome: f.nome, tipo: f.tipo || "", url: l.url }); } catch { out.itens.push({ id: f.id, nome: f.nome, tipo: f.tipo || "", url: "" }); } }
+  return out;
+}
 async function pedParaCliente(it, E) {
-  return PD.paraCliente(it.p, { atual: it.atual, ent: it.ent, parceiro: it.parceiro, nota10: it.parceiro ? (RD.avaliacao(it.parceiro.id, E)?.m10 ?? null) : null /* mesma avaliação do card da rede: a entrega teste não conta */, concluidas: it.parceiro ? PC.concluidas(it.parceiro.id, E) : 0, foto: it.parceiro ? await pedFoto(it.parceiro.id) : "", posts: it.posts,
+  return PD.paraCliente(it.p, { entregaVideo: await pedVideoCard(it), atual: it.atual, ent: it.ent, parceiro: it.parceiro, nota10: it.parceiro ? (RD.avaliacao(it.parceiro.id, E)?.m10 ?? null) : null /* mesma avaliação do card da rede: a entrega teste não conta */, concluidas: it.parceiro ? PC.concluidas(it.parceiro.id, E) : 0, foto: it.parceiro ? await pedFoto(it.parceiro.id) : "", posts: it.posts,
     recados: it.ent ? recadosPara(it.ent, "cliente", it.parceiro) : [], podeRecado: recadoAberto(it.ent) });
 }
 // chamado de captação a partir do pedido do cliente: horário, região, drone e horas extras da tabela
@@ -6146,9 +6166,18 @@ async function pedRota(req, me, m, body, b, c) {
     await pedMuda(b, x => { x.reclamacao = { at: Date.now(), caso: cs.id, status: "aberta" }; });
     return json({ ok: true });
   }
+  if (c === "video" && m === "POST") { // o cliente aprova o vídeo editado ou pede ajuste, direto no pedido (Léo, 29/12/2026)
+    if (me.role !== "cliente" || !(me.clients || []).includes(p0.cid)) fail(403, "Quem aprova o vídeo é o cliente.");
+    if (PD.videoCard(it.card) !== "esperando") fail(409, "Este vídeo não está esperando a sua aprovação.");
+    const cl = clients.find(x => x.id === it.p.cid); if (!cl) fail(404, "Cliente não encontrado.");
+    const ctx = { cl, cardId: it.card.id, quem: { key: "c:" + cl.id, nome: me.name, tipo: "cliente", uid: me.id }, pode: AQ.podeCliente(it.card) };
+    await arqDecide(cl, it.card.id, body.decisao === "aprovar" ? "aprovar" : "ajuste", body.nota, me.name, ctx);
+    const r = await pedCarrega(x => x.id === b);
+    return json({ pedido: await pedParaCliente(r.itens[0], r.E) });
+  }
   if (c === "avaliar" && m === "POST") {
     if (me.role !== "cliente") fail(403, "Quem avalia é o cliente.");
-    if (it.atual !== "publicado" && !PD.aprovadoPeloCliente(it.posts)) fail(409, "A avaliação abre quando você aprovar o vídeo.");
+    if (it.atual !== "publicado" && !PD.aprovadoPeloCliente(it.posts, it.card)) fail(409, "A avaliação abre quando você aprovar o vídeo.");
     if (it.p.avaliacao) fail(409, "Este pedido já foi avaliado. Obrigado!");
     let av; try { av = PD.cleanAvaliacao(body, !!it.ent); } catch (err) { fail(400, err.message); }
     await pedMuda(b, x => { if (x.avaliacao) throw new HttpError(409, "Este pedido já foi avaliado. Obrigado!"); x.avaliacao = av; });

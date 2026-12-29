@@ -283,13 +283,17 @@ export const mesNome = mes => MESES[Number(String(mes).slice(5, 7)) - 1] || mes;
 
 /* ---------- etapa atual: o sistema acompanha sozinho o parceiro e os vídeos do Calendário ---------- */
 // ent: entrega da Rede de Parceiros ligada ao pedido (não cancelada); posts: vídeos do Calendário ligados ao pedido
-export function statusAtual(p, { ent = null, posts = [] } = {}) {
+export function statusAtual(p, { ent = null, posts = [], card = null } = {}) {
   if (p.status === "cancelado") return "cancelado";
   const L = posts.filter(x => x && x.status !== "cancelada");
   if (L.length) {
     if (L.every(x => ["publicada", "ressalva"].includes(x.status))) return "publicado";
     return "aprovacao"; // em aprovação, com ajuste pedido ou já aprovado esperando o horário: o vídeo está com o cliente
   }
+  // vídeo editado entregue pela LND no card do chamado (Léo, 29/12/2026): esperando o cliente → Aguardando aprovação; aprovado → Publicado
+  const v = videoCard(card);
+  if (v === "aprovado") return "publicado";
+  if (v === "esperando") return "aprovacao";
   // o app do parceiro marca sozinho (Léo, 29/12/2026): Estou a caminho → A caminho; Cheguei (ou o check-in de chegada) → Gravando;
   // material entregue pela pauta → Em edição (o vídeo só vai para a aprovação do cliente quando a LND liga o post do Calendário)
   const doApp = !ent ? "recebido" : ["entregue", "aprovada"].includes(ent.status) ? "edicao" : ent.checkin || ent.chegou ? "gravando" : ent.caminho?.at ? "a_caminho" : "confirmado";
@@ -297,8 +301,15 @@ export function statusAtual(p, { ent = null, posts = [] } = {}) {
   if (["aprovacao", "publicado"].includes(p.status)) return "edicao"; // os vídeos foram desligados: volta para a edição
   return doApp;
 }
-// o cliente aprovou o vídeo entregue: todos os vídeos ligados saíram da aprovação (agendados ou publicados)
-export const aprovadoPeloCliente = (posts = []) => { const L = posts.filter(x => x && x.status !== "cancelada"); return !!L.length && L.every(x => ["agendada", "publicada", "ressalva"].includes(x.status)); };
+// vídeo editado no card do chamado: "esperando" o cliente, "ajuste" pedido (voltou para a edição), "aprovado", ou null (nada entregue)
+export function videoCard(card) {
+  if (!card || !(card.arq?.pronto || []).length) return null;
+  if (card.aprov?.status === "aprovado") return "aprovado";
+  if (card.stage === "aprovacao") return "esperando";
+  return card.aprov?.status === "ajuste" ? "ajuste" : null;
+}
+// o cliente aprovou o vídeo entregue: todos os vídeos ligados saíram da aprovação (agendados ou publicados), ou aprovou o do card
+export const aprovadoPeloCliente = (posts = [], card = null) => { if (videoCard(card) === "aprovado") return true; const L = posts.filter(x => x && x.status !== "cancelada"); return !!L.length && L.every(x => ["agendada", "publicada", "ressalva"].includes(x.status)); };
 // Linha do tempo: quando cada etapa aconteceu (as puladas ficam marcadas como feitas, sem hora)
 export function etapas(p, atual) {
   const i = ETAPAS.indexOf(atual), H = p.historico || [];
@@ -320,7 +331,7 @@ export function cleanAvaliacao(b, temProfissional) {
 
 /* ---------- o que o cliente vê (lista fechada) ---------- */
 // parceiro: só nome, foto e nota. Nunca cachê, diária, WhatsApp, e-mail, observação interna nem valor da entrega.
-export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = null, concluidas = 0, foto = "", posts = [], recados = [], podeRecado = false }) {
+export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = null, concluidas = 0, foto = "", posts = [], recados = [], podeRecado = false, entregaVideo = null }) {
   // perfil resumido de quem vem (Airbnb 1): foto, nome, nota e entregas. Sem nota ainda: "novo na rede" (nada de nota inventada)
   const prof = ent && parceiro ? { nome: parceiro.nome, foto: foto || "", nota: estrelas(nota10), novo: nota10 == null, entregas: Number(concluidas) || 0, chegada: ent.hora || p.hora, data: ent.data || p.data, recados, podeRecado: !!podeRecado } : null;
   return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: nomeTipo(p), ...(p.modo ? { modo: p.modo, horas: p.horas } : {}), ...(p.drone ? { drone: true } : {}), data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
@@ -328,7 +339,8 @@ export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = nu
     status: atual, statusNome: STATUS[atual], etapas: etapas(p, atual), profissional: prof,
     videos: posts.filter(x => x && x.status !== "cancelada").map(x => ({ id: x.id, date: x.date, time: x.time, status: x.status, statusNome: POST_ST[x.status] || "", thumb: x.thumb || "", kind: x.kind || "" })),
     avaliacao: p.avaliacao ? { entrega: p.avaliacao.entrega, prof: p.avaliacao.prof, comentario: p.avaliacao.comentario, at: p.avaliacao.at } : null,
-    podeAvaliar: (atual === "publicado" || aprovadoPeloCliente(posts)) && !p.avaliacao && !!(ent || atual === "publicado"), podeCancelar: atual === "recebido",
+    entregaVideo: entregaVideo || null, // vídeo editado entregue no card do chamado: assistir, aprovar ou pedir ajuste
+    podeAvaliar: (atual === "publicado" || aprovadoPeloCliente(posts) || entregaVideo?.status === "aprovado") && !p.avaliacao && !!(ent || atual === "publicado"), podeCancelar: atual === "recebido",
     podeReclamar: !!ent && ["aprovacao", "publicado"].includes(atual) && !p.reclamacao, reclamacao: p.reclamacao ? { at: p.reclamacao.at, status: p.reclamacao.status || "aberta", resposta: p.reclamacao.resposta || "" } : null,
     novidade: !!p.novidade, criado: p.criado, atualizado: p.atualizado };
 }
