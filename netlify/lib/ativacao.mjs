@@ -14,6 +14,12 @@ export const TITULO_TESTE = "Entrega teste rede LND";
 export const HORA_TESTE = "09:00", FIM_TESTE = "11:00", PRAZO_DIAS = 3, LOCAL_TESTE = "Remoto";
 export const LEMBRETES_H = [24, 48]; // sem Pix ou sem agenda: lembrete em 24h e em 48h depois do chamado
 
+const LOGO_ORIGINAL = "https://producoeslnd.com.br/assets/home/imagem-0f69e7f205.png";
+const BLOCO_LOGO = `Logo original da LND
+Baixe e use este arquivo sem recriar, cortar ou esticar a logo.
+${LOGO_ORIGINAL}`;
+export const pautaComLogo = pauta => pauta.includes(LOGO_ORIGINAL) ? pauta : pauta + "\n\n" + BLOCO_LOGO;
+
 export const PAUTA_PADRAO = `Entrega teste da Rede LND no padrão REC 3.0.
 
 Gravação livre no Rio: escolha um lugar, um negócio ou uma pessoa da cidade e grave do seu jeito.
@@ -28,7 +34,9 @@ O que a LND confere no checklist REC 3.0:
 - Áudio limpo, sem chiado nem vento.
 - Formato certo: vertical 9:16, boa resolução.
 
-Suba o vídeo pelo link da entrega, que chega assim que você aceitar este chamado no seu painel.`;
+Suba o vídeo pelo link da entrega, que chega assim que você aceitar este chamado no seu painel.
+
+${BLOCO_LOGO}`;
 
 export const REGRAS_PADRAO = `- O chamado chega no seu painel e por e-mail. Aceite ou recuse por lá, dentro do prazo para responder.
 - Mantenha a agenda do painel em dia: o sistema só chama quem marcou o dia e o horário como livres.

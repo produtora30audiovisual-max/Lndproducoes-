@@ -113,7 +113,7 @@ const WD=['dom','seg','ter','qua','qui','sex','sáb'];
 const tk=(location.hash.match(/p=([\w-]{20,40})/)||[])[1]||'';
 addEventListener('hashchange',()=>location.reload());
 let S=null,disp={},sel=new Set(),aceito=null,pixEdita=false;
-const api=async(body)=>{const r=await fetch('/api/parceiro-painel/'+tk,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu agora. Tente de novo.');return j};
+const api=async(body)=>{const r=await fetch('/api/parceiro-painel/'+tk,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json().catch(()=>({}));if(!r.ok){const err=new Error(j.error||'Não deu agora. Tente de novo.');err.status=r.status;throw err;}return j};
 const add=(k,n)=>{const d=new Date(k+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const wd=k=>new Date(k+'T12:00:00Z').getUTCDay();
 function prazo(ms){const m=Math.round((ms-Date.now())/60000);if(m<=0)return 'o prazo acabou';if(m<60)return `responda em ${m} min`;const h=Math.floor(m/60);return `responda em ${h}h${m%60?String(m%60).padStart(2,'0'):''}`}
@@ -273,7 +273,7 @@ function meiHTML(){const mm=[];const d=new Date(S.hoje+'T12:00:00Z');for(let i=1
 const lerPdf=f=>new Promise((ok,no)=>{if(f.size>2*1024*1024)return no(new Error('A nota precisa ter até 2 MB.'));const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(new Error('Não deu para ler o PDF.'));r.readAsDataURL(f)});
 // recados do trabalho (Léo, 27/12/2026): a conversa com o cliente fica no sistema, registrada. Telefone, e-mail e perfil não passam.
 const recadosHTML=t=>{const L=t.recados||[];if(!t.podeRecado&&!L.length)return '';
-  return `<details style="margin-top:8px"${L.length&&!L[L.length-1].eu?' open':''}><summary>Recados com o cliente${L.length?' ('+L.length+')':''}</summary>
+  return `<details style="margin-top:8px"${L.length&&!L[L.length-1].eu?' open':''}><summary>${t.teste?'Recados da LND':'Recados com o cliente'}${L.length?' ('+L.length+')':''}</summary>
    ${L.map(r=>`<div style="border-top:1px solid var(--line);padding:6px 0"><b style="font-size:14px">${esc(r.nome)}</b> <span class="mut" style="font-size:12px">${esc(new Date(r.at).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))}</span><div style="white-space:pre-wrap;font-size:15px">${esc(r.texto)}</div></div>`).join('')||'<p class="mut">Combine aqui horário de chegada, portaria e o que levar.</p>'}
    ${t.podeRecado?`<textarea id="rc-${esc(t.id)}" maxlength="600" rows="3" placeholder="Escreva o recado" style="width:100%;margin-top:6px;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit"></textarea><p class="mut" style="font-size:13px">Fica registrado na LND. Telefone, e-mail e perfil saem do texto antes de chegar ao cliente.</p><button type="button" class="sec" data-rc="${esc(t.id)}">Mandar recado</button><p class="mut" id="rcMsg-${esc(t.id)}" role="status"></p>`:''}</details>`};
 const atual=async(body,msgId,okTxt)=>{try{S=await api(body);disp={...S.disp};tela();if(msgId&&$(msgId))$(msgId).textContent=okTxt||'Salvo.'}catch(err){if(msgId&&$(msgId))$(msgId).textContent=err.message;else alert(err.message)}};
@@ -380,8 +380,12 @@ function alertaSync(){const lista=(S&&S.chamados)||[];
 new MutationObserver(()=>rtSync()).observe($('m'),{childList:true});
 if(!tk)$('m').innerHTML='<div class="card"><p class="mut">Link incompleto. Abra o link que a LND mandou pelo WhatsApp.</p></div>';
 else api().then(j=>{S=j;disp={...j.disp};tela();liga();alertaSync();pushSync().then(()=>{if(S)tela()}).catch(()=>{});
-  const confere=()=>{if(sel.size||aceito)return;api().then(j=>{const mud=JSON.stringify(j.chamados)!==JSON.stringify(S.chamados);if(mud){S={...j,disp:S.disp};tela()}alertaSync()}).catch(()=>{})};
-  setInterval(confere,15000);
+  const confere=()=>{if(!S)return;api().then(j=>{
+    if(!S||sel.size||aceito||D.activeElement?.matches('input,textarea,select'))return;
+    const mud=JSON.stringify(j.chamados)!==JSON.stringify(S.chamados)||JSON.stringify(j.trabalhos.filter(t=>t.teste).map(t=>t.recados))!==JSON.stringify(S.trabalhos.filter(t=>t.teste).map(t=>t.recados));
+    if(mud){S={...j,disp:S.disp};tela()}alertaSync()
+  }).catch(err=>{if(err.status===403){clearInterval(reconsulta);S=null;rtPara();alPara();$('m').innerHTML=`<div class="card"><p class="mut">${esc(err.message)}</p></div>`;}})};
+  const reconsulta=setInterval(confere,15000);
   D.addEventListener('visibilitychange',()=>{if(!D.hidden)confere()});
   }).catch(err=>{$('m').innerHTML=`<div class="card"><p class="mut">${esc(err.message)}</p></div>`});
 }
