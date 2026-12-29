@@ -910,6 +910,81 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
 .depo-mais{margin:24px 0 0}.depo-mais a{color:inherit;font-weight:700;text-underline-offset:4px}.depo-mais a:hover{color:var(--vermelho)}
 </style>
 <script defer src="/assets/ga/lnd-ga-3824e42b54.js"></script>
+
+<style>
+/* ===== menu do site (28/12, Léo): hambúrguer no celular, tela cheia, busca e categorias; Pedir gravação sempre à vista ===== */
+.nav-burger{display:none;flex:0 0 auto;width:44px;height:44px;border-radius:12px;border:0;background:var(--preto);color:#fff;align-items:center;justify-content:center;cursor:pointer;padding:0;}
+.nav-burger svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;}
+@media (max-width:859px){
+  .nav-burger{display:inline-flex;}
+  .mnav-box{display:none;}
+  html{scroll-padding-top:84px;}
+  body{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px));}
+  .whatsapp-fab{bottom:calc(88px + env(safe-area-inset-bottom,0px));}
+  #lndCookies{bottom:calc(86px + env(safe-area-inset-bottom,0px))!important;}
+}
+@media (max-width:520px){.nav .nav-fa{display:none;}}
+@media (max-width:420px){.nav-burger{width:40px;height:40px;border-radius:11px;}}
+.pg-fixo{display:none;}
+@media (max-width:859px){
+  .pg-fixo{display:block;position:fixed;left:0;right:0;bottom:0;z-index:45;padding:10px calc(14px + env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));background:var(--preto);border-top:1px solid rgba(247,245,242,.12);}
+  .pg-fixo .btn{width:100%;min-height:54px;font-size:.9rem;}
+}
+html.mn-on,html.mn-on body{overflow:hidden;}
+.mn{position:fixed;inset:0;z-index:250;background:var(--preto);color:var(--branco);display:flex;flex-direction:column;opacity:0;transform:translateY(10px);transition:opacity .28s ease,transform .32s var(--ease);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);}
+.mn[hidden]{display:none;}
+.mn.on{opacity:1;transform:none;}
+.mn-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:68px;padding:0 var(--gut);}
+.mn-logo{display:flex;}
+.mn-logo img{width:44px;height:44px;}
+.mn-x{width:44px;height:44px;border-radius:50%;border:1.5px solid rgba(247,245,242,.4);background:transparent;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:background-color .2s ease,border-color .2s ease;}
+.mn-x:hover,.mn-x:focus-visible{background:var(--vermelho);border-color:var(--vermelho);}
+.mn-x svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;}
+.mn-busca{position:relative;margin:4px var(--gut) 8px;}
+.mn-busca input{width:100%;min-height:52px;border-radius:14px;border:1.5px solid rgba(247,245,242,.22);background:var(--grafite);color:#fff;font:500 1rem/1.2 var(--corpo);padding:0 48px 0 46px;-webkit-appearance:none;appearance:none;}
+.mn-busca input::placeholder{color:rgba(247,245,242,.55);}
+.mn-busca input::-webkit-search-cancel-button{display:none;}
+.mn-busca input:focus{outline:none;border-color:var(--vermelho);}
+.mn-lupa{position:absolute;left:15px;top:50%;width:20px;height:20px;transform:translateY(-50%);fill:none;stroke:rgba(247,245,242,.7);stroke-width:2;stroke-linecap:round;pointer-events:none;}
+.mn-limpa{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
+.mn-limpa[hidden]{display:none;}
+.mn-limpa svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;}
+.mn-corpo{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 var(--gut) 16px;}
+.mn-lista,.mn-mais{list-style:none;margin:0;padding:0;}
+.mn-it{border-bottom:1px solid rgba(247,245,242,.12);}
+.mn-it[hidden],.mn-mais li[hidden]{display:none;}
+.mn-row{display:flex;align-items:center;gap:14px;width:100%;min-height:62px;padding:8px 0;border:0;background:transparent;color:inherit;font:700 1.02rem/1.25 var(--corpo);text-align:left;cursor:pointer;}
+.mn-ic{flex:0 0 auto;width:40px;height:40px;border-radius:12px;background:var(--grafite);color:var(--vermelho);display:inline-flex;align-items:center;justify-content:center;}
+.mn-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+.mn-ic svg.mn-wa{width:23px;height:23px;}
+.mn-n{flex:1 1 auto;min-width:0;}
+.mn-ch{flex:0 0 auto;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;color:rgba(247,245,242,.75);transition:transform .28s var(--ease),color .2s ease;}
+.mn-ch svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
+.mn-row[aria-expanded="true"] .mn-ch{transform:rotate(180deg);color:var(--vermelho);}
+.mn-row[aria-expanded="true"] .mn-ic{background:var(--vermelho);color:#fff;}
+.mn-p{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s var(--ease);}
+.mn-p>.mn-pi{overflow:hidden;min-height:0;}
+.mn-it.aberto .mn-p{grid-template-rows:1fr;}
+.mn-pi p{margin:0 0 12px 54px;color:rgba(247,245,242,.72);font-size:.93rem;line-height:1.5;}
+.mn-ls{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px 54px;}
+.mn-l{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(247,245,242,.45);color:#fff;text-decoration:none;font:700 .86rem/1.1 var(--corpo);text-align:center;transition:background-color .2s ease,border-color .2s ease;}
+.mn-l:hover{border-color:#fff;}
+.mn-l--p{background:var(--vermelho);border-color:var(--vermelho);}
+.mn-l--p:hover{background:#d80000;border-color:#d80000;}
+.mn-st{margin:22px 0 4px;font:800 .72rem/1 var(--corpo);letter-spacing:.14em;text-transform:uppercase;color:var(--vermelho);}
+.mn-st[hidden]{display:none;}
+.mn-mais{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;}
+.mn-mais a{display:flex;align-items:center;min-height:46px;color:rgba(247,245,242,.86);text-decoration:none;font-weight:600;font-size:.93rem;border-bottom:1px solid rgba(247,245,242,.08);}
+.mn-mais a:hover{color:#fff;}
+.mn-vazio{padding:22px 0 8px;}
+.mn-vazio[hidden]{display:none;}
+.mn-vazio p{margin:0 0 12px;color:rgba(247,245,242,.72);}
+.mn-pe{flex:0 0 auto;padding:10px var(--gut) calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(247,245,242,.12);background:var(--preto);}
+.mn-cta{width:100%;min-height:54px;font-size:.9rem;}
+@media (max-width:380px){.mn-pi p,.mn-ls{margin-left:0;}}
+@media (min-width:860px){.mn{left:auto;width:min(460px,100%);box-shadow:-24px 0 60px rgba(0,0,0,.35);}}
+@media (prefers-reduced-motion:reduce){.mn,.mn-p,.mn-ch{transition:none;}.mn{transform:none;}}
+</style>
 </head>
 <body>
 <div id="intro" role="dialog" aria-label="Introdução LND PRODUÇÕES">
@@ -995,12 +1070,35 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
       <li><a href="#contato">Contato</a></li>
       <li><a href="/trabalhe-conosco/">Trabalhe conosco</a></li>
     </ul>
-    <a class="btn btn--red nav-sg" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar>Solicitar gravação</a>
+    <a class="btn btn--red nav-sg" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar>Pedir gravação</a>
     <a class="btn btn--dark nav-fa" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener" data-ima>Falar agora</a>
+    <button type="button" class="nav-burger" id="navBurger" aria-label="Abrir o menu" aria-expanded="false" aria-controls="lndMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
-  <div class="mnav-box"><nav class="mnav" aria-label="Menu"><a href="#servicos" class="mnav-on">Serviços</a><a href="#planos">Preços</a><a href="#trabalhos">Trabalhos</a><a href="#contato">Contato</a><a href="#sobre">Quem somos</a><a href="/trabalhe-conosco/">Trabalhe conosco</a><a href="/conta/">App LND Cliente</a></nav><button type="button" class="mnav-seta" aria-label="Ver mais itens do menu">›</button></div>
 <div class="progress" aria-hidden="true"><i></i></div>
 </header>
+
+<!-- menu do site (28/12, Léo): hambúrguer em tela cheia no celular, com busca e as categorias; REC 3.0 (preto, vermelho e branco) -->
+<div class="mn" id="lndMenu" role="dialog" aria-modal="true" aria-label="Menu da LND" hidden>
+  <div class="mn-top">
+    <a class="mn-logo" href="#topo" aria-label="LND Produções, início" data-mn-ir><img src="/assets/home/imagem-47ec16c45a.png" alt="LND Produções" width="44" height="44"></a>
+    <button type="button" class="mn-x" id="mnFecha" aria-label="Fechar o menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="mn-busca">
+    <label class="sr" for="mnQ">O que tu procura</label>
+    <svg class="mn-lupa" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+    <input id="mnQ" type="search" placeholder="O que tu procura?" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button type="button" class="mn-limpa" id="mnLimpa" aria-label="Limpar a busca" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+  </div>
+  <nav class="mn-corpo" id="menu" aria-label="Categorias">
+    <ul class="mn-lista" id="mnLista"><li class="mn-it" data-k="pedir gravação pedir gravacao gravar filmar filmagem orcamento proposta preco valor video contratar solicitar servico"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-pedir" id="mn-b-pedir"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/><circle cx="7" cy="10" r="1.6" fill="currentColor" stroke="none"/></svg></span><span class="mn-n">Pedir gravação</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-pedir" role="region" aria-labelledby="mn-b-pedir"><div class="mn-pi"><p>Tu escolhe o serviço e recebe a proposta na hora, com o preço do catálogo.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar>Pedir gravação</a><a class="mn-l" href="#pedir-gravacao">Ver serviços e preços</a></div></div></div></li><li class="mn-it" data-k="vídeo avulso video avulso um video so preco valor reels institucional produto unico"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-avulso" id="mn-b-avulso"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9v6l5-3z" fill="currentColor"/></svg></span><span class="mn-n">Vídeo avulso</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-avulso" role="region" aria-labelledby="mn-b-avulso"><div class="mn-pi"><p>Um vídeo só, sem mensalidade, com preço do catálogo.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="/solicitar/?o=menu&amp;s=svc:produto">Pedir vídeo avulso</a><a class="mn-l" href="#servico-avulso">Ver no site</a></div></div></div></li><li class="mn-it" data-k="planos mensais plano planos mensal mensais mensalidade preco valor presenca impacto dominio assinatura reels mes contrato operacao"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-planos" id="mn-b-planos"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/></svg></span><span class="mn-n">Planos mensais</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-planos" role="region" aria-labelledby="mn-b-planos"><div class="mn-pi"><p>Presença, Impacto e Domínio: até 45 vídeos por mês, com preço no site.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="#planos">Ver planos e preços</a><a class="mn-l" href="/contratar/">Como funciona o contrato</a></div></div></div></li><li class="mn-it" data-k="dia de conteúdo dia de conteudo diaria intensiva plano preco valor sem mensalidade video gravacao"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-dia" id="mn-b-dia"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m3 10 1-4.5 16.5-3L21 6 3 10zM8.3 4.8l2.2 3.9M13.6 3.8l2.2 3.9"/></svg></span><span class="mn-n">Dia de Conteúdo</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-dia" role="region" aria-labelledby="mn-b-dia"><div class="mn-pi"><p>Uma diária intensiva de gravação, pagamento único e sem mensalidade.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="#plano-dia">Ver Dia de Conteúdo</a><a class="mn-l" href="/contratar/?p=dia">Como funciona o contrato</a></div></div></div></li><li class="mn-it" data-k="fotografia foto fotos fotografia fotografo produto catalogo campanha ensaio preco valor imagem"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-foto" id="mn-b-foto"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H8l1.6-2.2h4.8L16 6h2.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.8"/></svg></span><span class="mn-n">Fotografia</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-foto" role="region" aria-labelledby="mn-b-foto"><div class="mn-pi"><p>Foto de produto, catálogo e campanha, tratada para site e redes.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="#servicos-foto">Ver fotografia</a><a class="mn-l" href="/contratar/">Ver pacotes</a></div></div></div></li><li class="mn-it" data-k="drone drone aereo aerea aereas imagem imagens voo video preco valor"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-drone" id="mn-b-drone"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="10" width="6" height="4.5" rx="1.5"/><path d="M9 11 6 8M15 11l3-3M9 13.5 6 16.5M15 13.5l3 3"/><path d="M2.5 6.5h7M14.5 6.5h7M2.5 17.5h7M14.5 17.5h7"/></svg></span><span class="mn-n">Drone</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-drone" role="region" aria-labelledby="mn-b-drone"><div class="mn-pi"><p>Imagens aéreas da tua loja, obra, imóvel ou evento.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="/solicitar/?o=menu&amp;s=svc:drone">Pedir drone</a><a class="mn-l" href="#servico-drone">Ver no site</a></div></div></div></li><li class="mn-it" data-k="edição edicao editar edicao avulsa editor montagem corte cortes video legenda"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-edicao" id="mn-b-edicao"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 18M8.5 16.5 20 6"/></svg></span><span class="mn-n">Edição</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-edicao" role="region" aria-labelledby="mn-b-edicao"><div class="mn-pi"><p>Só a edição do material que tu já tem, ou um vídeo pronto do zero.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20ou%20edi%C3%A7%C3%A3o%20avulsa%20com%20a%20LND%21" target="_blank" rel="noopener">Pedir edição no WhatsApp</a><a class="mn-l" href="#servico-avulso">Ver no site</a></div></div></div></li><li class="mn-it" data-k="tráfego pago trafego pago anuncio anuncios ads meta google instagram facebook tiktok campanha impulsionar preco valor"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-trafego" id="mn-b-trafego"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="m4 15 5-5 4 4 7-7"/><path d="M15 7h5v5"/></svg></span><span class="mn-n">Tráfego pago</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-trafego" role="region" aria-labelledby="mn-b-trafego"><div class="mn-pi"><p>Anúncios no Instagram, Facebook, Google e TikTok, com relatório.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="#servico-trafego">Ver tráfego pago</a><a class="mn-l" href="/contratar/">Ver pacotes</a></div></div></div></li><li class="mn-it" data-k="seja parceiro parceiro parceiros seja parceiro rede videomaker editor fotografo freelancer trabalhar"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-parceiro" id="mn-b-parceiro"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg></span><span class="mn-n">Seja parceiro</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-parceiro" role="region" aria-labelledby="mn-b-parceiro"><div class="mn-pi"><p>É videomaker ou editor no Rio? Entra na rede de parceiros da LND.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="/seja-parceiro/">Quero ser parceiro</a><a class="mn-l" href="#parceiros">Conhecer a rede</a></div></div></div></li><li class="mn-it" data-k="criar conta lnd cliente conta criar conta cliente app lnd cliente cadastro cadastrar login entrar area do cliente"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-conta" id="mn-b-conta"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/></svg></span><span class="mn-n">Criar conta LND Cliente</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-conta" role="region" aria-labelledby="mn-b-conta"><div class="mn-pi"><p>Cria tua conta para pedir, acompanhar e pagar pelo app LND Cliente.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="/conta/">Criar conta</a><a class="mn-l" href="/sistema/">Já tenho conta: entrar</a></div></div></div></li><li class="mn-it" data-k="falar no whatsapp whatsapp zap wpp falar contato telefone numero atendimento duvida conversar"><button type="button" class="mn-row" aria-expanded="false" aria-controls="mn-p-whatsapp" id="mn-b-whatsapp"><span class="mn-ic" aria-hidden="true"><svg viewBox="0 0 32 32" class="mn-wa"><path fill="currentColor" stroke="none" d="M16 3C9.37 3 4 8.37 4 15c0 2.39.7 4.6 1.9 6.47L4 29l7.72-1.87A11.9 11.9 0 0 0 16 27c6.63 0 12-5.37 12-12S22.63 3 16 3zm6.97 16.9c-.29.82-1.7 1.6-2.35 1.66-.6.06-1.36.08-2.2-.14-.5-.16-1.15-.37-1.98-.73-3.48-1.5-5.75-5.01-5.92-5.24-.18-.23-1.42-1.88-1.42-3.6 0-1.72.9-2.56 1.22-2.91.32-.35.7-.44.93-.44l.67.01c.21.01.5-.08.79.6.29.7.99 2.41 1.08 2.59.09.17.15.38.03.6-.12.23-.18.38-.35.58-.17.2-.36.45-.52.6-.17.17-.35.36-.15.7.2.35.9 1.48 1.93 2.4 1.33 1.18 2.45 1.55 2.8 1.72.35.17.55.15.75-.09.2-.23.87-1.01 1.1-1.36.23-.35.46-.29.78-.17.32.12 2.03.96 2.38 1.13.35.17.58.26.67.41.09.14.09.84-.2 1.66z"/></svg></span><span class="mn-n">Falar no WhatsApp</span><span class="mn-ch" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div class="mn-p" id="mn-p-whatsapp" role="region" aria-labelledby="mn-b-whatsapp"><div class="mn-pi"><p>Fala direto com a LND no número oficial, (21) 97013-1471.</p><div class="mn-ls"><a class="mn-l mn-l--p" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener">Abrir o WhatsApp</a></div></div></div></li></ul>
+    <p class="mn-st" id="mnMaisT">Mais da LND</p>
+    <ul class="mn-mais" id="mnMais"><li data-k="trabalhos trabalhos portfolio reels videos feitos"><a href="#trabalhos">Trabalhos</a></li><li data-k="cases cases clientes resultados"><a href="#cases">Cases</a></li><li data-k="quem somos quem somos sobre equipe time empresa"><a href="#sobre">Quem somos</a></li><li data-k="perguntas frequentes perguntas duvidas faq prazo"><a href="#perguntas">Perguntas frequentes</a></li><li data-k="contato contato formulario proposta orcamento"><a href="#contato">Contato</a></li><li data-k="trabalhe conosco trabalhe conosco vaga vagas emprego candidatura curriculo"><a href="/trabalhe-conosco/">Trabalhe conosco</a></li><li data-k="publicação automática publicacao automatica redes sistema postar agendar"><a href="/publicacao-automatica/">Publicação automática</a></li><li data-k="área do cliente area do cliente entrar login painel sistema"><a href="/sistema/">Área do cliente</a></li></ul>
+    <div class="mn-vazio" id="mnVazio" hidden><p>Não achei nada com esse nome.</p><a class="mn-l mn-l--p" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20falar%20com%20a%20LND!" target="_blank" rel="noopener">Perguntar no WhatsApp</a></div>
+  </nav>
+  <div class="mn-pe"><a class="btn btn--red mn-cta" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar>Pedir gravação</a></div>
+</div>
+<!-- Pedir gravação fixo embaixo no celular (28/12): fica fora do menu, e a página ganha espaço embaixo para ele não cobrir nada -->
+<div class="pg-fixo" id="pgFixo"><a class="btn btn--red" href="https://wa.me/5521970131471?text=Ol%C3%A1%21%20Tenho%20interesse%20em%20solicitar%20grava%C3%A7%C3%A3o%20com%20a%20LND.%20Pode%20me%20mostrar%20como%20funciona%20o%20plano%3F" target="_blank" rel="noopener" data-solicitar>Pedir gravação</a></div>
 
 <main id="topo">
 
@@ -1241,18 +1339,18 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/video-8129c333f6.webp" alt="Celular da LND gravando dentro de uma loja de móveis" width="800" height="640" loading="lazy" decoding="async"><h4>Reels e vídeos para redes</h4><p>Planos mensais com roteiro, gravação e edição. Até 45 vídeos por mês.</p><p class="svx-p">a partir de <b data-apartir="producao:presenca">R$ 5.900</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20reels%20e%20v%C3%ADdeos%20para%20redes%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="#planos">Ver planos</a></div></article>
         <article class="svx-c svx-c--foto"><button type="button" class="svx-yt" data-yt="MsWAt8giKYU" aria-label="Tocar o vídeo institucional da Estrela Móveis com Maurício Mattar"><img src="/assets/servicos/institucional-7fb0909a7f.webp" alt="" width="960" height="540" loading="lazy" decoding="async"><span class="svx-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></button><h4>Vídeo institucional</h4><p>Apresente a empresa com a seriedade que ela tem. Este a LND fez para a Estrela Móveis, com Maurício Mattar.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20institucional%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="https://youtu.be/MsWAt8giKYU" target="_blank" rel="noopener">Ver no YouTube</a></div></article>
         <article class="svx-c svx-c--foto"><img class="svx-f svx-f--wide" src="/assets/servicos/formatura-cae8190c8e.webp" alt="Formatura fotografada do alto pelo drone da LND, com a turma jogando o capelo" width="960" height="540" loading="lazy" decoding="async"><h4>Eventos e after movie</h4><p>Cobertura completa do evento, entregue editada.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20eventos%20e%20after%20movie%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
-        <article class="svx-c svx-c--foto"><video class="svx-f svx-f--tall svx-v" muted loop playsinline preload="none" poster="/assets/servicos/drone-voo-2fce5d1a91.webp" width="480" height="600" aria-label="Imagem aérea feita pelo drone da LND na Praia Vermelha, no Rio de Janeiro"><source src="/assets/servicos/drone-voo-6685b8c759.mp4" type="video/mp4"></video><h4>Imagens com drone</h4><p>Tomadas aéreas da sua loja, obra, imóvel ou evento.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20imagens%20com%20drone%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c svx-c--foto" id="servico-drone"><video class="svx-f svx-f--tall svx-v" muted loop playsinline preload="none" poster="/assets/servicos/drone-voo-2fce5d1a91.webp" width="480" height="600" aria-label="Imagem aérea feita pelo drone da LND na Praia Vermelha, no Rio de Janeiro"><source src="/assets/servicos/drone-voo-6685b8c759.mp4" type="video/mp4"></video><h4>Imagens com drone</h4><p>Tomadas aéreas da sua loja, obra, imóvel ou evento.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20imagens%20com%20drone%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
         <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><h4>Conteúdo em tempo real</h4><p>Vídeos entregues ainda durante o evento, pra postar na hora.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20conte%C3%BAdo%20em%20tempo%20real%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
         <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg></span><h4>Videocast para empresas</h4><p>3 câmeras, áudio profissional, edição e cortes para as redes.</p><p class="svx-p">a partir de <b data-apartir="contrato:videocast">R$ 3.500</b></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20videocast%20para%20empresas%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
-        <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 18M8.5 16.5 20 6"/></svg></span><h4>Vídeo ou edição avulsa</h4><p>Um vídeo só, ou só a edição do material que você já tem.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20ou%20edi%C3%A7%C3%A3o%20avulsa%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
+        <article class="svx-c" id="servico-avulso"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5 20 18M8.5 16.5 20 6"/></svg></span><h4>Vídeo ou edição avulsa</h4><p>Um vídeo só, ou só a edição do material que você já tem.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20v%C3%ADdeo%20ou%20edi%C3%A7%C3%A3o%20avulsa%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
       </div></div>
-      <div class="svx-g"><h3 class="svx-gt">Fotografia</h3><div class="svx-grid">
+      <div class="svx-g" id="servicos-foto"><h3 class="svx-gt">Fotografia</h3><div class="svx-grid">
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/sofa-estrela-033a6c9c7b.webp" srcset="/assets/servicos/sofa-estrela-033a6c9c7b.webp 800w, /assets/servicos/sofa-estrela-ff0d96b628.webp 1200w" sizes="(min-width:1040px) 33vw, (min-width:700px) 50vw, 100vw" alt="Sofá curvo de tecido claro fotografado pela LND na loja da Estrela Móveis" width="800" height="640" loading="lazy" decoding="async"><h4>Foto de produto e catálogo</h4><p>Fotos tratadas de produto e de ambiente, para site, marketplace e redes.</p><p class="svx-p">a partir de <b data-apartir="foto">R$ 1.490</b></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20foto%20de%20produto%20e%20cat%C3%A1logo%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/contratar/">Ver pacotes</a></div></article>
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/foto-4a29fb2dea.webp" alt="Fotógrafo da LND fotografando ao ar livre" width="800" height="640" loading="lazy" decoding="async"><h4>Foto de campanha</h4><p>Produto, ambiente e pessoas usando, com direção de arte.</p><p class="svx-p">a partir de <b data-apartir="foto:foto-campanha">R$ 4.490</b></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20foto%20de%20campanha%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
       </div></div>
       <div class="svx-g"><h3 class="svx-gt">Marketing e vendas</h3><div class="svx-grid">
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/print-social-e779a07efc.webp" srcset="/assets/servicos/print-social-e779a07efc.webp 800w, /assets/servicos/print-social-08554fb3f4.webp 1200w" sizes="(min-width:1040px) 33vw, (min-width:700px) 50vw, 100vw" alt="Perfil da Estrela Móveis no Instagram, cliente da LND, com 271 mil seguidores" width="800" height="640" loading="lazy" decoding="async"><h4>Social media completo</h4><p>Planejamento, stories, carrosséis, artes e respostas a comentários e direct.</p><p class="svx-p">a partir de <b data-apartir="contrato:social-media">R$ 1.997</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20social%20media%20completo%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
-        <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/print-trafego-f55d443e04.webp" srcset="/assets/servicos/print-trafego-f55d443e04.webp 800w, /assets/servicos/print-trafego-700ebb7caa.webp 1200w" sizes="(min-width:1040px) 33vw, (min-width:700px) 50vw, 100vw" alt="Painel do Meta Business Suite da LND com ferramentas de leads, insights e cobrança" width="800" height="640" loading="lazy" decoding="async"><h4>Gestão de tráfego pago</h4><p>Anúncios no Instagram, Facebook, Google e TikTok, com relatório.</p><p class="svx-p">a partir de <b data-apartir="trafego">R$ 1.497</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20gest%C3%A3o%20de%20tr%C3%A1fego%20pago%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/contratar/">Ver pacotes</a></div></article>
+        <article class="svx-c svx-c--foto" id="servico-trafego"><img class="svx-f" src="/assets/servicos/print-trafego-f55d443e04.webp" srcset="/assets/servicos/print-trafego-f55d443e04.webp 800w, /assets/servicos/print-trafego-700ebb7caa.webp 1200w" sizes="(min-width:1040px) 33vw, (min-width:700px) 50vw, 100vw" alt="Painel do Meta Business Suite da LND com ferramentas de leads, insights e cobrança" width="800" height="640" loading="lazy" decoding="async"><h4>Gestão de tráfego pago</h4><p>Anúncios no Instagram, Facebook, Google e TikTok, com relatório.</p><p class="svx-p">a partir de <b data-apartir="trafego">R$ 1.497</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20gest%C3%A3o%20de%20tr%C3%A1fego%20pago%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/contratar/">Ver pacotes</a></div></article>
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/print-whatsapp-205d63772a.webp" srcset="/assets/servicos/print-whatsapp-205d63772a.webp 800w, /assets/servicos/print-whatsapp-a65465dfee.webp 1200w" sizes="(min-width:1040px) 33vw, (min-width:700px) 50vw, 100vw" alt="Conversa no WhatsApp em que a IA da LND entende o pedido do cliente e confirma o horário" width="800" height="640" loading="lazy" decoding="async"><h4>Atendimento com IA no WhatsApp</h4><p>Atende 24h, responde dúvidas e passa o cliente pronto pra sua equipe. Nos planos mensais, o sistema da LND responde sozinho o Direct do Instagram, o Messenger e os comentários nas redes da sua empresa, treinado com as informações do seu negócio.</p><p class="svx-p">a partir de <b data-apartir="whatsapp:whatsapp-ia">R$ 597</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20atendimento%20com%20IA%20no%20WhatsApp%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/contratar/">Ver pacotes</a></div></article>
         <article class="svx-c svx-c--foto"><img class="svx-f" src="/assets/servicos/print-publicacao-41be38e9df.webp" srcset="/assets/servicos/print-publicacao-41be38e9df.webp 800w, /assets/servicos/print-publicacao-1138bfb17c.webp 1200w" sizes="(min-width:1040px) 33vw, (min-width:700px) 50vw, 100vw" alt="Calendário do sistema da LND com 51 publicações feitas em dezembro" width="800" height="640" loading="lazy" decoding="async"><h4>Publicação automática nas redes</h4><p>Suba o vídeo uma vez e ele sai em todas as redes, no melhor horário.</p><p class="svx-p">a partir de <b data-apartir="automacao">R$ 197</b><small>/mês</small></p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20publica%C3%A7%C3%A3o%20autom%C3%A1tica%20nas%20redes%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a><a class="svx-b2" href="/publicacao-automatica/">Conhecer</a></div></article>
         <article class="svx-c"><span class="svx-i" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></span><h4>Estratégia de marca</h4><p>Roteiro, gancho e chamada pra ação, do início ao fim.</p><div class="svx-a"><a class="svx-b" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20quero%20saber%20sobre%20estrat%C3%A9gia%20de%20marca%20com%20a%20LND%21" target="_blank" rel="noopener" data-ima>Pedir no WhatsApp</a></div></article>
@@ -1676,7 +1774,7 @@ html.ver-rasc .preencher{display:inline-block;margin-left:6px;padding:2px 7px;bo
         <a class="btn btn--dark" href="https://wa.me/5521970131471?text=Ol%C3%A1%2C%20tenho%20interesse%20no%20plano%20LND%20Dom%C3%ADnio%21" target="_blank" rel="noopener">Consultar disponibilidade</a>
               <a class="plan-alt" href="/contratar/?p=dominio">ou veja como funciona o contrato →</a>
       </article>
-      <article class="plan">
+      <article class="plan" id="plano-dia">
         <h3>LND Dia de Conteúdo</h3>
         <div class="cap">Uma diária intensiva</div>
         <div class="plan-price"><b data-preco="dia">R$ 3.500 a 4.500</b><small>pagamento único</small></div>
@@ -2468,6 +2566,76 @@ els.forEach(function(el){io.observe(el);});})();</script>
   if(lembra) fetch('/api/me',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
     var r=j&&j.user&&j.user.role; if(r==='cliente'||r==='admin'){logado=true;aplica();}
   }).catch(function(){});
+})();
+</script>
+
+<script>
+/* menu do site (28/12, Léo): abre em tela cheia, busca enquanto digita, cada categoria abre com a setinha e leva ao que já existe no site */
+(function(){
+  var D=document, R=D.documentElement, M=D.getElementById('lndMenu'), B=D.getElementById('navBurger'); if(!M||!B) return;
+  var Q=D.getElementById('mnQ'), L=D.getElementById('mnLimpa'), itens=[].slice.call(M.querySelectorAll('.mn-it')), mais=[].slice.call(M.querySelectorAll('.mn-mais li'));
+  var vazio=D.getElementById('mnVazio'), maisT=D.getElementById('mnMaisT'), corpo=M.querySelector('.mn-corpo'), noHist=false, t=0;
+  var calmo=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function norm(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();}
+  itens.concat(mais).forEach(function(li){li._k=norm(li.getAttribute('data-k')+' '+li.textContent);});
+  function abreItem(li,on){li.classList.toggle('aberto',on);li.querySelector('.mn-row').setAttribute('aria-expanded',on?'true':'false');}
+  itens.forEach(function(li){li.querySelector('.mn-row').addEventListener('click',function(){var on=!li.classList.contains('aberto');abreItem(li,on);
+    if(on) setTimeout(function(){var r=li.getBoundingClientRect(),c=corpo.getBoundingClientRect();if(r.bottom>c.bottom)corpo.scrollBy({top:Math.min(r.bottom-c.bottom+12,r.top-c.top),behavior:calmo?'auto':'smooth'});},320);});});
+  function bate(k,q){if(!q) return true; if(k.indexOf(q)>=0) return true; var w=q.split(' '); for(var i=0;i<w.length;i++){ if(w[i].length<2) continue; if(k.indexOf(w[i])<0) return false; } return true;}
+  function busca(){
+    var q=norm(Q.value), n=0, nm=0; L.hidden=!Q.value;
+    itens.forEach(function(li){var ok=bate(li._k,q); li.hidden=!ok; if(ok)n++;});
+    mais.forEach(function(li){var ok=bate(li._k,q); li.hidden=!ok; if(ok)nm++;});
+    maisT.hidden=!nm; vazio.hidden=(n+nm)>0;
+    var vis=itens.filter(function(li){return !li.hidden;});
+    itens.forEach(function(li){abreItem(li, !!q && vis.length===1 && li===vis[0]);});
+  }
+  Q.addEventListener('input',busca);
+  Q.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();var v=itens.filter(function(li){return !li.hidden;});if(v.length){abreItem(v[0],true);v[0].querySelector('.mn-row').focus();} }});
+  L.addEventListener('click',function(){Q.value='';busca();Q.focus();});
+  function abre(){
+    if(!M.hidden) return; clearTimeout(t); M.hidden=false; R.classList.add('mn-on'); B.setAttribute('aria-expanded','true');
+    requestAnimationFrame(function(){requestAnimationFrame(function(){M.classList.add('on');});});
+    try{history.pushState({lndMenu:1},'');noHist=true;}catch(_){noHist=false;}
+    D.getElementById('mnFecha').focus({preventScroll:true});
+  }
+  function fecha(volta){
+    if(M.hidden) return; M.classList.remove('on'); R.classList.remove('mn-on'); B.setAttribute('aria-expanded','false');
+    t=setTimeout(function(){M.hidden=true; Q.value=''; busca(); itens.forEach(function(li){abreItem(li,false);}); corpo.scrollTop=0;}, calmo?0:300);
+    if(volta!==false&&noHist){noHist=false;try{history.back();}catch(_){}} else noHist=false;
+    if(volta!=='ir') B.focus({preventScroll:true});
+  }
+  B.addEventListener('click',abre);
+  D.getElementById('mnFecha').addEventListener('click',function(){fecha();});
+  M.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){e.preventDefault();fecha();return;}
+    if(e.key!=='Tab') return; var f=[].slice.call(M.querySelectorAll('a[href],button,input')).filter(function(x){return x.offsetParent!==null;}); if(!f.length) return;
+    if(e.shiftKey&&D.activeElement===f[0]){e.preventDefault();f[f.length-1].focus();} else if(!e.shiftKey&&D.activeElement===f[f.length-1]){e.preventDefault();f[0].focus();}
+  });
+  window.addEventListener('popstate',function(){ if(!M.hidden){noHist=false;fecha(false);} });
+  /* voltando de outra página pelo botão voltar, o menu aparece fechado */
+  window.addEventListener('pageshow',function(e){ if(e.persisted&&!M.hidden){noHist=false;M.classList.remove('on');R.classList.remove('mn-on');M.hidden=true;B.setAttribute('aria-expanded','false');} });
+  /* link para uma seção desta página: fecha o menu e rola até ela */
+  M.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[href]'); if(!a) return;
+    var h=a.getAttribute('href')||'';
+    if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return;
+    if(h.charAt(0)!=='#'){
+      if(a.target==='_blank'){ fecha('ir'); return; }
+      /* outra página: tira o passo do menu do histórico antes de ir, para o voltar trazer a página do jeito que estava */
+      if(noHist){ e.preventDefault(); var dest=a.href; noHist=false; var foi=false, ir=function(){ if(foi) return; foi=true; location.assign(dest); };
+        window.addEventListener('popstate',ir,{once:true}); try{history.back();}catch(_){ir();} setTimeout(ir,400); }
+      return;
+    }
+    e.preventDefault();
+    var el=D.getElementById(h.slice(1)); if(el&&(el.hidden||el.closest('[hidden]'))) el=D.getElementById(h==='#pedir-gravacao'?'servicos':'');
+    var usouHist=noHist; noHist=false;
+    M.classList.remove('on'); R.classList.remove('mn-on'); B.setAttribute('aria-expanded','false');
+    M.hidden=true; Q.value=''; busca(); itens.forEach(function(li){abreItem(li,false);}); corpo.scrollTop=0;
+    var vai=function(){ if(el){ el.scrollIntoView({behavior:calmo?'auto':'smooth',block:'start'}); try{history.replaceState(null,'','#'+el.id);}catch(_){} } };
+    if(usouHist){ var pop=function(){window.removeEventListener('popstate',pop);setTimeout(vai,30);}; window.addEventListener('popstate',pop); try{history.back();}catch(_){vai();} setTimeout(function(){window.removeEventListener('popstate',pop);},800); }
+    else vai();
+  });
 })();
 </script>
 </body>
