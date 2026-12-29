@@ -206,7 +206,7 @@ const INFO_LEITOR = ["cidade", "segmento", "instagram", "site"];
 const infoPara = (me, info) => isLeitor(me) ? Object.fromEntries(INFO_LEITOR.filter(k => info?.[k]).map(k => [k, info[k]])) : (info || {});
 const cliPara = (me, cl) => isLeitor(me) ? { ...cl, info: infoPara(me, cl.info) } : cl;
 // Perfil cliente: a observação interna da ficha (obs) não sai para o navegador do cliente
-const cliDoCliente = (me, cl) => { if (me?.role !== "cliente" || !cl?.info?.obs) return cl; const { obs, ...info } = cl.info; return { ...cl, info }; };
+const cliDoCliente = (me, cl) => { if (me?.role !== "cliente") return cl; const { obs, valor, verba, vencimento, ...info } = cl.info || {}; return { ...cl, info }; }; // cliente nunca vê valor interno, verba nem observação da equipe
 // Perfil cliente: da diária só sai o que ele precisa saber (sem equipe, equipamento, notas, checklist nem orçamento)
 const EV_CLI = ["id", "cid", "date", "time", "end", "title", "local", "recado", "status"];
 const evPara = (me, ev) => me?.role === "cliente" ? Object.fromEntries(EV_CLI.filter(k => ev[k] !== undefined).map(k => [k, ev[k]])) : ev;
@@ -1822,6 +1822,7 @@ Olá, ${o.buyer.name.split(" ")[0]}! ${o.renewal ? "Sua assinatura foi renovada 
 *Período contratado:* ${o.period.label}
 ${o.mode === "assinatura" ? "*Assinatura:* renovação automática mensal no cartão\n" : ""}${o.buyer.company ? `*Empresa:* ${o.buyer.company}\n` : ""}
 ${o.renewal ? "Seguimos juntos por mais um mês. 🎬" : "Nossa equipe vai falar com você para agendar o planejamento e a captação."}
+${o.renewal ? "" : "*Desistência:* você pode desistir em até 7 dias da contratação, conforme o Código de Defesa do Consumidor.\n"}
 
 LND Produções · Sua marca precisa aparecer. A gente produz.`;
 }
@@ -1919,6 +1920,11 @@ async function syncAuthorizedPayment(id) {
   if (ap.payment?.status === "approved") {
     await applySubCharge(o, { date: String(ap.debit_date || ap.date_created || "").slice(0, 10) || spNow().date, method: "Cartão de crédito (assinatura)", paymentId: String(ap.payment.id || ap.id), amount: Number(ap.transaction_amount) || o.amount });
     o.subStatus = "authorized";
+  } else if (["rejected", "cancelled"].includes(ap.payment?.status) && o.falhaAvisada !== String(ap.id)) {
+    o.falhaAvisada = String(ap.id);
+    await notify({ kind: "venda", view: "sales", title: `Cartão recusado na assinatura: ${o.pkgName}`, text: `${o.buyer.name} (${o.buyer.whatsapp}): a cobrança mensal não passou no cartão. O cliente foi avisado por e-mail.` });
+    if (isEmail(o.buyer.email)) await sendEmail({ to: o.buyer.email, subject: "Sua assinatura LND: o cartão não aprovou a cobrança", idem: "sub-falha-" + ap.id,
+      text: `Olá, ${o.buyer.name.split(" ")[0]}! A cobrança mensal do ${o.pkgName} não foi aprovada no cartão cadastrado.\n\nPara não pausar a operação, atualize o cartão ou pague este mês no Pix falando com a LND no WhatsApp (21) 97013-1471.\n\nLND Produções · producoeslnd.com.br` });
   }
   await patchItem("orders", before, o);
   return o;
@@ -6970,6 +6976,9 @@ async function auOnbPublico(req, b, body) {
       notas: `Pré-marcada pelo formulário de boas-vindas. Outras opções do cliente: ${outras.map(x => AU.dataBr(x.data) + " " + AU.TURNO[x.turno]).join("; ") || "nenhuma"}.` });
     await addItem("agenda", ev);
     await mutItem(AU_ONB, rec.id, x => { x.evento = ev.id; }).catch(() => {});
+    // agenda do mês do plano: as outras diárias já nascem pré-marcadas (Presença 1, Impacto 2, Domínio 3), espaçadas na semana
+    const diariasPlano = /dom[ií]nio/i.test(rec.servico || "") ? 3 : /impacto/i.test(rec.servico || "") ? 2 : /presen[çc]a/i.test(rec.servico || "") ? 1 : 0;
+    for (let i = 1; i < diariasPlano; i++) await addItem("agenda", cleanEvent({ cid: rec.cid, date: AU.addDias(d1.data, i * 7), time: AU.TURNO_HORA[d1.turno], title: `Gravação ${i + 1} do plano: ${rec.empresa || "cliente novo"}`.slice(0, 100), local: r.local, status: "a confirmar", notas: "Pré-marcada pela agenda do plano mensal. A equipe confirma com o cliente." })).catch(() => {});
   }
   const msg = AU.onbRecebido({ contato: rec.contato, empresa: rec.empresa, datas: rec.temData ? [] : r.datasGravacao, link: sysLink(), logo: logoUrl() });
   if (isEmail(rec.email)) await sendEmail({ to: rec.email, subject: msg.subject, text: msg.text, html: msg.html, idem: "onb-ok-" + rec.id });
@@ -7101,14 +7110,13 @@ const auPausado = async cid => !!(await auCli(cid)).pausa;
 async function auCobrancaPasso(cfg) {
   const C = cfg.cobranca; if (!C.regua && !C.pausar) return { r: "desligado" };
   const hoje = spNow().date, conf = await autoConf(), D = await caixaDados(), mes = hoje.slice(0, 7);
-  const pend = [CX.addMonths(mes, -2), CX.addMonths(mes, -1), mes].flatMap(k => CX.caixa(k, D).pendentes || []).filter(x => x.venc && x.venc <= hoje);
+  const pend = [CX.addMonths(mes, -2), CX.addMonths(mes, -1), mes, CX.addMonths(mes, 1)].flatMap(k => CX.caixa(k, D).pendentes || []).filter(x => x.venc && x.venc <= AU.addDias(hoje, 3));
   const chaveDe = x => (x.pid || x.id) + ":" + x.venc;
   const log = await getJ("auto-cobranca", {}), pix = (await getJ("avulsos-config", {})).pix || "";
   let enviados = 0, pausados = 0, liberados = 0;
   const abertos = new Set();
   for (const x of pend) {
     const ct = D.contracts.find(c => c.id === x.id); if (!ct) continue;
-    if (ct.tipo === "mensal" && !Object.keys(ct.pagamentos || {}).length) continue; // o Financeiro não acompanha esse contrato
     const chave = chaveDe(x), cl = D.clients.find(c => c.id === ct.cid);
     if (cl) abertos.add(cl.id);
     // régua por e-mail (o lembrete antigo do Painel, se ligado, já cobre o dia 0 e o dia 3)
@@ -7116,15 +7124,15 @@ async function auCobrancaPasso(cfg) {
     if (P) {
       const to = emailContrato(ct, D.clients);
       if (to && emailOn()) {
-        const msg = AV.cobranca({ contato: cl?.info?.responsavel || ct.cliente, empresa: x.cliente, servico: x.servico, valor: x.valor, venc: x.venc, atrasado: P.dias > 0, pix, link: zapLnd(`Olá! Sou da ${x.cliente} e estou mandando o comprovante de ${x.servico}.`), logo: logoUrl() });
+        const msg = AV.cobranca({ contato: cl?.info?.responsavel || ct.cliente, empresa: x.cliente, servico: x.servico, valor: x.valor, venc: x.venc, hoje, atrasado: P.dias > 0, pix, link: zapLnd(`Olá! Sou da ${x.cliente} e estou mandando o comprovante de ${x.servico}.`), logo: logoUrl() });
         const r = await sendEmail({ to, subject: msg.subject, text: msg.text, html: msg.html, idem: "regua-" + chave + "-" + P.passo });
-        if (r.ok) { enviados++; await auLog("cobranca", `${x.cliente}: lembrete de pagamento (${P.dias ? P.dias + " dias depois do vencimento" : "dia do vencimento"}) de ${x.servico}`, { cid: cl?.id || "" }); }
+        if (r.ok) { enviados++; await auLog("cobranca", `${x.cliente}: lembrete de pagamento (${P.dias > 0 ? P.dias + " dias depois do vencimento" : P.dias < 0 ? Math.abs(P.dias) + " dias antes do vencimento" : "dia do vencimento"}) de ${x.servico}`, { cid: cl?.id || "" }); }
         else await emailFail("cobranca", "Lembrete de pagamento não saiu", `${x.cliente}: ${r.why}`);
       }
       await mutJ("auto-cobranca", {}, mp => { mp[chave] = [...(mp[chave] || []), P.passo]; const ks = Object.keys(mp); if (ks.length > 1500) for (const k of ks.slice(0, ks.length - 1500)) delete mp[k]; });
     }
     // pausa: no prazo das configurações, só com a regra ligada
-    if (C.pausar && cl && AU.diasAtraso(x.venc, hoje) >= C.pausaDias && !(await auPausado(cl.id))) {
+    if (C.pausar && cl && x.venc <= hoje && AU.diasAtraso(x.venc, hoje) >= C.pausaDias && !(await auPausado(cl.id))) {
       const n = await auPausaAplica(cl, { chave, venc: x.venc, servico: x.servico }); pausados++;
       await notify({ kind: "financeiro", cid: cl.id, view: "fin", title: `${cl.name}: publicação pausada por pagamento atrasado`, text: `${x.servico} venceu em ${AU.dataBr(x.venc)} (${AU.diasAtraso(x.venc, hoje)} dias). ${n} ${n === 1 ? "post saiu" : "posts saíram"} da fila das redes e ${n === 1 ? "volta sozinho" : "voltam sozinhos"} quando o pagamento for registrado no Financeiro.` });
       const to = emailContrato(ct, D.clients);
@@ -7883,7 +7891,10 @@ async function contaRota(req, me, m, body, b, c, d) {
     const pend = [];
     for (const cl of clients) for (const p of await getJ("posts/" + cl.id, [])) if (["aprovacao", "ajuste"].includes(p.status))
       pend.push({ cid: cl.id, cliente: cl.name, id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", marks: p.approval?.marks || [] });
-    return json({ estado: me.conta?.estado || "ativo", pendentes: pend });
+    const agenda = (await getJ("agenda", [])).filter(ev => cids.includes(ev.cid) && ev.date >= spNow().date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 6)
+      .map(ev => ({ date: ev.date, time: ev.time, title: ev.title, local: ev.local || "", status: ev.status }));
+    const plano = clients.map(cl => ({ cliente: cl.name, plano: cl.info?.plano || "", videosMes: cl.info?.cota || null })).filter(x => x.plano);
+    return json({ estado: me.conta?.estado || "ativo", pendentes: pend, plano, gravacoes: agenda });
   }
   if (b === "propostas" && !c && m === "GET") {
     const agora = Date.now();
@@ -8031,6 +8042,11 @@ async function route(req, parts) {
     const name = String(body.name || "").trim().slice(0, 80), email = String(body.email || "").trim().slice(0, 120);
     const company = String(body.company || "").trim().slice(0, 100), whatsapp = String(body.whatsapp || "").trim().slice(0, 30);
     if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !e164(whatsapp)) fail(400, "Confira nome, e-mail e WhatsApp (com DDD).");
+    if (pkg.cat === "producao" && pkg.kind === "mensal") { // plano mensal: contrato assinado antes do pagamento, sempre
+      const cts = await getJ("contracts", []);
+      const assinado = cts.some(ct => ct.status !== "cancelado" && (ct.assinatura || ct.assinadoEm || ct.status === "ativo") && (String(ct.clienteEmail || ct.email || "").toLowerCase() === email.toLowerCase() || String(ct.cliente || "").toLowerCase() === (company || name).toLowerCase()));
+      if (!assinado) fail(403, "Toda contratação de plano mensal da LND é feita com contrato assinado antes do pagamento. Peça a proposta pelo WhatsApp (21) 97013-1471: a gente manda o contrato para assinar e libera o pagamento em seguida.");
+    }
     const tok = env("MP_ACCESS_TOKEN");
     if (!tok) fail(503, "O pagamento online ainda não foi ativado. Fale com a LND pelo WhatsApp.");
     const orders = await getJ("orders", []);
@@ -8252,6 +8268,12 @@ async function route(req, parts) {
         await syncPreapproval(o.mpPreapprovalId); checked++;
         const r = await mpGet(`/authorized_payments/search?preapproval_id=${encodeURIComponent(o.mpPreapprovalId)}&limit=12&sort=date_created:desc`);
         for (const ap of (r?.results || [])) if (ap.payment?.status === "approved") { await syncAuthorizedPayment(ap.id); charges++; }
+        const oo = (await getJ("orders", [])).find(x => x.id === o.id);
+        if (oo?.nextCharge && oo.nextCharge === AU.addDias(spNow().date, 3) && oo.avisoRenov !== oo.nextCharge && isEmail(oo.buyer?.email)) {
+          await mutItem("orders", oo.id, x => { x.avisoRenov = oo.nextCharge; }).catch(() => {});
+          await sendEmail({ to: oo.buyer.email, subject: `Sua assinatura LND renova em ${AU.dataBr(oo.nextCharge)}`, idem: "sub-renov-" + oo.id + "-" + oo.nextCharge,
+            text: `Olá, ${oo.buyer.name.split(" ")[0]}! O ${oo.pkgName} renova sozinho no cartão em ${AU.dataBr(oo.nextCharge)}, por ${brl(oo.amount)}. Você recebe o recibo na hora. Para cancelar ou trocar o cartão, fale com a LND no WhatsApp (21) 97013-1471.\n\nLND Produções · producoeslnd.com.br` });
+        }
       } catch (err) { console.error("assinatura", o.id, err); }
     }
     return json({ checked, charges });

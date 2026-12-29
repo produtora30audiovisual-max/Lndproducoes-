@@ -80,11 +80,11 @@ export function avaliacaoGoogle(d) {
 export function cobranca(d) {
   const ola = d.contato ? `Olá, ${PRIMEIRO(d.contato)}!` : "Olá!";
   const paragrafos = [
-    d.atrasado ? `Passando para lembrar que o pagamento de *${d.servico}* venceu em ${dataBr(d.venc)} e ainda não aparece aqui para a gente.` : `Passando para lembrar que o pagamento de *${d.servico}* vence hoje, ${dataBr(d.venc)}.`,
+    d.atrasado ? `Passando para lembrar que o pagamento de *${d.servico}* venceu em ${dataBr(d.venc)} e ainda não aparece aqui para a gente.` : d.venc > d.hoje ? `Passando para lembrar que o pagamento de *${d.servico}* vence em ${dataBr(d.venc)}.` : `Passando para lembrar que o pagamento de *${d.servico}* vence hoje, ${dataBr(d.venc)}.`,
     `Valor: *${brl(d.valor)}*`,
     d.pix ? (/^pix\b/i.test(d.pix) ? d.pix : "Pix: " + d.pix) : "",
     "Se já pagou, desconsidere este e-mail e, se puder, mande o comprovante pelo WhatsApp. Qualquer dúvida, é só responder."];
-  return { subject: d.atrasado ? `Pagamento em aberto · ${d.servico} · LND Produções` : `Pagamento vence hoje · ${d.servico} · LND Produções`, ...layout({ ola, paragrafos: paragrafos.filter(Boolean), botao: "Mandar o comprovante no WhatsApp", link: d.link, rodapeAviso: "", logo: d.logo }) };
+  return { subject: d.atrasado ? `Pagamento em aberto · ${d.servico} · LND Produções` : d.venc > d.hoje ? `Pagamento vence em ${dataBr(d.venc)} · ${d.servico} · LND Produções` : `Pagamento vence hoje · ${d.servico} · LND Produções`, ...layout({ ola, paragrafos: paragrafos.filter(Boolean), botao: "Mandar o comprovante no WhatsApp", link: d.link, rodapeAviso: "", logo: d.logo }) };
 }
 
 // Lembrete de captação para o cliente, no dia anterior. { contato, empresa, data, hora, local, recado, link, logo }

@@ -21,7 +21,7 @@ export const CFG_PADRAO = () => ({
   onboarding: { ligado: true, lembreteHoras: 48, maxLembretes: 2 },
   aprovacao: { lembrete: true, horas: 48, autoAprovar: false, dias: 5 },
   renovacao: { ligado: true, dias: 7 },
-  cobranca: { regua: true, passos: [0, 3, 7, 12], pausar: false, pausaDias: 15 },
+  cobranca: { regua: true, passos: [-3, 0, 3, 7, 12], pausar: true, pausaDias: 15 },
   relatorio: { numeros: true },
   avaliacao: { ligado: true, intervaloDias: 90 },
   reviews: { ligado: false, positivasSozinho: true, notaMinima: 4 },
@@ -37,8 +37,8 @@ export function cleanCfg(c0 = {}, prev = {}) {
   o.onboarding = { ligado: bool(o.onboarding.ligado, true), lembreteHoras: int(o.onboarding.lembreteHoras, 48, 12, 168), maxLembretes: int(o.onboarding.maxLembretes, 2, 1, 5) };
   o.aprovacao = { lembrete: bool(o.aprovacao.lembrete, true), horas: int(o.aprovacao.horas, 48, 12, 120), autoAprovar: bool(o.aprovacao.autoAprovar, false), dias: int(o.aprovacao.dias, 5, 3, 15) };
   o.renovacao = { ligado: bool(o.renovacao.ligado, true), dias: int(o.renovacao.dias, 7, 3, 20) };
-  const passos = [...new Set((Array.isArray(o.cobranca.passos) ? o.cobranca.passos : String(o.cobranca.passos || "").split(/[,;\s]+/)).map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 60))].sort((a, b) => a - b).slice(0, 6);
-  o.cobranca = { regua: bool(o.cobranca.regua, true), passos: passos.length ? passos : [0, 3, 7, 12], pausar: bool(o.cobranca.pausar, false), pausaDias: int(o.cobranca.pausaDias, 15, 5, 60) };
+  const passos = [...new Set((Array.isArray(o.cobranca.passos) ? o.cobranca.passos : String(o.cobranca.passos || "").split(/[,;\s]+/)).map(Number).filter(n => Number.isInteger(n) && n >= -7 && n <= 60))].sort((a, b) => a - b).slice(0, 6);
+  o.cobranca = { regua: bool(o.cobranca.regua, true), passos: passos.length ? passos : [-3, 0, 3, 7, 12], pausar: bool(o.cobranca.pausar, true), pausaDias: int(o.cobranca.pausaDias, 15, 5, 60) };
   o.relatorio = { numeros: bool(o.relatorio.numeros, true) };
   o.avaliacao = { ligado: bool(o.avaliacao.ligado, true), intervaloDias: int(o.avaliacao.intervaloDias, 90, 30, 365) };
   o.reviews = { ligado: bool(o.reviews.ligado, false), positivasSozinho: bool(o.reviews.positivasSozinho, true), notaMinima: int(o.reviews.notaMinima, 4, 4, 5) };
@@ -154,8 +154,7 @@ export function renovacao(d) { // { contato, empresa, plano, fim, numeros:{views
 // Régua: passos em dias depois do vencimento (0 = no dia). Devolve o passo de hoje ou null (cada passo sai 1 vez por parcela)
 export function passoDaRegua(venc, hoje, passos, enviados = []) {
   const dias = Math.round((Date.parse(hoje + "T12:00:00Z") - Date.parse(venc + "T12:00:00Z")) / 864e5);
-  if (dias < 0) return null;
-  const devidos = passos.filter(p => p <= dias && !enviados.includes(p));
+  const devidos = passos.filter(p => (p < 0 ? p === dias : dias >= 0 && p <= dias) && !enviados.includes(p)); // passo negativo: aviso antes do vencimento, só no dia exato
   return devidos.length ? { passo: devidos[devidos.length - 1], dias } : null; // atrasou várias etapas (ex.: régua ligada agora): manda só a mais recente
 }
 export const diasAtraso = (venc, hoje) => Math.round((Date.parse(hoje + "T12:00:00Z") - Date.parse(venc + "T12:00:00Z")) / 864e5);
