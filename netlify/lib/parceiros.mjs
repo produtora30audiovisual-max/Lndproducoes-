@@ -14,7 +14,7 @@ export const money = v => Math.max(0, r2(num(v)));
 const semAcento = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /* ---------- cadastro do parceiro ---------- */
-export const TIPOS = { videomaker: "Videomaker", editor: "Editor", ambos: "Videomaker e editor" };
+export const TIPOS = { videomaker: "Videomaker", editor: "Editor", ambos: "Videomaker e editor", socialmedia: "Social Media", piloto_drone: "Piloto de Drone", fotografo: "Fotógrafo", filmmaker: "Filmmaker", storymaker: "Storymaker" };
 export const SITUACOES = { teste: "Em teste", ativo: "Ativo", pausado: "Pausado", fora: "Fora da rede" };
 export const EQUIP = { camera: "Câmera", drone: "Drone", luz: "Luz", audio: "Áudio" };
 export const REGIOES = { centro: "Centro", "zona-sul": "Zona Sul", "zona-norte": "Zona Norte", "zona-oeste": "Zona Oeste", barra: "Barra e Recreio", niteroi: "Niterói", baixada: "Baixada Fluminense", todo: "Rio todo" };
@@ -60,8 +60,8 @@ export function cleanParceiro(b, old = {}) {
 // "É videomaker ou editor no Rio?": a pessoa se candidata pela página pública /seja-parceiro/. Sem CPF nem dado bancário.
 // A candidatura entra numa lista própria de candidatos (fora da rede). Só o admin leva para a rede, e quem entra fica "em teste":
 // ninguém fica ativo sem a entrega teste aprovada no checklist REC 3.0. Valor de cachê nunca aparece na página pública.
-export const FAZ = { captacao: "Captação", edicao: "Edição", ambos: "Captação e edição" };
-export const FAZ_TIPO = { captacao: "videomaker", edicao: "editor", ambos: "ambos" };
+export const FAZ = { captacao: "Captação", edicao: "Edição", ambos: "Captação e edição", socialmedia: "Social Media", piloto_drone: "Piloto de Drone", fotografo: "Fotógrafo", filmmaker: "Filmmaker", storymaker: "Storymaker" };
+export const FAZ_TIPO = { captacao: "videomaker", edicao: "editor", ambos: "ambos", socialmedia: "socialmedia", piloto_drone: "piloto_drone", fotografo: "fotografo", filmmaker: "filmmaker", storymaker: "storymaker" };
 export const CAND_SIT = { novo: "Novo", conversado: "Conversado", descartado: "Descartado", rede: "Levado para a rede (em teste)" };
 export function cleanCandidato(b = {}) {
   const nome = txt(b.nome, 80);
@@ -73,7 +73,7 @@ export function cleanCandidato(b = {}) {
   if (!/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(email)) throw new Error("Informe um e-mail válido: é por ele que chegam os seus chamados.");
   const cidade = txt(b.cidade, 100);
   if (cidade.length < 2) throw new Error("Informe o bairro e a cidade onde você atua.");
-  if (!Object.hasOwn(FAZ, b.faz)) throw new Error("Escolha o que você faz: captação, edição ou os dois.");
+  if (!Object.hasOwn(FAZ, b.faz)) throw new Error("Escolha o que você faz.");
   const equipamento = lista(b.equipamento, EQUIP), equipObs = txt(b.equipObs, 300);
   if (!equipamento.length && equipObs.length < 2) throw new Error("Conte qual equipamento você usa.");
   const portfolio = url(b.portfolio);
@@ -81,8 +81,8 @@ export function cleanCandidato(b = {}) {
   if (b.aceite !== true) throw new Error("Para enviar, autorize o uso dos seus dados para a candidatura.");
   return { nome, whatsapp, email, cidade, faz: b.faz, equipamento, equipObs, portfolio };
 }
-export const fazCaptacao = p => p.tipo === "videomaker" || p.tipo === "ambos";
-export const fazEdicao = p => p.tipo === "editor" || p.tipo === "ambos";
+export const fazCaptacao = p => ["videomaker", "ambos", "filmmaker", "storymaker", "fotografo", "piloto_drone"].includes(p.tipo);
+export const fazEdicao = p => ["editor", "ambos", "filmmaker"].includes(p.tipo);
 
 /* ---------- tabela interna de pagamento por entrega (padrão, editável pelo admin) ---------- */
 // Nova tabela (Léo, 27/12/2026, "Monta assim"): captação por faixa de horas (até 2h, até 3h e a diária de 4h; acima de 4h a diária

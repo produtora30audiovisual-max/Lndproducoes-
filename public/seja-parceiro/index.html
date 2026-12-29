@@ -89,6 +89,11 @@ button:disabled{opacity:.6;cursor:wait}
       <label class="op"><input type="radio" name="faz" value="captacao"><span><b>Captação</b><small>Grava no local, com câmera, celular ou drone.</small></span></label>
       <label class="op"><input type="radio" name="faz" value="edicao"><span><b>Edição</b><small>Edita os vídeos, incluindo vertical para as redes.</small></span></label>
       <label class="op"><input type="radio" name="faz" value="ambos"><span><b>Os dois</b><small>Grava e edita.</small></span></label>
+      <label class="op"><input type="radio" name="faz" value="socialmedia"><span><b>Social Media</b><small>Cuida das redes e do conteúdo.</small></span></label>
+      <label class="op"><input type="radio" name="faz" value="piloto_drone"><span><b>Piloto de Drone</b><small>Captação aérea com drone próprio.</small></span></label>
+      <label class="op"><input type="radio" name="faz" value="fotografo"><span><b>Fotógrafo</b><small>Fotografia para marcas e eventos.</small></span></label>
+      <label class="op"><input type="radio" name="faz" value="filmmaker"><span><b>Filmmaker</b><small>Grava e edita com olhar de cinema.</small></span></label>
+      <label class="op"><input type="radio" name="faz" value="storymaker"><span><b>Storymaker</b><small>Stories e bastidores em tempo real.</small></span></label>
     </div>
     <p class="gt">Equipamento *</p>
     <div class="eq">
@@ -116,7 +121,7 @@ f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||
   if(g('whatsapp').replace(/\D/g,'').length<10)return erro('Confira o WhatsApp, com DDD.');
   if(!/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(g('email')))return erro('Informe um e-mail válido: é por ele que chegam os seus chamados.');
   if(g('cidade').length<2)return erro('Informe o bairro e a cidade onde você atua.');
-  if(!faz)return erro('Escolha o que você faz: captação, edição ou os dois.');
+  if(!faz)return erro('Escolha o que você faz.');
   if(!equipamento.length&&g('equipObs').length<2)return erro('Conte qual equipamento você usa.');
   if(g('portfolio').length<4)return erro('Cole o link do seu portfólio.');
   if(!f.elements.aceite.checked)return erro('Para enviar, autorize o uso dos seus dados para a candidatura.');

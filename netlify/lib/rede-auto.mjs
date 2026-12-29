@@ -99,7 +99,7 @@ export const MSG_RECRUT_PADRAO = `Oi, {nome}! Vi o seu trabalho por aqui e curti
 export function cleanRecrut(b = {}) {
   let ig = txt(b.instagram || b.handle, 80).replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/[/?#].*$/, "").replace(/^@/, "");
   if (!/^[a-zA-Z0-9._]{2,30}$/.test(ig)) throw new Error("Informe o @ do Instagram.");
-  return { instagram: ig.toLowerCase(), nome: txt(b.nome, 80), funcao: ["videomaker", "editor", "ambos"].includes(b.funcao) ? b.funcao : "videomaker", bairro: txt(b.bairro, 80), obs: area(b.obs, 300), fonte: txt(b.fonte, 60) || "manual" };
+  return { instagram: ig.toLowerCase(), nome: txt(b.nome, 80), funcao: ["videomaker", "editor", "ambos", "socialmedia", "piloto_drone", "fotografo", "filmmaker", "storymaker"].includes(b.funcao) ? b.funcao : "videomaker", bairro: txt(b.bairro, 80), obs: area(b.obs, 300), fonte: txt(b.fonte, 60) || "manual" };
 }
 export const msgRecrut = (modelo, r, link) => String(modelo || MSG_RECRUT_PADRAO).replace(/\{nome\}/g, (r.nome || "").split(" ")[0] || "tudo bem").replace(/\{link\}/g, link);
 
