@@ -1,4 +1,4 @@
-name: Menu e horas inspecao de telhado
+name: Menu e horas inspecao de telhado v2
 on:
   push:
     paths:
@@ -11,38 +11,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Menu Mais da LND, catalogo por hora e formulario com horas
+      - name: Catalogo inspeção por hora
         run: |
           python3 - <<'PY'
-          import pathlib, re
-          # 1) Menu da home, bloco Mais da LND, mesmo padrao dos outros
-          p = pathlib.Path('public/index.html'); s = p.read_text(encoding='utf-8')
-          item = '<li data-k="inspeção de telhado inspecao telhado drone vazamento placas solares cobertura"><a href="/inspecao-de-telhado-com-drone/">Inspeção de telhado</a></li>'
-          anchor = '<li data-k="área do cliente area do cliente entrar login painel sistema"><a href="/sistema/">Área do cliente</a></li>'
-          assert anchor in s, 'ancora do menu nao encontrada'
-          if item not in s:
-              s = s.replace(anchor, item + '\n' + anchor, 1); p.write_text(s, encoding='utf-8'); print('menu ok')
-          # 2) Catalogo: inspeção por hora R$ 1000/h
+          import pathlib
           p = pathlib.Path('netlify/lib/pedidos.mjs'); s = p.read_text(encoding='utf-8')
-          s2, n = re.subn(r'(\{ id: "inspecao"[^}]*?)cobranca: "fixo", preco: 1000,', r'\1cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1,', s)
-          if n: p.write_text(s2, encoding='utf-8'); print('catalogo hora ok')
-          else: print('catalogo ja por hora ou padrao mudou')
-          # 3) Formulario da pagina: quantidade de horas + total variavel
-          p = pathlib.Path('public/inspecao-de-telhado-com-drone/index.html'); s = p.read_text(encoding='utf-8')
-          if 'name="horas"' not in s:
-              campo = '<label>Quantidade de horas *<input name="horas" type="number" min="1" max="12" step="1" value="1" required></label>\n<label>Total estimado<input id="total" readonly value="R$ 1.000"></label>\n'
-              assert '<label>Cidade *' in s
-              s = s.replace('<label>Cidade *', campo + '<label>Cidade *', 1)
-          s = s.replace('<strong>R$ 1.000</strong>', '<strong>R$ 1.000/h</strong>')
-          s = s.replace("modo:'fixo',horas:1", "modo:'inspecao',horas:Math.max(1,Number(d.get('horas'))||1)")
-          if 'atualizaTotal' not in s:
-              js = "const atualizaTotal=()=>{const h=Math.max(1,Number(form.horas.value)||1);document.getElementById('total').value=(h*1000).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});};form.horas.addEventListener('input',atualizaTotal);atualizaTotal();\n"
-              s = s.replace("form.data.min=", js + "form.data.min=", 1)
-          p.write_text(s, encoding='utf-8'); print('formulario horas ok')
+          old = 'ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", preco: 1000,'
+          new = 'ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1,'
+          assert old in s or new in s, 'padrao do catalogo nao encontrado'
+          if old in s:
+              p.write_text(s.replace(old, new, 1), encoding='utf-8'); print('catalogo hora ok')
           PY
       - name: Publicar
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add public/index.html public/inspecao-de-telhado-com-drone/index.html netlify/lib/pedidos.mjs
-          git diff --cached --quiet || (git commit -m 'Inspeção de telhado no Mais da LND e formulário por horas R$ 1000/h' && git push)
+          git add netlify/lib/pedidos.mjs
+          git diff --cached --quiet || (git commit -m 'Inspeção de telhado por hora R$ 1000/h no catálogo' && git push)
