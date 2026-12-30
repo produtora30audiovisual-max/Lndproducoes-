@@ -40,7 +40,7 @@ export const ehHandoff = nome => /social\s*m[ei]dia|videocast|podcast/.test(semA
 /* ---------- catálogo do orçamento automático ---------- */
 // Um item por serviço do cardápio dos Pedidos de gravação (com o valor que o admin pôs lá) e um por pacote do site que o cardápio
 // ainda não usa. Item "a partir de" só sai sozinho se o admin liberar (o valor final pode ser maior: na dúvida, equipe).
-export function catalogo(cfgPed, pacotes = []) {
+export function catalogo(cfgPed, pacotes = [], cfg = null) {
   const L = [], usados = new Set();
   const ativoP = p => p && p.active !== false && Number(p.price) > 0;
   for (const s of PD.ativos(cfgPed).map(x => x.id === "inspecao" ? { ...x, cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1, edicao: 200, qtd: true } : x)) {
@@ -65,7 +65,7 @@ export function catalogo(cfgPed, pacotes = []) {
   // Contratar um profissional (Léo, 29/12/2026): todas as categorias contratáveis sozinhas, sem duplicar os serviços acima
   // (Piloto de Drone é o Drone renomeado; Foto continua a meia diária). Preço só do catálogo/divisão 2/3.
   const PROF = [
-    { categoria: "filmmaker", nome: "Filmmaker", desc: "Captação com câmera, olhar de cinema para a sua empresa ou evento.", cat: "video", opcoes: [{ id: "camera", nome: "com câmera", hora: 250 }], edicao: 200, qtd: true },
+    { categoria: "filmmaker", nome: "Filmmaker", desc: "Captação com câmera, olhar de cinema para a sua empresa ou evento.", cat: "video", opcoes: [{ id: "camera", nome: "com câmera", hora: 350 }], edicao: 200, qtd: true },
     { categoria: "videomaker", nome: "Videomaker", desc: "Captação com celular ou câmera, do jeito que o seu conteúdo pede.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }, { id: "camera", nome: "com câmera", hora:350 }], edicao: 200, qtd: true,edicao:200,qtd:true},
     { categoria: "storymaker", nome: "Storymaker", desc: "Stories em tempo real, direto do seu evento ou da sua empresa.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }] ,edicao:200,qtd:true},
     { categoria: "fotografo", nome: "Fotógrafo", desc: "Fotografia por hora: produto, ambiente, equipe ou evento.", cat: "foto", opcoes: [{ id: "foto", nome: "fotografia", hora: 150 }] },
@@ -78,9 +78,9 @@ export function catalogo(cfgPed, pacotes = []) {
   // filmmaker/videomaker câmera R$ 350/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 1.000 a saída,
   // social media R$ 112,50/h (parceiro R$ 75/h = 2/3), edição R$ 200/vídeo.
   L.push({ id: "svc:evento-equipe", nome: "Evento com equipe", desc: "Casamento, corporativo, aniversário, show, formatura: monte a equipe e receba um valor único.", grupo: "gravacao", cat: "video", kind: "avulso", tipo: "evento", edicao: 200,
-    profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 250 }, { id: "videomaker", nome: "Videomaker", hora: 350 }, { id: "storymaker", nome: "Storymaker", hora: 175 },
+    profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 350 }, { id: "videomaker", nome: "Videomaker", hora: 350 }, { id: "storymaker", nome: "Storymaker", hora: 175 },
       { id: "fotografo", nome: "Fotógrafo", hora: 150 }, { id: "piloto_drone", nome: "Piloto de Drone", fixo: 700 }, { id: "socialmedia", nome: "Social Media", hora: 112.5 }, { id: "editor", nome: "Editor (por vídeo)", fixo: 200 }] });
-  return L;
+    /* valores editáveis manualmente: cfg.itens[id].preco/opcoes */  for (const it of L) {     const ov = cfg?.itens?.[it.id]; if (!ov) continue;     const p = numOuNull(ov.preco); if (p !== null && p > 0 && it.tipo === "fixo") it.preco = p;     if (ov.opcoes && typeof ov.opcoes === "object") {       for (const op of it.opcoes || []) { const v = numOuNull(ov.opcoes[op.id]); if (v !== null && v > 0) op.hora = v; }       for (const pf of it.profs || []) { const v = numOuNull(ov.opcoes[pf.id]); if (v !== null && v > 0) { if (pf.hora !== undefined) pf.hora = v; else pf.fixo = v; } }     }   }   return L;
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
 export function catalogoPublico(L) {
@@ -114,7 +114,7 @@ export function cleanConfig(b = {}, old = {}) {
       if (custo !== null && (custo < 0 || custo > 1e7)) throw new Error("Custo interno: use um valor de 0 a 10.000.000.");
       const pessoas = numOuNull(x?.pessoas);
       if (pessoas !== null && !(Number.isInteger(pessoas) && pessoas >= 1 && pessoas <= 20)) throw new Error("Pessoas na gravação: use um número inteiro de 1 a 20.");
-      novos[id] = { custo, ...(pessoas !== null ? { pessoas } : {}), ...(x?.aPartirAuto === true ? { aPartirAuto: true } : {}) };
+      const preco = numOuNull(x?.preco); if (preco !== null && (preco <= 0 || preco > 1e7)) throw new Error("Valor do serviço: use um valor maior que 0."); const opcoes = {}; if (x?.opcoes && typeof x.opcoes === "object") for (const [k, v0] of Object.entries(x.opcoes).slice(0, 20)) { const v = numOuNull(v0); if (v !== null && v > 0 && v <= 1e7 && /^[a-z0-9_-]{1,40}$/.test(k)) opcoes[k] = v; } novos[id] = { custo, ...(pessoas !== null ? { pessoas } : {}), ...(x?.aPartirAuto === true ? { aPartirAuto: true } : {}), ...(preco !== null ? { preco } : {}), ...(Object.keys(opcoes).length ? { opcoes } : {}) };
     }
     o.itens = novos;
   }
