@@ -6674,7 +6674,7 @@ async function oaLogistica(valores, destino, pessoas) {
   else { rota = await ORC.rotaGoogle(gkey, origem, destino); if (!rota?.ida || !rota?.volta) throw new Error("o mapa não encontrou essa rota"); }
   return OA.logistica(rota, valores, { pessoas });
 }
-async function oaCatalogo() { const [cfgPed, pacotes] = await Promise.all([pedCfg(), getPackages()]); return OA.catalogo(cfgPed, pacotes); }
+async function oaCatalogo() { const [cfgPed, pacotes, cfg] = await Promise.all([pedCfg(), getPackages(), oaCfg()]); return OA.catalogo(cfgPed, pacotes, cfg); }
 // grava o registro do jeito que o cálculo devolveu (o que é interno fica só aqui: piso, motivo, custo nunca vai para o cliente)
 const oaDoCalc = c => c ? { item: c.item, servico: c.servico, ...(c.logistica ? { logistica: c.logistica } : {}), ...(c.divisao ? { divisao: c.divisao } : {}), subtotal: c.subtotal, descontoPct: c.descontoPct, desconto: c.desconto, total: c.total, piso: c.piso, pagamento: c.pagamento } : {};
 async function oaLead(r) {
