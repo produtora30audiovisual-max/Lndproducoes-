@@ -3,13 +3,46 @@
 // e a montagem do que vai para o site público. Funções puras: quem lê e grava o Blobs é o api.mjs.
 
 export const LISTAS = ["clientes", "time", "cases", "depoimentos"];
-export const SERVICOS = ["Reels e vídeos para redes", "Vídeo institucional", "Eventos e after movie", "Imagens com drone", "Conteúdo em tempo real",
+export const SERVICOS = ["Reels e vídeos para redes", "Vídeo institucional", "Eventos e after movie", "Imagens com drone", "Inspeção de telhado com drone", "Conteúdo em tempo real",
   "Videocast para empresas", "Vídeo ou edição avulsa", "Foto de produto e catálogo", "Foto de campanha", "Social media completo", "Gestão de tráfego pago",
   "Atendimento com IA no WhatsApp", "Publicação automática nas redes", "Estratégia de marca"];
 export const TEXTOS = { heroLead: 320, tkTitulo: 40, tkNum: 24, tkSub: 40 };
+// Cards de "Tudo o que a LND faz": texto de partida e o que o administrador pode editar na aba Site.
+export const CARDS_PADRAO = {
+  "reels-e-videos-para-redes": { titulo: "Reels e vídeos para redes", descricao: "Conteúdo contínuo pra sua empresa aparecer toda semana.", preco: "a partir de R$ 5.900/mês" },
+  "video-institucional": { titulo: "Vídeo institucional", descricao: "Apresente a empresa com a seriedade que ela tem. Este a LND fez para a Estrela Móveis, com Maurício Mattar.", preco: "" },
+  "eventos-e-after-movie": { titulo: "Eventos e after movie", descricao: "Cobertura completa do seu evento e o filme de como foi.", preco: "" },
+  "imagens-com-drone": { titulo: "Imagens com drone", descricao: "Tomadas aéreas da sua loja, obra, imóvel ou evento.", preco: "R$ 1.000 por hora" },
+  "inspecao-de-telhado-com-drone": { titulo: "Inspeção de telhado com drone", descricao: "Sobrevoo de inspeção do telhado, por hora.", preco: "R$ 1.000 por hora" },
+  "conteudo-em-tempo-real": { titulo: "Conteúdo em tempo real", descricao: "Stories e registros postados durante o evento.", preco: "" },
+  "videocast-para-empresas": { titulo: "Videocast para empresas", descricao: "Episódio gravado e editado, com cortes pras redes.", preco: "a partir de R$ 3.500" },
+  "video-ou-edicao-avulsa": { titulo: "Vídeo ou edição avulsa", descricao: "Um vídeo só, sem pacote mensal.", preco: "" },
+  "foto-de-produto-e-catalogo": { titulo: "Foto de produto e catálogo", descricao: "Foto que vende, pra loja, site e marketplace.", preco: "a partir de R$ 1.490" },
+  "foto-de-campanha": { titulo: "Foto de campanha", descricao: "Ensaio de campanha pra lançamento e mídia.", preco: "a partir de R$ 4.490" },
+  "social-media-completo": { titulo: "Social media completo", descricao: "Estratégia, criação, postagem e análise do seu Instagram.", preco: "a partir de R$ 1.997/mês" },
+  "gestao-de-trafego-pago": { titulo: "Gestão de tráfego pago", descricao: "Anúncios no Instagram e no Google pra trazer cliente.", preco: "a partir de R$ 1.497/mês" },
+  "atendimento-com-ia-no-whatsapp": { titulo: "Atendimento com IA no WhatsApp", descricao: "Atende 24h, responde dúvidas e passa o cliente pronto pra sua equipe. Nos planos mensais, o sistema vem junto.", preco: "a partir de R$ 597/mês" },
+  "publicacao-automatica-nas-redes": { titulo: "Publicação automática nas redes", descricao: "Postagem programada em todas as suas redes, sem você parar pra postar.", preco: "a partir de R$ 197/mês" },
+  "estrategia-de-marca": { titulo: "Estratégia de marca", descricao: "Posicionamento e identidade pra empresa ser lembrada.", preco: "" },
+};
 
 export const slugify = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
 export const servicoSlug = slugify;
+// Só os cards conhecidos, com texto limitado. Título/descrição vazios voltam ao padrão;
+// preço vazio é escolha válida (card sem preço).
+export const limpaCards = raw => {
+  const out = {};
+  if (raw && typeof raw === "object") for (const s of SERVICOS) {
+    const k = slugify(s), v = raw[k];
+    if (!v || typeof v !== "object") continue;
+    const c = {};
+    if (typeof v.titulo === "string" && v.titulo.trim()) c.titulo = v.titulo.trim().slice(0, 80);
+    if (typeof v.descricao === "string" && v.descricao.trim()) c.descricao = v.descricao.trim().slice(0, 600);
+    if (typeof v.preco === "string") c.preco = v.preco.trim().slice(0, 60);
+    if (Object.keys(c).length) out[k] = c;
+  }
+  return out;
+};
 
 // ---------- mídia (foto e vídeo que sobem pela aba) ----------
 export const PARTE = 3_500_000;              // cada pedaço que sobe e que o site baixa (cabe no limite de 6 MB da função)
@@ -111,7 +144,7 @@ export function limpaConfig(b, velho = {}) {
     if (!Object.keys(o[g]).length) delete o[g];
   }
   if (b.textos) { o.textos ||= {}; for (const [k, n] of Object.entries(TEXTOS)) if (k in b.textos) { const v = txt(b.textos[k], n); if (v) o.textos[k] = v; else delete o.textos[k]; } }
-  if (b.servicos) {
+  if (b.cards) o.cards = limpaCards(b.cards);  if (b.servicos) {
     o.servicos ||= {}; const ok = new Set(SERVICOS.map(servicoSlug));
     for (const [k, v] of Object.entries(b.servicos)) { if (!ok.has(k)) continue; if (isMid(v)) o.servicos[k] = v; else delete o.servicos[k]; }
   }
@@ -126,7 +159,7 @@ export function publico(cfg, L) {
   return {
     topo: { video: u(cfg?.topo?.video), capa: u(cfg?.topo?.capa) },
     reel: { video: u(cfg?.reel?.video), capa: u(cfg?.reel?.capa) },
-    textos: cfg?.textos || {},
+    textos: cfg?.textos || {}, cards: limpaCards(cfg?.cards), cardsPadrao: CARDS_PADRAO,
     servicos: Object.fromEntries(Object.entries(cfg?.servicos || {}).map(([k, v]) => [k, u(v)]).filter(([, v]) => v)),
     clientes: at(L.clientes).map(x => ({ nome: x.nome, logo: u(x.logo) })).filter(x => x.logo),
     time: at(L.time).map(x => ({ nome: x.nome, funcao: x.funcao || "", frase: x.frase || "", foto: u(x.foto) })),
