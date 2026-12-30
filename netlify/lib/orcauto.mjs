@@ -66,19 +66,19 @@ export function catalogo(cfgPed, pacotes = []) {
   // (Piloto de Drone é o Drone renomeado; Foto continua a meia diária). Preço só do catálogo/divisão 2/3.
   const PROF = [
     { categoria: "filmmaker", nome: "Filmmaker", desc: "Captação com câmera, olhar de cinema para a sua empresa ou evento.", cat: "video", opcoes: [{ id: "camera", nome: "com câmera", hora: 250 }], edicao: 200, qtd: true },
-    { categoria: "videomaker", nome: "Videomaker", desc: "Captação com celular ou câmera, do jeito que o seu conteúdo pede.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }, { id: "camera", nome: "com câmera", hora: 250 }], edicao: 200, qtd: true },
-    { categoria: "storymaker", nome: "Storymaker", desc: "Stories em tempo real, direto do seu evento ou da sua empresa.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }] },
+    { categoria: "videomaker", nome: "Videomaker", desc: "Captação com celular ou câmera, do jeito que o seu conteúdo pede.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }, { id: "camera", nome: "com câmera", hora:350 }], edicao: 200, qtd: true,edicao:200,qtd:true},
+    { categoria: "storymaker", nome: "Storymaker", desc: "Stories em tempo real, direto do seu evento ou da sua empresa.", cat: "video", opcoes: [{ id: "celular", nome: "com celular", hora: 175 }] ,edicao:200,qtd:true},
     { categoria: "fotografo", nome: "Fotógrafo", desc: "Fotografia por hora: produto, ambiente, equipe ou evento.", cat: "foto", opcoes: [{ id: "foto", nome: "fotografia", hora: 150 }] },
     { categoria: "socialmedia", nome: "Social Media", desc: "Profissional de redes sociais na sua empresa ou evento, por hora.", cat: "video", opcoes: [{ id: "social", nome: "social media", hora: 112.5 }] },
   ];
   for (const pf of PROF) L.push({ id: "svc:prof-" + pf.categoria, nome: pf.nome, desc: pf.desc, grupo: "profissional", cat: pf.cat, kind: "avulso", tipo: "hora", categoria: pf.categoria, opcoes: pf.opcoes, ...(pf.edicao ? { edicao: pf.edicao } : {}), ...(pf.qtd ? { qtd: true } : {}) });
-  L.push({ id: "svc:prof-editor", nome: "Editor", desc: "Você já tem as imagens: edição com cortes, cor, áudio, trilha e legendas, 1 rodada de ajustes.", grupo: "profissional", cat: "outro", kind: "avulso", tipo: "fixo", preco: 200, qtd: true, categoria: "editor" });
+  L.push({ id: "svc:prof-editor", nome: "Editor", desc: "Você já tem as imagens: edição com cortes, cor, áudio, trilha e legendas, 3 rodadas de ajustes grátis; a partir da 4ª, R$ 25 por ajuste.", grupo: "profissional", cat: "outro", kind: "avulso", tipo: "fixo", preco: 200, qtd: true, categoria: "editor" });
   // Evento com equipe (Léo, 29/12/2026): qualquer tipo de evento (casamento, corporativo, aniversário, show, formatura),
   // equipe montável com qualquer categoria e quantidade, valor único pro cliente. Preço ao cliente só do catálogo/divisão 2/3:
   // filmmaker/videomaker câmera R$ 250/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 700 a saída,
   // social media R$ 112,50/h (parceiro R$ 75/h = 2/3), edição R$ 200/vídeo.
   L.push({ id: "svc:evento-equipe", nome: "Evento com equipe", desc: "Casamento, corporativo, aniversário, show, formatura: monte a equipe e receba um valor único.", grupo: "gravacao", cat: "video", kind: "avulso", tipo: "evento", edicao: 200,
-    profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 250 }, { id: "videomaker", nome: "Videomaker", hora: 250 }, { id: "storymaker", nome: "Storymaker", hora: 175 },
+    profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 250 }, { id: "videomaker", nome: "Videomaker", hora: 350 }, { id: "storymaker", nome: "Storymaker", hora: 175 },
       { id: "fotografo", nome: "Fotógrafo", hora: 150 }, { id: "piloto_drone", nome: "Piloto de Drone", fixo: 700 }, { id: "socialmedia", nome: "Social Media", hora: 112.5 }, { id: "editor", nome: "Editor (por vídeo)", fixo: 200 }] });
   return L;
 }
