@@ -1,4 +1,4 @@
-name: Menu tela cheia pagina inspecao
+name: Menu tela cheia pagina inspecao v2
 on:
   push:
     paths:
@@ -17,12 +17,13 @@ jobs:
           import pathlib, re
           home = pathlib.Path('public/index.html').read_text(encoding='utf-8')
           serv = re.findall(r'<li class="mn-it".*?</li>', home, re.S)
-          mais = re.search(r'<ul class="mn-mais">(.*?)</ul>', home, re.S)
-          assert serv and mais, ('itens nao encontrados', len(serv), bool(mais))
+          idx = home.find('Mais da LND')
+          mais_items = re.findall(r'<li data-k=.*?</li>', home[idx:idx+8000], re.S)[:12] if idx >= 0 else []
+          assert serv and mais_items, ('itens nao encontrados', len(serv), len(mais_items))
           serv_html = '\n'.join(serv).replace('href="#', 'href="/#')
-          mais_html = mais.group(1).replace('href="#', 'href="/#')
+          mais_html = '\n'.join(mais_items).replace('href="#', 'href="/#')
           overlay = '''<div id="mnFull" class="mn-full" hidden role="dialog" aria-modal="true" aria-label="Menu">
-          <div class="mn-topo"><a href="/"><img src="/assets/home/imagem-0f69e7f205.png" alt="LND Produções"></a><a class="pedir" href="#pedir-orcamento" data-fecha>Pedir gravação</a><button id="mnFecha" aria-label="Fechar menu">✕</button></div>
+          <div class="mn-topo"><a href="/"><img src="/assets/home/imagem-0f69e7f205.png" alt="LND Produções"></a><a class="pedir" href="#pedir-orcamento">Pedir gravação</a><button id="mnFecha" aria-label="Fechar menu">✕</button></div>
           <label class="mn-busca">🔎<input id="mnQ" type="search" placeholder="Buscar serviço…" autocomplete="off"><button id="mnLimpa" type="button" aria-label="Limpar busca">✕</button></label>
           <p class="mn-vazio" id="mnVazio" hidden>Nada encontrado. Tente outra palavra.</p>
           <section class="mn-sec"><h3>Serviços</h3><ul class="mn-grade">''' + serv_html + '''</ul></section>
@@ -50,7 +51,7 @@ jobs:
               assert n == 1, 'menu antigo nao encontrado'
               s = s.replace('</style>', css + '</style>', 1)
               s = s.replace('</body>', overlay + '</body>', 1)
-              p.write_text(s, encoding='utf-8'); print('menu tela cheia ok', len(serv))
+              p.write_text(s, encoding='utf-8'); print('menu tela cheia ok', len(serv), len(mais_items))
           PY
       - name: Publicar
         run: |
