@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 
 export const CANAIS = ["instagram", "email"];
 export const LIM = {
-  igDia: 5,            // primeiras mensagens de Instagram por dia (envio assistido: a equipe manda no app)
+  igDia: 2,            // primeiras mensagens de Instagram por dia (envio assistido: a equipe manda no app)
   emDia: 3,            // e-mails por dia: fixo em 3 (Léo, 22/12: "sempre com 3 por dia, só trocar quando eu pedir")
   igIntervaloMin: 15,  // minutos entre um Direct e outro
   emIntervaloMin: 20,  // minutos entre um e-mail e outro (mais um sorteio de até 15)
