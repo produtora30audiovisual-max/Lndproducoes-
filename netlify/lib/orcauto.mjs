@@ -43,7 +43,7 @@ export const ehHandoff = nome => /social\s*m[ei]dia|videocast|podcast/.test(semA
 export function catalogo(cfgPed, pacotes = []) {
   const L = [], usados = new Set();
   const ativoP = p => p && p.active !== false && Number(p.price) > 0;
-  for (const s of PD.ativos(cfgPed)) {
+  for (const s of PD.ativos(cfgPed).map(x => x.id === "inspecao" ? { ...x, cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1, edicao: 200, qtd: true } : x)) {
     const base = { id: "svc:" + s.id, nome: s.id === "drone" ? "Piloto de Drone" : s.nome, desc: s.desc || "", grupo: "gravacao", cat: s.cat === "foto" ? "foto" : "video", kind: "avulso", ...(s.id === "drone" ? { categoria: "piloto_drone" } : s.id === "foto" ? { categoria: "fotografo" } : {}) };
     if (ehHandoff(s.nome)) { L.push({ ...base, handoff: "social_videocast" }); continue; }
     const qe = { ...(s.qtd ? { qtd: true } : {}), ...(s.cobranca === "hora" && s.edicao > 0 ? { edicao: s.edicao, ...(s.edSempre ? { edSempre: true } : {}) } : {}) };
