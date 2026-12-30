@@ -1,0 +1,35 @@
+name: Menu inspecao de telhado
+on:
+  push:
+    paths:
+      - .github/workflows/menu-inspecao-telhado.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  menu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inserir Inspeção de telhado no bloco Mais da LND
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('public/index.html')
+          s = p.read_text(encoding='utf-8')
+          item = '<li><a data-k="inspecao telhado drone vazamento placas solares cobertura orcamento" href="/inspecao-de-telhado-com-drone/">Inspeção de telhado</a></li>'
+          anchor = '<li><a data-k="sistema conta login painel cliente chamados propostas contratos" href="/sistema/">Área do cliente</a></li>'
+          assert anchor in s, 'âncora não encontrada'
+          if item not in s:
+              s = s.replace(anchor, item + '\n' + anchor, 1)
+              p.write_text(s, encoding='utf-8')
+              print('item inserido')
+          else:
+              print('item já existia')
+          PY
+      - name: Publicar
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/index.html
+          git diff --cached --quiet || (git commit -m 'Adiciona Inspeção de telhado ao bloco Mais da LND do menu' && git push)
