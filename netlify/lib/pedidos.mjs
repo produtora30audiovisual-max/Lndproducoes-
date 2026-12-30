@@ -376,3 +376,8 @@ export function emailStatus(p, atual, { nomeCliente, link, prof }) {
   }[atual];
   return { subject: `Seu pedido de gravação: ${STATUS[atual].toLowerCase()}`, text: `Olá, ${nomeCliente}!\n\nStatus: ${STATUS[atual]}.\n${frase}\n\nPróximo passo: ${proximo}\n\nAcompanhe no painel: ${link}\n\nQualquer dúvida, fale com a LND no WhatsApp ${WHATS_LND}.\n\nLND Produções` };
 }
+// Inspeção de telhado com drone (R$ 1000/hora)
+TIPOS.inspecao = "Inspeção de telhado";
+DESC.inspecao = "Telhado visto de cima, sem subir ninguém.";
+ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", preco: 1000, desc: "Sobrevoo de inspeção do telhado, por hora.", drone: true };
+CATALOGO_PADRAO.inspecao = "ped-inspecao-telhado";
