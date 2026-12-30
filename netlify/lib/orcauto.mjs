@@ -75,7 +75,7 @@ export function catalogo(cfgPed, pacotes = []) {
   L.push({ id: "svc:prof-editor", nome: "Editor", desc: "Você já tem as imagens: edição com cortes, cor, áudio, trilha e legendas, 3 rodadas de ajustes grátis; a partir da 4ª, R$ 25 por ajuste.", grupo: "profissional", cat: "outro", kind: "avulso", tipo: "fixo", preco: 200, qtd: true, categoria: "editor" });
   // Evento com equipe (Léo, 29/12/2026): qualquer tipo de evento (casamento, corporativo, aniversário, show, formatura),
   // equipe montável com qualquer categoria e quantidade, valor único pro cliente. Preço ao cliente só do catálogo/divisão 2/3:
-  // filmmaker/videomaker câmera R$ 250/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 700 a saída,
+  // filmmaker/videomaker câmera R$ 350/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 1.000 a saída,
   // social media R$ 112,50/h (parceiro R$ 75/h = 2/3), edição R$ 200/vídeo.
   L.push({ id: "svc:evento-equipe", nome: "Evento com equipe", desc: "Casamento, corporativo, aniversário, show, formatura: monte a equipe e receba um valor único.", grupo: "gravacao", cat: "video", kind: "avulso", tipo: "evento", edicao: 200,
     profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 250 }, { id: "videomaker", nome: "Videomaker", hora: 350 }, { id: "storymaker", nome: "Storymaker", hora: 175 },

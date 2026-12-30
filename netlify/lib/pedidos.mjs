@@ -67,14 +67,14 @@ export function saldo(cl, mes, { pedidos = [], agenda = [] } = {}) {
 // celular ou câmera), um item do catálogo do site, ou sem valor (o cliente fala com a LND). Preço só o que o admin pôs.
 // Os valores ficam só nos pedidos de gravação: não entram nos pacotes do site nem no pagamento online.
 export const ITENS_PEDIDO = {
-  "ped-drone": { nome: "Filmagem com drone", preco: 700, desc: "Piloto certificado, captação aérea e fotos de drone." },
+  "ped-drone": { nome: "Filmagem com drone", preco: 1000, desc: "Piloto certificado, captação aérea e fotos de drone." },
   "ped-aftermovie": { nome: "AfterMovie por hora", porHora: { celular: AFTERMOVIE.celular.hora, camera: AFTERMOVIE.camera.hora }, desc: "A partir de R$ 175 por hora com celular ou a partir de R$ 250 por hora com câmera. A LND confirma o valor final antes de cobrar." },
   "ped-avulso":{nome: "Vídeo avulso padrão", preco: 1600,desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
 };
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", fot8: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 8; // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+const CFG_VER = 8; // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 350, drone R$ 1.000), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
 // Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
@@ -94,11 +94,11 @@ function v4(L) {
     return x;
   });
 }
-// Pedido do Léo (26/12/2026): "nós cobramos por hora nesses serviços": "Câmera R$250 a hora, Móbile R$175 a hora, Drone R$ 700
+// Pedido do Léo (26/12/2026): "nós cobramos por hora nesses serviços": "Câmera R$350 a hora, Móbile R$175 a hora, Drone R$ 1.000
 // a hora", de 1 a 10 horas. Vídeo avulso: celular ou câmera por hora, mais a edição de R$ 200 por vídeo (sempre, com a quantidade
-// de vídeos); Drone: R$ 700 por hora, sem opção e sem edição. Só muda o que ainda está como veio.
+// de vídeos); Drone: R$ 1.000 por hora, sem opção e sem edição. Só muda o que ainda está como veio.
 export const AVULSO_HORA = { itemNome: "Vídeo avulso por hora", itemDesc: "R$ 175 por hora com celular ou R$ 250 por hora com câmera, mais a edição (R$ 200 por vídeo), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." };
-export const DRONE_HORA = { itemNome: "Filmagem com drone por hora", itemDesc: "Piloto certificado, captação aérea e fotos de drone. R$ 700 por hora." };
+export const DRONE_HORA = { itemNome: "Filmagem com drone por hora", itemDesc: "Piloto certificado, captação aérea e fotos de drone. R$ 1.000 por hora." };
 function v5(L) {
   return L.map(s => {
     const x = { ...s };
