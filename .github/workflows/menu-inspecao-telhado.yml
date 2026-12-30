@@ -1,4 +1,4 @@
-name: Menu tela cheia css original v3
+name: Hamburguer preto pagina inspecao
 on:
   push:
     paths:
@@ -11,24 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: CSS original mn e acordeao
+      - name: Hamburguer preto
         run: |
           python3 - <<'PY'
-          import pathlib, re
-          home = pathlib.Path('public/index.html').read_text(encoding='utf-8')
-          rules = re.findall(r'[^\{\}]*\.mn-[^\{\}]*\{[^\{\}]*\}', home)
-          print('regras mn', len(rules))
+          import pathlib
           p = pathlib.Path('public/inspecao-de-telhado-com-drone/index.html'); s = p.read_text(encoding='utf-8')
-          if 'mn-original-css' not in s and rules:
-              s = s.replace('</head>', '<!--mn-original-css--><style>' + '\n'.join(rules) + '</style></head>', 1)
-          if 'mnAcordeao' not in s:
-              js = '''<script>/*mnAcordeao*/document.querySelectorAll('.mn-it > button').forEach(btn=>{const reg=btn.nextElementSibling;if(!reg)return;reg.hidden=true;btn.setAttribute('aria-expanded','false');btn.addEventListener('click',()=>{const aberto=btn.getAttribute('aria-expanded')==='true';btn.setAttribute('aria-expanded',String(!aberto));reg.hidden=aberto;});});</script>'''
-              s = s.replace('</body>', js + '</body>', 1)
-          p.write_text(s, encoding='utf-8')
+          s = s.replace('#mnAbre{border:0;background:none;', '#mnAbre{border:0;background:none;color:#0d0b0c;-webkit-appearance:none;appearance:none;', 1)
+          s = s.replace('.mn-busca{max-width:1120px;', '.mn-busca{width:100%;max-width:1120px;', 1)
+          p.write_text(s, encoding='utf-8'); print('hamburguer preto ok')
           PY
       - name: Publicar
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add public/inspecao-de-telhado-com-drone/index.html
-          git diff --cached --quiet || (git commit -m 'CSS original e acordeão do menu tela cheia' && git push)
+          git diff --cached --quiet || (git commit -m 'Hambúrguer preto na página de inspeção' && git push)
