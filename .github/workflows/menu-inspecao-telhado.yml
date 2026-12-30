@@ -1,4 +1,4 @@
-name: Menu tela cheia pagina inspecao v2
+name: Menu tela cheia css original v3
 on:
   push:
     paths:
@@ -11,51 +11,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Menu original tela cheia busca icones
+      - name: CSS original mn e acordeao
         run: |
           python3 - <<'PY'
           import pathlib, re
           home = pathlib.Path('public/index.html').read_text(encoding='utf-8')
-          serv = re.findall(r'<li class="mn-it".*?</li>', home, re.S)
-          idx = home.find('Mais da LND')
-          mais_items = re.findall(r'<li data-k=.*?</li>', home[idx:idx+8000], re.S)[:12] if idx >= 0 else []
-          assert serv and mais_items, ('itens nao encontrados', len(serv), len(mais_items))
-          serv_html = '\n'.join(serv).replace('href="#', 'href="/#')
-          mais_html = '\n'.join(mais_items).replace('href="#', 'href="/#')
-          overlay = '''<div id="mnFull" class="mn-full" hidden role="dialog" aria-modal="true" aria-label="Menu">
-          <div class="mn-topo"><a href="/"><img src="/assets/home/imagem-0f69e7f205.png" alt="LND Produções"></a><a class="pedir" href="#pedir-orcamento">Pedir gravação</a><button id="mnFecha" aria-label="Fechar menu">✕</button></div>
-          <label class="mn-busca">🔎<input id="mnQ" type="search" placeholder="Buscar serviço…" autocomplete="off"><button id="mnLimpa" type="button" aria-label="Limpar busca">✕</button></label>
-          <p class="mn-vazio" id="mnVazio" hidden>Nada encontrado. Tente outra palavra.</p>
-          <section class="mn-sec"><h3>Serviços</h3><ul class="mn-grade">''' + serv_html + '''</ul></section>
-          <section class="mn-sec"><h3>Mais da LND</h3><ul class="mn-mais">''' + mais_html + '''</ul></section>
-          </div>
-          <script>
-          const mnFull=document.getElementById('mnFull'),mnQ=document.getElementById('mnQ');
-          const mnAbre=()=>{mnFull.hidden=false;document.body.style.overflow='hidden';setTimeout(()=>mnQ.focus(),50);};
-          const mnFecha=()=>{mnFull.hidden=true;document.body.style.overflow='';};
-          document.getElementById('mnAbre').addEventListener('click',mnAbre);
-          document.getElementById('mnFecha').addEventListener('click',mnFecha);
-          document.addEventListener('keydown',e=>{if(e.key==='Escape')mnFecha();});
-          mnFull.querySelectorAll('a').forEach(a=>a.addEventListener('click',mnFecha));
-          const norm=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-          const mnFiltra=()=>{const q=norm(mnQ.value.trim());let vis=0;mnFull.querySelectorAll('.mn-grade li,.mn-mais li').forEach(li=>{const ok=!q||norm(li.textContent+' '+(li.dataset.k||'')).includes(q);li.style.display=ok?'':'none';if(ok)vis++;});mnFull.querySelectorAll('.mn-sec').forEach(sec=>{sec.style.display=[...sec.querySelectorAll('li')].some(li=>li.style.display!=='none')?'':'none';});document.getElementById('mnVazio').hidden=vis>0;};
-          mnQ.addEventListener('input',mnFiltra);
-          document.getElementById('mnLimpa').addEventListener('click',()=>{mnQ.value='';mnFiltra();mnQ.focus();});
-          </script>
-          '''
-          css = '''.mn-full{position:fixed;inset:0;z-index:90;background:var(--creme);overflow:auto;padding:14px 18px 90px}.mn-full[hidden]{display:none}.mn-topo{max-width:1120px;margin:auto;display:flex;align-items:center;gap:14px}.mn-topo img{width:58px;height:58px;border-radius:50%;object-fit:cover}.mn-topo .pedir{margin-left:auto}#mnFecha{border:0;background:var(--preto);color:#fff;width:46px;height:46px;border-radius:50%;font-size:20px;cursor:pointer}.mn-busca{max-width:1120px;margin:22px auto 6px;display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid #ddd6cf;border-radius:999px;padding:6px 8px 6px 18px;font-size:20px}.mn-busca input{border:0;margin:0;padding:10px 0;flex:1}.mn-busca input:focus{outline:none}#mnLimpa{border:0;background:var(--areia);width:38px;height:38px;border-radius:50%;cursor:pointer}.mn-sec{max-width:1120px;margin:auto;padding:26px 0 0}.mn-sec h3{font-family:Anton,sans-serif;font-weight:400;text-transform:uppercase;font-size:30px;margin:0 0 14px}.mn-grade,.mn-mais{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.mn-grade li,.mn-mais li{background:#fff;border:1px solid #e2dbd3;border-radius:16px}.mn-grade a,.mn-mais a{display:flex;flex-direction:column;gap:10px;padding:18px;text-decoration:none;font-weight:800;height:100%}.mn-grade svg,.mn-mais svg{width:30px;height:30px;color:var(--vermelho)}.mn-vazio{max-width:1120px;margin:24px auto;font-weight:700}#mnAbre{border:0;background:none;font-size:30px;line-height:1;padding:8px;cursor:pointer}
-          '''
+          rules = re.findall(r'[^\{\}]*\.mn-[^\{\}]*\{[^\{\}]*\}', home)
+          print('regras mn', len(rules))
           p = pathlib.Path('public/inspecao-de-telhado-com-drone/index.html'); s = p.read_text(encoding='utf-8')
-          if 'id="mnFull"' not in s:
-              s, n = re.subn(r'<details class="menu">.*?</details>', '<button id="mnAbre" aria-label="Abrir menu">☰</button>', s, count=1, flags=re.S)
-              assert n == 1, 'menu antigo nao encontrado'
-              s = s.replace('</style>', css + '</style>', 1)
-              s = s.replace('</body>', overlay + '</body>', 1)
-              p.write_text(s, encoding='utf-8'); print('menu tela cheia ok', len(serv), len(mais_items))
+          if 'mn-original-css' not in s and rules:
+              s = s.replace('</head>', '<!--mn-original-css--><style>' + '\n'.join(rules) + '</style></head>', 1)
+          if 'mnAcordeao' not in s:
+              js = '''<script>/*mnAcordeao*/document.querySelectorAll('.mn-it > button').forEach(btn=>{const reg=btn.nextElementSibling;if(!reg)return;reg.hidden=true;btn.setAttribute('aria-expanded','false');btn.addEventListener('click',()=>{const aberto=btn.getAttribute('aria-expanded')==='true';btn.setAttribute('aria-expanded',String(!aberto));reg.hidden=aberto;});});</script>'''
+              s = s.replace('</body>', js + '</body>', 1)
+          p.write_text(s, encoding='utf-8')
           PY
       - name: Publicar
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add public/inspecao-de-telhado-com-drone/index.html
-          git diff --cached --quiet || (git commit -m 'Menu tela cheia com busca e ícones na página de inspeção' && git push)
+          git diff --cached --quiet || (git commit -m 'CSS original e acordeão do menu tela cheia' && git push)
