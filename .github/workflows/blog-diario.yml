@@ -1,0 +1,24 @@
+name: Blog LND diario
+on:
+  schedule:
+    - cron: '0 11 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Gerar artigo do dia
+        run: node scripts/blog-diario.mjs
+      - name: Publicar artigo
+        run: |
+          git config user.name 'LND Blog Diario'
+          git config user.email 'actions@github.com'
+          git add public/blog public/sitemap.xml
+          git diff --cached --quiet || git commit -m 'Blog LND: artigo diario audiovisual e IA'
+          git push
