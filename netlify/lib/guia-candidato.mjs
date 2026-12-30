@@ -163,6 +163,9 @@ export function emailGuia(p, guia, lembrete, painel) {
   const prazo = guia.teste?.prazo ? brData(guia.teste.prazo) : "";
   const cabeca = lembrete.tipo === "prazo48" ? `Faltam 2 dias para o prazo da sua entrega teste${prazo ? ` (${prazo})` : ""}.`
     : lembrete.tipo === "prazoDia" ? `Hoje é o dia do prazo da sua entrega teste${prazo ? ` (${prazo})` : ""}.`
+    : lembrete.tipo === "entrada" ? "Você entrou na Rede LND em teste. Este é o passo a passo para concluir a sua entrada, uma etapa de cada vez."
+    : lembrete.tipo === "ajuste" ? "A LND pediu um ajuste na sua entrega teste. Antes de subir a nova versão, confira a lista abaixo."
+    : lembrete.tipo === "vencido" ? `O prazo da sua entrega teste${prazo ? ` (${prazo})` : ""} passou e o material ainda não chegou.`
     : "Passando para te ajudar a concluir a sua entrada na Rede LND, sem travar no meio do caminho.";
   return { assunto: `[LND] Sua entrada na Rede LND: falta ${etapa ? etapa.titulo.toLowerCase() : "pouco"}`.slice(0, 200), texto: [
     `Olá, ${primeiro(p)}! ${cabeca}`, "",
@@ -172,4 +175,45 @@ export function emailGuia(p, guia, lembrete, painel) {
     "A entrega teste é só de avaliação, sem valor: a LND não paga, você não paga e nada é descontado depois.", "",
     `Continue pelo seu painel: ${painel || "(peça o link do painel à LND)"}`,
     "O link do painel é só seu. Não passe para ninguém.", ...RODAPE].filter(x => x !== null).join("\n") };
+}
+
+/* ---------- autonomia do admin sobre a automação (Léo, 30/12/2026) ----------
+   O processo é completamente automatizado, mas o administrador manda: modo global
+   (automático / pedir aprovação / desligado) e pausa/cancelamento por candidato.
+   Só lembrete do guia respeita o controle; aviso operacional crítico (chamado criado,
+   ajuste pedido, aprovação) continua saindo e registrado no painel. */
+export const GUIA_MODOS = { automatico: "Automático", aprovacao: "Pedir aprovação", desligado: "Desligado" };
+export const GUIA_ESTADOS = { ativo: "Automação ativa", pausado: "Automação pausada", cancelado: "Automação cancelada" };
+export const GATILHO_NOME = { entrada: "Entrada em teste (passo a passo)", parado24: "24h sem avançar",
+  prazo48: "48h antes do prazo", prazoDia: "Dia do prazo", ajuste: "Ajuste pedido (conferência)", vencido: "Prazo vencido" };
+const txtCurto = (v, n) => String(v || "").replace(/[<>]/g, "").trim().slice(0, n);
+const histLimpo = h => (Array.isArray(h) ? h : []).slice(-30).map(x => ({ at: Number(x?.at) || 0,
+  por: txtCurto(x?.por, 60), acao: txtCurto(x?.acao, 40), detalhe: txtCurto(x?.detalhe, 200) })).filter(x => x.at);
+// config global guardada em parceiros-config.guiaAuto; padrão automático (como já estava no ar)
+export function cleanGuiaAuto(c = {}) {
+  const modo = Object.hasOwn(GUIA_MODOS, c?.modo) ? c.modo : "automatico";
+  return { modo, por: txtCurto(c?.por, 60), at: Number(c?.at) || null, historico: histLimpo(c?.historico) };
+}
+export const estadoGuiaCandidato = p => Object.hasOwn(GUIA_ESTADOS, p?.guiaAuto?.estado) ? p.guiaAuto.estado : "ativo";
+// o que fazer com um lembrete devido: enviar sozinho, virar pendência de aprovação, ou nada
+export function decisaoLembrete(modo, estado) {
+  if (estado !== "ativo" || modo === "desligado") return "nada";
+  return modo === "aprovacao" ? "aprovar" : "enviar";
+}
+// item da fila de aprovações: um por candidato+gatilho/chave, para nunca duplicar nem voltar depois de decidido
+export function itemAprovacao(p, guia, lembrete, { agora = Date.now(), resumo = "" } = {}) {
+  const etapa = guia?.etapas?.find(x => x.id === lembrete.etapa) || guia?.proxima || null;
+  return { id: `ga-${p.id}-${lembrete.chave}`.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 120),
+    pid: p.id, nome: txtCurto(p.nome, 80), chave: String(lembrete.chave).slice(0, 120),
+    tipo: lembrete.tipo, gatilho: GATILHO_NOME[lembrete.tipo] || lembrete.tipo,
+    etapa: lembrete.etapa || etapa?.id || "", etapaTitulo: etapa?.titulo || "",
+    percentual: guia?.percentual ?? null, feitas: guia?.feitas ?? null, total: guia?.total ?? null,
+    prazo: guia?.teste?.prazo || "", resumo: txtCurto(resumo || etapa?.detalhe || "", 400),
+    status: "pendente", criadoEm: agora, decididoEm: null, por: "", nota: "" };
+}
+// decisão do admin sobre o item: só pendente decide; aprovado/recusado não volta
+export function decidirAprovacao(item, decisao, por, agora = Date.now()) {
+  if (!item || item.status !== "pendente") return null;
+  if (!["aprovado", "recusado"].includes(decisao)) return null;
+  return { ...item, status: decisao, decididoEm: agora, por: txtCurto(por, 60) };
 }

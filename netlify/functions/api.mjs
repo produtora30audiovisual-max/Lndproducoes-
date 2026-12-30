@@ -4957,7 +4957,8 @@ function parcCfgDe(c = {}) {
     nivel: FL.cleanNivel(c.nivel || {}), urg: FL.cleanUrg(c.urg || {}), leilao: parcLeilaoCfg(c.leilao || {}), bonus: parcNum(c.bonus, RA.BONUS_PADRAO, 0, 5000),
     recrutLimite: parcNum(c.recrutLimite, RA.RECRUT_LIMITE_PADRAO, 1, 100), recrutMsg: AT.cleanTexto(c.recrutMsg, RA.MSG_RECRUT_PADRAO, 1000),
     corte: parcNum(c.corte, RA.CORTE_PADRAO, 0, 10), trilha: RA.cleanTrilhaCfg(c.trilha || {}), contrato: AT.cleanTexto(c.contrato, RA.CONTRATO_PADRAO, 12000),
-    cidades: parcCidades(c.cidades), qualidade: XC.cleanQualidade(c.qualidade || {}) };
+    cidades: parcCidades(c.cidades), qualidade: XC.cleanQualidade(c.qualidade || {}),
+    guiaAuto: GC.cleanGuiaAuto(c.guiaAuto || {}) }; // autonomia do admin sobre os lembretes do guia (Léo, 30/12/2026)
 }
 const parcNum = (v, padrao, min, max) => { const n = PC.num(v); return v === undefined || v === null || v === "" || !Number.isFinite(n) ? padrao : Math.min(max, Math.max(min, Math.round(n * 100) / 100)); };
 // leilão do chamado difícil: sem aceite em 24h, o valor do parceiro sobe um degrau (sempre dentro da margem mínima)
@@ -5142,6 +5143,32 @@ function guiaDe(p, E, cfg, inf = {}) {
     trilha: RA.trilhaDo(p, cfg.trilha), contratoAtual: !p.contrato?.assinadoEm || p.contrato.hash === RA.hashTexto(cfg.contrato),
     linkEntrega: e?.tk && PC.aberta(e) ? parcLink(e.tk) : "" });
 }
+/* Autonomia do admin sobre a automação do guia (Léo, 30/12/2026): modo global automático/pedir aprovação/
+   desligado + pausa/cancelamento por candidato. Só lembrete do guia respeita o controle; aviso operacional
+   crítico (chamado criado, ajuste pedido, aprovação) continua saindo e registrado no painel. */
+const GUIA_APROV = "parceiros-guia-aprovacoes";
+async function guiaAudit(acao, detalhe, por) { // quem mudou o quê e quando, no histórico do controle (só admin vê)
+  await mutJ(PARC_CFG, {}, cfg => { const g = GC.cleanGuiaAuto(cfg.guiaAuto || {});
+    cfg.guiaAuto = { ...g, historico: [...g.historico, { at: Date.now(), por: String(por || "").slice(0, 60), acao, detalhe: String(detalhe || "").slice(0, 200) }].slice(-30) }; }).catch(() => {});
+}
+async function guiaFilaAdd(p, guia, lembrete, resumo = "") { // um item por candidato+gatilho: decidido não volta
+  const item = GC.itemAprovacao(p, guia, lembrete, { resumo }); let criou = false;
+  await mutJ(GUIA_APROV, [], arr => { if (arr.some(x => x.pid === item.pid && x.chave === item.chave)) return;
+    arr.push(item); if (arr.length > 500) arr.splice(0, arr.length - 500); criou = true; }).catch(() => {});
+  return criou;
+}
+// manda o lembrete do guia respeitando modo global + estado do candidato; devolve enviar|aprovar|nada
+async function guiaLembrete(p, guia, lembrete, cfg, { resumo = "" } = {}) {
+  const decisao = GC.decisaoLembrete(cfg.guiaAuto.modo, GC.estadoGuiaCandidato(p));
+  if (decisao === "nada" || !guia) return decisao;
+  if (decisao === "aprovar") { await guiaFilaAdd(p, guia, lembrete, resumo); return decisao; }
+  if (p.guiaAvisos?.[lembrete.chave]) return "nada";
+  let ok = false;
+  await mutItem(PARC, p.id, x => { x.guiaAvisos = { ...(x.guiaAvisos || {}) }; if (x.guiaAvisos[lembrete.chave]) return; x.guiaAvisos[lembrete.chave] = Date.now(); ok = true; }).catch(() => {});
+  if (!ok) return "nada";
+  await parcEmail(p, GC.emailGuia(p, guia, lembrete, p.tkp ? parcPainel(p.tkp) : ""), `parceiro-guia-${p.id}-${lembrete.chave}`, { tipo: "guia", ent: guia.teste?.id || "" }).catch(() => {});
+  return "enviar";
+}
 // Nova tabela (Léo, 27/12/2026): o que o pedido do cliente diz sobre o chamado de captação. Horas do serviço por hora, drone sozinho
 // (o serviço de drone), a parte do parceiro no adicional de sábado/domingo e de urgência, e a edição estimada pela tabela (R$ por vídeo).
 function pedOpcoes(pd, tabela) {
@@ -5284,7 +5311,15 @@ async function parcAvisaEmail(e, p, { aceito = false } = {}) { // entrega atribu
 async function parcAvisaRevisao(e, p, { ativou = false } = {}) { // aprovada (repasse liberado) ou ajuste pedido
   if (!p) return { enviado: false };
   const n = (e.revisoes || []).length;
-  const msg = PC.emailRevisao(e, p, { link: e.tk ? parcLink(e.tk) : "", painel: p.tkp ? parcPainel(p.tkp) : "", ativou, repasseLiberado: e.status === "aprovada" && e.valor > 0 && RP.repStatus(e) === "liberado" });
+  // ajuste é decisão do admin: o aviso operacional sempre sai; o reforço do guia respeita a autonomia dele
+  let guiaLinhas = true;
+  if (e.tipo === "teste" && e.status === "ajuste" && p.situacao === "teste") {
+    const cfgA = await parcCfg(), guiaA = guiaDe(p, await getJ(PARC_ENT, []), cfgA, {});
+    const decA = guiaA ? GC.decisaoLembrete(cfgA.guiaAuto.modo, GC.estadoGuiaCandidato(p)) : "nada";
+    guiaLinhas = decA === "enviar";
+    if (guiaA && decA === "aprovar") await guiaFilaAdd(p, guiaA, { tipo: "ajuste", etapa: "material", chave: `ajuste:${e.id}:${n}` });
+  }
+  const msg = PC.emailRevisao(e, p, { link: e.tk ? parcLink(e.tk) : "", painel: p.tkp ? parcPainel(p.tkp) : "", ativou, guia: guiaLinhas, repasseLiberado: e.status === "aprovada" && e.valor > 0 && RP.repStatus(e) === "liberado" });
   if (ativou) { msg.assunto = `[LND] Bem-vindo à Rede LND: entrega teste aprovada`; msg.texto = msg.texto.replace(/\n\nQualquer dúvida/, AT.boasVindas((await parcCfg()).regras) + "\n\nQualquer dúvida"); } // boas-vindas com as regras, no mesmo e-mail
   return parcEmail(p, msg, "parceiro-rev-" + e.id + "-" + n, { tipo: ativou ? "boasvindas" : "revisao", ent: e.id });
 }
@@ -5388,11 +5423,14 @@ async function parcAtivarTeste(p, { por = "sistema" } = {}) {
   await addItem(PARC_ENT, e, 5000);
   await parcPushOferta(e, p).catch(err => console.error("push teste", err));
   const cfgG = await parcCfg(), guia = guiaDe(p, [...E, e], cfgG, { foto: !!p.fotoEm || !!(await pedFoto(p.id)) });
-  const msgEntrada = AT.emailChamadoTeste(e, p, parcPainel(p.tkp), { hoje });
-  if (guia) msgEntrada.texto += `\n\nSua entrada na Rede LND, passo a passo (${guia.feitas} de ${guia.total} etapas feitas):\n` +
+  const msgEntrada = AT.emailChamadoTeste(e, p, parcPainel(p.tkp), { hoje }); // operacional: chamado criado sempre avisa
+  const decisaoEntrada = guia ? GC.decisaoLembrete(cfgG.guiaAuto.modo, GC.estadoGuiaCandidato(p)) : "nada";
+  if (guia && decisaoEntrada === "enviar") msgEntrada.texto += `\n\nSua entrada na Rede LND, passo a passo (${guia.feitas} de ${guia.total} etapas feitas):\n` +
     guia.etapas.map(x => `- ${x.estado === "concluida" ? "Feito" : "Falta"}: ${x.titulo}`).join("\n") +
     (guia.proxima ? `\n\nPróxima etapa: ${guia.proxima.titulo}. ${guia.proxima.detalhe}` : "") +
     "\n\nNo seu painel, o guia fica no topo, com uma próxima ação de cada vez e o botão para a tela certa.";
+  else if (guia && decisaoEntrada === "aprovar")
+    await guiaFilaAdd(p, guia, { tipo: "entrada", etapa: guia.proxima?.id || "", chave: `entrada:${e.id}` });
   const aviso = await parcEmail(p, msgEntrada, "parceiro-teste-" + e.id, { tipo: "teste", ent: e.id }).catch(err => ({ enviado: false, why: err.message }));
   return { e, aviso };
 }
@@ -5426,29 +5464,27 @@ async function parcAtivacaoCron() {
       } else if (a.acao === "vencido") {
         await mutItem(PARC_ENT, e.id, x => { if (x.vencido) return; x.vencido = agora; ok = true; }).catch(() => {});
         if (ok) {
-          await parcEmail(p, AT.emailPrazoVencido(e, p, p.tkp ? parcPainel(p.tkp) : ""), "parceiro-vencido-" + e.id, { tipo: "vencido", ent: e.id }).catch(() => {});
-          await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Entrega teste com prazo vencido: ${p.nome}`.slice(0, 120), text: `O prazo era ${brDate(e.prazo)} e ${p.nome} não mandou o material. O parceiro foi avisado por e-mail. Ele continua na rede em teste: na aba Parceiros, cancele e chame de novo ou fale com ele.` });
+          const cfgV = await parcCfg(), guiaV = p ? guiaDe(p, E, cfgV, {}) : null;
+          const decV = p && guiaV ? await guiaLembrete(p, guiaV, { tipo: "vencido", etapa: "material", chave: `vencido:${e.id}` }, cfgV) : "nada";
+          await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Entrega teste com prazo vencido: ${p.nome}`.slice(0, 120), text: `O prazo era ${brDate(e.prazo)} e ${p.nome} não mandou o material. ${decV === "enviar" ? "O parceiro foi avisado por e-mail." : decV === "aprovar" ? "O lembrete ficou esperando a sua aprovação no Funil de entrada na rede." : "Nenhum lembrete saiu: a automação do guia está desligada ou pausada para ele."} Ele continua na rede em teste: na aba Parceiros, cancele e chame de novo ou fale com ele.` });
           vencidos++;
         }
       }
     }
   }
   // guia de entrada: 24h sem avançar, 48h antes do prazo e no dia do prazo, com a etapa exata e o link do painel.
-  // Duplicidade controlada por candidato/etapa em p.guiaAvisos (gravado antes do envio) + idem do e-mail.
-  let guiaAvisos = 0;
+  // Autonomia do admin: modo global + pausa/cancelamento por candidato decidem enviar, pedir aprovação ou nada.
+  // Duplicidade em p.guiaAvisos (gravado antes do envio) + idem do e-mail; na fila, um item por candidato+gatilho.
+  let guiaAvisos = 0, guiaPendentes = 0;
   const cfg = await parcCfg(), { info } = await parcInfo(P, E, cfg);
   for (const p of P.filter(x => x.situacao === "teste")) {
     const guia = guiaDe(p, E, cfg, info[p.id] || {}); if (!guia) continue;
     for (const l of GC.lembretesGuia(p, E, { agora, hoje, guia })) {
-      if (p.guiaAvisos?.[l.chave]) continue;
-      let ok = false;
-      await mutItem(PARC, p.id, x => { x.guiaAvisos = { ...(x.guiaAvisos || {}) }; if (x.guiaAvisos[l.chave]) return; x.guiaAvisos[l.chave] = agora; ok = true; }).catch(() => {});
-      if (!ok) continue;
-      await parcEmail(p, GC.emailGuia(p, guia, l, p.tkp ? parcPainel(p.tkp) : ""), `parceiro-guia-${p.id}-${l.chave}`, { tipo: "guia", ent: guia.teste?.id || "" }).catch(() => {});
-      guiaAvisos++;
+      const d = await guiaLembrete(p, guia, l, cfg);
+      if (d === "enviar") guiaAvisos++; else if (d === "aprovar") guiaPendentes++;
     }
   }
-  return { lembretes, vencidos, guiaAvisos };
+  return { lembretes, vencidos, guiaAvisos, guiaPendentes };
 }
 /* ---------- rede no automático (Léo, 27/12/2026): reserva, check-in, penalidade, parado, lembretes, leilão, níveis, indisponível, disputa ---------- */
 const parcSegredo = () => secret();
@@ -5767,6 +5803,7 @@ async function parcRota(req, me, m, body, b, c, d) {
     return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, hist: undefined, contrato: p.contrato ? { nome: p.contrato.nome, cpf: RA.cpfMasc(p.contrato.cpf), em: p.contrato.assinadoEm, atual: p.contrato.hash === RA.hashTexto(cfg.contrato) } : null,
       faltas: FL.faltasTexto(info[p.id]?.faltas || []), faltasK: info[p.id]?.faltas || [], pixConfere: info[p.id]?.pix || null, nivel: niveis[p.id] || "", penalAtiva: FL.penalAtiva(p), parado: FL.parado(p, E), historico: (p.hist || []).slice(-80).reverse(),
       guia: guiaDe(p, E, cfg, info[p.id] || {}),
+      guiaAuto: { estado: GC.estadoGuiaCandidato(p), por: p.guiaAuto?.por || "", at: p.guiaAuto?.at || null }, // só admin: candidato não vê controle
       trilha: RA.trilhaDo(p, cfg.trilha), indicadoPorNome: p.indicadoPor ? P.find(x => x.id === p.indicadoPor)?.nome || "" : "", indicacao: p.situacao === "ativo" ? (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?ind=" + RA.codigoIndicacao(p.id, seg) : "", pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), histTipos: undefined, qualidade: XC.precisaRevisao(p, E, cfg.qualidade), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
       entregas: await (async () => { // vídeo editado do chamado aprovado: o admin entrega ao cliente pelo card (Léo, 29/12/2026)
         const L = E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300), bd = {};
@@ -5779,6 +5816,7 @@ async function parcRota(req, me, m, body, b, c, d) {
         ? { percentual: 0, etapaAtual: "Candidatura pelo site", bloqueio: "Aguardando a LND conversar e levar para a rede (entra em teste) ou descartar com motivo.", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" }
         : k.status === "rede" ? { percentual: null, etapaAtual: "Levado para a rede (em teste)", bloqueio: "Acompanhar no funil de entrada, pelo parceiro em teste.", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" }
         : { percentual: null, etapaAtual: "Descartado", bloqueio: "", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" } })),
+      guiaAprovacoes: (await getJ(GUIA_APROV, [])).slice().reverse().slice(0, 100),
       histTipos: PARC_HIST_TIPOS, regraRotulos: PC.NOTA_REGRA_ROTULOS, nivelRotulos: FL.NIVEL_ROTULOS, urgRotulos: FL.URG_ROTULOS, niveisNomes: FL.NIVEIS, trilhaMods: RA.TRILHA, qualidadeRotulos: XC.QUALIDADE_ROTULOS, padraoContrato: RA.CONTRATO_PADRAO, padraoRecrut: RA.MSG_RECRUT_PADRAO,
       casos: (await getJ(PARC_CASOS, [])).slice().reverse().slice(0, 60), recrut: (await getJ(PARC_RECRUT, [])).slice().reverse().slice(0, 300), recrutHoje: await recrutHoje(), recrutStatus: RA.RECRUT_STATUS,
       cobertura: parcCobertura(P, info, cfg),
@@ -5831,6 +5869,48 @@ async function parcRota(req, me, m, body, b, c, d) {
       if (body.cidades !== undefined) cfg.cidades = parcCidades(body.cidades).filter(c => c.id !== "rio").map(c => ({ id: c.id, nome: c.nome, regioes: Object.values(c.regioes) }));
       cfg.por = me.name; cfg.at = Date.now(); });
     return json({ cfg: parcCfgDe(out), padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO } });
+  }
+  // autonomia sobre a automação do guia (Léo, 30/12/2026): só admin, com registro de quem e quando
+  if (b === "guia-auto" && !c && m === "PUT") { // modo global: automático, pedir aprovação ou desligado
+    const modo = String(body.modo || ""); if (!Object.hasOwn(GC.GUIA_MODOS, modo)) fail(400, "Modo inválido.");
+    const out = await mutJ(PARC_CFG, {}, cfg => { const g = GC.cleanGuiaAuto(cfg.guiaAuto || {});
+      cfg.guiaAuto = { modo, por: me.name, at: Date.now(), historico: [...g.historico,
+        { at: Date.now(), por: me.name, acao: "modo", detalhe: `${g.modo} -> ${modo}` }].slice(-30) }; });
+    return json({ guiaAuto: GC.cleanGuiaAuto(out.guiaAuto) });
+  }
+  if (b === "guia-aprovacoes" && c && m === "PUT") { // aprovar e enviar uma vez, ou recusar e não cobrar de novo
+    const decisao = body.decisao === "aprovar" ? "aprovado" : body.decisao === "recusar" ? "recusado" : "";
+    if (!decisao) fail(400, "Decisão inválida.");
+    const item0 = (await getJ(GUIA_APROV, [])).find(x => x.id === c); if (!item0) fail(404, "Lembrete não encontrado.");
+    if (item0.status !== "pendente") fail(409, "Este lembrete já foi decidido.");
+    const p = P.find(x => x.id === item0.pid); if (!p) fail(404, "Candidato não encontrado.");
+    if (decisao === "aprovado" && GC.estadoGuiaCandidato(p) !== "ativo")
+      fail(409, `A automação de ${p.nome} está ${GC.estadoGuiaCandidato(p) === "pausado" ? "pausada" : "cancelada"}: retome ou reative antes de aprovar o envio.`);
+    let item = null;
+    await mutJ(GUIA_APROV, [], arr => { const x = arr.find(y => y.id === c);
+      const nx = GC.decidirAprovacao(x, decisao, me.name); if (!nx) throw new HttpError(409, "Este lembrete já foi decidido.");
+      Object.assign(x, nx); item = { ...x }; });
+    await mutItem(PARC, p.id, x => { x.guiaAvisos = { ...(x.guiaAvisos || {}), [item.chave]: Date.now() }; }).catch(() => {}); // decidido não volta
+    let enviado = false, nota = "";
+    if (decisao === "aprovado") {
+      const cfg = await parcCfg(), guia = guiaDe(p, E, cfg, {});
+      const etapa = guia?.etapas?.find(x => x.id === item.etapa);
+      if (!guia || !guia.restantes || etapa?.estado === "concluida") nota = "Etapa já concluída: nada foi enviado.";
+      else { const r = await parcEmail(p, GC.emailGuia(p, guia, { tipo: item.tipo, etapa: item.etapa, chave: item.chave }, p.tkp ? parcPainel(p.tkp) : ""),
+        `parceiro-guia-${p.id}-${item.chave}`, { tipo: "guia", ent: guia.teste?.id || "" }).catch(err => ({ enviado: false, why: err.message }));
+        enviado = !!r.enviado; nota = enviado ? "Lembrete enviado." : `E-mail não saiu: ${r.why || "sem detalhe"}`; }
+      if (nota) await mutJ(GUIA_APROV, [], arr => { const x = arr.find(y => y.id === c); if (x) x.nota = nota; }).catch(() => {});
+    }
+    await guiaAudit(decisao === "aprovado" ? "aprovou" : "recusou", `${p.nome}: ${item.gatilho}${nota ? " · " + nota : ""}`, me.name);
+    return json({ item: { ...item, nota }, enviado });
+  }
+  if (b && c === "guia-auto" && m === "PUT") { // pausar, retomar, cancelar ou reativar só deste candidato
+    const estado = String(body.estado || ""); if (!Object.hasOwn(GC.GUIA_ESTADOS, estado)) fail(400, "Estado inválido.");
+    const x = await mutItem(PARC, b, k => { const g = k.guiaAuto || {};
+      k.guiaAuto = { estado, por: me.name, at: Date.now(), historico: [...(g.historico || []),
+        { at: Date.now(), por: me.name, acao: "candidato", detalhe: `${GC.estadoGuiaCandidato(k)} -> ${estado}` }].slice(-30) }; }, "Parceiro não encontrado.");
+    await guiaAudit("candidato", `${x.nome}: automação ${estado}`, me.name);
+    return json({ guiaAuto: { estado, por: me.name, at: x.guiaAuto.at } });
   }
   // penalidade: o admin anula, com registro de quem anulou e por quê (a nota da entrega volta)
   if (b && c === "penal" && d && m === "POST") {

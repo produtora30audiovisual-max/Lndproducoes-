@@ -2994,17 +2994,37 @@ function pcGradeHTML(P){
 function pcFunilHTML(P){
   const emTeste=(P.parceiros||[]).filter(x=>x.situacao==='teste'&&x.guia);
   const doSite=(P.candidatos||[]).filter(k=>k.status==='novo'||k.status==='conversado');
-  if(!emTeste.length&&!doSite.length)return '';
   const quando=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'sem registro';
-  const linhaTeste=x=>{const g=x.guia,prox=g.proxima;return `<div class="cli"><div class="row"><b style="flex:1">${esc(x.nome)}</b><span class="role">em teste · ${g.percentual}%</span></div>
+  const ga=P.cfg?.guiaAuto||{modo:'automatico'}, modo=ga.modo||'automatico';
+  const MODOS=[['automatico','Automático','Os lembretes do guia saem sozinhos: entrada, 24h sem avançar, 48h antes do prazo, dia do prazo, ajuste e prazo vencido.'],
+    ['aprovacao','Pedir aprovação','Nenhum lembrete sai sozinho. Cada um vira uma pendência aqui para você aprovar e enviar, ou recusar.'],
+    ['desligado','Desligado','Nenhum lembrete automático é gerado. O passo a passo continua visível no painel do candidato, sem cobrança.']];
+  const controle=`<div style="border:2px solid var(--ink);border-radius:12px;padding:12px;margin:0 16px 12px">
+   <div class="row" style="flex-wrap:wrap"><b style="flex:1">Automação do acompanhamento</b><span class="role">${esc((MODOS.find(m=>m[0]===modo)||MODOS[0])[1])}</span></div>
+   <p class="mut" style="margin:6px 0">Você manda: o processo anda sozinho, mas dá para pedir a sua aprovação antes de cada lembrete ou desligar tudo. Avisos operacionais (chamado criado, ajuste pedido, aprovação) continuam saindo; o controle vale para os lembretes do guia.${ga.por?` Última alteração: ${esc(ga.por)}, ${quando(ga.at)}.` : ''}</p>
+   <div class="row" style="flex-wrap:wrap">${MODOS.map(m=>`<button class="btn ${modo===m[0]?'red':''}" data-pc="guia-modo" data-modo="${m[0]}" title="${esc(m[2])}">${esc(m[1])}</button>`).join('')}</div>
+   <div class="mut" style="font-size:13px;margin-top:6px">${esc((MODOS.find(m=>m[0]===modo)||MODOS[0])[2])}</div></div>`;
+  const fila=(P.guiaAprovacoes||[]).filter(x=>x.status==='pendente');
+  const decididos=(P.guiaAprovacoes||[]).filter(x=>x.status!=='pendente').slice(0,5);
+  const filaHTML=modo==='aprovacao'||fila.length?`<div style="margin:0 16px 12px"><h3 style="margin:0 0 6px">Lembretes esperando a sua aprovação (${fila.length})</h3>
+   ${fila.map(x=>`<div class="cli" style="border:1px solid var(--line);border-radius:12px;margin-bottom:8px"><div class="row"><b style="flex:1">${esc(x.nome)}</b><span class="role">${esc(x.gatilho||'')}</span></div>
+    <div class="mut">Etapa pendente: <b style="color:var(--ink)">${esc(x.etapaTitulo||'')}</b>${x.percentual!=null?` · ${x.percentual}% (${x.feitas} de ${x.total} etapas)`:''}${x.prazo?' · prazo do teste <b style="color:var(--ink)">'+esc(brD(x.prazo))+'</b>':''} · gerado ${quando(x.criadoEm)}</div>
+    ${x.resumo?`<div class="mut">${esc(x.resumo)}</div>`:''}
+    <div class="row" style="flex-wrap:wrap"><button class="btn red" data-pc="guia-ok" data-id="${esc(x.id)}">Aprovar e enviar</button><button class="btn" data-pc="guia-no" data-id="${esc(x.id)}">Recusar</button></div></div>`).join('')||'<div class="mut">Nenhum lembrete esperando. Quando um ficar devido, ele aparece aqui e nada sai sem o seu ok.</div>'}
+   ${decididos.length?`<div class="mut" style="font-size:13px">Últimas decisões: ${decididos.map(x=>`${esc(x.nome)} · ${esc(x.gatilho||'')} · ${x.status==='aprovado'?'aprovado':'recusado'} por ${esc(x.por||'')} em ${quando(x.decididoEm)}${x.nota?' ('+esc(x.nota)+')':''}`).join(' · ')}</div>`:''}</div>`:'';
+  const EST={ativo:'automação ativa',pausado:'automação pausada',cancelado:'automação cancelada'};
+  const linhaTeste=x=>{const g=x.guia,prox=g.proxima,est=x.guiaAuto?.estado||'ativo';return `<div class="cli"><div class="row"><b style="flex:1">${esc(x.nome)}</b><span class="role">em teste · ${g.percentual}%</span><span class="role" style="${est==='ativo'?'':'color:var(--warn);border-color:currentColor'}">${esc(EST[est]||est)}</span></div>
    <div class="mut">Etapa atual: <b style="color:var(--ink)">${esc(prox?prox.titulo:'tudo concluído')}</b> · ${g.feitas} de ${g.total} etapas · última movimentação ${quando(g.ultimaMovimentacao)}${g.teste?.prazo?' · prazo do teste <b style="color:var(--ink)">'+esc(brD(g.teste.prazo))+'</b>':''}</div>
    ${g.bloqueio?`<div class="mut">Bloqueio: ${esc(g.bloqueio)}</div>`:''}
-   <div class="mut" style="font-size:13px">${g.etapas.map(e=>`${e.estado==='concluida'?'✓':e.estado==='bloqueada'?'!':'○'} ${esc(e.titulo)}`).join(' · ')}</div></div>`};
+   <div class="mut" style="font-size:13px">${g.etapas.map(e=>`${e.estado==='concluida'?'✓':e.estado==='bloqueada'?'!':'○'} ${esc(e.titulo)}`).join(' · ')}</div>
+   ${est!=='ativo'&&x.guiaAuto?.por?`<div class="mut" style="font-size:13px">${est==='pausado'?'Pausado':'Cancelado'} por ${esc(x.guiaAuto.por)} em ${quando(x.guiaAuto.at)}. O candidato não recebe lembrete enquanto estiver assim.</div>`:''}
+   <div class="row" style="flex-wrap:wrap">${est==='ativo'?`<button class="btn" data-pc="guia-pausa" data-pid="${esc(x.id)}">Pausar automação dele</button><button class="link del" data-pc="guia-cancela" data-pid="${esc(x.id)}">Cancelar automação dele</button>`:est==='pausado'?`<button class="btn red" data-pc="guia-retoma" data-pid="${esc(x.id)}">Retomar automação</button><button class="link del" data-pc="guia-cancela" data-pid="${esc(x.id)}">Cancelar automação dele</button>`:`<button class="btn red" data-pc="guia-retoma" data-pid="${esc(x.id)}">Reativar automação</button>`}</div></div>`};
   const linhaSite=k=>`<div class="cli"><div class="row"><b style="flex:1">${esc(k.nome)}</b><span class="role">candidatura pelo site</span></div>
    <div class="mut">Etapa atual: <b style="color:var(--ink)">${esc(k.guia?.etapaAtual||'Candidatura pelo site')}</b> · última movimentação ${quando(k.guia?.ultimaMovimentacao)}</div>
    <div class="mut">Bloqueio: ${esc(k.guia?.bloqueio||'')}</div></div>`;
-  return `<section class="card"><div class="p16"><h2>Funil de entrada na rede (${emTeste.length+doSite.length})</h2><p class="mut">Quem está entrando, em que etapa travou e desde quando. O candidato vê o mesmo passo a passo no painel dele, com uma próxima ação de cada vez, e recebe lembrete por e-mail em 24h sem avançar, 48h antes do prazo e no dia do prazo.</p></div>
-   ${emTeste.map(linhaTeste).join('')}${doSite.map(linhaSite).join('')}</section>`;
+  return `<section class="card"><div class="p16"><h2>Funil de entrada na rede (${emTeste.length+doSite.length})</h2><p class="mut">Quem está entrando, em que etapa travou e desde quando. O candidato vê o mesmo passo a passo no painel dele, com uma próxima ação de cada vez.</p></div>
+   ${controle}${filaHTML}
+   ${emTeste.map(linhaTeste).join('')}${doSite.map(linhaSite).join('')}${!emTeste.length&&!doSite.length?'<div class="empty">Nenhum candidato em teste agora.</div>':''}</section>`;
 }
 function pcCandHTML(P){
   const O=P.opcoes,L=(P.candidatos||[]),ab=L.filter(k=>k.status==='novo'||k.status==='conversado'),out=L.filter(k=>k.status==='rede'||k.status==='descartado').slice(0,30);
@@ -3368,6 +3388,19 @@ document.addEventListener('click',async e=>{
       $('dlg').querySelector('.red').hidden=true;$('dlg').querySelector('[data-close]').textContent='Fechar';
       $('pcPnCopia').onclick=async()=>{try{await navigator.clipboard.writeText(j.texto);toast('Copiado')}catch(x){$('pcPnTxt').select()}};
       $('pcPnNovo').onclick=async()=>{if(!await segure('Gerar um link novo? O link antigo do painel para de funcionar.','Segure para gerar'))return;await api(`parceiros/${pid}/painel`,{method:'POST',body:{novo:true}});await pcCarregar();render();toast('Link novo gerado. Abra o Painel do parceiro de novo para mandar.');$('dlg').querySelector('[data-close]').click()};return}
+    if(a==='guia-modo'){const modo=b.dataset.modo,nome={automatico:'Automático',aprovacao:'Pedir aprovação',desligado:'Desligado'}[modo];
+      if(S.pc.cfg?.guiaAuto?.modo===modo)return;
+      if(!await segure(modo==='desligado'?'Desligar a automação do acompanhamento? Nenhum lembrete do guia sai para candidato nenhum. O passo a passo continua no painel deles.':modo==='aprovacao'?'Pedir a sua aprovação antes de cada lembrete? Nada sai sozinho: cada lembrete devido vira uma pendência no Funil de entrada na rede.':'Voltar ao automático? Os lembretes do guia voltam a sair sozinhos nos gatilhos.','Segure para confirmar'))return;
+      const j=await api('parceiros/guia-auto',{method:'PUT',body:{modo}});await pcCarregar();render();toast('Automação do acompanhamento: '+nome);return}
+    if(a==='guia-ok'||a==='guia-no'){const x=(S.pc.guiaAprovacoes||[]).find(y=>y.id===id);if(!x)throw new Error('Lembrete não encontrado.');
+      if(a==='guia-no'&&!await segure(`Recusar o lembrete para ${x.nome}? Ele não sai e não volta para este gatilho.`,'Segure para recusar'))return;
+      const j=await api('parceiros/guia-aprovacoes/'+id,{method:'PUT',body:{decisao:a==='guia-ok'?'aprovar':'recusar'}});
+      await pcCarregar();render();toast(a==='guia-no'?'Recusado. Nada foi enviado.':j.enviado?'Aprovado e enviado para '+x.nome:(j.item?.nota||'Aprovado.'));return}
+    if(['guia-pausa','guia-retoma','guia-cancela'].includes(a)){const estado=a==='guia-pausa'?'pausado':a==='guia-cancela'?'cancelado':'ativo';
+      if(a==='guia-cancela'&&!await segure(`Cancelar definitivamente o acompanhamento automático de ${par.nome}? Ele para de receber lembrete do guia até você reativar aqui. O passo a passo continua no painel dele.`,'Segure para cancelar'))return;
+      if(a==='guia-pausa'&&!await segure(`Pausar a automação de ${par.nome}? Ele para de receber lembrete do guia até você retomar.`,'Segure para pausar'))return;
+      await api(`parceiros/${pid}/guia-auto`,{method:'PUT',body:{estado}});await pcCarregar();render();
+      toast(estado==='ativo'?'Automação reativada para '+par.nome:estado==='pausado'?'Automação pausada para '+par.nome:'Automação cancelada para '+par.nome);return}
     if(['candrede','candconv','canddesc','candvolta'].includes(a)){const k=(S.pc.candidatos||[]).find(x=>x.id===id);if(!k)throw new Error('Candidato não encontrado.');
       if(a==='candrede'){if(!await segure(`Levar ${k.nome} para a Rede de Parceiros? Entra em teste, recebe sozinho o chamado da entrega teste por e-mail e só fica ativo depois de aprovada.`,'Segure para levar'))return;const j=await api(`parceiros/candidatos/${id}/rede`,{method:'POST',body:{}});await pcCarregar();render();toast(!j.ativacao?.criado?'Na rede, em teste. Não consegui criar a entrega teste sozinho'+(j.ativacao?.erro?': '+j.ativacao.erro:'')+'. Chame pelo botão do parceiro.':j.ativacao.aviso?.enviado?'Na rede, em teste. A entrega teste foi criada e o aviso saiu por e-mail.':'Na rede, em teste. A entrega teste foi criada, mas o e-mail não saiu: avise pelo WhatsApp.');return}
       if(a==='canddesc'&&!await segure(`Descartar a candidatura de ${k.nome}?`,'Segure para descartar'))return;
