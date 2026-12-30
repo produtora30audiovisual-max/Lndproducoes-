@@ -27,7 +27,7 @@ export const DESC = {
 };
 // AfterMovie: o cliente escolhe celular ou câmera e quantas horas; o valor é "a partir de" por hora (catálogo do Léo,
 // 26/12/2026): o total é estimado e a LND confirma o valor final antes de cobrar.
-export const AFTERMOVIE = { celular: { nome: "com celular", hora: 175 }, camera: { nome: "com câmera", hora: 250 } };
+export const AFTERMOVIE = { celular: { nome: "com celular", hora: 175 }, camera: { nome: "com câmera", hora: 350} };
 // Horas: de 1 a 10 (pedido do Léo, 26/12/2026: "1 hora até 10 horas, porque a quantidade vai influenciar no valor").
 export const HORAS_AFTER = { min: 1, max: 10 };
 export const HORAS = HORAS_AFTER;
@@ -69,12 +69,12 @@ export function saldo(cl, mes, { pedidos = [], agenda = [] } = {}) {
 export const ITENS_PEDIDO = {
   "ped-drone": { nome: "Filmagem com drone", preco: 700, desc: "Piloto certificado, captação aérea e fotos de drone." },
   "ped-aftermovie": { nome: "AfterMovie por hora", porHora: { celular: AFTERMOVIE.celular.hora, camera: AFTERMOVIE.camera.hora }, desc: "A partir de R$ 175 por hora com celular ou a partir de R$ 250 por hora com câmera. A LND confirma o valor final antes de cobrar." },
-  "ped-avulso": { nome: "Vídeo avulso padrão", preco: 900, desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
+  "ped-avulso":{nome: "Vídeo avulso padrão", preco: 1600,desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
 };
-export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", foto: "foto-essencial" };
+export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", fot8: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 7; // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+const CFG_VER = 8; // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 250, drone R$ 700), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
 // Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
