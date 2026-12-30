@@ -5,12 +5,13 @@ import crypto from "node:crypto";
 export const config = { background: true };
 const store = () => getStore({ name: "lnd-sistema", consistency: "strong" });
 
+
 async function call(model, content, maxTokens) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
   try {
     const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctl.signal,
       headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content }] }) });
+      body: JSON.stringify({ model, max_tokens: maxTokens, system: contextoSP(), messages: [{ role: "user", content }] }) });
     const j = JSON.parse(await r.text());
     if (!r.ok) throw new Error(j.error?.message || "erro " + r.status);
     const text = (j.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim();
@@ -43,3 +44,13 @@ export default async (req) => {
   job.doneAt = Date.now(); if (job.status === "ok" && !["versoes", "pautas", "carrossel"].includes(job.kind)) delete job.prompt; delete job.content;
   await store().setJSON(key, job);
 };
+// Hora local injetada no prompt de todos os agentes (o servidor roda em UTC): sem isso a saudacao erra o periodo.
+function contextoSP() {
+  const agora = new Date();
+  const tz = "America/Sao_Paulo";
+  const dataHora = new Intl.DateTimeFormat("pt-BR", { timeZone: tz, dateStyle: "full", timeStyle: "medium" }).format(agora);
+  const hora = Number(new Intl.DateTimeFormat("pt-BR", { timeZone: tz, hour: "2-digit", hourCycle: "h23" }).format(agora));
+  const periodo = hora >= 5 && hora < 12 ? "manha" : hora >= 12 && hora < 18 ? "tarde" : hora >= 18 ? "noite" : "madrugada";
+  const saudacao = periodo === "manha" ? "bom dia" : periodo === "tarde" ? "boa tarde" : "boa noite";
+  return "Contexto temporal obrigatorio: agora e " + dataHora + " no fuso America/Sao_Paulo, periodo: " + periodo + ". Ao saudar alguem, use \"" + saudacao + "\" (bom dia das 5h as 11h59, boa tarde das 12h as 17h59, boa noite das 18h as 4h59) e nunca deduza o horario de outra fonte. Se a tarefa nao envolve saudacao nem datas, ignore este contexto e nao o mencione.";
+}
