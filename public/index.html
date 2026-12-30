@@ -2501,8 +2501,8 @@ els.forEach(function(el){io.observe(el);});})();</script>
     if(T.tkTitulo&&(q=D.querySelector('.tk-top h3')))q.textContent=T.tkTitulo;
     if((T.tkNum||T.tkSub)&&(q=D.querySelector('.tk-num'))){var sm=q.querySelector('small');q.innerHTML=esc(T.tkNum||q.firstChild.textContent)+'<small>'+esc(T.tkSub||(sm?sm.textContent:''))+'</small>';}
     // fotos dos serviços
-    var SV=S.servicos||{},CD=S.cards||{},CP=S.cardsPadrao||{}; /* cards editáveis na aba Site (só administrador) */
-    D.querySelectorAll('.svx-c').forEach(function(a){var h=a.querySelector('h4');if(!h)return;var k=slug(h.textContent),c=Object.assign({},CP[k]||{},CD[k]||{});if(c.titulo)h.textContent=c.titulo;var ds=a.querySelector('p:not(.svx-p)');if(ds&&c.descricao)ds.textContent=c.descricao;if('preco' in c){var pr=a.querySelector('.svx-p');if(c.preco){if(!pr){pr=D.createElement('p');pr.className='svx-p';var lk=a.querySelector('.svx-a');if(lk)a.insertBefore(pr,lk);else a.appendChild(pr);}pr.textContent=c.preco;}else if(pr)pr.remove();}var f=u(SV[k]);if(!f)return;
+    var SV=S.servicos||{},CD=S.cards||{},CP=S.cardsPadrao||{},VISTO={}; /* cards editáveis na aba Site (só administrador) */
+    D.querySelectorAll('.svx-c').forEach(function(a){var h=a.querySelector('h4');if(!h)return;var k=slug(h.textContent);if(VISTO[k]&&k==='imagens-com-drone')k='inspecao-de-telhado-com-drone';VISTO[k]=1;var c=Object.assign({},CP[k]||{},CD[k]||{});if(c.titulo)h.textContent=c.titulo;var ds=a.querySelector('p:not(.svx-p)');if(ds&&c.descricao)ds.textContent=c.descricao;if('preco' in c){var pr=a.querySelector('.svx-p');if(c.preco){if(!pr){pr=D.createElement('p');pr.className='svx-p';var lk=a.querySelector('.svx-a');if(lk)a.insertBefore(pr,lk);else a.appendChild(pr);}pr.textContent=c.preco;}else if(pr)pr.remove();}var f=u(SV[k]);if(!f)return;
       var im=a.querySelector('img.svx-f');
       if(im){im.removeAttribute('srcset');im.removeAttribute('sizes');im.src=f;return;}
       var old=a.querySelector('.svx-yt,video.svx-f,.svx-i');var n=D.createElement('img');n.className='svx-f';n.src=f;n.alt='';n.loading='lazy';n.decoding='async';
