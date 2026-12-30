@@ -2439,7 +2439,8 @@ function vSite(){
       <div class="row"><button class="btn red">Salvar textos</button></div></form></div></section>
   <section class="card"><div class="p16"><h2>Fotos dos serviços</h2><p class="mut">Troca a foto do card em "Tudo o que a LND faz". Card sem foto passa a ter foto.</p>
     ${(T.servicos||[]).map(s=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);align-items:center">${sv[s.slug]?stImg(sv[s.slug]):'<span class="mut" style="width:44px;font-size:11px">original</span>'}<b style="flex:1">${esc(s.titulo)}</b><button class="btn" data-st="svfoto" data-id="${esc(s.slug)}">Trocar foto</button>${sv[s.slug]?`<button class="link" data-st="svorig" data-id="${esc(s.slug)}">Original</button>`:''}</div>`).join('')}</div></section>
-  ${lista('time','+ Adicionar pessoa','Foto, nome, função e uma frase. A seção "O time" só aparece no site quando tiver pelo menos uma pessoa marcada para aparecer.')}
+  <section class="card"><div class="p16"><h2>Cards dos serviços</h2><p class="mut">Título, descrição e preço de cada card em "Tudo o que a LND faz". Só o administrador edita. Preço em branco deixa o card sem preço.</p><form id="stCards" style="display:grid;gap:14px">${(T.servicos||[]).map(s=>{const v={...(T.cardsPadrao?.[s.slug]||{}),...(c.cards?.[s.slug]||{})};return `<div style="border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px"><b>${esc(s.titulo)}</b><label class="f">Título do card<input name="titulo:${s.slug}" maxlength="80" value="${esc(v.titulo||'')}"></label><label class="f">Descrição<textarea name="descricao:${s.slug}" maxlength="600" rows="2">${esc(v.descricao||'')}</textarea></label><label class="f">Preço (texto)<input name="preco:${s.slug}" maxlength="60" value="${esc(v.preco||'')}" placeholder="Ex.: R$ 1.000 por hora"></label></div>`}).join('')}<div class="row"><button class="btn red">Salvar cards</button></div></form></div></section>
+${lista('time','+ Adicionar pessoa','Foto, nome, função e uma frase. A seção "O time" só aparece no site quando tiver pelo menos uma pessoa marcada para aparecer.')}
   ${lista('cases','+ Novo case','Cada case vira uma página no site, com o desafio, o que a LND fez, o resultado, os números, os vídeos e as fotos.')}
   ${lista('depoimentos','+ Adicionar depoimento','Copie o texto de uma avaliação real (Google, WhatsApp com autorização do cliente). A seção só aparece com pelo menos um depoimento.')}
   ${lista('clientes','+ Adicionar logo','Logos da faixa "Empresas que já confiaram na LND". Use a logo redonda ou quadrada, com fundo.')}`;
@@ -2488,6 +2489,7 @@ function stDialogo(l,x){
     }catch(err){b.disabled=false;$('dErr').textContent=err.message;toast(err.message)}
   });
 }
+document.addEventListener('submit',async e=>{if(e.target.id!=='stCards')return;e.preventDefault();const fd=new FormData(e.target),cards={};for(const [k,v] of fd.entries()){const i=k.indexOf(':');if(i<0)continue;(cards[k.slice(i+1)]=cards[k.slice(i+1)]||{})[k.slice(0,i)]=String(v);}try{await stSalvaCfg({cards});toast('Cards salvos. No site em até 1 minuto.')}catch(err){toast(err.message)}});
 document.addEventListener('submit',async e=>{if(e.target.id!=='stTx')return;e.preventDefault();const fd=new FormData(e.target);try{await stSalvaCfg({textos:{heroLead:fd.get('heroLead'),tkTitulo:fd.get('tkTitulo'),tkNum:fd.get('tkNum'),tkSub:fd.get('tkSub')}})}catch(err){toast(err.message)}});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-st]');if(!b||S.view!=='site')return;e.preventDefault();

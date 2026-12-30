@@ -74,7 +74,7 @@ export const ITENS_PEDIDO = {
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", fot8: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 8; // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 350, drone R$ 1.000), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+const CFG_VER = 9; // 9 (30/12/2026): card Drone R$ 1.000/h e Inspeção de telhado R$ 1.000/h (estava sem valor). // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 350, drone R$ 1.000), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
 // Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
@@ -170,9 +170,24 @@ export function cleanServico(x = {}, usados = new Set()) {
   if (cobranca === "pacote") { o.pacote = slug(x.pacote, 40); if (!o.pacote) throw new Error(`Escolha o item do catálogo de "${nome}".`); }
   return o;
 }
+// v9: o card Drone anunciava R$ 1.000/h mas cobrava 700; Inspeção de telhado estava
+// como fixo sem preço (o site mostrava "R$ NaN"). Corrige uma vez, na troca de versão;
+// depois o administrador edita livremente na tela de pedidos.
+function v9(L) {
+  if (!Array.isArray(L)) return L;
+  const out = L.map(s => {
+    if (!s || typeof s !== "object") return s;
+    if (s.id === "drone" && Array.isArray(s.opcoes)) return { ...s, opcoes: s.opcoes.map(o => o && o.id === "hora" && Number(o.hora) === 700 ? { ...o, hora: 1000 } : o) };
+    if (s.id === "inspecao-telhado" && (s.cobranca !== "hora" || !Array.isArray(s.opcoes) || !s.opcoes.some(o => Number(o?.hora) > 0)))
+      return { ...s, cobranca: "hora", preco: undefined, aPartir: false, opcoes: [{ id: "inspecao", nome: "inspeção de telhado", hora: 1000 }] };
+    return s;
+  });
+  if (!out.some(s => s && s.id === "inspecao-telhado")) out.push({ id: "inspecao-telhado", nome: "Inspeção de telhado", desc: "Sobrevoo de inspeção do telhado, por hora.", cobranca: "hora", opcoes: [{ id: "inspecao", nome: "inspeção de telhado", hora: 1000 }], min: 1, max: 8, edicao: false });
+  return out;
+}
 export function cleanConfig(b, old = {}) {
-  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && old.ver === 6 ? v7(old.servicos) : Array.isArray(old.servicos) && old.ver === 5 ? v7(v6(old.servicos)) : Array.isArray(old.servicos) && old.ver === 4 ? v7(v6(v5(old.servicos))) : Array.isArray(old.servicos) && old.ver === 3 ? v7(v6(v5(v4(old.servicos)))) : v7(v6(v5(v4(migrar(old)))));
-  if (Array.isArray(b?.servicos)) {
+  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && (old.ver === 7 || old.ver === 8) ? old.servicos : Array.isArray(old.servicos) && old.ver === 6 ? v7(old.servicos) : Array.isArray(old.servicos) && old.ver === 5 ? v7(v6(old.servicos)) : Array.isArray(old.servicos) && old.ver === 4 ? v7(v6(v5(old.servicos))) : Array.isArray(old.servicos) && old.ver === 3 ? v7(v6(v5(v4(old.servicos)))) : v7(v6(v5(v4(migrar(old)))));
+  if (old.ver !== CFG_VER) servicos = v9(servicos);  if (Array.isArray(b?.servicos)) {
     if (b.servicos.length > MAX_SERVICOS) throw new Error(`Dá para ter até ${MAX_SERVICOS} serviços.`);
     const usados = new Set(); servicos = b.servicos.map(x => cleanServico(x, usados));
     if (!servicos.some(x => x.ativo)) throw new Error("Deixe pelo menos um serviço aparecendo para o cliente.");

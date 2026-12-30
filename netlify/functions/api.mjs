@@ -3770,7 +3770,7 @@ async function rotinaDiaria() {
 // Quem mexe: administrador e o perfil "Claude" da equipe (pedido do Léo). Nomes extras na variável SITE_EDITORES (separados por vírgula).
 const siteStore = () => getStore({ name: "lnd-site-midia", consistency: "strong" });
 const siteEditor = u => isAdmin(u) || (u.role === "equipe" && u.active !== false && ["claude", ...env("SITE_EDITORES").split(",").map(x => x.trim().toLowerCase()).filter(Boolean)].includes(String(u.name || "").trim().toLowerCase()));
-const needSite = u => { if (!siteEditor(u)) fail(403, "Só o administrador e o perfil Claude mexem no site."); };
+const needSite = u => { if (!isAdmin(u)) fail(403, "Só o administrador mexe no site."); }; // 30/12/2026: pedido do Léo, só administrador edita (cards inclusive)
 const siteKey = l => "site/" + l;
 async function siteLista(l) { // primeira vez: a lista começa com o que o site já mostra hoje
   const v = await getJ(siteKey(l), null);
@@ -3809,7 +3809,7 @@ async function siteMidia(req, id) {
 async function siteRota(req, me, m, body, b, c, d) {
   needSite(me);
   const st = siteStore();
-  if (b === "painel" && m === "GET") { const { cfg, L } = await siteTudo(); return json({ config: cfg, ...L, servicos: SITE.SERVICOS.map(t => ({ titulo: t, slug: SITE.servicoSlug(t) })), parte: SITE.PARTE, maxVideo: SITE.MAX_VIDEO }); }
+  if (b === "painel" && m === "GET") { const { cfg, L } = await siteTudo(); return json({ config: cfg, ...L, servicos: SITE.SERVICOS.map(t => ({ titulo: t, slug: SITE.servicoSlug(t) })), cardsPadrao: SITE.CARDS_PADRAO, parte: SITE.PARTE, maxVideo: SITE.MAX_VIDEO }); }
   if (b === "config" && m === "PUT") {
     let antes = [];
     const cfg = await mutJ("site/config", {}, cur => { antes = SITE.midiasConfig(cur); const nx = SITE.limpaConfig(body, cur); for (const k of Object.keys(cur)) delete cur[k]; Object.assign(cur, nx, { atualizado: Date.now(), por: me.name }); });
@@ -8734,7 +8734,7 @@ async function route(req, parts) {
       const meus = all.filter(x => canClient(me, x.id) && x.status !== "encerrado");
       return json({ user: { ...pubUser(me), site: false }, clients: meus.map(cliDaConta), platforms: [] });
     }
-    return json({ user: { ...pubUser(me), site: siteEditor(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliDoCliente(me, cliPara(me, x))), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
+    return json({ user: { ...pubUser(me), site: isAdmin(me), ...(isAdmin(me) && !me.totp && await exige2fa() ? { precisa2fa: true } : {}) }, clients: all.filter(x => canClient(me, x.id) && (isAdmin(me) || x.status !== "encerrado")).map(x => cliDoCliente(me, cliPara(me, x))), platforms: PLATFORMS, zernio: !!env("ZERNIO_API_KEY"), ia: !!env("ANTHROPIC_API_KEY"), imagem: !!env("OPENAI_API_KEY"), email: emailOn(), gemini: !!env("GEMINI_API_KEY") });
   }
 
   // Ajuda: chat de dúvidas sobre o uso do sistema. Nível pelo login, nunca pelo que a pessoa escreve.
