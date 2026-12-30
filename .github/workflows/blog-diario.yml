@@ -5,11 +5,16 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: blog-lnd-diario
+  cancel-in-progress: false
 jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -21,4 +26,8 @@ jobs:
           git config user.email 'actions@github.com'
           git add public/blog public/sitemap.xml
           git diff --cached --quiet || git commit -m 'Blog LND: artigo diario audiovisual e IA'
-          git push
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1
