@@ -6674,7 +6674,7 @@ async function oaLogistica(valores, destino, pessoas) {
   else { rota = await ORC.rotaGoogle(gkey, origem, destino); if (!rota?.ida || !rota?.volta) throw new Error("o mapa não encontrou essa rota"); }
   return OA.logistica(rota, valores, { pessoas });
 }
-async function oaCatalogo() { const [cfgPed, pacotes] = await Promise.all([pedCfg(), getPackages()]); return OA.catalogo(cfgPed, pacotes); }
+async function oaCatalogo() { const [cfgPed, pacotes, cfg] = await Promise.all([pedCfg(), getPackages(), oaCfg()]); return OA.catalogo(cfgPed, pacotes, cfg); }
 // grava o registro do jeito que o cálculo devolveu (o que é interno fica só aqui: piso, motivo, custo nunca vai para o cliente)
 const oaDoCalc = c => c ? { item: c.item, servico: c.servico, ...(c.logistica ? { logistica: c.logistica } : {}), ...(c.divisao ? { divisao: c.divisao } : {}), subtotal: c.subtotal, descontoPct: c.descontoPct, desconto: c.desconto, total: c.total, piso: c.piso, pagamento: c.pagamento } : {};
 async function oaLead(r) {
@@ -6949,7 +6949,7 @@ async function oaAdmin(req, m, body, b, c, me) {
   needAdmin(me);
   if (!b && m === "GET") {
     const [cfg, L, regs, vAv] = await Promise.all([oaCfg(), oaCatalogo(), getJ(OA_LIST, []), oaValoresAv()]), pend = await oaPendencias(cfg), agora = Date.now(), logT = OA.travaLogistica(vAv, { mapas: oaMapas() });
-    const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "", qtd: !!x.qtd, edicao: x.edicao || null, edSempre: !!x.edSempre,
+    const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, profs: x.profs || null, aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "", qtd: !!x.qtd, edicao: x.edicao || null, edSempre: !!x.edSempre,
       custo: cfg.itens[x.id]?.custo ?? null, pessoas: cfg.itens[x.id]?.pessoas ?? null, aPartirAuto: !!cfg.itens[x.id]?.aPartirAuto, logistica: OA.precisaLogistica(x), trava: OA.travaDoItem(x, cfg) || (OA.precisaLogistica(x) ? logT : "") }));
     return json({ cfg, itens, pendencias: pend, registros: regs.slice().reverse().slice(0, 300).map(r => oaPubAdmin(r, agora)), status: OA.STATUS, tetoMax: OA.TETO_MAX, validadeDias: OA.VALIDADE_DIAS });
   }
