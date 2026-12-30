@@ -121,7 +121,7 @@ export function boasVindas(regras) {
 }
 
 // histórico de envios do parceiro (o admin vê em Perfil e histórico)
-export const ENVIO_TIPOS = { teste: "Chamado da entrega teste", lembrete24: "Lembrete de 24h", lembrete48: "Lembrete de 48h", vencido: "Prazo da entrega teste vencido",
+export const ENVIO_TIPOS = { teste: "Chamado da entrega teste", guia: "Guia de entrada (lembrete)", lembrete24: "Lembrete de 24h", lembrete48: "Lembrete de 48h", vencido: "Prazo da entrega teste vencido",
   oferta: "Chamado novo", entrega: "Entrega atribuída ou chamado aceito", revisao: "Resultado da revisão", boasvindas: "Aprovação e boas-vindas", cancelada: "Cancelamento", repasse: "Repasse" };
 export const ENVIOS_MAX = 60;
 export function registro({ tipo, canal = "email", assunto = "", ok, why = "", ent = "", at = Date.now() }) {

@@ -2988,6 +2988,24 @@ function pcGradeHTML(P){
      ${g.captacao?`<div class="mut" style="font-size:12px">${Object.entries(g.porRegiao).filter(([k,n])=>n&&k!=='todo').map(([k,n])=>esc(O.regioes[k])+' '+n).join(' · ')}</div>`:''}</div>`}).join('')}</details></section>`;
 }
 // candidatos que vieram pela porta do parceiro no site (/seja-parceiro/): ficam fora da rede até o admin levar (entra em teste)
+
+// Funil de entrada na rede (Léo, 30/12/2026): cada candidato em teste com etapa atual, percentual, última
+// movimentação, prazo e bloqueio exato, para ninguém travar sem a LND ver onde. Candidato do site entra aqui também.
+function pcFunilHTML(P){
+  const emTeste=(P.parceiros||[]).filter(x=>x.situacao==='teste'&&x.guia);
+  const doSite=(P.candidatos||[]).filter(k=>k.status==='novo'||k.status==='conversado');
+  if(!emTeste.length&&!doSite.length)return '';
+  const quando=t=>t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'sem registro';
+  const linhaTeste=x=>{const g=x.guia,prox=g.proxima;return `<div class="cli"><div class="row"><b style="flex:1">${esc(x.nome)}</b><span class="role">em teste · ${g.percentual}%</span></div>
+   <div class="mut">Etapa atual: <b style="color:var(--ink)">${esc(prox?prox.titulo:'tudo concluído')}</b> · ${g.feitas} de ${g.total} etapas · última movimentação ${quando(g.ultimaMovimentacao)}${g.teste?.prazo?' · prazo do teste <b style="color:var(--ink)">'+esc(brD(g.teste.prazo))+'</b>':''}</div>
+   ${g.bloqueio?`<div class="mut">Bloqueio: ${esc(g.bloqueio)}</div>`:''}
+   <div class="mut" style="font-size:13px">${g.etapas.map(e=>`${e.estado==='concluida'?'✓':e.estado==='bloqueada'?'!':'○'} ${esc(e.titulo)}`).join(' · ')}</div></div>`};
+  const linhaSite=k=>`<div class="cli"><div class="row"><b style="flex:1">${esc(k.nome)}</b><span class="role">candidatura pelo site</span></div>
+   <div class="mut">Etapa atual: <b style="color:var(--ink)">${esc(k.guia?.etapaAtual||'Candidatura pelo site')}</b> · última movimentação ${quando(k.guia?.ultimaMovimentacao)}</div>
+   <div class="mut">Bloqueio: ${esc(k.guia?.bloqueio||'')}</div></div>`;
+  return `<section class="card"><div class="p16"><h2>Funil de entrada na rede (${emTeste.length+doSite.length})</h2><p class="mut">Quem está entrando, em que etapa travou e desde quando. O candidato vê o mesmo passo a passo no painel dele, com uma próxima ação de cada vez, e recebe lembrete por e-mail em 24h sem avançar, 48h antes do prazo e no dia do prazo.</p></div>
+   ${emTeste.map(linhaTeste).join('')}${doSite.map(linhaSite).join('')}</section>`;
+}
 function pcCandHTML(P){
   const O=P.opcoes,L=(P.candidatos||[]),ab=L.filter(k=>k.status==='novo'||k.status==='conversado'),out=L.filter(k=>k.status==='rede'||k.status==='descartado').slice(0,30);
   if(!L.length)return `<section class="card"><div class="p16"><h2>Candidatos pelo site</h2><p class="mut">Quem se candidata pela página Seja parceiro, ou como Videomaker ou Editor no Trabalhe conosco, aparece aqui. Ninguém entra na rede sem a entrega teste aprovada.</p></div><div class="empty">Nenhum candidato ainda.</div></section>`;
@@ -3129,6 +3147,7 @@ function vParc(){
    ${pcRegHTML()}
    ${pcCasosHTML(P)}
    ${pcRedeHTML(P)}
+   ${pcFunilHTML(P)}
    ${pcCandHTML(P)}
    ${pcRecrutHTML(P)}
    ${pcCobHTML(P)}

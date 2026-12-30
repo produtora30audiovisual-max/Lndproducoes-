@@ -518,7 +518,10 @@ export function emailRevisao(e, p, { link = "", painel = "", ativou = false, rep
   return { assunto: `[LND] Ajuste pedido: ${e.titulo}`.slice(0, 200), texto: [
     `Olá, ${primeiro(p)}! A LND revisou a sua entrega "${e.titulo}" e pediu um ajuste antes de aprovar.`, "",
     itens.length ? "O que ajustar:\n" + itens.join("\n") : null, ult?.comentario ? "Comentário: " + ult.comentario : null, e.prazo ? "Prazo da entrega: " + brData(e.prazo) : null, "",
-    `Para ver o pedido e subir o material de novo: ${link}`, ...RODAPE].filter(x => x !== null).join("\n") };
+    `Para ver o pedido e subir o material de novo: ${link}`,
+    semValor(e) && painel ? `No seu painel, o guia de entrada mostra a próxima etapa: ${painel}` : null,
+    semValor(e) ? "Antes de subir a nova versão, confira: vídeo 9:16 de 30 a 60 segundos, logo original sem recriar, legenda sem cobrir rosto e tronco, áudio limpo, material bruto junto e links abertos." : null,
+    ...RODAPE].filter(x => x !== null).join("\n") };
 }
 // chamado ou entrega cancelada pela LND
 export function emailCancelada(e, p) {

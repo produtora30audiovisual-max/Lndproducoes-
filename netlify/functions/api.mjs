@@ -54,6 +54,7 @@ import * as RT from "../lib/rastreio.mjs";
 import * as CN from "../lib/conta.mjs";
 import * as PX from "../lib/pix.mjs";
 import * as PUSH from "../lib/push.mjs";
+import * as GC from "../lib/guia-candidato.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -5132,6 +5133,15 @@ async function parcInfo(P, E, cfg) {
   }));
   return { info, niveis };
 }
+// Guia de entrada do candidato em teste (Léo, 30/12/2026): checklist derivado dos dados reais, próxima ação e
+// bloqueio exato. O candidato vê só o próprio; o admin vê o mesmo guia no funil da aba Parceiros.
+function guiaDe(p, E, cfg, inf = {}) {
+  if (p?.situacao !== "teste") return null;
+  const e = GC.entregaTeste(p.id, E);
+  return GC.guiaEntrada(p, E, { hoje: spNow().date, foto: !!inf.foto, pixConfere: inf.pix || RA.conferePix(p),
+    trilha: RA.trilhaDo(p, cfg.trilha), contratoAtual: !p.contrato?.assinadoEm || p.contrato.hash === RA.hashTexto(cfg.contrato),
+    linkEntrega: e?.tk && PC.aberta(e) ? parcLink(e.tk) : "" });
+}
 // Nova tabela (Léo, 27/12/2026): o que o pedido do cliente diz sobre o chamado de captação. Horas do serviço por hora, drone sozinho
 // (o serviço de drone), a parte do parceiro no adicional de sábado/domingo e de urgência, e a edição estimada pela tabela (R$ por vídeo).
 function pedOpcoes(pd, tabela) {
@@ -5377,7 +5387,13 @@ async function parcAtivarTeste(p, { por = "sistema" } = {}) {
   if ((await parcAcha(p.id))?.situacao !== "teste") return { pulou: true };
   await addItem(PARC_ENT, e, 5000);
   await parcPushOferta(e, p).catch(err => console.error("push teste", err));
-  const aviso = await parcEmail(p, AT.emailChamadoTeste(e, p, parcPainel(p.tkp), { hoje }), "parceiro-teste-" + e.id, { tipo: "teste", ent: e.id }).catch(err => ({ enviado: false, why: err.message }));
+  const cfgG = await parcCfg(), guia = guiaDe(p, [...E, e], cfgG, { foto: !!p.fotoEm || !!(await pedFoto(p.id)) });
+  const msgEntrada = AT.emailChamadoTeste(e, p, parcPainel(p.tkp), { hoje });
+  if (guia) msgEntrada.texto += `\n\nSua entrada na Rede LND, passo a passo (${guia.feitas} de ${guia.total} etapas feitas):\n` +
+    guia.etapas.map(x => `- ${x.estado === "concluida" ? "Feito" : "Falta"}: ${x.titulo}`).join("\n") +
+    (guia.proxima ? `\n\nPróxima etapa: ${guia.proxima.titulo}. ${guia.proxima.detalhe}` : "") +
+    "\n\nNo seu painel, o guia fica no topo, com uma próxima ação de cada vez e o botão para a tela certa.";
+  const aviso = await parcEmail(p, msgEntrada, "parceiro-teste-" + e.id, { tipo: "teste", ent: e.id }).catch(err => ({ enviado: false, why: err.message }));
   return { e, aviso };
 }
 // de 15 em 15 minutos: lembrete de 24h e 48h (sem Pix ou sem agenda) e prazo vencido sem entrega (avisa uma vez e sinaliza o admin)
@@ -5417,7 +5433,22 @@ async function parcAtivacaoCron() {
       }
     }
   }
-  return { lembretes, vencidos };
+  // guia de entrada: 24h sem avançar, 48h antes do prazo e no dia do prazo, com a etapa exata e o link do painel.
+  // Duplicidade controlada por candidato/etapa em p.guiaAvisos (gravado antes do envio) + idem do e-mail.
+  let guiaAvisos = 0;
+  const cfg = await parcCfg(), { info } = await parcInfo(P, E, cfg);
+  for (const p of P.filter(x => x.situacao === "teste")) {
+    const guia = guiaDe(p, E, cfg, info[p.id] || {}); if (!guia) continue;
+    for (const l of GC.lembretesGuia(p, E, { agora, hoje, guia })) {
+      if (p.guiaAvisos?.[l.chave]) continue;
+      let ok = false;
+      await mutItem(PARC, p.id, x => { x.guiaAvisos = { ...(x.guiaAvisos || {}) }; if (x.guiaAvisos[l.chave]) return; x.guiaAvisos[l.chave] = agora; ok = true; }).catch(() => {});
+      if (!ok) continue;
+      await parcEmail(p, GC.emailGuia(p, guia, l, p.tkp ? parcPainel(p.tkp) : ""), `parceiro-guia-${p.id}-${l.chave}`, { tipo: "guia", ent: guia.teste?.id || "" }).catch(() => {});
+      guiaAvisos++;
+    }
+  }
+  return { lembretes, vencidos, guiaAvisos };
 }
 /* ---------- rede no automático (Léo, 27/12/2026): reserva, check-in, penalidade, parado, lembretes, leilão, níveis, indisponível, disputa ---------- */
 const parcSegredo = () => secret();
@@ -5554,7 +5585,7 @@ async function parcAutoCron() {
   for (const p of P0) {
     const painel = p.tkp ? parcPainel(p.tkp) : "";
     // 1) régua do perfil completo: 24h, 48h e a cada 7 dias enquanto faltar algo (a partir da entrada na rede)
-    const F = (info[p.id]?.faltas || []).filter(k => k !== "contrato" || p.situacao === "ativo"), dv = FL.reguaDevida(p, { agora, faltas: F });
+    const F = (info[p.id]?.faltas || []).filter(k => k !== "contrato" || p.situacao === "ativo"), dv = p.situacao === "teste" ? null : FL.reguaDevida(p, { agora, faltas: F }); // em teste, quem lembra é o guia de entrada
     if (dv) {
       let ok = false; await mutItem(PARC, p.id, x => { const R = x.regua || {}; if (dv.passo === "24h" && R.n24) return; if (dv.passo === "48h" && R.n48) return; if (dv.passo === "7d" && agora - Math.max(R.n48 || 0, R.ultimo || 0) < 7 * 864e5) return; x.regua = { ...R, ...(dv.passo === "24h" ? { n24: agora } : dv.passo === "48h" ? { n48: agora, n24: R.n24 || agora } : { ultimo: agora }) }; ok = true; }).catch(() => {});
       if (ok) { await parcEmail(p, AT.emailLembrete(p, dv.passo === "24h" ? 24 : 48, painel, FL.faltasTexto(F)), `parceiro-regua-${p.id}-${dv.passo}-${Math.floor(agora / 864e5)}`, { tipo: dv.passo === "24h" ? "lembrete24" : "lembrete48" }).catch(() => {}); out.regua++; }
@@ -5735,6 +5766,7 @@ async function parcRota(req, me, m, body, b, c, d) {
     const { info, niveis } = await parcInfo(P, E, cfg), seg = await parcSegredo();
     return json({ parceiros: P.map(p => ({ ...PC.resumo(p, E), tkp: undefined, pix: undefined, hist: undefined, contrato: p.contrato ? { nome: p.contrato.nome, cpf: RA.cpfMasc(p.contrato.cpf), em: p.contrato.assinadoEm, atual: p.contrato.hash === RA.hashTexto(cfg.contrato) } : null,
       faltas: FL.faltasTexto(info[p.id]?.faltas || []), faltasK: info[p.id]?.faltas || [], pixConfere: info[p.id]?.pix || null, nivel: niveis[p.id] || "", penalAtiva: FL.penalAtiva(p), parado: FL.parado(p, E), historico: (p.hist || []).slice(-80).reverse(),
+      guia: guiaDe(p, E, cfg, info[p.id] || {}),
       trilha: RA.trilhaDo(p, cfg.trilha), indicadoPorNome: p.indicadoPor ? P.find(x => x.id === p.indicadoPor)?.nome || "" : "", indicacao: p.situacao === "ativo" ? (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?ind=" + RA.codigoIndicacao(p.id, seg) : "", pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), histTipos: undefined, qualidade: XC.precisaRevisao(p, E, cfg.qualidade), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
       entregas: await (async () => { // vídeo editado do chamado aprovado: o admin entrega ao cliente pelo card (Léo, 29/12/2026)
         const L = E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300), bd = {};
@@ -5743,7 +5775,10 @@ async function parcRota(req, me, m, body, b, c, d) {
           return { ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "", ...(cd ? { vidCli: { status: PD.videoCard(cd) || "", n: (cd.arq?.pronto || []).length, ped: !!e.ped } } : {}) }; }); })(), cfg, padrao: PC.TABELA_PADRAO, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO }, envioTipos: AT.ENVIO_TIPOS,
       grade: PC.grade(P, E, hoje, 14, cfg.tabela.diariaHoras),
       opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
-      candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200),
+      candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200).map(k => ({ ...k, guia: ["novo", "conversado"].includes(k.status)
+        ? { percentual: 0, etapaAtual: "Candidatura pelo site", bloqueio: "Aguardando a LND conversar e levar para a rede (entra em teste) ou descartar com motivo.", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" }
+        : k.status === "rede" ? { percentual: null, etapaAtual: "Levado para a rede (em teste)", bloqueio: "Acompanhar no funil de entrada, pelo parceiro em teste.", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" }
+        : { percentual: null, etapaAtual: "Descartado", bloqueio: "", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" } })),
       histTipos: PARC_HIST_TIPOS, regraRotulos: PC.NOTA_REGRA_ROTULOS, nivelRotulos: FL.NIVEL_ROTULOS, urgRotulos: FL.URG_ROTULOS, niveisNomes: FL.NIVEIS, trilhaMods: RA.TRILHA, qualidadeRotulos: XC.QUALIDADE_ROTULOS, padraoContrato: RA.CONTRATO_PADRAO, padraoRecrut: RA.MSG_RECRUT_PADRAO,
       casos: (await getJ(PARC_CASOS, [])).slice().reverse().slice(0, 60), recrut: (await getJ(PARC_RECRUT, [])).slice().reverse().slice(0, 300), recrutHoje: await recrutHoje(), recrutStatus: RA.RECRUT_STATUS,
       cobertura: parcCobertura(P, info, cfg),
@@ -6427,7 +6462,7 @@ async function parcPainelRota(req, m, body, tkp) {
   const hoje = spNow().date, H = cfg.tabela.diariaHoras, nomeCli = id => clients.find(x => x.id === id)?.name || "";
   const tela = async (pp, EE) => { const { info, niveis } = await parcInfo([pp], EE, cfg), inf = info[pp.id] || { faltas: [] }; return {
     // o que falta para entrar na fila de chamados, contrato, trilha REC 3.0, nível, indicação, MEI e notas fiscais (Léo, 27/12/2026)
-    faltas: FL.faltasTexto(inf.faltas), naFila: pp.situacao === "ativo" && !inf.faltas.length && !pp.paradoFora && !FL.emFerias(pp, hoje), paradoFora: !!pp.paradoFora,
+    faltas: FL.faltasTexto(inf.faltas), guia: guiaDe(pp, EE, cfg, inf), naFila: pp.situacao === "ativo" && !inf.faltas.length && !pp.paradoFora && !FL.emFerias(pp, hoje), paradoFora: !!pp.paradoFora,
     penal: (pa => pa ? { ate: pa.ate, motivo: pa.texto || "" } : null)(FL.penalAtiva(pp)), nivel: FL.NIVEIS[niveis[pp.id] || "bronze"], ferias: pp.ferias || null,
     contrato: { texto: cfg.contrato, hash: RA.hashTexto(cfg.contrato), assinado: pp.contrato?.assinadoEm ? { em: pp.contrato.assinadoEm, nome: pp.contrato.nome, cpf: RA.cpfMasc(pp.contrato.cpf), atual: pp.contrato.hash === RA.hashTexto(cfg.contrato) } : null },
     trilha: RA.trilhaDo(pp, cfg.trilha), pixConfere: inf.pix ? { ok: !!inf.pix.ok, motivo: inf.pix.motivo } : null, mei: pp.mei ? { cnpj: pp.mei.cnpj } : null,
@@ -6615,7 +6650,7 @@ async function parcPainelRota(req, m, body, tkp) {
 }
 const parcEntregaParaParceiro = (e, p) => ({
   ...PC.paraParceiro(e, p, { whatsLnd: WHATS_LND }),
-  ...(e.tipo === "teste" ? { pauta: AT.pautaComLogo(PC.pautaParceiro(e.pauta)), recados: recadosPara(e, "parceiro", p) } : {})
+  ...(e.tipo === "teste" ? { pauta: AT.pautaComLogo(PC.pautaParceiro(e.pauta)), recados: recadosPara(e, "parceiro", p), conferencia: GC.CONFERENCIA_TESTE, logo: GC.LOGO_ORIGINAL } : {})
 });
 async function parcPublico(req, m, body, tk) {
   if (!/^[\w-]{20,40}$/.test(tk || "")) fail(404, "Link inválido.");
