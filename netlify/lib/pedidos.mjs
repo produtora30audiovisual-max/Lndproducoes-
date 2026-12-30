@@ -379,5 +379,5 @@ export function emailStatus(p, atual, { nomeCliente, link, prof }) {
 // Inspeção de telhado com drone (R$ 1000/hora)
 TIPOS.inspecao = "Inspeção de telhado";
 DESC.inspecao = "Telhado visto de cima, sem subir ninguém.";
-ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", preco: 1000, desc: "Sobrevoo de inspeção do telhado, por hora.", drone: true };
+ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1, desc: "Sobrevoo de inspeção do telhado, por hora.", drone: true };
 CATALOGO_PADRAO.inspecao = "ped-inspecao-telhado";
