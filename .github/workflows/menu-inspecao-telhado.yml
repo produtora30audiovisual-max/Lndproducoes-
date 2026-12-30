@@ -1,4 +1,4 @@
-name: Inspecao horas e edicao v3
+name: Inspecao hora edicao catalogo v4
 on:
   push:
     paths:
@@ -11,30 +11,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Catalogo hora mais edicao e formulario
+      - name: Forcar inspeção hora e edição no catalogo
         run: |
           python3 - <<'PY'
           import pathlib
-          p = pathlib.Path('netlify/lib/pedidos.mjs'); s = p.read_text(encoding='utf-8')
-          final = 'ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1, edicao: 200, qtd: true,'
-          for old in ['ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", preco: 1000,', 'ITENS_PEDIDO["ped-inspecao-telhado"] = { nome: "Inspeção de telhado com drone", cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1,']:
-              if old in s:
-                  s = s.replace(old, final, 1); print('catalogo atualizado')
-          p.write_text(s, encoding='utf-8')
+          p = pathlib.Path('netlify/lib/orcauto.mjs'); s = p.read_text(encoding='utf-8')
+          old = 'for (const s of PD.ativos(cfgPed)) {'
+          new = 'for (const s of PD.ativos(cfgPed).map(x => x.id === "inspecao" ? { ...x, cobranca: "hora", opcoes: [{ id: "inspecao", nome: "Inspeção de telhado", hora: 1000 }], horasMin: 1, edicao: 200, qtd: true } : x)) {'
+          if old in s:
+              s = s.replace(old, new, 1); p.write_text(s, encoding='utf-8'); print('catalogo forcado hora+edicao')
           p = pathlib.Path('public/inspecao-de-telhado-com-drone/index.html'); s = p.read_text(encoding='utf-8')
-          if 'name="edicao"' not in s:
-              campo = '<label>Edição do vídeo<select name="edicao"><option value="sem">Sem edição</option><option value="com">Com edição (+R$ 200 por vídeo)</option></select></label>\n<label>Quantidade de vídeos<input name="videos" type="number" min="1" max="20" step="1" value="1"></label>\n'
-              assert '<label>Total estimado' in s
-              s = s.replace('<label>Total estimado', campo + '<label>Total estimado', 1)
-          s = s.replace("document.getElementById('total').value=(h*1000)", "document.getElementById('total').value=(h*1000+(form.edicao.value==='com'?Math.max(1,Number(form.videos.value)||1)*200:0))")
-          s = s.replace("form.horas.addEventListener('input',atualizaTotal);", "form.horas.addEventListener('input',atualizaTotal);form.edicao.addEventListener('change',atualizaTotal);form.videos.addEventListener('input',atualizaTotal);")
-          if "edicao:d.get('edicao')" not in s:
-              s = s.replace("modo:'inspecao',horas:Math.max(1,Number(d.get('horas'))||1)", "modo:'inspecao',horas:Math.max(1,Number(d.get('horas'))||1),edicao:d.get('edicao')==='com',videos:Math.max(1,Number(d.get('videos'))||1)")
-          p.write_text(s, encoding='utf-8'); print('formulario edicao ok')
+          s = s.replace('input,textarea{', 'input,textarea,select{', 1)
+          p.write_text(s, encoding='utf-8')
           PY
       - name: Publicar
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add netlify/lib/pedidos.mjs public/inspecao-de-telhado-com-drone/index.html
-          git diff --cached --quiet || (git commit -m 'Inspeção por hora com edição opcional R$ 200 por vídeo' && git push)
+          git add netlify/lib/orcauto.mjs public/inspecao-de-telhado-com-drone/index.html
+          git diff --cached --quiet || (git commit -m 'Catálogo: inspeção R$ 1000/h com edição R$ 200/vídeo' && git push)
