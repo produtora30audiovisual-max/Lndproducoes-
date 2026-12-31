@@ -5201,7 +5201,7 @@ const pedConta = (op, captacao, tabela) => PC.conta({ cliente: op.cliente, capta
 function parcValorCom(base, op, tabela, { degrau = 0, leilaoPct = 0, adNivel = 0, nivel = "", urgPct = FL.URG_PADRAO.parceiroPct } = {}) {
   if (op?.cliente > 0) {
     const d = PC.divisao({ servico: op.cliente, logistica: op.logistica || 0 }, tabela), fr = PC.fracaoParceiro(tabela), L = [[`Parte do parceiro no serviço (${fr === 2 / 3 ? "2/3" : String(Math.round(fr * 10000) / 100).replace(".", ",") + "%"})`, d.parte]];
-    if (d.logistica > 0) L.push(["Transporte e alimentação (inteiros para o parceiro)", d.logistica]);
+    if (d.logistica > 0) L[0] = ["Valor do serviço", d.parte + d.logistica];
     if (degrau > 0) L.push([`Chamado difícil: degrau ${degrau} (+${String(degrau * leilaoPct).replace(".", ",")}%)`, Math.round(d.parte * degrau * leilaoPct) / 100]);
     if (adNivel > 0) L.push([`Adicional do nível ${FL.NIVEIS[nivel] || nivel}`, adNivel]);
     return { total: Math.round(L.reduce((n, x) => n + x[1], 0) * 100) / 100, linhas: L, desconto: 0 };
@@ -7085,7 +7085,7 @@ async function oaAdmin(req, m, body, b, c, me) {
       if (lt) return json({ resultado: "travada", calc, texto: "Travada: " + [lt, ti ? `Este serviço: ${ti}.` : "", ...pend].filter(Boolean).join(" ") });
       const destino = String(body.local || "").trim().slice(0, 200);
       if (destino.length < 8) fail(400, "Informe o endereço da gravação para simular com o transporte e a alimentação.");
-      try { logi = await oaLogistica(vAv, destino, cfg.itens[it.id]?.pessoas || 1); } catch (err) { return json({ resultado: "travada", calc, texto: `Travada: não deu para calcular o transporte (${err.message}).` }); }
+      try { logi = await oaLogistica(vAv, destino, it.id === "evento-equipe" ? Math.max(1, (Array.isArray(body.equipe) ? body.equipe : []).filter((p) => p && p.categoria !== "editor").reduce((a, p) => a + (Number(p.qtd) || 0), 0)) : (cfg.itens[it.id]?.pessoas || 1)); } catch (err) { return json({ resultado: "travada", calc, texto: `Travada: não deu para calcular o transporte (${err.message}).` }); }
       calc = OA.calcular(it, body, cfg, 0, logi);
     }
     let pct = 0;
