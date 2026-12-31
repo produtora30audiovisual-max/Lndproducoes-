@@ -113,10 +113,15 @@ export function regraAlteracoes(v) {
 }
 
 export function calcular(o, v) {
-  const t = v.tarifa, corrida = x => (x.km || x.min) ? Math.max(t.minimo, (t.base + x.km * t.km + x.min * t.min) * t.mult) : 0;
+  // Léo, 31/12/2026: todo orçamento/pedido presencial cobra transporte E alimentação do cliente, embutidos no total.
+  // Rota zerada (mesmo endereço/estimativa 0) nunca zera a corrida: vale o mínimo da tarifa (ou a base) por trecho.
+  const t = v.tarifa, minimo = Math.max(Number(t.minimo) || 0, Number(t.base) || 0);
+  const corrida = x => Math.max(minimo, ((Number(t.base) || 0) + (Number(x?.km) || 0) * (Number(t.km) || 0) + (Number(x?.min) || 0) * (Number(t.min) || 0)) * (Number(t.mult) || 1));
   const ida = r2(corrida(o.ida)), volta = r2(corrida(o.volta));
-  const transporte = r2((ida + volta) * o.carros * o.diarias);
-  const alimentacao = r2(v.bigMac * o.pessoas * o.refeicoes * o.diarias);
+  const pessoas = Math.max(1, Math.round(Number(o.pessoas) || 1)), diarias = Math.max(1, Math.round(Number(o.diarias) || 1));
+  const carros = Math.max(1, Math.round(Number(o.carros) || 1)), refeicoes = Math.max(1, Math.round(Number(o.refeicoes) || 1));
+  const transporte = r2((ida + volta) * carros * diarias);
+  const alimentacao = r2((Number(v.bigMac) || 0) * pessoas * refeicoes * diarias);
   const logistica = r2(transporte + alimentacao);
   const arred = x => v.arredondar ? Math.ceil(r2(x) / v.arredondar - 1e-9) * v.arredondar : r2(x);
   const opcoes = o.opcoes.map(op => { const total = arred(op.servico + (o.incluirLogistica && temCaptacao(op) ? logistica : 0)); const sinal = r2(total * o.sinalPct / 100); return { total, sinal, saldo: r2(total - sinal) }; });

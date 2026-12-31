@@ -5172,12 +5172,13 @@ async function guiaLembrete(p, guia, lembrete, cfg, { resumo = "" } = {}) {
 // Nova tabela (Léo, 27/12/2026): o que o pedido do cliente diz sobre o chamado de captação. Horas do serviço por hora, drone sozinho
 // (o serviço de drone), a parte do parceiro no adicional de sábado/domingo e de urgência, e a edição estimada pela tabela (R$ por vídeo).
 function pedOpcoes(pd, tabela) {
-  const fp = pd.foraPlano, fator = Number(fp?.fator) || 1, urg = Number(fp?.urgPct) || 0, preco = Number(fp?.preco) || 0;
+  const fp = pd.foraPlano, fator = Number(fp?.fator) || 1, urg = Number(fp?.urgPct) || 0, logTotal = Math.round((Number(pd.logistica?.total) || 0) * 100) / 100;
+  const preco = fp ? Math.max(0, Math.round(((Number(fp.servico) || (Number(fp.preco) || 0) - logTotal)) * 100) / 100) : 0;
   const semUrg = urg > 0 ? preco / (1 + urg / 100) : preco, adUrg = urg > 0 && preco > 0 ? Math.round((preco - semUrg) * 100) / 100 : 0;
   const adFds = fator > 1 && semUrg > 0 ? Math.round((semUrg - semUrg / fator) * 100) / 100 : 0;
   const videos = Number(pd.videos) || 0, temEd = pd.edicao === true || (pd.edicao === undefined && videos > 0 && pd.cat !== "foto");
   return { horas: Number(pd.horas) || 0, droneSo: pd.tipo === "drone" || pd.drone === true, drone: false, horasExtras: 0, adFds, fdsNome: fator === 2 ? "Domingo" : fator > 1 ? "Sábado" : "",
-    adUrg, urgNome: fp?.urgNome || "", edicaoEst: temEd ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco, logistica: 0 };
+    adUrg, urgNome: fp?.urgNome || "", edicaoEst: temEd ? Math.round(tabela.edicao * Math.max(1, videos) * 100) / 100 : 0, cliente: preco, logistica: logTotal };
 }
 // o mesmo, para o orçamento automático pago pelo site: o serviço sem transporte e alimentação. Divisão 2/3 (28/12/2026): o
 // transporte e a alimentação vão inteiros para o parceiro; o serviço é o que o cliente pagou menos eles (com desconto, se houve).
@@ -6373,10 +6374,12 @@ async function pedRota(req, me, m, body, b, c) {
     const cl = await getClient(me, String(body.cid || ""));
     if (cl.status === "encerrado" || cl.status === "pausado") fail(409, "Este cadastro está " + cl.status + ". Fale com a LND no WhatsApp " + WHATS_LND + ".");
     const [agenda, cfg, pacotes] = await Promise.all([getJ("agenda", []), pedCfg(), getPackages()]), urgCfg = (await parcCfg()).urg;
+    // Transporte + alimentação em todo pedido de gravação, embutidos no total do cliente (só total, sem linha separada).
+    let logiPed; try { const vAv = await oaValoresAv(), trava = OA.travaLogistica(vAv, { mapas: oaMapas() }); if (trava) fail(400, trava); logiPed = await oaLogistica(vAv, String(body.local || "").trim(), 1); } catch (err) { if (err instanceof HttpError) throw err; fail(400, "Não deu para fechar o valor final com a operação no local. Confira o endereço da gravação."); }
     let novo;
     await mutJ(PED, [], arr => {
       if (arr.filter(x => x.cid === cl.id && !["cancelado", "publicado"].includes(x.status)).length >= 10) throw new HttpError(429, "Você já tem 10 pedidos em andamento. Espere algum terminar ou fale com a LND.");
-      let p; try { p = PD.cleanPedido(body, { cl, hoje, pedidos: arr, agenda, cfg, pacotes, urg: urgCfg, agoraHora: spNow().time }); } catch (err) { throw new HttpError(400, err.message); }
+      let p; try { p = PD.cleanPedido(body, { cl, hoje, pedidos: arr, agenda, cfg, pacotes, urg: urgCfg, agoraHora: spNow().time, logistica: logiPed }); } catch (err) { throw new HttpError(400, err.message); }
       const agora = Date.now();
       novo = { ...p, id: "pd" + uid(8), criado: agora, atualizado: agora, por: me.role === "cliente" ? "cliente" : me.name, historico: [{ status: "recebido", at: agora, por: me.role === "cliente" ? "cliente" : me.name }], novidade: false, posts: [] };
       arr.push(novo); if (arr.length > 3000) arr.splice(0, arr.length - 3000);

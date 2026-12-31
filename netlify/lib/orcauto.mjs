@@ -154,13 +154,13 @@ export const fracaoDe = cfg => Number(cfg?.fracaoParceiro) > 0 && Number(cfg.fra
 // Sem arredondar. Pessoas por gravação: o admin define em cada serviço (1 se não definir, como nos vídeos avulsos).
 export const precisaLogistica = it => !!it && !it.handoff && it.kind !== "mensal" && (it.cat === "video" || it.cat === "foto");
 export function travaLogistica(valores, { mapas }) {
-  const f = [!String(valores?.origem || "").trim() && "o endereço de onde a equipe sai", !(Number(valores?.bigMac) > 0) && "o preço do McOferta"].filter(Boolean);
+  const f = [!String(valores?.origem || "").trim() && "o endereço de onde a equipe sai", !(Number(valores?.bigMac) > 0) && "o preço do McOferta", !(Math.max(Number(valores?.tarifa?.minimo) || 0, Number(valores?.tarifa?.base) || 0) > 0) && "a tarifa mínima/base do transporte"].filter(Boolean);
   if (f.length) return `Vídeos avulsos → Valores: preencha ${f.join(" e ")} (o transporte e a alimentação entram no valor).`;
   if (!mapas) return "A estimativa automática da rota não está ligada (ORS_API_KEY).";
   return "";
 }
 export function logistica(rota, valores, { pessoas = 1 } = {}) {
-  const ppc = Math.max(1, Math.min(4, Number(valores.pessoasPorCarro) || 4)), refeicoes = Number(valores.refeicoes ?? 1);
+  pessoas = Math.max(1, Math.round(Number(pessoas) || 1)); const ppc = Math.max(1, Math.min(4, Number(valores.pessoasPorCarro) || 4)), refeicoes = Math.max(1, Math.round(Number(valores.refeicoes) || 1));
   const o = { ida: rota.ida, volta: rota.volta, carros: Math.ceil(pessoas / ppc), diarias: 1, pessoas, refeicoes, opcoes: [] };
   const c = ORC.calcular(o, { tarifa: valores.tarifa, bigMac: Number(valores.bigMac) || 0 });
   return { transporte: c.transporte, alimentacao: c.alimentacao, total: r2(c.transporte + c.alimentacao), ida: rota.ida, volta: rota.volta, pessoas, carros: o.carros, refeicoes };
@@ -226,6 +226,7 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
   // urgência (Léo, 27/12/2026): gravação para hoje ou amanhã, o serviço sobe pela regra das configurações da Rede (sel.urg)
   const urg = precisaLogistica(it) && sel.urg?.pct > 0 ? sel.urg : null;
   if (urg) desc = [desc, `${urg.nome}: o serviço tem ${String(urg.pct).replace(".", ",")}% a mais.`].filter(Boolean).join(" ");
+  if (precisaLogistica(it) && logi && (!(Number(logi.transporte) > 0) || !(Number(logi.alimentacao) > 0))) throw new Error("Transporte e alimentação precisam entrar no valor.");
   const servico = r2((unit * qtd + extra) * fator * (urg ? 1 + urg.pct / 100 : 1)), log = logi ? r2(logi.total) : 0, subtotal = r2(servico + log), pct = Number(descontoPct) || 0;
   const total = r2(subtotal * (1 - pct / 100)), desconto = r2(subtotal - total);
   const custoUn = cfg.itens?.[it.id]?.custo, margem = Number(cfg.margem) || 0;

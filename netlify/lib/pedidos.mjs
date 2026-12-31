@@ -254,7 +254,7 @@ export function urgenciaDe(data, hoje, urg) {
   const pct = data === hoje ? Number(urg.hoje) || 0 : data === addDays(hoje, 1) ? Number(urg.amanha) || 0 : 0;
   return pct > 0 ? { pct, nome: data === hoje ? "Urgência (hoje)" : "Urgência (amanhã)" } : null;
 }
-export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, pacotes = [], urg = null, agoraHora = "" }) {
+export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, pacotes = [], urg = null, agoraHora = "", logistica = null }) {
   const sv = ativos(cfg).find(x => x.id === b.tipo); if (!sv) throw new Error("Escolha o tipo de gravação.");
   const J = janela(hoje);
   if (!isDate(b.data)) throw new Error("Escolha o dia da gravação.");
@@ -275,6 +275,10 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
   const local = txt(b.local, 200);
   if (local.length < 5) throw new Error("Informe o endereço da gravação.");
   const mes = b.data.slice(0, 7), s = saldo(cl, mes, { pedidos, agenda }), cat = sv.cat;
+  // Transporte + alimentação sempre cobrados do cliente e embutidos no total (nunca linha separada para ele).
+  const log = logistica ? { transporte: Math.round((Number(logistica.transporte) || 0) * 100) / 100, alimentacao: Math.round((Number(logistica.alimentacao) || 0) * 100) / 100 } : null;
+  if (!log || !(log.transporte > 0) || !(log.alimentacao > 0)) throw new Error("Não deu para fechar o valor final com a operação no local. Confira o endereço da gravação.");
+  log.total = Math.round((log.transporte + log.alimentacao) * 100) / 100;
   const dentroPlano = s[cat].restam > 0 && !U; // hoje ou amanhã: preço de urgência, fora do plano
   let foraPlano = null;
   if (!dentroPlano) {
@@ -287,11 +291,11 @@ export function cleanPedido(b, { cl, hoje, pedidos = [], agenda = [], cfg = {}, 
     const dw = diaSemana(b.data), fator = FIM_DE_SEMANA[dw] || 1;
     if (fator !== 1) { preco *= fator; nome += dw === 0 ? ", domingo (em dobro)" : ", sábado (50% a mais)"; }
     if (U) { preco *= 1 + U.pct / 100; nome += `, ${U.nome.toLowerCase()} (+${String(U.pct).replace(".", ",")}%)`; }
-    preco = Math.round(preco * 100) / 100;
-    if (b.aceito !== true || Number(b.valorAceito) !== preco) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
-    foraPlano = { pacote: item.id, nome, preco, ...(item.aPartir ? { aPartir: true } : {}), ...(fator !== 1 ? { fator } : {}), ...(U ? { urgPct: U.pct, urgNome: U.nome } : {}) };
+    const servicoPreco = Math.round(preco * 100) / 100; preco = Math.round((servicoPreco + log.total) * 100) / 100;
+    if (b.aceito !== true || ![servicoPreco, preco].includes(Number(b.valorAceito))) throw new Error("Este pedido fica fora do plano. Confira o valor do catálogo e marque que concorda para continuar.");
+    foraPlano = { pacote: item.id, nome, preco, servico: servicoPreco, logistica: log, ...(item.aPartir ? { aPartir: true } : {}), ...(fator !== 1 ? { fator } : {}), ...(U ? { urgPct: U.pct, urgNome: U.nome } : {}) };
   }
-  return { cid: cl.id, tipo: sv.id, tipoNome: sv.nome, cat, ...(sv.drone ? { drone: true } : {}), ...(modo ? { modo, modoNome, horas } : {}), ...(edicao !== null ? { edicao } : {}), ...(videos ? { videos } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
+  return { cid: cl.id, logistica: log, ...(dentroPlano ? { cobrancaLogistica: log.total } : {}), tipo: sv.id, tipoNome: sv.nome, cat, ...(sv.drone ? { drone: true } : {}), ...(modo ? { modo, modoNome, horas } : {}), ...(edicao !== null ? { edicao } : {}), ...(videos ? { videos } : {}), data: b.data, hora: b.hora, local, obs: area(b.obs, 600), dentroPlano, foraPlano, status: "recebido" };
 }
 const brlInt = n => "R$ " + Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -352,7 +356,7 @@ export function paraCliente(p, { atual, ent = null, parceiro = null, nota10 = nu
   // perfil resumido de quem vem (Airbnb 1): foto, nome, nota e entregas. Sem nota ainda: "novo na rede" (nada de nota inventada)
   const prof = ent && parceiro ? { nome: String(parceiro.nome || "").split(" ")[0], /* só primeiro nome: sem contato direto */ foto: foto || "", nota: estrelas(nota10), novo: nota10 == null, entregas: Number(concluidas) || 0, chegada: ent.hora || p.hora, data: ent.data || p.data, recados, podeRecado: !!podeRecado } : null;
   return { id: p.id, cid: p.cid, tipo: p.tipo, tipoNome: nomeTipo(p), ...(p.modo ? { modo: p.modo, horas: p.horas } : {}), ...(p.drone ? { drone: true } : {}), data: p.data, hora: p.hora, local: p.local, obs: p.obs || "",
-    dentroPlano: !!p.dentroPlano, foraPlano: p.foraPlano ? { nome: p.foraPlano.nome, preco: p.foraPlano.preco, ...(p.foraPlano.aPartir ? { aPartir: true } : {}) } : null,
+    dentroPlano: !!p.dentroPlano, ...(p.cobrancaLogistica ? { total: p.cobrancaLogistica } : {}), foraPlano: p.foraPlano ? { nome: p.foraPlano.nome, preco: p.foraPlano.preco, ...(p.foraPlano.aPartir ? { aPartir: true } : {}) } : null,
     status: atual, statusNome: STATUS[atual], etapas: etapas(p, atual), profissional: prof,
     videos: posts.filter(x => x && x.status !== "cancelada").map(x => ({ id: x.id, date: x.date, time: x.time, status: x.status, statusNome: POST_ST[x.status] || "", thumb: x.thumb || "", kind: x.kind || "" })),
     avaliacao: p.avaliacao ? { entrega: p.avaliacao.entrega, prof: p.avaliacao.prof, comentario: p.avaliacao.comentario, at: p.avaliacao.at } : null,
