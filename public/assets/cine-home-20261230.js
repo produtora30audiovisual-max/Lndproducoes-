@@ -51,12 +51,12 @@ root.innerHTML='<section class="ch-scroll"><div class="ch-sticky">'
 +'<div class="ch-shade"></div><div class="ch-rim"></div><canvas class="ch-canvas" aria-hidden="true"></canvas><div class="ch-neon">LND</div>'
 +'<div class="ch-copy"><span class="ch-kicker">Ovelha negra · LND Produções</span><h1>Não seja só mais um no <em>rebanho</em></h1>'
 +'<p class="ch-sub">Vídeos que vendem para lojas e e-commerce.</p><div class="ch-ctas">'
-+'<a class="ch-btn" href="'+WA+'" target="_blank" rel="noopener">Pedir orçamento no WhatsApp</a>'
-+'<a class="ch-ghost" href="'+orcHref+'">Orçamento automático</a></div></div>'
++'<a class="ch-btn" href="/solicitar/">Pedir gravação</a>'
++'<a class="ch-ghost" href="/orcamento-automatico/">Orçamento automático</a></div></div>'
 +'<div class="ch-hint">Role para avançar o filme ↓</div></div></section>'
 +'<section class="ch-sec"><span class="ch-kicker">A câmera afasta</span><h2>Quem lidera o rebanho aparece primeiro.</h2>'
 +'<p class="lead">A LND grava, publica e acompanha o conteúdo da sua loja com um processo simples — do roteiro à aprovação, sem você parar a operação.</p>'
-+'<figure class="ch-trans" data-preload="/assets/transicao-rebanho.webm"><video id="chTrans" muted playsinline preload="metadata" poster="'+POST+'" src="'+SHEEP+'"></video><figcaption>Transição do rebanho · role para avançar</figcaption></figure>'
++'<figure class="ch-trans" data-preload="/assets/transicao-rebanho.webm"><video id="chTrans" muted playsinline preload="none" poster="'+POST+'" src="'+SHEEP+'"></video><figcaption>Transição do rebanho · role para avançar</figcaption></figure>'
 +'<div class="ch-cards">'
 +'<article class="ch-card"><span>01</span><b>Grava</b><p>Captação pensada para produto, loja e oferta — formato pronto para redes sociais e anúncios.</p></article>'
 +'<article class="ch-card"><span>02</span><b>Publica</b><p>Conteúdo organizado para sair do celular e entrar no ar com constância.</p></article>'
@@ -78,14 +78,15 @@ var oldHero=main.querySelector(':scope > section');if(oldHero){oldHero.style.dis
 var oldTrab=document.getElementById('trabalhos');if(oldTrab)oldTrab.style.display='none';
 if(matchMedia('(max-width:760px)').matches){document.querySelectorAll('header a,header button').forEach(function(a){if(/pedir grava/i.test(a.textContent))a.style.display='none';});}
 var hero=document.getElementById('chHero'),trans=document.getElementById('chTrans'),target=0,cur=0;
+if(trans&&'IntersectionObserver' in window){new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){trans.dataset.on='1';trans.preload='auto';trans.load();}});},{rootMargin:'600px'}).observe(trans);}else if(trans){trans.dataset.on='1';}
 var mobileHero=matchMedia('(max-width:760px)').matches;
-if(hero){if(mobileHero&&!reduced){hero.muted=true;hero.loop=true;hero.autoplay=true;hero.playsInline=true;var toca=function(){var pr=hero.play();if(pr&&pr.catch)pr.catch(function(){});};hero.addEventListener('canplay',toca);hero.addEventListener('error',function(){hero.style.opacity='0';});toca();}else{hero.removeAttribute('autoplay');hero.pause();}}
+if(hero){if(mobileHero&&!reduced){hero.muted=true;hero.loop=true;hero.autoplay=true;hero.playsInline=true;var toca=function(){var pr=hero.play();if(pr&&pr.catch)pr.catch(function(){});};hero.addEventListener('canplay',toca);if('IntersectionObserver' in window){new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)toca();else hero.pause();});},{threshold:.15}).observe(hero);}hero.addEventListener('error',function(){hero.style.opacity='0';});toca();}else{hero.removeAttribute('autoplay');hero.pause();}}
 function onScroll(){var sec=root.querySelector('.ch-scroll');var r=sec.getBoundingClientRect(),total=sec.offsetHeight-innerHeight;target=total>0?Math.max(0,Math.min(1,-r.top/total)):0;
 var hide=scrollY<innerHeight*1.5;document.querySelectorAll('body > a,body > div,body > button').forEach(function(el){var cs=getComputedStyle(el);if(cs.position==='fixed'&&parseInt(cs.bottom)<90&&el.offsetHeight>0&&el.offsetHeight<130){el.style.transition='opacity .3s';el.style.opacity=hide?'0':'';el.style.pointerEvents=hide?'none':'';}});}
 if(!reduced){addEventListener('scroll',onScroll,{passive:true});onScroll();
 (function tick(){cur+=(target-cur)*0.12;
 if(hero&&!mobileHero&&hero.readyState>=1){var t=0.05+cur*9.8;if(Math.abs(hero.currentTime-t)>0.04){try{hero.currentTime=t;}catch(e){}}}
-if(trans&&trans.readyState>=1){var r=trans.getBoundingClientRect();var p=1-Math.max(0,Math.min(1,r.top/innerHeight));var tt=10+p*19.4;if(Math.abs(trans.currentTime-tt)>0.06){try{trans.currentTime=tt;}catch(e){}}}
+if(trans&&trans.dataset.on&&trans.readyState>=1){var r=trans.getBoundingClientRect();var p=1-Math.max(0,Math.min(1,r.top/innerHeight));var tt=10+p*19.4;if(Math.abs(trans.currentTime-tt)>0.06){try{trans.currentTime=tt;}catch(e){}}}
 requestAnimationFrame(tick);})();
 var load=function(src,cb){var s=document.createElement('script');s.src=src;s.onload=cb;document.head.appendChild(s);};
 load('https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js',function(){load('https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js',function(){if(window.gsap&&window.ScrollTrigger){gsap.registerPlugin(ScrollTrigger);ScrollTrigger.create({trigger:root.querySelector('.ch-scroll'),start:'top top',end:'bottom bottom',scrub:0.4,onUpdate:function(self){target=self.progress;}});}});});
