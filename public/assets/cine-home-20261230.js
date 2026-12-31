@@ -69,13 +69,12 @@ root.innerHTML='<section class="ch-scroll"><div class="ch-sticky">'
 +'<a class="ch-ghost" href="'+orcHref+'">Montar orçamento automático</a></div></section>';
 main.insertBefore(root,main.firstChild);
 var form=document.querySelector('main form');if(form)document.getElementById('chFormSlot').appendChild(form);
-var ids=['Db9sfjXR56i','DfbfjK8x142','DfuuSzRNQui','DgwSymIRvFx','DqzpKC-xqdz','DhBvS8ghzGR'];
-document.getElementById('chGrid').innerHTML=ids.map(function(id){return '<a href="https://www.instagram.com/reel/'+id+'/" target="_blank" rel="noopener" style="position:relative;display:block;aspect-ratio:9/16;border-radius:22px;overflow:hidden;background:#111"><img src="/assets/reels/'+id+'.jpg" alt="Vídeo vertical LND" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"><span style="position:absolute;right:14px;bottom:14px;width:52px;height:52px;border-radius:50%;background:#E50914;color:#fff;display:grid;place-items:center">▶</span></a>';}).join('');
+var ids=['DfuusRzNGui','DgzpkC-xqdz','Db9sfjXR56i','DfbfjK8xl4Z','Dgw5ymiRvFx','DhBvz8qhzGR','DhEkrDGT7V4'];
+document.getElementById('chGrid').innerHTML=ids.map(function(id){return '<a href="https://www.instagram.com/reel/'+id+'/" target="_blank" rel="noopener" style="position:relative;display:block;aspect-ratio:9/16;border-radius:22px;overflow:hidden;background:#111"><img src="/assets/reels/'+id+'.webp" alt="Vídeo vertical LND" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block"><span style="position:absolute;right:14px;bottom:14px;width:52px;height:52px;border-radius:50%;background:#E50914;color:#fff;display:grid;place-items:center">▶</span></a>';}).join('');
 var intro=document.getElementById('introOv');if(intro)intro.style.display='none';
 document.querySelectorAll('.cine-tela').forEach(function(e){e.style.display='none';});
 var oldHero=main.querySelector(':scope > section');if(oldHero){oldHero.style.display='none';if(oldHero.id==='topo')oldHero.id='topo-antigo';}
 var oldTrab=document.getElementById('trabalhos');if(oldTrab)oldTrab.style.display='none';
-document.querySelectorAll('video').forEach(function(v){var src=(v.currentSrc||v.src||'');var s=v.querySelector('source');if(s)src+=s.src;if(/drone-voo/.test(src)){v.querySelectorAll('source').forEach(function(x){x.src='/assets/servicos/inspecao-telhado-lnd.mp4';});v.src='/assets/servicos/inspecao-telhado-lnd.mp4';v.load();}});
 if(matchMedia('(max-width:760px)').matches){document.querySelectorAll('header a,header button').forEach(function(a){if(/pedir grava/i.test(a.textContent))a.style.display='none';});}
 var hero=document.getElementById('chHero'),trans=document.getElementById('chTrans'),target=0,cur=0;
 function onScroll(){var sec=root.querySelector('.ch-scroll');var r=sec.getBoundingClientRect(),total=sec.offsetHeight-innerHeight;target=total>0?Math.max(0,Math.min(1,-r.top/total)):0;
