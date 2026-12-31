@@ -132,4 +132,21 @@ function tick(){
                                   }
                                   });
                                   })();
+                                                                   
+                                                                   /* correção portfólio 9:16 + hero com vídeo cine existente */
+                                                                   (function(){
+                                                                   function go(){
+                                                                    var hero=document.getElementById('chHeroVideo');
+                                                                     if(hero&&hero.querySelector('source')){hero.querySelector('source').src='/assets/home/video-2c99e187e6.mp4';hero.load();}
+                                                                      var g=document.getElementById('chGrid');if(!g||g.children.length)return;
+                                                                       var ids=['Db9sfjXR56i','DfbfjK8x142','DfuuSzRNQui','DgwSymIRvFx','DqzpKC-xqdz','DhBvS8ghzGR'];
+                                                                        g.innerHTML=ids.map(function(id){
+                                                                          return '<a href="https://www.instagram.com/reel/'+id+'/" target="_blank" rel="noopener" aria-label="Assistir vídeo vertical LND" style="position:relative;display:block;aspect-ratio:9/16;border-radius:22px;overflow:hidden;background:#111;border:1px solid rgba(255,255,255,.14)">'
+                                                                            +'<img src="/assets/reels/'+id+'.jpg" alt="Vídeo vertical de trabalho LND" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">'
+                                                                              +'<span style="position:absolute;inset:auto 14px 14px auto;width:52px;height:52px;border-radius:50%;background:#E50914;color:#fff;display:grid;place-items:center;font-size:20px;box-shadow:0 10px 34px rgba(229,9,20,.65)">▶</span></a>';
+                                                                               }).join('');
+                                                                               }
+                                                                               if(document.readyState!=='loading')setTimeout(go,0);else document.addEventListener('DOMContentLoaded',function(){setTimeout(go,0);});
+                                                                               })();
+                                                                               })();
                                   
