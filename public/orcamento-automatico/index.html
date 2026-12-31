@@ -1,0 +1,133 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Orçamento Automático LND</title>
+<style>
+body{margin:0;background:#050505;color:#fff;font-family:Arial;padding:24px}h1{font-size:34px}b{color:#fb0101}
+.card{background:#111;border:1px solid #333;border-radius:20px;padding:20px;max-width:620px;margin:auto}
+select,input{width:100%;padding:14px;margin:8px 0 16px;border-radius:12px;box-sizing:border-box;font-size:16px}
+button{width:100%;padding:16px;background:#e50914;color:#fff;border:0;border-radius:999px;font-weight:800;font-size:16px}
+#total{font-size:32px;font-weight:900;margin:18px 0 4px}#resumo{color:#ccc;line-height:1.5}
+.opcoes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 16px}
+.opcao{border:2px solid #333;border-radius:16px;padding:16px;cursor:pointer;background:#181818}
+.opcao.ativa{border-color:#e50914;background:#220507}.opcao h3{margin:0 0 6px;font-size:18px}
+.opcao p{margin:0 0 10px;color:#ccc;font-size:14px;line-height:1.4}.opcao .valor{font-size:20px;font-weight:900}
+.opcao .detalhe{color:#aaa;font-size:13px}@media(max-width:480px){.opcoes{grid-template-columns:1fr}}
+</style>
+<div class=card><h1>Monte seu <b>orçamento automático</b></h1>
+<label>Serviço</label><select id=s>
+<optgroup label="Pacotes e planos de vídeo">
+<option value=5900 data-tipo=mensal data-desc="Até 15 vídeos/mês, 1 diária de captação, planejamento, direção, captação, edição e legendas">LND Presença — R$ 5.900/mês</option>
+<option value=8900 data-tipo=mensal data-desc="Até 30 vídeos/mês, 2 diárias, estratégia, roteiros e calendário completo">LND Impacto — R$ 8.900/mês</option>
+<option value=11900 data-tipo=mensal data-desc="Até 45 vídeos/mês, 3 diárias, planejamento estratégico. Contrato de 3 ou 6 meses">LND Domínio — R$ 11.900/mês</option>
+<option value=3500 data-tipo=partir data-desc="1 diária intensiva, de 10 a 15 conteúdos, sem mensalidade">LND Dia de Conteúdo — a partir de R$ 3.500</option>
+</optgroup>
+<optgroup label="Vídeo avulso e captação (por hora)">
+<option value=175 data-tipo=video selected data-desc="Captação com celular, mínimo induzido de 2h, pagamento 50/50">Vídeo avulso celular — R$ 175/h</option>
+<option value=350 data-tipo=video data-desc="Captação com câmera, mínimo induzido de 2h, pagamento 50/50">Vídeo avulso câmera / Videomaker / Filmmaker / AfterMovie — R$ 350/h</option>
+<option value=175 data-tipo=video data-desc="Storymaker só capta; edição é opcional, à sua escolha">Storymaker — R$ 175/h</option>
+<option value=1000 data-tipo=video data-desc="Piloto de drone, captação aérea; edição opcional">Piloto de Drone / Imagens com Drone — R$ 1.000/h</option>
+<option value=1000 data-tipo=video data-desc="Inspeção de telhado com drone; edição opcional">Inspeção de Telhado com Drone — R$ 1.000/h</option>
+<option value=200 data-tipo=video-editado data-desc="Você manda as imagens, a LND edita. 3 rodadas de ajustes grátis, 4ª em diante R$ 25/ajuste">Edição avulsa / Editor — R$ 200/vídeo</option>
+</optgroup>
+<optgroup label="Fotografia">
+<option value=1490 data-tipo=fixo data-desc="Meia diária, até 30 fotos tratadas">Fotografia Essencial — R$ 1.490</option>
+<option value=2490 data-tipo=fixo data-desc="1 diária, até 60 fotos de produto e ambiente">Fotografia Catálogo — R$ 2.490</option>
+<option value=4490 data-tipo=fixo data-desc="2 diárias, até 120 fotos com pessoas usando o produto">Fotografia Campanha — R$ 4.490</option>
+<option value=1990 data-tipo=mensal data-desc="1 diária por mês, até 40 fotos/mês">Fotografia Recorrente — R$ 1.990/mês</option>
+<option value=150 data-tipo=hora data-desc="Fotógrafo por hora, com equipamento próprio">Fotógrafo avulso — R$ 150/h</option>
+<option value=150 data-tipo=hora data-desc="Vídeos e fotos corporativas, a partir de R$ 150/h">Corporativo — a partir de R$ 150/h</option>
+<option value=150 data-tipo=hora data-desc="Cobertura de eventos, a partir de R$ 150/h. Evento com equipe completa: valor único montado no orçamento">Cobertura de Eventos — a partir de R$ 150/h</option>
+</optgroup>
+<optgroup label="Redes sociais">
+<option value=112.5 data-tipo=hora data-desc="Social Media avulso por hora">Social Media avulso — R$ 112,50/h</option>
+<option value=0 data-tipo=equipe data-desc="Sem preço de tabela: a equipe monta a proposta">Gestão de Redes Sociais / Videocast — proposta da equipe</option>
+</optgroup>
+<optgroup label="Tráfego pago (verba de anúncio à parte)">
+<option value=1497 data-tipo=mensal data-desc="Meta Ads, verba de até R$ 5 mil, relatório mensal">Gestão de Tráfego Essencial — R$ 1.497/mês</option>
+<option value=2497 data-tipo=mensal data-desc="Meta, Google e TikTok Ads, verba de até R$ 15 mil, otimização semanal">Gestão de Tráfego Pro — R$ 2.497/mês</option>
+</optgroup>
+<optgroup label="Automação de redes">
+<option value=197 data-tipo=mensal data-desc="Até 4 redes, legendas com IA, agendamento automático e relatório mensal">Automação Essencial — R$ 197/mês</option>
+<option value=697 data-tipo=mensal data-desc="Até 4 redes, equipe revisa legendas e agenda, feedback mensal">Automação Gerenciada — R$ 697/mês</option>
+<option value=39 data-tipo=mensal-rede data-desc="Por rede acima de 4">Rede extra — R$ 39/mês por rede</option>
+</optgroup>
+<optgroup label="Atendente IA no WhatsApp">
+<option value=1497 data-tipo=fixo data-desc="Configuração completa, pagamento único">Implantação Atendente IA — R$ 1.497</option>
+<option value=597 data-tipo=ia data-desc="Até 1.000 conversas/mês. Exige implantação de R$ 1.497">Atendente IA Essencial — R$ 597/mês + implantação</option>
+<option value=997 data-tipo=ia data-desc="Até 3.000 conversas/mês, agendamento e follow-up automático. Exige implantação de R$ 1.497">Atendente IA Pro — R$ 997/mês + implantação</option>
+</optgroup>
+</select>
+<p id=desc style="color:#ccc"></p>
+<label id=labelQ>Horas</label><input id=q type=number value=2 min=1>
+
+<div id=blocoEdicao>
+<label><strong>Vídeo: com edição ou sem edição?</strong></label>
+<div class=opcoes>
+<label class="opcao ativa" id=cardCom><input type=radio name=edicao value=com checked> <h3 style="display:inline">Com edição</h3>
+<p>A LND capta e entrega o vídeo editado, pronto pra publicar.</p><div class=valor id=valorCom></div>
+<div class=detalhe>Captação + R$ 200 por vídeo editado</div></label>
+<label class=opcao id=cardSem><input type=radio name=edicao value=sem> <h3 style="display:inline">Sem edição</h3>
+<p>A LND só capta e entrega o material bruto. Você edita depois.</p><div class=valor id=valorSem></div>
+<div class=detalhe>Só captação, sem custo de edição</div></label>
+</div>
+<label id=labelVideos>Quantos vídeos editados? (R$ 200 cada)</label><input id=v type=number value=1 min=1>
+</div>
+
+<label>Data</label><input id=d type=date>
+<label>Endereço</label><input id=e type=text placeholder="Rua, bairro, cidade">
+<div id=total></div><p id=resumo></p>
+<p>Valor final considera endereço, data e operação, deslocamento incluso sem custo extra. Sábado +50% e domingo dobro no serviço de captação presencial. Planos mensais renovam automaticamente, com 7 dias de arrependimento.</p>
+<button id=pedir>Pedir proposta</button>
+<div id=dados hidden>
+<label>Seu nome completo</label><input id=nome autocomplete=name>
+<label>Empresa</label><input id=empresa autocomplete=organization>
+<label>E-mail (a proposta chega aqui)</label><input id=email type=email autocomplete=email>
+<label>WhatsApp com DDD</label><input id=whats type=tel autocomplete=tel placeholder="(21) 90000-0000">
+<label style="display:block;margin:8px 0"><input type=checkbox id=aceite style="width:auto"> Li e aceito os <a href="/termos/" target="_blank" rel="noopener" style="color:#fff">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener" style="color:#fff">Política de Privacidade</a>.</label>
+<button id=enviar>Receber a proposta</button><p id=erro style="color:#ff6b6b"></p>
+</div></div>
+<script>
+const fmt=n=>'R$ '+n.toLocaleString('pt-BR',{minimumFractionDigits:2});
+function calc(){
+ const o=s.options[s.selectedIndex],tipo=o.dataset.tipo,preco=Number(o.value),qtd=Math.max(1,Number(q.value||1));
+ desc.textContent=o.dataset.desc||'';
+ const ehVideo=tipo==='video';
+ blocoEdicao.style.display=ehVideo?'block':'none';
+ labelQ.textContent=tipo==='video'||tipo==='hora'?'Horas':tipo==='video-editado'?'Quantos vídeos?':tipo==='mensal-rede'?'Quantas redes extras?':tipo==='mensal'||tipo==='ia'?'Meses':'Quantidade';
+ const day=d.value?new Date(d.value+'T12:00').getDay():1,mult=(ehVideo||tipo==='hora')?(day===6?1.5:day===0?2:1):1;
+ const base=preco*qtd*mult;
+ let totalFinal=base,texto='';
+ if(ehVideo){
+   const nv=Math.max(1,Number(v.value||1)),com=base+nv*200,sem=base;
+   valorCom.textContent=fmt(com);valorSem.textContent=fmt(sem);
+   const esc=document.querySelector('input[name=edicao]:checked').value;
+   cardCom.classList.toggle('ativa',esc==='com');cardSem.classList.toggle('ativa',esc==='sem');
+   v.disabled=esc!=='com';labelVideos.style.opacity=esc==='com'?1:.4;
+   totalFinal=esc==='com'?com:sem;
+   texto=(esc==='com'?'Com edição':'Sem edição')+' · captação '+fmt(base)+(esc==='com'?' + edição '+fmt(nv*200):'');
+ }else if(tipo==='mensal'||tipo==='mensal-rede'){texto=fmt(preco)+(tipo==='mensal-rede'?'/mês por rede':'/mês')+' × '+qtd;}
+ else if(tipo==='ia'){totalFinal=1497+base;texto='Implantação '+fmt(1497)+' + '+fmt(preco)+'/mês × '+qtd;}
+ else if(tipo==='partir'){texto='A partir de '+fmt(preco);}
+ else if(tipo==='equipe'){texto='Sem preço de tabela — a equipe monta sua proposta.';}
+ else texto=o.textContent;
+ total.textContent=tipo==='equipe'?'Proposta da equipe':(tipo==='partir'?'A partir de ':'')+fmt(totalFinal)+((tipo==='mensal'||tipo==='mensal-rede')&&qtd===1?'/mês':'');
+ resumo.textContent=texto;
+}
+document.querySelectorAll('select,input').forEach(x=>x.addEventListener('input',calc));calc();
+
+// Pedir proposta: gera proposta por e-mail, aceite gera contrato+Pix e chamado automático.
+const MAP=[['pk:presenca'],['pk:impacto'],['pk:dominio'],['svc:empresa'],['svc:produto','celular'],['svc:produto','camera'],['svc:prof-storymaker','celular'],['svc:drone','drone'],['svc:inspecao','inspecao'],['svc:prof-editor'],['svc:foto'],['pk:foto-catalogo'],['pk:foto-campanha'],['pk:foto-mensal'],['svc:prof-fotografo','foto'],['svc:prof-fotografo','foto'],['svc:prof-fotografo','foto'],['svc:prof-socialmedia','social'],['pk:social-media'],['pk:trafego-essencial'],['pk:trafego-pro'],['pk:auto-essencial'],['pk:auto-gerenciada'],['pk:auto-adicional'],['pk:whatsapp-ia-implantacao'],['pk:whatsapp-ia'],['pk:whatsapp-ia-pro']];
+const t0=Date.now();
+pedir.onclick=()=>{dados.hidden=false;pedir.hidden=true;nome.focus()};
+enviar.onclick=async()=>{
+ const o=s.options[s.selectedIndex],m=MAP[s.selectedIndex]||[],ehVideo=o.dataset.tipo==='video';
+ if(nome.value.trim().length<5||!empresa.value.trim()||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value)||whats.value.replace(/\D/g,'').length<10){erro.textContent='Preencha nome, empresa, e-mail e WhatsApp.';return}
+ if(!aceite.checked){erro.textContent='Aceite os Termos de Uso e a Política de Privacidade.';return}
+ enviar.disabled=true;enviar.textContent='Enviando…';erro.textContent='';
+ try{
+  const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:m[0],modo:m[1]||'',horas:q.value,videos:o.dataset.tipo==='video-editado'?q.value:(ehVideo?v.value:1),...(ehVideo?{edicao:document.querySelector('input[name=edicao]:checked').value==='com'}:{}),nome:nome.value.trim(),empresa:empresa.value.trim(),email:email.value.trim(),whatsapp:whats.value.trim(),data:d.value,local:e.value.trim(),obs:'Orçamento automático: '+o.textContent+' · '+resumo.textContent+' · total na tela '+total.textContent,aceite:true,site:'',t:t0,origem:'orcamento-automatico'})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
+  document.querySelector('.card').innerHTML='<h1>Proposta <b>enviada</b></h1><p style="color:#ccc;line-height:1.6">Mandamos a proposta para <b style="color:#fff">'+email.value.trim()+'</b>. Confira a caixa de entrada e o spam. No link do e-mail você assina o contrato e paga, tudo pelo celular.</p>';
+  scrollTo(0,0);
+ }catch(err){erro.textContent=err.message;enviar.disabled=false;enviar.textContent='Receber a proposta'}
+};
+</script>
