@@ -75,11 +75,11 @@ export function catalogo(cfgPed, pacotes = [], cfg = null) {
   L.push({ id: "svc:prof-editor", nome: "Editor", desc: "Você já tem as imagens: edição com cortes, cor, áudio, trilha e legendas, 3 rodadas de ajustes grátis; a partir da 4ª, R$ 25 por ajuste.", grupo: "profissional", cat: "outro", kind: "avulso", tipo: "fixo", preco: 200, qtd: true, categoria: "editor" });
   // Evento com equipe (Léo, 29/12/2026): qualquer tipo de evento (casamento, corporativo, aniversário, show, formatura),
   // equipe montável com qualquer categoria e quantidade, valor único pro cliente. Preço ao cliente só do catálogo/divisão 2/3:
-  // filmmaker/videomaker câmera R$ 350/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 1.000 a saída,
+  // filmmaker/videomaker câmera R$ 350/h, storymaker celular R$ 175/h, fotógrafo R$ 150/h, drone R$ 1.000/h,
   // social media R$ 112,50/h (parceiro R$ 75/h = 2/3), edição R$ 200/vídeo.
   L.push({ id: "svc:evento-equipe", nome: "Evento com equipe", desc: "Casamento, corporativo, aniversário, show, formatura: monte a equipe e receba um valor único.", grupo: "gravacao", cat: "video", kind: "avulso", tipo: "evento", edicao: 200,
     profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 350 }, { id: "videomaker", nome: "Videomaker", hora: 350 }, { id: "storymaker", nome: "Storymaker", hora: 175 },
-      { id: "fotografo", nome: "Fotógrafo", hora: 150 }, { id: "piloto_drone", nome: "Piloto de Drone", fixo: 700 }, { id: "socialmedia", nome: "Social Media", hora: 112.5 }, { id: "editor", nome: "Editor (por vídeo)", fixo: 200 }] });
+      { id: "fotografo", nome: "Fotógrafo", hora: 150 }, { id: "piloto_drone", nome: "Piloto de Drone", hora: 1000 }, { id: "socialmedia", nome: "Social Media", hora: 112.5 }, { id: "editor", nome: "Editor (por vídeo)", fixo: 200 }] });
     /* valores editáveis manualmente: cfg.itens[id].preco/opcoes */  for (const it of L) {     const ov = cfg?.itens?.[it.id]; if (!ov) continue; if (typeof ov.descricao === "string" && ov.descricao.trim()) it.desc = ov.descricao.trim().slice(0, 600);     const p = numOuNull(ov.preco); if (p !== null && p > 0 && it.tipo === "fixo") it.preco = p;     if (ov.opcoes && typeof ov.opcoes === "object") {       for (const op of it.opcoes || []) { const v = numOuNull(ov.opcoes[op.id]); if (v !== null && v > 0) op.hora = v; }       for (const pf of it.profs || []) { const v = numOuNull(ov.opcoes[pf.id]); if (v !== null && v > 0) { if (pf.hora !== undefined) pf.hora = v; else pf.fixo = v; } }     }   }   return L;
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
