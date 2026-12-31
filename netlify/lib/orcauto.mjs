@@ -232,7 +232,9 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
   // piso: custo interno do serviço mais a margem mínima, mais o transporte e a alimentação (que vão inteiros para o parceiro).
   // Na gravação, o custo do serviço é a parte do parceiro: 2/3 do serviço (com sábado, domingo, urgência e edição).
   const gravacao = precisaLogistica(it) || !!it.categoria, parteParceiro = gravacao ? r2(servico * fracaoDe(cfg)) : null;
-  const piso = gravacao ? r2(parteParceiro * (1 + margem / 100) + log) : custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
+  let piso = gravacao ? r2(parteParceiro * (1 + margem / 100) + log) : custoUn === null || custoUn === undefined ? null : r2(custoUn * qtd * (1 + margem / 100) + log);
+  // Arredondamento nunca bloqueia o automático: diferença de até 1 centavo é piso cumprido (31/12/2026).
+  if (piso !== null && piso > total && piso - total <= 0.01) piso = total;
   const sinal = (it.cat === "video" || it.categoria === "editor") && it.kind !== "mensal";
   const agora = sinal ? r2(total / 2) : total;
   return { item: { id: it.id, nome, base: it.nome, desc, unit, qtd, ...(opcao ? { modo: opcao.id, modoNome: opcao.nome, porHora: true, horas: qtd } : {}), ...(videos ? { videos } : {}), ...(comEd !== null ? { edicao: comEd, edicaoValor: it.edicao } : {}), ...(fator !== 1 ? { fator } : {}), ...(urg ? { urgPct: urg.pct, urgNome: urg.nome } : {}), cat: it.cat, kind: it.kind, ...(it.categoria ? { categoria: it.categoria } : {}), ...(equipeSlots ? { equipe: equipeSlots, tipoEvento: txt(sel.tipoEvento, 40) || "Evento", horas: horasEvento, videos } : {}), ...(it.pacote ? { pacote: it.pacote } : {}) },
