@@ -8,7 +8,7 @@ gtag('config','G-813GD784TP',{page_location:(function(){var q=new URLSearchParam
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Solicitar gravação · LND Produções</title>
+<title>Orçamento automático · LND Produções</title>
 <meta name="description" content="Escolha o serviço ou o plano da LND Produções, preencha os dados da empresa e receba a proposta no seu e-mail na hora.">
 <link rel="icon" href="/favicon-96x96.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -65,7 +65,7 @@ button:disabled{opacity:.6;cursor:wait}
 <body>
 <header><a href="/"><img src="/assets/home/imagem-47ec16c45a.png" alt="" width="36" height="36"> LND Produções</a></header>
 <main id="m">
-  <div class="card"><h1>Solicitar gravação</h1><p class="mut">Escolha o serviço ou o plano, preencha os dados da empresa e receba a proposta no seu e-mail na hora.</p>
+  <div class="card"><h1>Monte seu orçamento automático</h1><p class="mut">Todos os serviços e pacotes da LND. Escolha, veja o valor na hora e receba a proposta no seu e-mail. Processo todo automatizado: proposta por e-mail, aceite, contrato, Pix e chamado aberto pelo sistema, sem atendimento manual.</p>
     <p class="nota" id="jaCli">Já é cliente da LND? Peça pelo <a href="/sistema/#pedir-gravacao">painel</a>, com as diárias do seu plano.</p>
     <p class="nota"><a href="/conta/">Criar conta LND Cliente</a>: acompanhe a proposta, assine e pague pelo aplicativo no celular.</p></div>
   <div class="card" id="carrega"><p class="mut">Carregando os serviços…</p></div>
@@ -96,7 +96,7 @@ function tela(){
     ${G.map(([g,n])=>{const I=L.filter(x=>x.grupo===g);return I.length?`<p class="gt">${n}</p><div class="gr">${I.map(op).join('')}</div>`:''}).join('')}
     <div id="horas" hidden class="grid"><label class="f" id="opW"><span class="l">Opção</span><select name="modo"></select></label><label class="f"><span class="l">Horas</span><select name="horas">${Array.from({length:C.horas.max-C.horas.min+1},(_,i)=>i+C.horas.min).map(h=>`<option value="${h}">${h} ${h===1?'hora':'horas'}</option>`).join('')}</select></label></div>
     <div id="evento" hidden><div class="grid"><label class="f"><span class="l">Tipo de evento</span><select name="tipoEvento"><option>Casamento</option><option>Corporativo</option><option>Aniversário</option><option>Show</option><option>Formatura</option><option>Outro evento</option></select></label><label class="f"><span class="l">Horas de evento</span><select name="horasEv">${Array.from({length:12},(_,i)=>i+1).map(h=>`<option value="${h}" ${h===4?'selected':''}>${h} ${h===1?'hora':'horas'}${h===2?' (recomendado)':''}</option>`).join('')}</select></label><label class="f"><span class="l">Vídeos editados · R$ 200/vídeo</span><select name="videosEv">${Array.from({length:11},(_,i)=>i).map(n=>`<option value="${n}">${n} ${n===1?'vídeo':'vídeos'}</option>`).join('')}</select></label></div><div class="grid" id="profs"></div></div>
-    <div id="extra" hidden class="grid"><label class="f" id="edW"><span class="l">Edição</span><select name="edicao"><option value="">Escolha</option><option value="sim">Com edição</option><option value="nao">Sem edição (só a captação)</option></select></label><label class="f" id="qtW"><span class="l">Quantidade de vídeos</span><select name="videos">${Array.from({length:(C.videos?.max||10)-(C.videos?.min||1)+1},(_,i)=>i+(C.videos?.min||1)).map(n=>`<option value="${n}">${n} ${n===1?'vídeo':'vídeos'}</option>`).join('')}</select></label></div>
+    <div id="extra" hidden class="grid"><div class="f full" id="edW"><span class="l">Vídeo: com edição ou sem edição?</span><div class="grid"><label class="op"><input type="radio" name="edicao" value="sim" checked><span><b>Com edição</b><small>A LND capta e entrega o vídeo editado, pronto pra publicar.</small><span class="pr"><b id="valorCom"></b></span></span></label><label class="op"><input type="radio" name="edicao" value="nao"><span><b>Sem edição</b><small>A LND só capta e entrega o material bruto. Você edita depois.</small><span class="pr"><b id="valorSem"></b></span></span></label></div></div><label class="f" id="qtW"><span class="l">Quantidade de vídeos</span><select name="videos">${Array.from({length:(C.videos?.max||10)-(C.videos?.min||1)+1},(_,i)=>i+(C.videos?.min||1)).map(n=>`<option value="${n}">${n} ${n===1?'vídeo':'vídeos'}</option>`).join('')}</select></label></div>
     <p class="mut" id="edN" hidden></p>
     <div class="tot" id="tot" hidden><span class="mut" id="totL">Valor do catálogo</span><b id="totV"></b></div>
     <p class="mut" id="totN" hidden>O valor de catálogo é a base da equipe. O valor final considera endereço, data e toda a operação para a equipe chegar e trabalhar no local, com deslocamento já incluso. Chega fechado na proposta, sem custo extra depois. Sábado: serviço com 50% a mais. Domingo: serviço pelo dobro.</p>
@@ -135,11 +135,12 @@ function tela(){
     const fa=x.local?fds(f.elements.data.value):1;v=v*fa;
     // urgência: gravação para hoje ou amanhã sai com o preço de urgência (regra das configurações)
     const dv=f.elements.data.value,am=new Date(Date.now()-3*36e5+864e5).toISOString().slice(0,10),up=x.local&&C.urg?(dv===hj?+C.urg.hoje||0:dv===am?+C.urg.amanha||0:0):0;v=Math.round(v*(1+up/100)*100)/100;
+    if(temEd){const edv=x.edicao*nv*fa*(1+up/100);$('valorCom').textContent=brl(comEd?v:v+edv);$('valorSem').textContent=brl(comEd?v-edv:v)}
     T.hidden=false;$('totL').textContent=(x.aPartir?'A partir de':x.kind==='mensal'?'Valor por mês':'Valor do catálogo')+(fa===2?' (domingo)':fa===1.5?' (sábado)':'')+(up?` (${dv===hj?'para hoje':'para amanhã'}, urgência +${String(up).replace('.',',')}%)`:'');$('totV').textContent=brl(v)};
   f.addEventListener('change',conta);conta();
   f.onsubmit=async e=>{e.preventDefault();const g=k=>String(f.elements[k]?.value||'').trim(),b=f.querySelector('button[type=submit]');$('err').textContent='';
     if(!f.elements.servico.value){$('err').textContent='Escolha o serviço ou o plano.';return}
-    const xa=atual();if(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre&&!g('edicao')){$('err').textContent='Escolha com ou sem edição.';f.elements.edicao.focus();return}
+    const xa=atual();if(xa?.tipo==='hora'&&xa.edicao>0&&!xa.edSempre&&!g('edicao')){$('err').textContent='Escolha com ou sem edição.';f.querySelector('input[name=edicao]')?.focus();return}
     if(xa?.local&&!g('data')){$('err').textContent='Escolha a data da gravação.';f.elements.data.focus();return}
     if(atual()?.local&&g('local').length<8){$('err').textContent='Informe o endereço completo da gravação, com rua, número, bairro e cidade.';f.elements.local.focus();return}
     if(!f.elements.aceite.checked){$('err').textContent='Para continuar, aceite os Termos de Uso e a Política de Privacidade.';return}

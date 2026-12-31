@@ -68,7 +68,7 @@ export function saldo(cl, mes, { pedidos = [], agenda = [] } = {}) {
 // Os valores ficam só nos pedidos de gravação: não entram nos pacotes do site nem no pagamento online.
 export const ITENS_PEDIDO = {
   "ped-drone": { nome: "Filmagem com drone", preco: 1000, desc: "Piloto certificado, captação aérea e fotos de drone." },
-  "ped-aftermovie": { nome: "AfterMovie por hora", porHora: { celular: AFTERMOVIE.celular.hora, camera: AFTERMOVIE.camera.hora }, desc: "A partir de R$ 175 por hora com celular ou a partir de R$ 250 por hora com câmera. A LND confirma o valor final antes de cobrar." },
+  "ped-aftermovie": { nome: "AfterMovie por hora", porHora: { celular: AFTERMOVIE.celular.hora, camera: AFTERMOVIE.camera.hora }, desc: "A partir de R$ 175 por hora com celular ou a partir de R$ 350 por hora com câmera. A LND confirma o valor final antes de cobrar." },
   "ped-avulso":{nome: "Vídeo avulso padrão", preco: 1600,desc: "Captação de 4h (R$ 700) e edição (R$ 200), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." },
 };
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", fot8: "foto-essencial" };
@@ -97,7 +97,7 @@ function v4(L) {
 // Pedido do Léo (26/12/2026): "nós cobramos por hora nesses serviços": "Câmera R$350 a hora, Móbile R$175 a hora, Drone R$ 1.000
 // a hora", de 1 a 10 horas. Vídeo avulso: celular ou câmera por hora, mais a edição de R$ 200 por vídeo (sempre, com a quantidade
 // de vídeos); Drone: R$ 1.000 por hora, sem opção e sem edição. Só muda o que ainda está como veio.
-export const AVULSO_HORA = { itemNome: "Vídeo avulso por hora", itemDesc: "R$ 175 por hora com celular ou R$ 250 por hora com câmera, mais a edição (R$ 200 por vídeo), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." };
+export const AVULSO_HORA = { itemNome: "Vídeo avulso por hora", itemDesc: "R$ 175 por hora com celular ou R$ 350 por hora com câmera, mais a edição (R$ 200 por vídeo), com 3 rodadas de alteração grátis. Pagamento: 50% na entrada e 50% na entrega." };
 export const DRONE_HORA = { itemNome: "Filmagem com drone por hora", itemDesc: "Piloto certificado, captação aérea e fotos de drone. R$ 1.000 por hora." };
 function v5(L) {
   return L.map(s => {
