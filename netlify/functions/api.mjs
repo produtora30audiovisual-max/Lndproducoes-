@@ -5234,7 +5234,9 @@ async function parcOferecer(base, { por = "sistema", degrau = 0 } = {}) {
   const valorDe = (adNivel = 0, nivel = "") => base.valorFixo !== undefined ? { total: base.valorFixo, linhas: [["Valor do chamado", base.valorFixo]] } : parcValorCom(base, op, cfg.tabela, { degrau, leilaoPct: cfg.leilao.pct, adNivel, nivel, urgPct: cfg.urg.parceiroPct });
   if (op && !base.pisoOk) { const c = pedConta(op, valorDe().total, cfg.tabela); if (PC.abaixoDoPiso(c)) { await xcTrava({ ...base, cadeia }, "piso", `Margem de ${String(c.margem).replace(".", ",")}%, abaixo do piso de ${String(c.piso).replace(".", ",")}%: o sistema não mandou sozinho`); return { piso: c }; } }
   const { info, niveis } = await parcInfo(P, E, cfg);
-  const F = FL.fila(P.filter(p => cidadeDe(p) === cidadeDe(base)), E, base, { hoje, horasDiaria: cfg.tabela.diariaHoras, excluir: ja, info, agora, niveis, fixo: base.fixo || "" });
+  // filtro por nível (Léo, 31/12/2026): valor do trabalho = total do cliente (serviço + logística); sem preço do cliente, valor do chamado
+  const valorTrabalho = op?.cliente > 0 ? Math.round((op.cliente + (op.logistica || 0)) * 100) / 100 : valorDe().total;
+  const F = FL.fila(P.filter(p => cidadeDe(p) === cidadeDe(base)), E, base, { hoje, horasDiaria: cfg.tabela.diariaHoras, excluir: ja, info, agora, niveis, fixo: base.fixo || "", valorTrabalho, nivelCfg: cfg.nivel });
   for (const p of F.lista) {
     const nivel = niveis[p.id] || "bronze"; let v = valorDe(FL.adicionalNivel(nivel, cfg.nivel), nivel);
     if (op && !base.pisoOk && v.total !== valorDe().total && PC.abaixoDoPiso(pedConta(op, v.total, cfg.tabela))) v = valorDe(); // o adicional do nível não passa do piso
@@ -5505,7 +5507,7 @@ async function oaAvisaProfissional(e, p) {
 async function parcReserva(e) {
   if (e.tipo !== "captacao") return null;
   const [P, E, cfg] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, []), parcCfg()]), { info, niveis } = await parcInfo(P, E, cfg);
-  const r = FL.escolherReserva(P.filter(p => cidadeDe(p) === cidadeDe(e)), E, e, { hoje: spNow().date, horasDiaria: cfg.tabela.diariaHoras, info, niveis });
+  const r = FL.escolherReserva(P.filter(p => cidadeDe(p) === cidadeDe(e)), E, e, { hoje: spNow().date, horasDiaria: cfg.tabela.diariaHoras, info, niveis, valorTrabalho: e.conta?.cliente > 0 ? e.conta.cliente + (e.conta.logistica || 0) : e.valor || 0, nivelCfg: cfg.nivel });
   if (!r) return null;
   await mutItem(PARC_ENT, e.id, x => { x.reserva = { pid: r.id, em: Date.now() }; }).catch(() => {});
   await parcHist(r.id, "reserva", `${e.titulo} · ${brDate(e.data)}${e.hora ? " às " + e.hora : ""}`, e.id);

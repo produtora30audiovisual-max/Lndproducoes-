@@ -110,11 +110,11 @@ export function fixoDoCliente(cid, entregas) {
 
 /* ---------- níveis da rede (comando 9) ---------- */
 export const NIVEIS = { bronze: "Bronze", prata: "Prata", ouro: "Ouro" };
-export const NIVEL_PADRAO = { prataEntregas: 5, prataNota: 8, ouroEntregas: 15, ouroNota: 9, adPrata: 20, adOuro: 40 };
+export const NIVEL_PADRAO = { prataEntregas: 5, prataNota: 8, ouroEntregas: 15, ouroNota: 9, adPrata: 20, adOuro: 40, tetoBronze: 5000, tetoPrata: 10000 }; // teto do trabalho por nível (Léo, 31/12/2026): Bronze até R$ 5.000, Prata até R$ 10.000, Ouro todos
 export const NIVEL_ROTULOS = { prataEntregas: "Prata: entregas aprovadas (mínimo)", prataNota: "Prata: nota mínima (0 a 10)", ouroEntregas: "Ouro: entregas aprovadas (mínimo)", ouroNota: "Ouro: nota mínima (0 a 10)",
-  adPrata: "Adicional por entrega no Prata (R$)", adOuro: "Adicional por entrega no Ouro (R$)" };
+  adPrata: "Adicional por entrega no Prata (R$)", adOuro: "Adicional por entrega no Ouro (R$)", tetoBronze: "Bronze: trabalho até (R$)", tetoPrata: "Prata: trabalho até (R$) · Ouro pega todos" };
 export function cleanNivel(b = {}, old = NIVEL_PADRAO) {
-  const o = {}; for (const k of Object.keys(NIVEL_PADRAO)) { const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? NIVEL_PADRAO[k]); o[k] = /Nota/.test(k) ? Math.min(10, Math.max(0, r2(v))) : /Entregas/.test(k) ? Math.min(500, Math.max(0, Math.round(v))) : Math.min(5000, Math.max(0, r2(v))); }
+  const o = {}; for (const k of Object.keys(NIVEL_PADRAO)) { const v = b?.[k] !== undefined && b[k] !== "" ? num(b[k]) : (old?.[k] ?? NIVEL_PADRAO[k]); o[k] = /Nota/.test(k) ? Math.min(10, Math.max(0, r2(v))) : /Entregas/.test(k) ? Math.min(500, Math.max(0, Math.round(v))) : /^teto/.test(k) ? Math.min(1000000, Math.max(0, r2(v))) : Math.min(5000, Math.max(0, r2(v))); }
   return o;
 }
 export function nivelDe(p, entregas, cfg = NIVEL_PADRAO) {
@@ -125,6 +125,10 @@ export function nivelDe(p, entregas, cfg = NIVEL_PADRAO) {
 }
 export const adicionalNivel = (nivel, cfg = NIVEL_PADRAO) => nivel === "ouro" ? cfg.adOuro : nivel === "prata" ? cfg.adPrata : 0;
 const PESO_NIVEL = { ouro: 2, prata: 1, bronze: 0 };
+// filtro automático por valor do trabalho (Léo, 31/12/2026): Ouro pega todos, Prata até o teto, Bronze até o teto menor.
+// valor = total do trabalho (cliente: serviço + logística; sem preço do cliente: valor do chamado). Sem valor conhecido, não filtra.
+export function tetoNivel(nivel, cfg = NIVEL_PADRAO) { return nivel === "ouro" ? Infinity : nivel === "prata" ? (cfg.tetoPrata ?? 10000) : (cfg.tetoBronze ?? 5000); }
+export function podeNivel(nivel, valor, cfg = NIVEL_PADRAO) { const v = Number(valor); return !(v > 0) || v <= tetoNivel(nivel, cfg); }
 
 /* ---------- urgência (comando 7 da 2ª lista) ---------- */
 // pedido para hoje ou amanhã: o serviço do cliente sobe pela regra; o parceiro leva a parte dele do adicional. O piso de margem continua valendo (33,3% desde a divisão 2/3).
@@ -140,12 +144,13 @@ export function urgencia(data, hoje, cfg = URG_PADRAO) {
 /* ---------- quem recebe o chamado ---------- */
 // ctx: hoje, horasDiaria, excluir (pids já chamados), info[pid] = { faltas, pixOk }, agora, niveis[pid]
 export function fila(parceiros, entregas, o, ctx = {}) {
-  const { hoje, horasDiaria = 4, excluir = [], info = {}, agora = Date.now(), niveis = {}, fixo = "" } = ctx;
+  const { hoje, horasDiaria = 4, excluir = [], info = {}, agora = Date.now(), niveis = {}, fixo = "", valorTrabalho = 0, nivelCfg = NIVEL_PADRAO } = ctx;
   const fora = [], ok = [];
   for (const p of parceiros) {
     if (p.situacao !== "ativo") continue;
     const motivo = (() => {
       if (excluir.includes(p.id)) return "ja";
+      if (!podeNivel(niveis[p.id] || "bronze", valorTrabalho, nivelCfg)) return "nivelValor"; // acima do teto do nível: nem entra na cascata
       if (o.categoriaEstrita && o.categoria && p.tipo !== o.categoria) return "tipo"; // vaga de evento: só a categoria pedida (piloto não vira filmmaker)
       if (o.tipo === "edicao" ? !fazEdicao(p) : o.categoria === "socialmedia" ? !fazSocial(p) : !fazCaptacao(p)) return "tipo";
       if ((o.drone || o.droneSo) && !(p.equipamento || []).includes("drone")) return "drone";
@@ -171,7 +176,7 @@ export function fila(parceiros, entregas, o, ctx = {}) {
   return { lista: L.map(x => x.p), rota: Object.fromEntries(L.filter(x => x.rota).map(x => [x.p.id, true])), fora };
 }
 export const MOTIVOS = { ja: "já recebeu este chamado (recusou ou não respondeu)", tipo: "não faz este tipo de trabalho", drone: "sem drone", pix: "sem chave Pix",
-  pixConfere: "chave Pix sem conferir o titular", ferias: "indisponível no dia", contrato: "sem o contrato assinado", perfil: "perfil incompleto", parado: "parado há 30 dias ou mais", atrasada: "com entrega aberta atrasada", agenda: "sem o dia e o horário livres na agenda" };
+  pixConfere: "chave Pix sem conferir o titular", ferias: "indisponível no dia", contrato: "sem o contrato assinado", perfil: "perfil incompleto", parado: "parado há 30 dias ou mais", atrasada: "com entrega aberta atrasada", agenda: "sem o dia e o horário livres na agenda", nivelValor: "acima do teto do nível (Bronze até R$ 5.000, Prata até R$ 10.000, Ouro todos)" };
 // texto para o admin quando a fila esgota
 export function motivoEsgotou(fora, total) {
   if (!total) return "Ainda não há parceiro ativo na rede.";
