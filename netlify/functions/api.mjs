@@ -6915,9 +6915,29 @@ const oaPixCli = r => { const c = r.pixConf, cob = oaCobranca(r);
     recusado: c?.status === "recusado" && cob ? { motivo: c.motivo || "", at: c.recusadoAt } : null }; };
 async function oaPixPublico(req, r, b, body) {
   const cob = oaCobranca(r);
+  if (b === "pix-status") {
+    if (r.mpPix?.id) await syncMpPayment(r.mpPix.id).catch(err => console.error("pix-status", err));
+    const r2 = (await getJ(OA_LIST, [])).find(x => x.id === r.id) || r;
+    return json({ pago: (r2.pagamentos || []).some(pg => pg.parte === cob?.parte || (cob?.parte === "total" && pg.parte === "total")), status: OA.statusAtual(r2) });
+  }
   if (b === "pix") {
     if (r.pixConf?.status === "conferencia") return json({ conferencia: oaPixCli(r).conferencia });
     if (!cob) fail(400, r.status === "enviada" ? "Antes de pagar, aceite a proposta e assine o contrato." : "Não há cobrança em aberto nesta proposta.");
+    const tok = env("MP_ACCESS_TOKEN"), ref = r.id + "-" + cob.letra;
+    if (tok) {
+      if (r.mpPix?.id && r.mpPix.ref === ref && Math.abs(Number(r.mpPix.valor) - cob.valor) < 0.01 && r.mpPix.brcode && r.mpPix.exp > Date.now() + 60000)
+        return json({ valor: cob.valor, nome: cob.nome, parte: cob.parte, proposta: r.id, recebedor: "LND Produções (Mercado Pago)", automatico: true, brcode: r.mpPix.brcode, expiraEm: r.mpPix.exp });
+      const exp = Date.now() + 60 * 60000, site = new URL(req.url).origin;
+      const pr = await fetch("https://api.mercadopago.com/v1/payments", { method: "POST", headers: { Authorization: "Bearer " + tok, "content-type": "application/json", "X-Idempotency-Key": ref + "-" + Math.floor(Date.now() / 3600000) },
+        body: JSON.stringify({ transaction_amount: cob.valor, description: `${r.item.nome} · LND Produções · ${cob.nome}`.slice(0, 250), payment_method_id: "pix", external_reference: ref, notification_url: site + "/api/mp/webhook", date_of_expiration: new Date(exp).toISOString(), payer: { email: r.cliente.email, first_name: String(r.cliente.nome || "Cliente").split(" ")[0] } }) });
+      const pay = await pr.json().catch(() => ({}));
+      const brcode = pay.point_of_interaction?.transaction_data?.qr_code;
+      if (pr.ok && pay.id && brcode) {
+        await mutItem(OA_LIST, r.id, x => { x.mpPix = { id: String(pay.id), ref, valor: cob.valor, parte: cob.parte, brcode, exp, at: Date.now() }; });
+        return json({ valor: cob.valor, nome: cob.nome, parte: cob.parte, proposta: r.id, recebedor: "LND Produções (Mercado Pago)", automatico: true, brcode, expiraEm: exp });
+      }
+      console.error("MP pix dinamico", pr.status, pay.message || pay.error || "");
+    }
     const brcode = PX.brcode({ ...PX.LND_PIX, valor: cob.valor, txid: r.id + cob.letra, descricao: "Proposta " + r.id });
     return json({ valor: cob.valor, nome: cob.nome, parte: cob.parte, proposta: r.id, recebedor: "LND Produções", chave: PX.cnpjFmt(PX.LND_PIX.chave), chaveCopia: PX.LND_PIX.chave, brcode });
   }
@@ -6997,7 +7017,7 @@ async function oaPublico(req, m, body, b) {
     if (velho && velho !== h2) await store().delete(ktLinkKey(velho)).catch(() => {});
     return json({ contrato: t2 });
   }
-  if (b === "pix" || b === "comprovante") return oaPixPublico(req, await oaSincContrato(await oaPorToken(body.t)), b, body);
+  if (b === "pix" || b === "pix-status" || b === "comprovante") return oaPixPublico(req, await oaSincContrato(await oaPorToken(body.t)), b, body);
   if (b === "pagar") {
     const r = await oaSincContrato(await oaPorToken(body.t)), st = OA.statusAtual(r);
     if (r.pixConf?.status === "conferencia") fail(409, "O seu comprovante Pix está em conferência na LND. Espere a confirmação antes de pagar de outro jeito.");
@@ -7022,14 +7042,15 @@ async function oaPublico(req, m, body, b) {
 
 // Mercado Pago avisou o pagamento de uma proposta automática: registra na proposta e no contrato do Financeiro, manda o recibo
 async function oaPagamento(pay) {
-  const ref = String(pay.external_reference), id = ref.replace(/-[ET]$/, "");
+  const ref = String(pay.external_reference), id = ref.replace(/-[ETS]$/, "");
   const r0 = (await getJ(OA_LIST, [])).find(x => x.id === id); if (!r0) return null;
-  if (pay.status !== "approved" || !r0.mp || r0.mp.ref !== ref || Math.abs(Number(pay.transaction_amount) - Number(r0.mp.valor)) >= 0.01) {
-    if (pay.status === "approved") await notify({ kind: "orcamento", view: "orc", title: `Pagamento diferente da proposta · ${r0.cliente.empresa}`, text: `${id}: o Mercado Pago aprovou ${brl(Number(pay.transaction_amount))}, e a proposta esperava ${brl(r0.mp?.valor || 0)}. Confira no Mercado Pago (pagamento ${pay.id}).` });
+  const esperado = r0.mpPix?.ref === ref ? r0.mpPix.valor : r0.mp?.ref === ref ? r0.mp.valor : null;
+  if (pay.status !== "approved" || esperado === null || Math.abs(Number(pay.transaction_amount) - Number(esperado)) >= 0.01 || (pay.currency_id && pay.currency_id !== "BRL")) {
+    if (pay.status === "approved") await notify({ kind: "orcamento", view: "orc", title: `Pagamento diferente da proposta · ${r0.cliente.empresa}`, text: `${id}: o Mercado Pago aprovou ${brl(Number(pay.transaction_amount))}, e a proposta esperava ${brl(esperado || 0)}. Confira no Mercado Pago (pagamento ${pay.id}).` });
     return r0;
   }
   const pid = String(pay.id), data = String(pay.date_approved || "").slice(0, 10) || spNow().date, forma = PAY_NAMES[pay.payment_type_id] || PAY_NAMES[pay.payment_method_id] || "Mercado Pago";
-  return oaRegistrar(id, { pid, valor: Number(pay.transaction_amount), data, forma, parte: ref.endsWith("-E") ? "entrada" : "total", hist: `Pagamento aprovado no Mercado Pago: ${brl(Number(pay.transaction_amount))} (${forma}).`, formaCt: forma + " (Mercado Pago)" });
+  return oaRegistrar(id, { pid, valor: Number(pay.transaction_amount), data, forma, parte: ref.endsWith("-E") ? "entrada" : ref.endsWith("-S") ? "saldo" : "total", hist: `Pagamento aprovado no Mercado Pago: ${brl(Number(pay.transaction_amount))} (${forma}).`, formaCt: forma + " (Mercado Pago)" });
 }
 // registra um pagamento confirmado da proposta (Mercado Pago ou Pix conferido pelo Léo): proposta, Financeiro, recibo, chamado e aviso
 // parte: "entrada" (50% na contratação), "total" (de uma vez ou o mês do plano) ou "saldo" (50% da entrega)
