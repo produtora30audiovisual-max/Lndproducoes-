@@ -38,6 +38,7 @@ var css='html,body{overflow-x:clip!important}.ch{background:#050505;color:#f5f5f
 +'.ch-copy{justify-content:flex-end;padding:96px 22px 104px}.ch h1{font-size:clamp(44px,13vw,64px);max-width:8.5ch}.ch-sub{font-size:19px}'
 +'.ch-neon{top:92px;right:22px;font-size:20px}.ch-hint{left:22px;bottom:118px;font-size:11px}.ch-ctas{width:100%}.ch-btn,.ch-ghost{width:100%;min-height:56px}'
 +'.ch-sec{padding:72px 20px}.ch-sec h2{font-size:40px}.ch-cards{grid-template-columns:1fr}.ch-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ch-trans{height:62svh}.ch-final{padding:84px 20px 120px}.ch-final h2{font-size:44px}}'
++'@media(max-width:760px){.ch-hint{display:none!important}.ch-media{background:#050505 url(/assets/hero-frame.jpg) center/contain no-repeat}.ch-media video{object-fit:contain;object-position:center;filter:brightness(.98) contrast(1.05)}}'
 +'@media(prefers-reduced-motion:reduce){.ch-scroll{height:auto}.ch-sticky{position:relative}}';
 var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
 function ready(fn){if(document.readyState!=='loading')fn();else document.addEventListener('DOMContentLoaded',fn);}
@@ -46,7 +47,7 @@ var main=document.querySelector('main')||document.body;
 var orc=document.querySelector('a[href*="orcamento"]');var orcHref=orc?orc.getAttribute('href'):'#planos';
 var root=document.createElement('div');root.className='ch';
 root.innerHTML='<section class="ch-scroll"><div class="ch-sticky">'
-+'<div class="ch-media" data-preload="/assets/hero-ovelha.webm"><video id="chHero" muted playsinline preload="auto" poster="'+POST+'" src="'+SHEEP+'"></video></div>'
++'<div class="ch-media" data-preload="/assets/hero-ovelha.webm"><video id="chHero" autoplay muted loop playsinline preload="auto" poster="'+POST+'" src="'+SHEEP+'"></video></div>'
 +'<div class="ch-shade"></div><div class="ch-rim"></div><canvas class="ch-canvas" aria-hidden="true"></canvas><div class="ch-neon">LND</div>'
 +'<div class="ch-copy"><span class="ch-kicker">Ovelha negra · LND Produções</span><h1>Não seja só mais um no <em>rebanho</em></h1>'
 +'<p class="ch-sub">Vídeos que vendem para lojas e e-commerce.</p><div class="ch-ctas">'
@@ -77,11 +78,13 @@ var oldHero=main.querySelector(':scope > section');if(oldHero){oldHero.style.dis
 var oldTrab=document.getElementById('trabalhos');if(oldTrab)oldTrab.style.display='none';
 if(matchMedia('(max-width:760px)').matches){document.querySelectorAll('header a,header button').forEach(function(a){if(/pedir grava/i.test(a.textContent))a.style.display='none';});}
 var hero=document.getElementById('chHero'),trans=document.getElementById('chTrans'),target=0,cur=0;
+var mobileHero=matchMedia('(max-width:760px)').matches;
+if(hero){if(mobileHero&&!reduced){hero.muted=true;hero.loop=true;hero.autoplay=true;hero.playsInline=true;var toca=function(){var pr=hero.play();if(pr&&pr.catch)pr.catch(function(){});};hero.addEventListener('canplay',toca);hero.addEventListener('error',function(){hero.style.opacity='0';});toca();}else{hero.removeAttribute('autoplay');hero.pause();}}
 function onScroll(){var sec=root.querySelector('.ch-scroll');var r=sec.getBoundingClientRect(),total=sec.offsetHeight-innerHeight;target=total>0?Math.max(0,Math.min(1,-r.top/total)):0;
 var hide=scrollY<innerHeight*1.5;document.querySelectorAll('body > a,body > div,body > button').forEach(function(el){var cs=getComputedStyle(el);if(cs.position==='fixed'&&parseInt(cs.bottom)<90&&el.offsetHeight>0&&el.offsetHeight<130){el.style.transition='opacity .3s';el.style.opacity=hide?'0':'';el.style.pointerEvents=hide?'none':'';}});}
 if(!reduced){addEventListener('scroll',onScroll,{passive:true});onScroll();
 (function tick(){cur+=(target-cur)*0.12;
-if(hero&&hero.readyState>=1){var t=0.05+cur*9.8;if(Math.abs(hero.currentTime-t)>0.04){try{hero.currentTime=t;}catch(e){}}}
+if(hero&&!mobileHero&&hero.readyState>=1){var t=0.05+cur*9.8;if(Math.abs(hero.currentTime-t)>0.04){try{hero.currentTime=t;}catch(e){}}}
 if(trans&&trans.readyState>=1){var r=trans.getBoundingClientRect();var p=1-Math.max(0,Math.min(1,r.top/innerHeight));var tt=10+p*19.4;if(Math.abs(trans.currentTime-tt)>0.06){try{trans.currentTime=tt;}catch(e){}}}
 requestAnimationFrame(tick);})();
 var load=function(src,cb){var s=document.createElement('script');s.src=src;s.onload=cb;document.head.appendChild(s);};
