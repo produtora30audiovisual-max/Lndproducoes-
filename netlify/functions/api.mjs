@@ -55,6 +55,7 @@ import * as CN from "../lib/conta.mjs";
 import * as PX from "../lib/pix.mjs";
 import * as PUSH from "../lib/push.mjs";
 import * as GC from "../lib/guia-candidato.mjs";
+import { zernioReq, zernioRes, zernioErro } from "../lib/zernio-v2.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -62,7 +63,7 @@ export const config = { path: "/api/*" };
 const env = k => { try { const v = globalThis.Netlify?.env?.get(k); if (v) return v.trim(); } catch {} return (process.env[k] || "").trim(); };
 
 const TZ = "America/Sao_Paulo";
-const ZERNIO = "https://zernio.com/api/v1";
+const ZERNIO = "https://api.zernio.com/v2"; // migrado da v1 em 31/12/2026 (adaptador em lib/zernio-v2.mjs)
 const SESSION_HOURS = 12;
 const MAX_TRIES = 5, LOCK_MIN = 15;
 const PLATFORMS = ["instagram", "facebook", "tiktok", "youtube", "linkedin", "threads", "pinterest", "twitter"];
@@ -881,27 +882,62 @@ async function z(path, opts = {}) {
   const key = env("ZERNIO_API_KEY");
   if (!key) fail(503, "A chave da Zernio ainda não foi configurada no Netlify.");
   const { ms, ...fo } = opts;
-  const ctl = ms ? new AbortController() : null, tm = ms ? setTimeout(() => ctl.abort(), ms) : null;
-  let r, t;
-  try {
-    r = await fetch(ZERNIO + path, { ...fo, ...(ctl ? { signal: ctl.signal } : {}), headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...(fo.headers || {}) } });
-    t = await r.text();
-  } catch (e) {
-    if (ctl?.signal.aborted) { const er = new HttpError(504, "A Zernio demorou para responder."); er.zTimeout = true; throw er; }
-    throw e;
-  } finally { if (tm) clearTimeout(tm); }
-  let j; try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t.slice(0, 200) }; }
-  if (!r.ok && r.status !== 207) {
-    if (/2446886/.test(t)) fail(400, "A Página do Facebook ainda não está ligada a um WhatsApp Business, então o anúncio não consegue abrir o WhatsApp. Ligue o número da LND à Página no Meta Business (Configurações da Página > WhatsApp) e tente de novo.");
-    const pe = j.platformError || j.error?.platformError || j.details?.platformError || {};
-    const userMsg = pe.error_user_msg || pe.error_user_title || pe.message;
-    if (userMsg && /budget|orçamento|minimum|mínimo/i.test(String(j.error?.message || j.message || "") + userMsg))
-      fail(400, "A Meta recusou o valor: " + String(userMsg).slice(0, 300) + " Aumente o investimento ou diminua os dias.");
-    const code = typeof j.error === "object" && j.error?.code ? j.error.code + ": " : "";
-    zLast = { status: r.status, text: t.slice(0, 500) };
-    fail(r.status === 401 ? 503 : 502, ptZ(code + String(j.error?.message || j.error || j.message || "") + (userMsg ? " — " + userMsg : ""), r.status));
+  let body = null; try { body = fo.body ? JSON.parse(fo.body) : null; } catch { body = null; }
+  let req = zernioReq(path, fo.method || "GET", body, fo.headers || {});
+  if (req.kind === "targeting") { // v2 pede a conta de anúncio no caminho: usa a primeira da conexão; sem ela, v1
+    try {
+      const aj = await z("/ads/accounts?accountId=" + encodeURIComponent(req.targeting.connectionId) + "&inScopeOnly=true", { ms: 8000 });
+      const adAcc = (aj.accounts || [])[0]?.id;
+      if (!adAcc) throw new Error("sem conta de anúncio");
+      req = { ...req, path: "/ad-accounts/" + encodeURIComponent(adAcc) + "/targeting/search" + req.targeting.query + "&connectionId=" + encodeURIComponent(req.targeting.connectionId) };
+    } catch { req = { base: "https://zernio.com/api/v1", path, method: "GET", body: null, idem: null, kind: "v1", follow: false }; }
   }
-  return j;
+  const chama = async (r0) => {
+    const ctl = ms ? new AbortController() : null, tm = ms ? setTimeout(() => ctl.abort(), ms) : null;
+    let r, t;
+    try {
+      r = await fetch(r0.base + r0.path, { method: r0.method, ...(ctl ? { signal: ctl.signal } : {}),
+        headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...(fo.headers || {}), ...(r0.idem ? { "Idempotency-Key": r0.idem } : {}) },
+        ...(r0.body != null && r0.method !== "GET" ? { body: JSON.stringify(r0.body) } : {}) });
+      t = await r.text();
+    } catch (e) {
+      if (ctl?.signal.aborted) { const er = new HttpError(504, "A Zernio demorou para responder."); er.zTimeout = true; throw er; }
+      throw e;
+    } finally { if (tm) clearTimeout(tm); }
+    let j; try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t.slice(0, 200) }; }
+    if (!r.ok && r.status !== 207) {
+      if (/2446886/.test(t)) fail(400, "A Página do Facebook ainda não está ligada a um WhatsApp Business, então o anúncio não consegue abrir o WhatsApp. Ligue o número da LND à Página no Meta Business (Configurações da Página > WhatsApp) e tente de novo.");
+      const ez = zernioErro(j, r.status), pe = ez.platformError || {};
+      const userMsg = pe.error_user_msg || pe.error_user_title || pe.message;
+      if (userMsg && /budget|orçamento|minimum|mínimo/i.test(ez.message + userMsg))
+        fail(400, "A Meta recusou o valor: " + String(userMsg).slice(0, 300) + " Aumente o investimento ou diminua os dias.");
+      // guardas antigas esperam 400 invalid_resource_state no reenvio; na v2 é 409
+      zLast = { status: r0.kind === "retry" && r.status === 409 ? 400 : r.status, text: (ez.code + " " + t).slice(0, 500) };
+      fail(r.status === 401 ? 503 : 502, ptZ((ez.code ? ez.code + ": " : "") + ez.message + (userMsg ? " — " + userMsg : ""), r.status));
+    }
+    return j;
+  };
+  let j = await chama(req);
+  if (req.follow && Array.isArray(j.data)) { // listas v2 paginam por cursor: junta até 10 páginas
+    for (let i = 0; i < 10 && j.pagination?.hasMore && j.pagination?.nextCursor; i++) {
+      const sep = req.path.includes("?") ? "&" : "?";
+      const prox = await chama({ ...req, path: req.path + sep + "cursor=" + encodeURIComponent(j.pagination.nextCursor) });
+      if (!Array.isArray(prox.data) || !prox.data.length) break;
+      j = { ...prox, data: j.data.concat(prox.data) };
+    }
+  }
+  return zernioRes(req.kind, j);
+}
+// Mídia enviada por endereço pré-assinado (v2): confirma o upload antes de usar a URL no post.
+// O presign guarda o uploadId pelo endereço público; aqui confirma e esquece. Falhou: segue,
+// porque a URL pode já estar utilizável e travar o post seria pior.
+async function zConfirmaMidias(urls) {
+  for (const u of [...new Set((urls || []).filter(x => /^https:\/\//.test(String(x || ""))))]) {
+    try {
+      const rec = await getJ(presKey(u), null);
+      if (rec?.uploadId && !rec.confirmado) { await z("/media/presign/" + encodeURIComponent(rec.uploadId) + "/complete", { method: "POST", ms: 8000 }); await setJ(presKey(u), { ...rec, confirmado: Date.now() }); }
+    } catch (err) { console.error("confirmar mídia", String(err.message || err).slice(0, 160)); }
+  }
 }
 // Traduz as mensagens da Zernio para avisos em português
 const PT = [
@@ -2487,6 +2523,7 @@ async function zPublish(cl, p, now) {
     timezone: TZ, externalId: cl.id + ":" + p.id,
     ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }),
   };
+  await zConfirmaMidias([...(Array.isArray(p.media) ? p.media : []), p.mediaUrl, p.capa, p.pinMedia]);
   const j = await z("/posts", { method: "POST", headers: { "Idempotency-Key": "lnd-" + p.id + (p.approval ? "-a" : "") + "-" + accs.map(x => x.platform.slice(0, 2)).join("") }, body: JSON.stringify(payload) });
   const zp = j.post || j;
   p.status = "agendada"; p.zernioPostId = zp._id || null; p.warnings = (j.warnings || []).concat(thAviso ? ["Threads recebe uma versão curta da legenda (o limite lá é de 500 caracteres)."] : []).concat(puladas.length ? [(nMedia > 1 ? "Carrossel" : "Foto") + " não vai para: " + [...new Set(puladas)].join(", ") + (vidC ? " (essa rede não aceita carrossel nem foto)." : nMedia > 1 ? " (essas redes não aceitam carrossel de fotos)." : " (essa rede só aceita vídeo).")] : [])
@@ -3310,13 +3347,13 @@ async function dmPrompt(cl, cfg, rede = "instagram") {
 }
 async function dmWebhookGarante(me) {
   const w = await getJ("dmbot-webhook", null);
-  if (w?.id) return w;
+  if (w?.id && w.v2) return w; // webhook v1 antigo continua entregando; o v2 entra junto e o dedupe segura a resposta dupla
   const base = env("URL");
   if (!base) fail(503, "Endereço do site (URL) não encontrado no Netlify.");
   const j = await z("/webhooks/settings", { method: "POST", body: JSON.stringify({ name: "Sistema LND - atendente do Direct", url: base + "/.netlify/functions/dmbot-background", secret: await dmSecret(), events: ["message.received"] }) });
   const id = j.webhook?._id || j.webhook?.id || j.data?._id || j._id;
   if (!id) fail(502, "A Zernio não confirmou o aviso de mensagens novas. Tente de novo.");
-  const out = { id, at: Date.now(), by: me.name };
+  const out = { id, v2: true, antigo: w?.id || null, at: Date.now(), by: me.name };
   await setJ("dmbot-webhook", out);
   return out;
 }
@@ -3325,18 +3362,32 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Registro curto de cada aviso da Zernio e de cada checagem (sem texto de mensagem), para achar problema rápido
 async function dmDiag(item) { console.log("dmbot diag", JSON.stringify(item)); await addItem("dmbot-diag", { at: Date.now(), ...item }, 60).catch(() => {}); }
 // Chamado pela função dmbot-background com o corpo cru do webhook da Zernio
-export async function dmBotWebhook(raw, sig) {
-  if (!DM.assinaturaOk(raw, sig, await dmSecret())) { await dmDiag({ via: "aviso", r: "assinatura inválida", sig: !!sig }); return "assinatura inválida"; }
+export async function dmBotWebhook(raw, sig, headers = {}) {
+  const segredo = await dmSecret();
+  let okSig = DM.assinaturaOk(raw, sig, segredo);
+  if (!okSig && headers["webhook-signature"]) { // Standard Webhooks (v2): HMAC de "{id}.{timestamp}.{corpo}"
+    const id = headers["webhook-id"] || "", ts = Number(headers["webhook-timestamp"] || 0);
+    if (id && ts && Math.abs(Date.now() / 1000 - ts) < 600) {
+      const mac = crypto.createHmac("sha256", segredo).update(`${id}.${headers["webhook-timestamp"]}.${raw}`).digest("base64");
+      okSig = String(headers["webhook-signature"]).split(/\s+/).some(x => { const g = x.replace(/^v1,/, ""); return g.length === mac.length && crypto.timingSafeEqual(Buffer.from(g), Buffer.from(mac)); });
+    }
+  }
+  if (!okSig) { await dmDiag({ via: "aviso", r: "assinatura inválida", sig: !!sig }); return "assinatura inválida"; }
   let ev; try { ev = JSON.parse(raw); } catch { await dmDiag({ via: "aviso", r: "json inválido" }); return "json inválido"; }
   const tipo = ev.event || ev.type || "";
-  const msg = ev.message || ev.data?.message || {};
-  const conv = msg.conversationId || msg.conversation_id || ev.conversation?.id || ev.conversation?._id || ev.conversationId, acc = ev.account?.accountId || ev.account?.id || msg.accountId || ev.accountId, prof = ev.account?.profileId || ev.profileId || msg.profileId;
-  const dir = String(msg.direction || "").toLowerCase(), plat = String(msg.platform || ev.account?.platform || ev.platform || "").toLowerCase();
-  const d0 = { via: "aviso", ev: String(tipo).slice(0, 40), plat, dir, conv: !!conv, acc: !!acc, prof: !!prof, standby: !!ev.metadata?.standby };
+  // v2: data.object é a mensagem; conversa pelo id da plataforma (preserva o estado guardado)
+  const obj = ev.data?.object || null;
+  const msg = obj || ev.message || ev.data?.message || {};
+  const conv = ev.data?.conversation?.platformConversationId || msg.conversationId || msg.conversation_id || ev.conversation?.platformConversationId || ev.conversation?.id || ev.conversation?._id || ev.conversationId;
+  const acc = ev.data?.account?.id || ev.account?.accountId || ev.account?.id || msg.accountId || ev.accountId;
+  const prof = ev.data?.profile?.id || ev.account?.profileId || ev.profileId || msg.profileId;
+  const dir = String(msg.direction || "").toLowerCase(), plat = String(msg.platform || ev.data?.account?.platform || ev.account?.platform || ev.platform || "").toLowerCase();
+  const standby = !!(ev.metadata?.standby || ev.data?.metadata?.standby || obj?.metadata?.standby);
+  const d0 = { via: "aviso", ev: String(tipo).slice(0, 40), plat, dir, conv: !!conv, acc: !!acc, prof: !!prof, standby };
   if (tipo !== "message.received") { await dmDiag({ ...d0, r: "outro evento" }); return "outro evento"; }
   if (!["incoming", "inbound", "received"].includes(dir) || !DM.REDES.some(r => plat.includes(r))) { await dmDiag({ ...d0, r: "ignorado" }); return "ignorado"; }
   if (!conv || !acc) { await dmDiag({ ...d0, r: "faltam dados" }); return "faltam dados"; }
-  const evId = String(ev.id || msg.id || "");
+  const evId = String(msg.id ? "msg:" + msg.id : ev.id || "");
   if (evId && !(await mutJ("dmbot-ev", {}, mp => { if (mp[evId]) return false; const lim = Date.now() - 3 * 864e5; for (const k of Object.keys(mp)) if (mp[k] < lim) delete mp[k]; mp[evId] = Date.now(); return true; }))) return "repetido";
   const ativos = (await getJ("clients", [])).filter(c => c.zernioProfileId && ["ativo", "teste"].includes(c.status || "ativo"));
   let cl = prof ? ativos.find(c => c.zernioProfileId === prof) : null;
@@ -3349,10 +3400,10 @@ export async function dmBotWebhook(raw, sig) {
   if (!cfg?.on) { await dmDiag({ ...d0, r: "desligado", cid: cl.id }); return "desligado"; }
   const rede = DM.redeDe(plat);
   if (!DM.redesDoBot(cl, cfg).includes(rede)) { await dmDiag({ ...d0, r: "rede desligada", cid: cl.id }); return "rede desligada"; }
-  const nome = String(msg.sender?.name || msg.sender?.username || "").slice(0, 60);
+  const nome = String(ev.data?.sender?.name || ev.data?.sender?.username || msg.sender?.name || msg.sender?.username || msg.senderName || "").slice(0, 60);
   const texto = String(msg.text || msg.message || (msg.attachments?.length ? "[anexo]" : "")).slice(0, 300);
   const sentAt = Date.parse(msg.sentAt || msg.createdAt) || Date.now();
-  if (ev.metadata?.standby) {
+  if (standby) {
     await dmAvisaUmaVez(cl, conv, { conv, acc, nome, texto, rede }, "standby", "outro app controla esta conversa (ex.: Meta AI ou outra ferramenta). Desligue a resposta automática dele.");
     await dmDiag({ ...d0, r: "standby", cid: cl.id }); return "standby";
   }
@@ -4639,7 +4690,8 @@ async function museSobe(m) {
   try { const r = await fetch(j.uploadUrl, { method: "PUT", headers: { "content-type": m.tipo }, body: m.buf, signal: ctl.signal }); if (!r.ok) throw new Error("o armazenamento recusou o arquivo (" + r.status + ")"); }
   catch (err) { throw new Error(ctl.signal.aborted ? "o envio demorou demais" : err.message); }
   finally { clearTimeout(tm); }
-  if (m.tipo.startsWith("video/")) await setJ(presKey(j.publicUrl), { at: Date.now(), cid: "muse" }).catch(() => {});
+  if (j.uploadId) await z("/media/presign/" + encodeURIComponent(j.uploadId) + "/complete", { method: "POST", ms: 8000 }).catch(() => {});
+  await setJ(presKey(j.publicUrl), { at: Date.now(), cid: "muse", uploadId: j.uploadId || null, confirmado: Date.now() }).catch(() => {});
   return j.publicUrl;
 }
 // Corpo grande demais ou que não é JSON: erro claro em vez de "mande o tema"
@@ -4720,7 +4772,7 @@ async function museRota(req, m, body, [x, y, z3]) {
     const er = MU.confereArquivo({ n: 1, nome, tipoDeclarado: tipo }, tipo, tam); if (er) fail(400, er.replace(/^Mídia 1 /, "O arquivo "));
     const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: nome, contentType: tipo }) });
     if (!j.uploadUrl || !j.publicUrl) fail(502, "O armazenamento de mídia não devolveu o endereço de envio. Tente de novo.");
-    if (tipo.startsWith("video/")) await setJ(presKey(j.publicUrl), { at: Date.now(), cid: "muse" });
+    await setJ(presKey(j.publicUrl), { at: Date.now(), cid: "muse", uploadId: j.uploadId || null });
     return json({ ok: true, uploadUrl: j.uploadUrl, metodo: "PUT", cabecalhos: { "Content-Type": tipo }, url: j.publicUrl, proximo: 'Envie o arquivo com PUT no uploadUrl e depois mande { "url": "<url>", "tipo": "' + tipo + '" } na lista "midias" do POST /api/muse/conteudo.' }, 201);
   }
   if (m === "POST" && x === "prospectos" && !y) {
@@ -7627,7 +7679,7 @@ async function auTokensPasso(cfg) {
     const d = await auCli(cl.id), tk = d.tokens || {}, auto = d.pausaRede || {};
     const link = sysLink(); // a tela Contas do cliente
     for (const a of accs.filter(a => a.platform !== "twitter")) {
-      const s = saude[a.id] || {}, rede = AU.NOME_REDE[a.platform] || a.platform, quebrada = s.tokenValid === false || !!s.needsReconnect;
+      const s = saude[a.id] || {}, rede = AU.NOME_REDE[a.platform] || a.platform, quebrada = s.tokenValid === false; // v2: needsReconnect também acende por permissão/ads, não só token
       if (quebrada && !auto[a.id]) {
         if (cfg.tokens.pausarRede && !(cl.paused || []).includes(a.id)) { await mutItem("clients", cl.id, x => { x.paused = [...new Set([...(x.paused || []), a.id])]; }).catch(() => {}); out.pausadas++; }
         await mutJ(auCliK(cl.id), {}, x => { x.pausaRede = { ...(x.pausaRede || {}), [a.id]: { rede: a.platform, at: agora, peloSistema: cfg.tokens.pausarRede && !(cl.paused || []).includes(a.id) } }; });
@@ -10076,7 +10128,7 @@ async function route(req, parts) {
       const ct = String(body.contentType || "");
       if (!/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime))$/.test(ct)) fail(400, "Formato não aceito. Use JPG, PNG, WebP, MP4 ou MOV.");
       const j = await z("/media/presign", { method: "POST", body: JSON.stringify({ filename: String(body.filename || "midia").slice(0, 120), contentType: ct }) });
-      if (ct.startsWith("video/") && j.publicUrl) await setJ(presKey(j.publicUrl), { at: Date.now(), cid: cl.id });
+      if (j.publicUrl) await setJ(presKey(j.publicUrl), { at: Date.now(), cid: cl.id, uploadId: j.uploadId || null });
       return json({ uploadUrl: j.uploadUrl, publicUrl: j.publicUrl });
     }
 

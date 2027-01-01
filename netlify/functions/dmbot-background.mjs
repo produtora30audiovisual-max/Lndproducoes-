@@ -10,7 +10,7 @@ export default async (req) => {
   const raw = await req.text();
   if (raw.length > 200000) return;
   try {
-    const r = await dmBotWebhook(raw, req.headers.get("x-zernio-signature") || req.headers.get("x-late-signature") || "");
+    const r = await dmBotWebhook(raw, req.headers.get("x-zernio-signature") || req.headers.get("x-late-signature") || "", { "webhook-id": req.headers.get("webhook-id") || "", "webhook-timestamp": req.headers.get("webhook-timestamp") || "", "webhook-signature": req.headers.get("webhook-signature") || "" });
     console.log("dmbot", r);
   } catch (err) { console.error("dmbot", err); }
 };

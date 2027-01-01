@@ -14,7 +14,7 @@ export const config = { background: true };
 const store = () => getStore({ name: "lnd-sistema", consistency: "strong" });
 const env = k => { try { const v = globalThis.Netlify?.env?.get(k); if (v) return v.trim(); } catch {} return (process.env[k] || "").trim(); };
 const MAX_BYTES = 300 * 1024 * 1024;
-const ZERNIO = "https://zernio.com/api/v1";
+const ZERNIO = "https://api.zernio.com/v2";
 
 function roda(args, ms) {
   return new Promise(ok => {
@@ -38,13 +38,15 @@ async function baixar(url, arq) {
 
 async function subir(arq, nome) {
   const key = env("ZERNIO_API_KEY"); if (!key) throw new Error("chave da Zernio não configurada");
-  const r1 = await fetch(ZERNIO + "/media/presign", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ filename: nome, contentType: "video/mp4" }), signal: AbortSignal.timeout(20000) });
+  const r1 = await fetch(ZERNIO + "/media/uploads", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", "Idempotency-Key": "pinv-" + nome + "-" + Date.now().toString(36) }, body: JSON.stringify({ filename: nome, contentType: "video/mp4" }), signal: AbortSignal.timeout(20000) });
   const j = await r1.json().catch(() => ({}));
-  if (!r1.ok || !j.uploadUrl || !j.publicUrl) throw new Error("a Zernio não devolveu o endereço de envio (" + r1.status + ")");
+  if (!r1.ok || !j.uploadUrl || !j.url) throw new Error("a Zernio não devolveu o endereço de envio (" + r1.status + ")");
   const buf = await fs.readFile(arq);
   const r2 = await fetch(j.uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: buf, signal: AbortSignal.timeout(240000) });
   if (!r2.ok) throw new Error("o armazenamento recusou o vídeo (" + r2.status + ")");
-  return { url: j.publicUrl, bytes: buf.length };
+  const r3 = await fetch(ZERNIO + "/media/uploads/" + encodeURIComponent(j.id) + "/complete", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", "Idempotency-Key": "pinv-c-" + j.id }, body: "{}", signal: AbortSignal.timeout(20000) });
+  if (!r3.ok) throw new Error("a Zernio não confirmou o vídeo enviado (" + r3.status + ")");
+  return { url: j.url, bytes: buf.length };
 }
 
 export default async (req) => {
