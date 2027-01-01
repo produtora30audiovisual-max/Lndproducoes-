@@ -3689,8 +3689,9 @@ const entPode = (me, e) => isAdmin(me) || (e.cid ? canClient(me, e.cid) : e.porI
 // ---------- leva de melhorias da operação (dez/2026) ----------
 // Interruptores dos avisos automáticos (Painel → Avisos automáticos). Tudo que vai para o cliente começa desligado,
 // menos o relatório do mês, que já saía sozinho antes. Os avisos da equipe começam ligados.
-const AUTO_DEF = { relatorioEmail: true, pesquisa: false, cobranca: false, lembreteDiaria: false, avisosEquipe: true, googleReview: "" };
-async function autoConf() { const s = await getJ("settings", {}); return { ...AUTO_DEF, ...(s.auto || {}) }; }
+const GOOGLE_REVIEW_LND = "https://search.google.com/local/writereview?placeid=ChIJXZXBhavObGwROgryhR9yglw"; // perfil LND Produções no Google (Madureira)
+const AUTO_DEF = { relatorioEmail: true, pesquisa: false, cobranca: false, lembreteDiaria: false, avisosEquipe: true, googleReview: GOOGLE_REVIEW_LND };
+async function autoConf() { const s = await getJ("settings", {}); const c = { ...AUTO_DEF, ...(s.auto || {}) }; if (!c.googleReview) c.googleReview = GOOGLE_REVIEW_LND; return c; }
 async function settingsPub() { const s = await getJ("settings", { capacidade: 90 }); return { capacidade: s.capacidade ?? 90, auto: { ...AUTO_DEF, ...(s.auto || {}) } }; }
 const LND_WHATS = "5521970131471";
 const zapLnd = t => `https://wa.me/${LND_WHATS}?text=${encodeURIComponent(t)}`;
@@ -4185,8 +4186,11 @@ export async function prospResendWebhook(raw, h) {
 // Avaliação no Google: pedido por e-mail depois da entrega; resposta a avaliação nova só vai para o Google com o toque do administrador.
 // Reativação da base: campanha de até 3 e-mails em 2 a 3 semanas, com descadastro, limite por dia e horário comercial.
 const CONV_CFG = "conv-cfg", CONV_BASE = "conv-base", CONV_DIA = "conv-dia", CONV_LOG = "conv-log", CONV_REV = "conv-rev";
-const CONV_DEF = () => ({ espera: { ligado: false, minutos: 30 }, avaliacao: { ligado: false }, reviews: { ligado: false }, reativ: { ligado: false, pausada: false, limite: CV.LIM.diaPadrao, segmento: "", meses: 6, passos: CV.PASSOS_PADRAO, iniciadaEm: null } });
-async function convCfg() { const c = await getJ(CONV_CFG, {}), d = CONV_DEF(); return { espera: { ...d.espera, ...(c.espera || {}) }, avaliacao: { ...d.avaliacao, ...(c.avaliacao || {}) }, reviews: { ...d.reviews, ...(c.reviews || {}) }, reativ: { ...d.reativ, ...(c.reativ || {}) } }; }
+const CONV_DEF = () => ({ espera: { ligado: false, minutos: 30 }, avaliacao: { ligado: true }, reviews: { ligado: true }, reativ: { ligado: false, pausada: false, limite: CV.LIM.diaPadrao, segmento: "", meses: 6, passos: CV.PASSOS_PADRAO, iniciadaEm: null } });
+async function convCfg() { let c = await getJ(CONV_CFG, {});
+  // Léo, 01/01/2027 (SEO): pedido de avaliação e vigia de avaliações ligados; tudo continua saindo só com o ok dele na fila.
+  if (!(await getJ("seo-aval-conv-2027", null))) { c = { ...c, avaliacao: { ...(c.avaliacao || {}), ligado: true }, reviews: { ...(c.reviews || {}), ligado: true } }; await setJ(CONV_CFG, c).catch(() => {}); await setJ("seo-aval-conv-2027", { at: Date.now() }).catch(() => {}); }
+  const d = CONV_DEF(); return { espera: { ...d.espera, ...(c.espera || {}) }, avaliacao: { ...d.avaliacao, ...(c.avaliacao || {}) }, reviews: { ...d.reviews, ...(c.reviews || {}) }, reativ: { ...d.reativ, ...(c.reativ || {}) } }; }
 const convLog = (tipo, extra) => addItem(CONV_LOG, { id: uid(8), at: Date.now(), tipo, ...extra }, 3000).catch(err => console.error("convLog", err));
 // O e-mail da reativação sai do mesmo subdomínio da prospecção (nunca do domínio principal)
 const convEmailPronto = () => { const f = []; if (!env("RESEND_API_KEY")) f.push("falta a chave da Resend"); if (!env("PROSPECCAO_FROM")) f.push("falta o remetente do subdomínio (PROSPECCAO_FROM)"); if (!env("PROSPECCAO_REPLY_TO")) f.push("falta o endereço que recebe as respostas (PROSPECCAO_REPLY_TO)"); return f; };
@@ -7250,7 +7254,10 @@ async function oaAdmin(req, m, body, b, c, me) {
 // Rotina: netlify/functions/automacoes.mjs, de hora em hora das 8h às 22h em São Paulo (internal/automacoes).
 const AU_CFG = "automacoes-cfg", AU_LOG = "automacoes-log", AU_FILA = "automacoes-fila", AU_ONB = "onboarding";
 const auCliK = cid => "auto-cli/" + cid; // dados das automações por cliente (cláusulas do contrato, datas, cores, concorrentes, pausa)
-const auCfg = async () => AU.cleanCfg({}, await getJ(AU_CFG, {}));
+const auCfg = async () => { let salvo = await getJ(AU_CFG, {});
+  // Léo, 01/01/2027 (SEO): avaliação ligada e resposta a avaliação sempre pela fila do ok dele (positivasSozinho desligado).
+  if (!(await getJ("seo-aval-auto-2027", null))) { salvo = { ...salvo, avaliacao: { ...(salvo.avaliacao || {}), ligado: true }, reviews: { ...(salvo.reviews || {}), ligado: true, positivasSozinho: false } }; await setJ(AU_CFG, AU.cleanCfg({}, salvo)).catch(() => {}); await setJ("seo-aval-auto-2027", { at: Date.now() }).catch(() => {}); }
+  return AU.cleanCfg({}, salvo); };
 const auCli = async cid => (await getJ(auCliK(cid), null)) || {};
 async function auLog(tipo, texto, extra = {}) { await addItem(AU_LOG, { id: uid(8), at: Date.now(), tipo, texto: String(texto).slice(0, 400), ...extra }, 2500).catch(err => console.error("auLog", err)); }
 // fila do admin: o que a automação preparou e só sai com o toque do administrador (pauta, avaliação negativa, crise...)
