@@ -1,37 +1,82 @@
 [
   {
+    "titulo": "Quanto custa um videomaker no Rio de Janeiro em 2027",
+    "resumo": "Celular R$ 175/hora ou câmera R$ 350/hora, edição opcional R$ 200 por vídeo: entenda o que muda no preço de um videomaker no Rio de Janeiro.",
+    "url": "/blog/2027-01-01-quanto-custa-videomaker-rio-de-janeiro/",
+    "data": "2027-01-01",
+    "categoria": "Preço",
+    "imagem": "/assets/servicos/equipamento-267f90dae8.webp"
+  },
+  {
     "titulo": "Vídeo de produto para loja de móveis: o que gravar toda semana",
     "resumo": "Roteiro simples de vídeos semanais para loja de móveis vender com constância nas redes sociais, sem montar equipe.",
     "url": "/blog/2027-01-01-video-de-produto-loja-de-moveis/",
     "data": "2027-01-01",
-    "dataExtenso": "1 de janeiro de 2027"
+    "categoria": "Loja de móveis",
+    "imagem": "/assets/servicos/sofa-estrela-033a6c9c7b.webp"
+  },
+  {
+    "titulo": "Como aparecer todo dia sem montar equipe",
+    "resumo": "Constância vende mais que vídeo solto: veja como empresa no Rio aparece todo dia sem contratar equipe interna de vídeo.",
+    "url": "/blog/2027-01-01-aparecer-todo-dia-sem-montar-equipe/",
+    "data": "2027-01-01",
+    "categoria": "Constância",
+    "imagem": "/assets/servicos/print-social-08554fb3f4.webp"
   },
   {
     "titulo": "Imagens com drone para loja e imóvel: quando vale a pena",
     "resumo": "Tomada aérea mostra fachada, localização e tamanho real do imóvel ou da loja. Veja quando o drone vale o investimento no Rio de Janeiro.",
     "url": "/blog/2027-01-01-imagens-com-drone-loja-e-imovel/",
     "data": "2027-01-01",
-    "dataExtenso": "1 de janeiro de 2027"
+    "categoria": "Drone",
+    "imagem": "/assets/cine/poster-caf6ee6ab4.jpg"
+  },
+  {
+    "titulo": "Bastidor de gravação em loja real: o que acontece no dia",
+    "resumo": "Como é um dia de gravação da LND dentro de uma loja de verdade, sem parar a operação e sem travar a equipe de vendas.",
+    "url": "/blog/2027-01-01-bastidor-de-gravacao-em-loja-real/",
+    "data": "2027-01-01",
+    "categoria": "Bastidor",
+    "imagem": "/assets/home/foto-9f8f0c2945.jpg"
+  },
+  {
+    "titulo": "5 erros que fazem o cliente passar o seu vídeo",
+    "resumo": "Gancho fraco, áudio ruim e legenda cobrindo o rosto: os erros que fazem o cliente rolar a tela e passar direto pelo vídeo da sua loja.",
+    "url": "/blog/2027-01-01-erros-que-fazem-cliente-passar-seu-video/",
+    "data": "2027-01-01",
+    "categoria": "Erros",
+    "imagem": "/assets/reels/DhBvz8qhzGR.webp"
+  },
+  {
+    "titulo": "Evento com equipe de vídeo sem dor de cabeça",
+    "resumo": "Filmmaker, storymaker, fotógrafo e drone no mesmo evento, com um orçamento só e entrega organizada: como funciona na LND.",
+    "url": "/blog/2027-01-01-evento-com-equipe-sem-dor-de-cabeca/",
+    "data": "2027-01-01",
+    "categoria": "Evento",
+    "imagem": "/assets/servicos/formatura-cae8190c8e.webp"
   },
   {
     "titulo": "Inspeção de telhado com drone: como funciona e por que é mais segura",
     "resumo": "Inspeção visual de telhado sem subir ninguém no telhado: imagens detalhadas para decidir manutenção com segurança e orçamento automático.",
     "url": "/blog/2027-01-01-inspecao-de-telhado-com-drone/",
     "data": "2027-01-01",
-    "dataExtenso": "1 de janeiro de 2027"
-  },
-  {
-    "titulo": "Quanto custa um videomaker no Rio de Janeiro em 2027",
-    "resumo": "Celular R$ 175/hora ou câmera R$ 350/hora, edição opcional R$ 200 por vídeo: entenda o que muda no preço de um videomaker no Rio de Janeiro.",
-    "url": "/blog/2027-01-01-quanto-custa-videomaker-rio-de-janeiro/",
-    "data": "2027-01-01",
-    "dataExtenso": "1 de janeiro de 2027"
+    "categoria": "Drone",
+    "imagem": "/assets/servicos/inspecao-telhado-lnd-poster.jpg"
   },
   {
     "titulo": "Áudio é identidade: a tendência que o ouvido percebe primeiro",
     "resumo": "Voz, trilha e silêncio constroem reconhecimento antes do logotipo.",
     "url": "/blog/2026-12-31-audio-e-identidade/",
     "data": "2026-12-31",
-    "dataExtenso": "31 de dezembro de 2026"
+    "categoria": "Marca",
+    "imagem": "/assets/servicos/video-8129c333f6.webp"
+  },
+  {
+    "titulo": "Arquivo vivo da marca: por que guardar cada vídeo gravado",
+    "resumo": "Cada gravação vira arquivo da empresa: bastidor, produto e depoimento guardados para reutilizar em campanha, anúncio e rede social.",
+    "url": "/blog/2026-12-30-arquivo-vivo-da-marca/",
+    "data": "2026-12-30",
+    "categoria": "Marca",
+    "imagem": "/assets/servicos/print-publicacao-1138bfb17c.webp"
   }
 ]
