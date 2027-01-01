@@ -2441,7 +2441,30 @@ const stImg=(v,h=44,r=8)=>stUrl(v)?`<img src="${esc(stUrl(v))}" alt="" style="he
 const ST_AVISO=`<div class="cli" style="border-left:4px solid #FC0101;margin:0"><b>Antes de subir qualquer foto ou vídeo</b><div class="mut">Borre rostos de terceiros e dados pessoais (placa de carro, telefone, documento, tela com conta ou valores). Só suba trabalho que o cliente autorizou mostrar. Rosto de quem é da equipe ou do cliente que aprovou pode ficar.</div></div>`;
 // escolhe um arquivo
 const stPick=accept=>new Promise(ok=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.onchange=()=>ok(i.files[0]||null);i.click()});
-// foto: diminui no próprio aparelho antes de subir (WebP); vídeo: só MP4
+// foto: diminui no próprio aparelho antes de subir (WebP); vídeo: MP4 direto, MOV convertido no aparelho pra MP4 H.264 sem áudio
+async function stConverteMov(f){
+  const mime=['video/mp4;codecs=avc1.42E01E','video/mp4'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+  if(!mime)throw new Error('Esse aparelho não converte MOV aqui. Abra o sistema no Safari do iPhone ou exporte o vídeo como MP4.');
+  const u=URL.createObjectURL(f);
+  try{
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=u;
+    await new Promise((ok,no)=>{v.onloadedmetadata=ok;v.onerror=()=>no(new Error('Não deu para abrir esse MOV.'));setTimeout(()=>no(new Error('Não deu para abrir esse MOV.')),10000)});
+    if(!v.videoWidth||!isFinite(v.duration))throw new Error('Não deu para ler esse MOV.');
+    if(v.duration>60)throw new Error('Vídeo de card pode ter até 60 segundos. Corte o MOV e tente de novo.');
+    const k=Math.min(1,960/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');
+    c.width=Math.max(2,Math.round(v.videoWidth*k/2)*2);c.height=Math.max(2,Math.round(v.videoHeight*k/2)*2);
+    const ctx=c.getContext('2d');ctx.drawImage(v,0,0,c.width,c.height);
+    const rec=new MediaRecorder(c.captureStream(30),{mimeType:mime,videoBitsPerSecond:2500000}),partes=[];
+    rec.ondataavailable=e=>{if(e.data.size)partes.push(e.data)};
+    const fim=new Promise(ok=>rec.onstop=ok);
+    toast('Convertendo MOV pra MP4…',70000,{p:0});rec.start(500);
+    let raf;const desenha=()=>{ctx.drawImage(v,0,0,c.width,c.height);toast('Convertendo MOV pra MP4…',70000,{p:Math.min(.99,v.currentTime/v.duration)});if(!v.ended)raf=requestAnimationFrame(desenha)};
+    try{await v.play();desenha();await new Promise(ok=>{v.onended=ok;setTimeout(ok,(v.duration+3)*1000)})}finally{cancelAnimationFrame(raf);if(rec.state!=='inactive')rec.stop()}
+    await fim;const blob=new Blob(partes,{type:'video/mp4'});
+    if(!blob.size)throw new Error('A conversão do MOV falhou. Tente de novo ou exporte como MP4.');
+    return new File([blob],f.name.replace(/\.mov$/i,'')+'.mp4',{type:'video/mp4'});
+  }finally{URL.revokeObjectURL(u)}
+}
 async function stFoto(f,lado){
   const u=URL.createObjectURL(f);try{const img=await new Promise((ok,no)=>{const x=new Image();x.onload=()=>ok(x);x.onerror=()=>no(new Error('Não deu para abrir essa imagem. Use JPG, PNG ou WebP.'));x.src=u});
     const k=Math.min(1,lado/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
@@ -2451,7 +2474,7 @@ const stB64=blob=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok
 async function stSobe(f,{lado=1600,video=false}={}){
   if(!f)return null;
   let blob=f,tipo=f.type;
-  if(video||/^video\//.test(f.type)){if(f.type!=='video/mp4')throw new Error('O vídeo precisa ser MP4. No celular, exporte ou compartilhe como MP4 (vídeo .MOV do iPhone: exporte em "Mais compatível").');if(f.size>(S.site?.maxVideo||41943040))throw new Error('O vídeo pode ter até 40 MB. Exporte em 1080p ou menos.')}
+  if(video||/^video\//.test(f.type)){const mov=f.type==='video/quicktime'||/\.mov$/i.test(f.name);if(f.type!=='video/mp4'&&!mov)throw new Error('O vídeo precisa ser MP4 ou MOV.');if(f.size>(S.site?.maxVideo||41943040))throw new Error('O vídeo pode ter até 40 MB. Exporte em 1080p ou menos.');if(mov){blob=await stConverteMov(f);tipo='video/mp4';if(blob.size>(S.site?.maxVideo||41943040))throw new Error('O vídeo convertido passou de 40 MB. Use um vídeo mais curto.')}}
   else{blob=await stFoto(f,lado);tipo=blob.type}
   const ini=await api('site/midia',{method:'POST',body:{tipo,tamanho:blob.size,nome:f.name}});
   for(let i=0;i<ini.partes;i++){toast(`Subindo ${f.name}…`,60000,{p:i/ini.partes});await api(`site/midia/${ini.id}/${i}`,{method:'PUT',body:{dados:await stB64(blob.slice(i*ini.parte,(i+1)*ini.parte))}})}
@@ -2470,7 +2493,7 @@ function stCmHtml(slug,c){
   return `<div style="display:grid;gap:8px"><span class="mut" style="font-size:13px">Foto/vídeo do card (carrossel, até 8)${arr.length?'':' — hoje está a mídia original do site'}</span>
     <div style="display:flex;flex-wrap:wrap;gap:10px">${arr.map(thumb).join('')||'<span class="mut">Nenhuma mídia manual.</span>'}</div>
     ${sujo?'<span class="mut">Pré-visualização: ainda não foi pro site.</span>':''}
-    <div class="row"><button type="button" class="btn" data-st="cmfoto" data-id="${slug}">+ Foto</button><button type="button" class="btn" data-st="cmvideo" data-id="${slug}">+ Vídeo MP4</button>
+    <div class="row"><button type="button" class="btn" data-st="cmfoto" data-id="${slug}">+ Foto</button><button type="button" class="btn" data-st="cmvideo" data-id="${slug}">+ Vídeo MP4/MOV</button>
     ${sujo?`<button type="button" class="btn red" data-st="cmsave" data-id="${slug}">Salvar mídias</button>`:''}
     ${arr.length?`<button type="button" class="link" data-st="cmorig" data-id="${slug}">Voltar ao original</button>`:''}</div></div>`;
 }
@@ -2586,7 +2609,7 @@ document.addEventListener('click',async e=>{
       if(a==='cmorig'){ST_CM[slug]=[];ST_CM_SUJO[slug]=1;render();return}
       if(a==='cmsave'){b.disabled=true;await stSalvaCfg({cardMidias:{[slug]:arr}});delete ST_CM[slug];delete ST_CM_SUJO[slug];render();toast('Mídias salvas. No site em até 1 minuto.');return}
       if(arr.length>=8){toast('Até 8 mídias por card.');return}
-      const video=a==='cmvideo',f=await stPick(video?'video/mp4':'image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;
+      const video=a==='cmvideo',f=await stPick(video?'video/mp4,video/quicktime,.mp4,.mov':'image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;
       let poster='';if(video){try{poster=await stSobe(await stPosterVideo(f),{lado:960})}catch(e){poster=''}}
       const mid=await stSobe(f,{lado:1200,video});arr.push({m:mid,tipo:video?'video':'foto',...(poster?{poster}:{})});ST_CM_SUJO[slug]=1;render();toast('Pré-visualização pronta. Toque em Salvar mídias pra ir pro site.');return}
     if(a==='svfoto'){const f=await stPick('image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;const v=await stSobe(f,{lado:1200});await stSalvaCfg({servicos:{[id]:v}});return}
