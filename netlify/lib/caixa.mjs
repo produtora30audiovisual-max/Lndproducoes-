@@ -160,12 +160,19 @@ export function caixa(mes, D) {
   const porCliente = Object.values(pc).map(x => ({ ...x, receita: r2(x.receita), custo: r2(x.custo), lucro: r2(x.receita - x.custo), semCusto: x.custo <= 0 && x.receita > 0 })).sort((a, b) => b.receita - a.receita || a.cliente.localeCompare(b.cliente));
 
   const aReceber = r2(pend.reduce((n, x) => n + x.valor, 0) + avReceber.reduce((n, x) => n + x.falta, 0));
+  const contasMesL = despMes.filter(d => d.tipo === "mensal");
+  const contasMes = r2(contasMesL.reduce((n, d) => n + (Number(d.valorMes) || 0), 0));
+  const contasPagas = r2(contasMesL.filter(d => d.pagoMes).reduce((n, d) => n + (Number(d.valorMes) || 0), 0));
+  const fixos = fichas.filter(f => f.pay?.tipo === "fixo");
+  const cachesFixos = r2(fixos.reduce((n, f) => n + f.devido, 0));
+  const cachesPagos = r2(fixos.reduce((n, f) => n + Math.min(f.pago, f.devido), 0));
+  const custoFixo = r2(contasMes + cachesFixos), custoFixoPago = r2(contasPagas + cachesPagos);
   const aPagar = r2(aPagarDesp.reduce((n, x) => n + x.valor, 0) + aPagarEq.reduce((n, x) => n + x.valor, 0) + aPagarParc.reduce((n, x) => n + x.valor, 0));
   const subs = orders.filter(o => o.mode === "assinatura" && o.subStatus === "authorized");
   const in30 = (() => { const d = new Date(hoje + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 30); return d.toISOString().slice(0, 10); })();
   return {
     mes, hoje, atual: hoje.slice(0, 7) === mes,
-    entrou: M.e, saiu: M.s, sobrou: r2(M.e - M.s), aReceber, aPagar, previsto: r2(M.e + aReceber - M.s - aPagar),
+    entrou: M.e, saiu: M.s, custoFixo, contasMes, cachesFixos, custoFixoPago, sobrou: r2(M.e - M.s), aReceber, aPagar, previsto: r2(M.e + aReceber - M.s - aPagar),
     entradas: M.ent.sort((a, b) => String(b.data).localeCompare(String(a.data))), saidas: M.sai.sort((a, b) => String(b.data).localeCompare(String(a.data))), cats,
     historico: meses.map(k => { const x = k === mes ? M : mov(k); return { mes: k, entrou: x.e, saiu: x.s, valor: x.e }; }),
     porCliente, equipeSemCliente: r2(equipeSemCliente),

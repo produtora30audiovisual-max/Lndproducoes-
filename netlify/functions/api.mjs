@@ -754,6 +754,7 @@ async function finBackfill() {
       if (!ok) await ktFinanceiro(d);
     }
   } catch (err) { console.error("finSync", err); }
+  try { const mk = "fin-teste-leonardo-aftermovie-v1"; if (!(await getJ(mk, null))) { const [ents, parcs] = await Promise.all([getJ(PARC_ENT, []), getJ(PARC, [])]); const leo = new Set(parcs.filter(x => /leonardo peixoto/i.test(x.nome || "")).map(x => x.id)); let mudou = false; for (const e of ents) if (leo.has(e.pid) && /aftermovie/i.test(e.titulo || "") && Number(e.valor) === 300 && e.pagamento?.situacao !== "pago" && !e.cancelada) { e.cancelada = { at: Date.now(), motivo: "teste removido a pedido do Leonardo em 01/01/2027" }; e.pagamento = { ...(e.pagamento || {}), situacao: "cancelado" }; mudou = true; } if (mudou) await setJ(PARC_ENT, ents); await setJ(mk, { at: Date.now() }); } } catch (err) { console.error("finTesteLeonardo", err); }
   const k = "fin-tudo-entra-v1"; if (await getJ(k, null)) return;
   try { for (const cl of await getJ("clients", [])) await finCliente(cl); await setJ(k, { at: Date.now() }); } // uma vez só: planos do cadastro
   catch (err) { console.error("finBackfill", err); }

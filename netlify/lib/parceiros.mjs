@@ -333,7 +333,7 @@ export function resumo(p, entregas) {
   const E = entregas.filter(e => e.pid === p.id);
   return { ...p, nota: notaMedia(p.id, entregas), entregas: E.length, aprovadas: E.filter(e => e.status === "aprovada").length,
     abertas: E.filter(aberta).length, ajustes: E.reduce((n, e) => n + (e.revisoes || []).filter(r => r.decisao === "ajuste").length, 0),
-    aPagar: r2(E.filter(e => e.status === "aprovada" && !semValor(e) && e.pagamento?.situacao !== "pago").reduce((n, e) => n + e.valor, 0)) };
+    aPagar: r2(E.filter(e => e.status === "aprovada" && !semValor(e) && !e.cancelada && e.pagamento?.situacao !== "pago" && e.pagamento?.situacao !== "cancelado").reduce((n, e) => n + e.valor, 0)) };
 }
 
 /* ---------- Airbnb 1, 7 e 8 (Léo, 26/12/2026): perfil, disponibilidade e chamado com valor ---------- */
@@ -537,7 +537,7 @@ export function paraFinanceiro(entregas, parceiros, mes, clientes = []) {
   const cli = id => clientes.find(c => c.id === id)?.name || "";
   const sai = [], aPagar = [];
   for (const e of entregas) {
-    if (e.status !== "aprovada" || semValor(e)) continue; // entrega teste: sem valor, não entra em A pagar nem no Financeiro
+    if (e.status !== "aprovada" || semValor(e) || e.cancelada || e.pagamento?.situacao === "cancelado") continue; // entrega teste: sem valor, não entra em A pagar nem no Financeiro
     const pg = e.pagamento || {};
     if (pg.situacao === "pago" && String(pg.data || "").slice(0, 7) === mes) sai.push({ origem: "parceiro", id: e.id, cat: "parceiro_pag", data: pg.data, valor: e.valor, cid: e.cid || "", cliente: cli(e.cid), desc: `Pagamento a parceiro: ${nome(e.pid)} · ${ENT_TIPOS[e.tipo]} · ${e.titulo}` });
     else if (pg.situacao !== "pago" && e.valor > 0) { const ref = new Date((e.aprovadaEm || e.atualizado || Date.now()) - 3 * 3600e3).toISOString().slice(0, 7); if (ref <= mes) aPagar.push({ id: e.id, pid: e.pid, nome: nome(e.pid), tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, valor: e.valor, cliente: cli(e.cid), aprovadaEm: e.aprovadaEm || null }); }
