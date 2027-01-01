@@ -56,6 +56,7 @@ import * as PX from "../lib/pix.mjs";
 import * as PUSH from "../lib/push.mjs";
 import * as GC from "../lib/guia-candidato.mjs";
 import { zernioReq, zernioRes, zernioErro } from "../lib/zernio-v2.mjs";
+import * as A3 from "../lib/automacoes3.mjs"; // 3 automações 31/12: recuperação, preço Gabi, pós-entrega (tudo pelo ok do Léo)
 import * as GA from "../lib/analytics.mjs";
 
 export const config = { path: "/api/*" };
@@ -3334,16 +3335,20 @@ async function dmLinksLnd() {
   try { const oc = await oaCfg(); if (!(await oaPendencias(oc)).length) links.push({ nome: "Pedir orçamento pelo site", info: "a pessoa escolhe o serviço ou o plano, preenche os dados da empresa e recebe a proposta por e-mail na hora, com o contrato para assinar e o pagamento pelo link da proposta. Social Media e Videocast não saem por aqui: acao equipe", url: SITE_LND + "/solicitar/" }); } catch (err) { console.error("dm orc-auto", err); }
   const proposta = P.filter(p => p.venda === "proposta").map(p => `- ${p.name}${p.faixa || p.price > 0 ? " · " + valor(p) : ""}: toda contratação é com contrato assinado antes do pagamento, sem link de pagamento. Use acao "equipe" para a equipe mandar a proposta e o contrato.`);
   const valores = P.flatMap(p => [Number(p.price), ...DM.achaValores(p.desc || ""), ...DM.achaValores(p.faixa || "")]).concat([3500, 4500]);
-  return { links, proposta, valores };
+  // Preço sincronizado (31/12/2026): avulsos (celular, câmera, drone, edição, profissionais) entram na mesma
+  // fonte única dos pacotes — o catálogo editável do sistema. Salvou no sistema, a Gabi já lê o valor novo.
+  let tabela = "";
+  try { const cat = await oaCatalogo(); valores.push(...A3.valoresPermitidos(cat)); tabela = A3.blocoTabelaGabi(cat); } catch (err) { console.error("dm tabela", err); }
+  return { links, proposta, valores, tabela };
 }
 async function dmPrompt(cl, cfg, rede = "instagram") {
   const docs = await dmDocs(cl.id, cfg);
-  const lnd = isLnd(cl), L = lnd ? await dmLinksLnd() : { links: [], proposta: [], valores: [] };
+  const lnd = isLnd(cl), L = lnd ? await dmLinksLnd() : { links: [], proposta: [], valores: [], tabela: "" };
   const links = [...L.links, ...(cfg.links || [])];
   const tel = String(cl.info?.telefone || "").replace(/\D/g, "");
   const extraTxt = [DM.waLink(cl, cfg), tel.length >= 10 ? "https://wa.me/" + (tel.length <= 11 ? "55" + tel : tel) + " https://wa.me/" + tel : "", lnd ? "https://wa.me/5521970131471 " + SITE_LND : ""];
   const perm = DM.permitidos({ links, valores: L.valores, textos: [cfg.conhecimento, cfg.tom, ...docs.map(d => d.texto), ...extraTxt] });
-  const system = [DM.regrasFixas(cl, cfg, oabRules0(cl), rede), DM.blocoLinks(links), L.proposta.length ? "SERVIÇOS SEM LINK (só com proposta da equipe)\n" + L.proposta.join("\n") : "", lnd ? "Os valores e links acima são a tabela atual do site; se um documento do treino mostrar outro valor, vale o daqui." : "", DM.blocoTreino(cfg, docs), DM.FORMATO].filter(Boolean).join("\n\n");
+  const system = [DM.regrasFixas(cl, cfg, oabRules0(cl), rede), DM.blocoLinks(links), L.proposta.length ? "SERVIÇOS SEM LINK (só com proposta da equipe)\n" + L.proposta.join("\n") : "", lnd ? "Os valores e links acima são a tabela atual do site; se um documento do treino mostrar outro valor, vale o daqui." : "", L.tabela || "", DM.blocoTreino(cfg, docs), DM.FORMATO].filter(Boolean).join("\n\n");
   return { system, perm };
 }
 async function dmWebhookGarante(me) {
@@ -4214,8 +4219,11 @@ async function convAvaliacaoStep(hoje) {
     const cl = cls.find(c => c.id === e.cid && !["encerrado", "pausado"].includes(c.status));
     if (!cl || !isEmail(cl.info?.email)) continue;
     const msg = AV.avaliacaoGoogle({ contato: cl.info?.responsavel, empresa: cl.name, titulo: e.titulo, link: conf.googleReview, logo: logoUrl() });
-    const r = await sendEmail({ to: cl.info.email, subject: msg.subject, text: msg.text, html: msg.html, idem: "aval-" + e.id });
-    if (!r.ok) { await emailFail("avaliacao", "Pedido de avaliação no Google não saiu", `${cl.name}: ${r.why}`); continue; }
+    // Léo, 31/12/2026: só sai com o ok dele, pela fila de Automações.
+    const novo = await auFila({ chave: "aval-ent:" + e.id, tipo: "avaliacao-pedido", cid: cl.id, cliente: cl.name,
+      titulo: `Pedir avaliação no Google · ${cl.name} (entrega "${e.titulo}")`, texto: A3.textoPedidoAvaliacao({ nome: cl.info?.responsavel || cl.name, link: conf.googleReview }),
+      aval: { para: cl.info.email, assunto: msg.subject, corpo: msg.text, html: msg.html, idem: "aval-" + e.id } });
+    if (!novo) continue;
     await mutItem(ENT, e.id, x => { x.avaliacaoEm = hoje; }).catch(() => {});
     await convLog("avaliacao", { cid: cl.id, ent: e.id }); enviados++;
   }
@@ -7530,10 +7538,13 @@ async function auAvaliacaoPasso(cfg) {
     const mesBom = !!(rel?.numeros && relAnt?.numeros && rel.numeros.views > 0 && rel.numeros.views >= relAnt.numeros.views);
     if (!aprovou && !mesBom) continue;
     const msg = AU.pedeAvaliacao({ contato: cl.info?.responsavel, empresa: cl.name, motivo: aprovou ? "aprovacao" : "mes", link: conf.googleReview, logo: logoUrl() });
-    const r = await sendEmail({ to: cl.info.email, subject: msg.subject, text: msg.text, html: msg.html, idem: "auto-aval-" + cl.id + "-" + hoje.slice(0, 7) });
-    if (!r.ok) { await emailFail("avaliacao", "Pedido de avaliação no Google não saiu", `${cl.name}: ${r.why}`); continue; }
+    // Léo, 31/12/2026: pedido de avaliação também só sai com o ok dele.
+    const novo = await auFila({ chave: "aval-cli:" + cl.id + ":" + hoje.slice(0, 7), tipo: "avaliacao-pedido", cid: cl.id, cliente: cl.name,
+      titulo: `Pedir avaliação no Google · ${cl.name}`, texto: A3.textoPedidoAvaliacao({ nome: cl.info?.responsavel || cl.name, link: conf.googleReview }),
+      aval: { para: cl.info.email, assunto: msg.subject, corpo: msg.text, html: msg.html, idem: "auto-aval-" + cl.id + "-" + hoje.slice(0, 7) } });
+    if (!novo) continue;
     await mutJ(auCliK(cl.id), {}, x => { x.avaliacaoEm = Date.now(); });
-    await auLog("avaliacao", `${cl.name}: pedido de avaliação da LND no Google (${aprovou ? "aprovou conteúdo" : "mês melhor que o anterior"})`, { cid: cl.id });
+    await auLog("avaliacao", `${cl.name}: pedido de avaliação pronto na fila para aprovar (${aprovou ? "aprovou conteúdo" : "mês melhor que o anterior"})`, { cid: cl.id });
     enviados++; if (enviados >= 5) break;
   }
   return { enviados };
@@ -7559,15 +7570,13 @@ async function auReviewsPasso(cfg) {
       await mutJ("auto-reviews", { vistas: {}, at: 0 }, x => { x.vistas = x.vistas || {}; nova = !x.vistas[r.id]; if (nova) x.vistas[r.id] = Date.now(); const ks = Object.keys(x.vistas); if (ks.length > 3000) for (const k of ks.slice(0, ks.length - 3000)) delete x.vistas[k]; });
       if (!nova) continue;
       const tipo = AU.classificaReview(r, cfg.reviews.notaMinima);
+      // Léo, 31/12/2026: TUDO passa pelo ok dele — avaliação nenhuma responde sozinha, nem a positiva.
       let sug = ""; try { sug = AU.limpaResposta(await claude([{ type: "text", text: AU.promptReview(cl, r) }], 300, AI_MODELS().at(-1), 9000)); } catch {}
-      if (tipo === "positiva" && cfg.reviews.positivasSozinho && !travado && sug) {
-        try {
-          await z(`/inbox/reviews/${encodeURIComponent(r.id)}/reply`, { method: "POST", ms: 25000, headers: { "Idempotency-Key": "auto-resp-" + crypto.createHash("sha256").update(r.id).digest("hex").slice(0, 40) }, body: JSON.stringify({ accountId: r.accountId, message: sug }) });
-          sozinho++; await auLog("reviews", `${cl.name}: avaliação ${r.nota} estrelas de ${r.autor || "cliente"} respondida sozinha`, { cid: cl.id, resposta: sug.slice(0, 300) }); continue;
-        } catch (err) { /* não saiu: vai para a fila */ }
-      }
+      if (!sug) sug = A3.respostaAvaliacao(r);
       if (tipo === "crise") { crise++; await auCrise(cl, "avaliacao", `Avaliação ${r.nota || "?"} ${r.nota === 1 ? "estrela" : "estrelas"} de ${r.autor || "sem nome"} no Google: "${r.texto.slice(0, 200)}"`); }
       if (await auFila({ chave: "review:" + r.id, tipo: "review", cid: cl.id, cliente: cl.name, titulo: `Avaliação ${r.nota || "?"}★ de ${r.autor || "sem nome"}`, texto: r.texto, sugestao: sug, review: { id: r.id, accountId: r.accountId } })) fila++;
+      const legenda = A3.legendaProvaSocial(r);
+      if (legenda) await auFila({ chave: "prova:" + r.id, tipo: "prova-social", cid: cl.id, cliente: cl.name, titulo: `Prova social sugerida · avaliação ${r.nota}★ de ${r.autor || "cliente"}`, texto: legenda });
     }
   }
   return { sozinho, fila, crise, erro };
@@ -7809,23 +7818,45 @@ async function auFollowupPasso(cfg) {
   if (enviados) await mutJ("auto-followup-dia", { d: "", n: 0 }, s => { if (s.d !== hoje) { s.d = hoje; s.n = 0; } s.n += enviados; });
   return { enviados, direct };
 }
-// Proposta que se cobra: orçamento automático enviado e não assinado em 48h recebe lembrete com o link; outro no dia 5, antes de vencer a validade.
-// O link do e-mail anterior para de valer (a proposta só guarda o código do link mais novo).
+// Recuperação de proposta não paga (Léo, 31/12/2026): D+1 WhatsApp da Gabi (texto pronto), D+3 e-mail,
+// D+6 último aviso — cada toque entra na fila "Para você aprovar" e SÓ sai com o ok do Léo. Sem desconto
+// automático; para ao pagar, assinar, pausar ou vencer. O link novo só nasce na aprovação do e-mail.
 async function auPropostaPasso(cfg) {
   const C = cfg.proposta; if (!C.ligado) return { r: "desligado" };
-  const agora = Date.now(); let enviados = 0;
-  for (const r of (await getJ(OA_LIST, [])).filter(x => OA.statusAtual(x) === "enviada" && isEmail(x.cliente?.email))) {
-    const idade = agora - (r.criado || agora), lemb = r.lembretes || [];
-    const qual = !lemb.includes(2) && idade >= C.diaLembrete2 * 864e5 ? 2 : !lemb.includes(1) && !lemb.includes(2) && idade >= C.horas * 36e5 ? 1 : 0;
-    if (!qual || (r.validoAte && r.validoAte - agora < 6 * 36e5)) continue;
-    const t = crypto.randomBytes(32).toString("base64url");
-    await mutItem(OA_LIST, r.id, x => { x.tkH = tokHash(t); x.lembretes = [...(x.lembretes || []), qual]; });
-    const msg = AU.lembreteProposta({ contato: r.cliente.nome, item: r.item?.nome || "gravação", validade: new Date(r.validoAte).toLocaleDateString("pt-BR", { timeZone: TZ }), link: oaLink(t), logo: logoUrl(), segundo: qual === 2 });
-    const res = await sendEmail({ to: r.cliente.email, subject: msg.subject, text: msg.text, html: msg.html, idem: "orc-lemb-" + r.id + "-" + qual });
-    if (res.ok) { enviados++; await auLog("proposta", `${r.cliente.empresa || r.cliente.nome}: lembrete ${qual} da proposta ${r.id} com o link novo`); }
-    else await emailFail("orcamento", "Lembrete de proposta não saiu", `${r.id}: ${res.why}`);
+  const J = PR.janela(); if (!J.aberta) return { r: J.motivo };
+  const agora = Date.now(); let fila = 0;
+  for (const r of (await getJ(OA_LIST, [])).filter(x => OA.statusAtual(x) === "enviada")) {
+    const toque = A3.toqueDevido(r, agora); if (!toque) continue;
+    const validade = r.validoAte ? new Date(r.validoAte).toLocaleDateString("pt-BR", { timeZone: TZ }) : "";
+    const t = A3.textoRecuperacao(r, toque, { link: "{link da proposta}", validade });
+    const num = String(r.cliente?.whatsapp || "").replace(/\D/g, "");
+    const link = toque.canal === "whatsapp" && num.length >= 10 ? `https://wa.me/${num.length <= 11 ? "55" + num : num}?text=${encodeURIComponent(t.texto)}` : "";
+    if (toque.canal === "email" && !isEmail(r.cliente?.email)) continue;
+    const novo = await auFila({ chave: `rec:${r.id}:${toque.n}`, tipo: "recuperacao", cliente: r.cliente?.empresa || r.cliente?.nome || "",
+      titulo: `Recuperar proposta ${r.id} · ${toque.rotulo} · ${brl(r.total)}`,
+      texto: (t.assunto ? `Assunto: ${t.assunto}\n\n` : "") + t.texto, link,
+      rec: { orc: r.id, toque: toque.n, canal: toque.canal, assunto: t.assunto || "", email: r.cliente?.email || "" } });
+    if (novo) { fila++; await notify({ kind: "venda", view: "auto", noEmail: true, title: `Proposta ${r.id} esperando seu ok para recuperar`, text: `${r.cliente?.empresa || r.cliente?.nome} · ${r.item?.base || r.item?.nome} · ${brl(r.total)} · ${toque.rotulo}. O toque está pronto em Automações > Para você aprovar e só sai com o seu toque.` }); }
   }
-  return { enviados };
+  return { fila };
+}
+// Preço sincronizado (31/12/2026): compara a tabela vigente com a última foto guardada; mudou, gera o diff
+// e o texto de atualização para os agentes externos na fila. Aprovar = Léo confirmou que colou nos agentes.
+async function auPrecoPasso() {
+  const tabela = A3.tabelaVigente(await oaCatalogo());
+  const antes = await getJ("preco-tabela-ultima", null);
+  await setJ("preco-tabela-ultima", tabela);
+  if (!antes) return { r: "primeira foto da tabela guardada" };
+  const diff = A3.diffPrecos(antes, tabela);
+  if (!diff.length) return { r: "sem mudança de preço" };
+  const texto = A3.textoAtualizacaoAgentes(diff);
+  const novo = await auFila({ chave: "preco:" + crypto.createHash("sha1").update(texto).digest("hex").slice(0, 12), tipo: "preco",
+    titulo: `Preço mudou no sistema (${diff.length} ${diff.length === 1 ? "item" : "itens"}): atualizar agentes externos`,
+    texto: diff.map(d => `${d.nome}: ${d.de === null ? "novo" : A3.brl3(d.de)} → ${d.para === null ? "saiu da tabela" : A3.brl3(d.para)}`).join("\n") +
+      "\n\n✓ Site · ✓ Orçamento automático · ✓ Gabi do sistema · ⏳ Meta Business Agent · ⏳ Direct Instagram\n\nCopie o texto abaixo e cole nos dois agentes externos. Depois aprove aqui para confirmar.\n\n" + texto,
+    preco: { diff } });
+  if (novo) await notify({ kind: "venda", view: "auto", noEmail: true, title: "Preço mudou: agentes externos desatualizados", text: diff.map(d => `${d.nome} ${d.de === null ? "" : A3.brl3(d.de) + " → "}${d.para === null ? "saiu" : A3.brl3(d.para)}`).join("; ") + ". O texto pronto para colar está em Automações > Para você aprovar." });
+  return { diff: diff.length, fila: novo ? 1 : 0 };
 }
 // Reativação a cada 90 dias: clientes antigos e contatos que não fecharam. O texto (com a prova nova da LND) vai para a fila do admin;
 // ao aprovar, a campanha começa no motor de reativação que já existe (subdomínio, limite por dia, descadastro e lista de quem não quer contato).
@@ -8026,6 +8057,7 @@ async function auPasso() {
   // Vendas
   await passo("followup", auFollowupPasso);
   await passo("proposta", auPropostaPasso);
+  await passo("preco", auPrecoPasso);
   if (h === 10) { await passo("reativacao", auReativPasso); await passo("upsell", auUpsellPasso); }
   // Financeiro e operação
   await passo("nota", auNotaPasso);
@@ -8053,7 +8085,11 @@ async function auPainel() {
   for (const c of clients.filter(c => !["encerrado"].includes(c.status || "ativo"))) { const d = await auCli(c.id); cli.push({ id: c.id, nome: c.name, aprovTacita: !!d.aprovTacita, pausa: d.pausa || null, crise: d.crise?.ate > Date.now() ? d.crise : null, aniversarioEmpresa: d.aniversarioEmpresa || "", aniversarioDono: d.aniversarioDono || "", datasNicho: d.datasNicho || "", concorrentes: d.concorrentes || "", onbFeito: d.onbFeito || null, horario: d.horario || null, radar: (d.radar || []).slice(-3), pausaRede: d.pausaRede || {} }); }
   const pubOnb = x => { const { h, tk, ...r } = x; return { ...r, link: tk ? auLink("/onboarding/#t=" + tk) : "", resposta: x.resposta ? { ...x.resposta, logoUrl: x.resposta.logoId ? "/api/automacoes/onboarding/" + x.id + "/logo" : "" } : null }; };
   const saude = await getJ("auto-saude", null), sup = await getJ(PROSP_SUP, { emails: {}, usuarios: {} }), fech = await getJ("fechamento/" + CX.addMonths(spNow().date.slice(0, 7), -1), null);
-  return { saude, semContato: Object.keys(sup.emails || {}).length + Object.keys(sup.usuarios || {}).length, fechamento: fech, cfg, log: log.slice(-200).reverse(), fila: fila.filter(x => x.status === "aberto").slice(-100).reverse(), onboarding: onb.slice(-60).reverse().map(pubOnb), ultima, clientes: cli, googleReview: !!(await autoConf()).googleReview };
+  const regs = await getJ(OA_LIST, []), agora = Date.now();
+  const recuperacao = { funil: A3.funilRecuperacao(regs, agora),
+    lista: regs.filter(r => OA.statusAtual(r) === "enviada").slice(-30).reverse().map(r => ({ id: r.id, empresa: r.cliente?.empresa || r.cliente?.nome || "", servico: r.item?.base || r.item?.nome || "", total: r.total, validoAte: r.validoAte || null, toques: r.recToques || [], pausada: !!r.recPausada, proximo: A3.toqueDevido(r, agora)?.rotulo || "" })),
+    precoDivergencias: fila.filter(x => x.tipo === "preco" && x.status === "aberto").length };
+  return { saude, semContato: Object.keys(sup.emails || {}).length + Object.keys(sup.usuarios || {}).length, fechamento: fech, cfg, log: log.slice(-200).reverse(), fila: fila.filter(x => x.status === "aberto").slice(-100).reverse(), onboarding: onb.slice(-60).reverse().map(pubOnb), ultima, clientes: cli, googleReview: !!(await autoConf()).googleReview, recuperacao };
 }
 async function auRota(me, req, b, c, d, body) {
   const m = req.method;
@@ -8062,6 +8098,10 @@ async function auRota(me, req, b, c, d, body) {
   if (!b && m === "GET") return json(await auPainel());
   if (b === "cfg" && m === "POST") { const cfg = AU.cleanCfg(body.cfg || {}, await getJ(AU_CFG, {})); await setJ(AU_CFG, cfg); await auLog("config", `${me.name} mudou as configurações das automações`); return json({ cfg }); }
   if (b === "rodar" && m === "POST") return json(await auPasso());
+  if (b === "recuperacao" && c && m === "POST") { // pausar ou retomar a recuperação de uma proposta
+    const r = await mutItem(OA_LIST, c, x => { x.recPausada = body.pausar !== false; x.historico = [...(x.historico || []), { at: Date.now(), o: `Recuperação ${x.recPausada ? "pausada" : "retomada"} por ${me.name}.` }]; }, "Proposta não encontrada.");
+    return json({ ok: true, pausada: !!r.recPausada });
+  }
   if (b === "arquivos" && m === "GET") return json({ itens: await auArquivoBusca(new URL(req.url).searchParams.get("q")) });
   if (b === "capa" && c && m === "GET") return json(await auCapaResultado(await getClient(me, c)) || {});
   if (b === "saude" && m === "GET") return json({ itens: await auSaude(await auCfg()) });
@@ -8124,6 +8164,32 @@ async function auRota(me, req, b, c, d, body) {
         const add = await auReativInicia(it);
         res = `campanha iniciada${add ? " (" + add + " contato(s) novo(s) na base)" : ""}`;
       } else if (it.tipo === "direct") res = "marcado como enviado";
+      else if (it.tipo === "recuperacao") {
+        const r = (await getJ(OA_LIST, [])).find(x => x.id === it.rec?.orc);
+        if (!r || OA.statusAtual(r) !== "enviada" || r.recPausada) fail(409, "Esta proposta já saiu da recuperação (pagou, assinou, pausou ou venceu). Nada foi enviado.");
+        if (it.rec.canal === "email") {
+          const t = crypto.randomBytes(32).toString("base64url");
+          const validade = r.validoAte ? new Date(r.validoAte).toLocaleDateString("pt-BR", { timeZone: TZ }) : "";
+          const toque = A3.TOQUES.find(x => x.n === it.rec.toque) || A3.TOQUES[1];
+          const msg = A3.textoRecuperacao(r, toque, { link: oaLink(t), validade });
+          const env = await sendEmail({ to: it.rec.email, subject: msg.assunto, text: msg.texto, idem: `rec-${r.id}-${it.rec.toque}` });
+          if (!env.ok) fail(502, "O e-mail de recuperação não saiu: " + env.why);
+          await mutItem(OA_LIST, r.id, x => { x.tkH = tokHash(t); x.recToques = [...new Set([...(x.recToques || []), it.rec.toque])]; x.historico = [...(x.historico || []), { at: Date.now(), o: `Toque de recuperação ${it.rec.toque} aprovado por ${me.name} e enviado por e-mail (link novo).` }]; });
+          res = "e-mail de recuperação enviado";
+        } else {
+          await mutItem(OA_LIST, r.id, x => { x.recToques = [...new Set([...(x.recToques || []), it.rec.toque])]; x.historico = [...(x.historico || []), { at: Date.now(), o: `Toque de recuperação ${it.rec.toque} (WhatsApp) aprovado por ${me.name}.` }]; });
+          res = "marcado como enviado";
+        }
+      } else if (it.tipo === "avaliacao-pedido") {
+        const env = await sendEmail({ to: it.aval.para, subject: it.aval.assunto, text: it.aval.corpo, html: it.aval.html, idem: it.aval.idem });
+        if (!env.ok) fail(502, "O pedido de avaliação não saiu: " + env.why);
+        await convLog("avaliacao", { cid: it.cid || "", por: me.name });
+        res = "pedido de avaliação enviado";
+      } else if (it.tipo === "prova-social") {
+        const cl = await getClient(me, it.cid);
+        await addItem("board/" + cl.id, cleanCard({ title: "Prova social: avaliação no Google", stage: "pauta", notes: String(body.texto ?? it.texto).slice(0, 2000) }));
+        res = "virou pauta de prova social";
+      } else if (it.tipo === "preco") res = "confirmado: agentes externos atualizados";
       else res = "aprovado";
     }
     await mutItem(AU_FILA, it.id, x => { x.status = res; x.por = me.name; x.em = Date.now(); });
