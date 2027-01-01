@@ -7,7 +7,8 @@ const env = k => { try { const v = globalThis.Netlify?.env?.get(k); if (v) retur
 export const GA4_PROPERTY = () => env("GA4_PROPERTY_ID") || "420060105";
 function cred() {
   const raw = env("GA4_SERVICE_ACCOUNT_JSON");
-  if (raw) { try { const j = JSON.parse(raw); if (j.client_email && j.private_key) return { email: j.client_email, key: j.private_key }; } catch {} }
+  if (raw) { for (const s of [raw, (() => { try { return Buffer.from(raw, "base64").toString("utf8"); } catch { return ""; } })()]) {
+    try { const j = JSON.parse(s); if (j.client_email && j.private_key) return { email: j.client_email, key: String(j.private_key).replace(/\\n/g, "\n") }; } catch {} } }
   const email = env("GA4_CLIENT_EMAIL"), key = env("GA4_PRIVATE_KEY").replace(/\\n/g, "\n");
   return email && key ? { email, key } : null;
 }
@@ -30,7 +31,9 @@ async function ga(path, body) {
   const r = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${GA4_PROPERTY()}:${path}`, {
     method: "POST", headers: { authorization: "Bearer " + await token(), "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error?.message || ("Analytics respondeu " + r.status));
+  if (!r.ok) throw new Error(r.status === 403
+    ? "Credencial chegou no sistema, mas a conta de serviço ainda não é Leitora da propriedade " + GA4_PROPERTY() + " no Google Analytics."
+    : (j.error?.message || ("Analytics respondeu " + r.status)));
   return j;
 }
 const num = v => Number(v || 0) || 0;
