@@ -5252,7 +5252,7 @@ function oaOpcoes(r, tabela, slot = null) {
   const it = r.item || {}, fator = Number(it.fator) || 1, urg = Number(it.urgPct) || 0, logTotal = Math.round((Number(r.logistica?.total) || 0) * 100) / 100;
   const precoTotal = r.total > 0 ? Math.max(0, Math.round((Number(r.total) - logTotal) * 100) / 100) : Number(r.servico) || 0;
   // vaga de evento: só a parte do serviço daquela vaga (proporcional, já com fim de semana/urgência/desconto) e a logística dividida por pessoa
-  const log = slot ? Math.round((logTotal / Math.max(1, slot.pessoas || 1)) * 100) / 100 : logTotal;
+  const log = slot ? (slot.categoria === "editor" ? 0 : Math.round((logTotal / Math.max(1, slot.pessoas || 1)) * 100) / 100) : logTotal; // logística só dos presenciais
   const preco = slot && Number(it.unit) > 0 ? Math.round((precoTotal * slot.servico / Number(it.unit)) * 100) / 100 : precoTotal;
   const semUrg = urg > 0 ? preco / (1 + urg / 100) : preco, adUrg = urg > 0 ? Math.round((preco - semUrg) * 100) / 100 : 0;
   const adFds = fator > 1 ? Math.round((semUrg - semUrg / fator) * 100) / 100 : 0, videos = Number(it.videos) || 0;
@@ -6372,10 +6372,11 @@ async function oaChamado(r) { // tipo de gravação com local e data: chama o pa
   const vagas = [];
   for (const sl of slots) for (let i = 0; i < sl.qtd; i++) vagas.push({ categoria: sl.categoria, nome: sl.nome, servico: sl.servico });
   const videos = Number(r.item.videos) || 0;
-  if (videos > 0 && !vagas.some(v => v.categoria === "editor")) {
-    const alvo = vagas.find(v => ["filmmaker", "videomaker"].includes(v.categoria));
-    if (alvo) alvo.servico = Math.round((alvo.servico + 200 * videos) * 100) / 100;
-    else vagas.push({ categoria: "editor", nome: "Editor", servico: 200 * videos });
+  if (videos > 0) {
+    // edição cobrada uma vez só (R$ 200/vídeo) e paga a quem edita: a vaga do Editor. Filmmaker/Storymaker só captam.
+    let editores = vagas.filter(v => v.categoria === "editor");
+    if (!editores.length) { vagas.push({ categoria: "editor", nome: "Editor", servico: 0 }); editores = vagas.filter(v => v.categoria === "editor"); }
+    for (const ed of editores) ed.servico = Math.round((200 * videos / editores.length) * 100) / 100;
   }
   const pessoas = Math.max(1, vagas.filter(v => v.categoria !== "editor").length);
   const base0 = oaBaseChamado(r), resultados = [];
@@ -7177,7 +7178,7 @@ async function oaAdmin(req, m, body, b, c, me) {
       if (lt) return json({ resultado: "travada", calc, texto: "Travada: " + [lt, ti ? `Este serviço: ${ti}.` : "", ...pend].filter(Boolean).join(" ") });
       const destino = String(body.local || "").trim().slice(0, 200);
       if (destino.length < 8) fail(400, "Informe o endereço da gravação para simular com o transporte e a alimentação.");
-      try { logi = await oaLogistica(vAv, destino, it.id === "evento-equipe" ? Math.max(1, (Array.isArray(body.equipe) ? body.equipe : []).filter((p) => p && p.categoria !== "editor").reduce((a, p) => a + (Number(p.qtd) || 0), 0)) : (cfg.itens[it.id]?.pessoas || 1)); } catch (err) { return json({ resultado: "travada", calc, texto: `Travada: não deu para calcular o transporte (${err.message}).` }); }
+      try { logi = await oaLogistica(vAv, destino, it.id === "svc:evento-equipe" ? Math.max(1, (Array.isArray(body.equipe) ? body.equipe : []).filter((p) => p && p.categoria !== "editor").reduce((a, p) => a + (Number(p.qtd) || 0), 0)) : (cfg.itens[it.id]?.pessoas || 1)); } catch (err) { return json({ resultado: "travada", calc, texto: `Travada: não deu para calcular o transporte (${err.message}).` }); }
       calc = OA.calcular(it, body, cfg, 0, logi);
     }
     let pct = 0;

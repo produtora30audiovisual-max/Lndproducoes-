@@ -188,7 +188,7 @@ export function calcular(it, sel = {}, cfg = {}, descontoPct = 0, logi = null) {
       equipeSlots.push({ categoria: pf.id, nome: pf.nome, qtd: n, servico: valor });
     }
     const totalProf = equipeSlots.reduce((a, x) => a + x.qtd, 0);
-    if (!totalProf) throw new Error("Monte a equipe do evento: escolha pelo menos um profissional.");
+    if (!equipeSlots.some(x => x.categoria !== "editor")) throw new Error("Monte a equipe do evento: escolha pelo menos um profissional presencial.");
     if (totalProf > 20) throw new Error("Equipe de até 20 profissionais pelo site. Acima disso, fale com a LND.");
     videos = Math.max(0, Math.min(VIDEOS.max, Math.round(Number(sel.videos) || 0)));
     unit = r2(equipeSlots.reduce((a, x) => a + x.servico * x.qtd, 0) + (videos ? 200 * videos : 0));

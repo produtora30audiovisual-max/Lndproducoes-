@@ -11,6 +11,7 @@ button{width:100%;padding:16px;background:#e50914;color:#fff;border:0;border-rad
 .opcao.ativa{border-color:#e50914;background:#220507}.opcao h3{margin:0 0 6px;font-size:18px}
 .opcao p{margin:0 0 10px;color:#ccc;font-size:14px;line-height:1.4}.opcao .valor{font-size:20px;font-weight:900}
 .opcao .detalhe{color:#aaa;font-size:13px}@media(max-width:480px){.opcoes{grid-template-columns:1fr}}
+.equipe{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media(max-width:480px){.equipe{grid-template-columns:1fr}}
 </style>
 <div class=card><h1>Monte seu <b>orçamento automático</b></h1>
 <label>Serviço</label><select id=s>
@@ -27,6 +28,9 @@ button{width:100%;padding:16px;background:#e50914;color:#fff;border:0;border-rad
 <option value=1000 data-tipo=video data-desc="Piloto de drone, captação aérea; edição opcional">Piloto de Drone / Imagens com Drone — R$ 1.000/h</option>
 <option value=1000 data-tipo=video data-desc="Inspeção de telhado com drone; edição opcional">Inspeção de Telhado com Drone — R$ 1.000/h</option>
 <option value=200 data-tipo=video-editado data-desc="Você manda as imagens, a LND edita. 3 rodadas de ajustes grátis, 4ª em diante R$ 25/ajuste">Edição avulsa / Editor — R$ 200/vídeo</option>
+</optgroup>
+<optgroup label="Evento">
+<option value=0 data-tipo=evento data-desc="Casamento, corporativo, aniversário, show, formatura: monte a equipe e receba um valor único, 50% na entrada e 50% na entrega">Evento com equipe</option>
 </optgroup>
 <optgroup label="Fotografia">
 <option value=1490 data-tipo=fixo data-desc="Meia diária, até 30 fotos tratadas">Fotografia Essencial — R$ 1.490</option>
@@ -72,6 +76,18 @@ button{width:100%;padding:16px;background:#e50914;color:#fff;border:0;border-rad
 <label id=labelVideos>Quantos vídeos editados? (R$ 200 cada)</label><input id=v type=number value=1 min=1>
 </div>
 
+<div id=blocoEvento hidden>
+<label>Tipo de evento</label><select id=tipoEvento><option>Casamento</option><option>Corporativo</option><option>Aniversário</option><option>Show</option><option>Formatura</option><option>Outro evento</option></select>
+<p style="color:#ccc;margin:0 0 8px"><strong style="color:#fff">Monte a equipe</strong> — quantos profissionais de cada um?</p>
+<div class=equipe>
+<label>Filmmaker câmera — R$ 350/h<input class=prof data-prof=filmmaker data-nome="Filmmaker câmera" data-hora=350 type=number value=1 min=0 max=10></label>
+<label>Storymaker — R$ 175/h<input class=prof data-prof=storymaker data-nome=Storymaker data-hora=175 type=number value=0 min=0 max=10></label>
+<label>Fotógrafo — R$ 150/h<input class=prof data-prof=fotografo data-nome=Fotógrafo data-hora=150 type=number value=0 min=0 max=10></label>
+<label>Piloto de Drone — R$ 1.000/h<input class=prof data-prof=piloto_drone data-nome="Piloto de Drone" data-hora=1000 type=number value=0 min=0 max=10></label>
+</div>
+<label>Editor — vídeos editados (R$ 200/vídeo, uma vez só)</label><input id=evVideos type=number value=0 min=0 max=10>
+</div>
+
 <label>Data</label><input id=d type=date>
 <label>Endereço</label><input id=e type=text placeholder="Rua, bairro, cidade">
 <div id=total></div><p id=resumo></p>
@@ -90,13 +106,22 @@ const fmt=n=>'R$ '+n.toLocaleString('pt-BR',{minimumFractionDigits:2});
 function calc(){
  const o=s.options[s.selectedIndex],tipo=o.dataset.tipo,preco=Number(o.value),qtd=Math.max(1,Number(q.value||1));
  desc.textContent=o.dataset.desc||'';
- const ehVideo=tipo==='video';
+ const ehVideo=tipo==='video',ehEvento=tipo==='evento';
  blocoEdicao.style.display=ehVideo?'block':'none';
- labelQ.textContent=tipo==='video'||tipo==='hora'?'Horas':tipo==='video-editado'?'Quantos vídeos?':tipo==='mensal-rede'?'Quantas redes extras?':tipo==='mensal'||tipo==='ia'?'Meses':'Quantidade';
- const day=d.value?new Date(d.value+'T12:00').getDay():1,mult=(ehVideo||tipo==='hora')?(day===6?1.5:day===0?2:1):1;
+ blocoEvento.hidden=!ehEvento;if(ehEvento)q.max=10;else q.removeAttribute('max');
+ labelQ.textContent=ehEvento?'Horas do evento':tipo==='video'||tipo==='hora'?'Horas':tipo==='video-editado'?'Quantos vídeos?':tipo==='mensal-rede'?'Quantas redes extras?':tipo==='mensal'||tipo==='ia'?'Meses':'Quantidade';
+ const day=d.value?new Date(d.value+'T12:00').getDay():1,mult=(ehVideo||ehEvento||tipo==='hora')?(day===6?1.5:day===0?2:1):1;
  const base=preco*qtd*mult;
  let totalFinal=base,texto='';
- if(ehVideo){
+ if(ehEvento){
+   const horas=Math.min(10,Math.max(1,Math.round(Number(q.value||1)))),nv=Math.min(10,Math.max(0,Math.round(Number(evVideos.value||0))));
+   let porHora=0;const partes=[];
+   document.querySelectorAll('.prof').forEach(x=>{const n=Math.min(10,Math.max(0,Math.round(Number(x.value||0))));if(n){porHora+=n*Number(x.dataset.hora);partes.push(n+' '+x.dataset.nome)}});
+   // serviço: presenciais pelas horas do evento + edição uma vez só (R$ 200/vídeo); sábado +50% e domingo dobro só no serviço.
+   // Deslocamento e alimentação de todos os presenciais entram invisíveis no valor final da proposta: aqui, só o total.
+   totalFinal=(porHora*horas+nv*200)*mult;
+   texto=(partes.length?partes.join(' · '):'Escolha pelo menos um profissional presencial')+' · '+horas+(horas===1?' hora':' horas')+' de evento'+(nv?' · Editor: '+nv+(nv===1?' vídeo editado':' vídeos editados'):' · sem edição')+(mult===1.5?' · sábado (+50% no serviço)':mult===2?' · domingo (serviço pelo dobro)':'')+' · 50% na entrada e 50% na entrega · valor final fechado na proposta, com deslocamento incluso';
+ }else if(ehVideo){
    const nv=Math.max(1,Number(v.value||1)),com=base+nv*200,sem=base;
    valorCom.textContent=fmt(com);valorSem.textContent=fmt(sem);
    const esc=document.querySelector('input[name=edicao]:checked').value;
@@ -115,16 +140,23 @@ function calc(){
 document.querySelectorAll('select,input').forEach(x=>x.addEventListener('input',calc));calc();
 
 // Pedir proposta: gera proposta por e-mail, aceite gera contrato+Pix e chamado automático.
-const MAP=[['pk:presenca'],['pk:impacto'],['pk:dominio'],['svc:empresa'],['svc:produto','celular'],['svc:produto','camera'],['svc:prof-storymaker','celular'],['svc:drone','drone'],['svc:inspecao','inspecao'],['svc:prof-editor'],['svc:foto'],['pk:foto-catalogo'],['pk:foto-campanha'],['pk:foto-mensal'],['svc:prof-fotografo','foto'],['svc:prof-fotografo','foto'],['svc:prof-fotografo','foto'],['svc:prof-socialmedia','social'],['pk:social-media'],['pk:trafego-essencial'],['pk:trafego-pro'],['pk:auto-essencial'],['pk:auto-gerenciada'],['pk:auto-adicional'],['pk:whatsapp-ia-implantacao'],['pk:whatsapp-ia'],['pk:whatsapp-ia-pro']];
+const MAP=[['pk:presenca'],['pk:impacto'],['pk:dominio'],['svc:empresa'],['svc:produto','celular'],['svc:produto','camera'],['svc:prof-storymaker','celular'],['svc:drone','drone'],['svc:inspecao','inspecao'],['svc:prof-editor'],['svc:evento-equipe'],['svc:foto'],['pk:foto-catalogo'],['pk:foto-campanha'],['pk:foto-mensal'],['svc:prof-fotografo','foto'],['svc:prof-fotografo','foto'],['svc:prof-fotografo','foto'],['svc:prof-socialmedia','social'],['pk:social-media'],['pk:trafego-essencial'],['pk:trafego-pro'],['pk:auto-essencial'],['pk:auto-gerenciada'],['pk:auto-adicional'],['pk:whatsapp-ia-implantacao'],['pk:whatsapp-ia'],['pk:whatsapp-ia-pro']];
 const t0=Date.now();
 pedir.onclick=()=>{dados.hidden=false;pedir.hidden=true;nome.focus()};
 enviar.onclick=async()=>{
- const o=s.options[s.selectedIndex],m=MAP[s.selectedIndex]||[],ehVideo=o.dataset.tipo==='video';
+ const o=s.options[s.selectedIndex],m=MAP[s.selectedIndex]||[],ehVideo=o.dataset.tipo==='video',ehEvento=o.dataset.tipo==='evento';
+ if(ehEvento){
+   const equipe={};let presenciais=0;document.querySelectorAll('.prof').forEach(x=>{const n=Math.min(10,Math.max(0,Math.round(Number(x.value||0))));equipe[x.dataset.prof]=n;presenciais+=n});
+   const nv=Math.min(10,Math.max(0,Math.round(Number(evVideos.value||0))));equipe.editor=nv>0?1:0;
+   if(!presenciais){erro.textContent='Monte a equipe: escolha pelo menos um profissional presencial.';dados.hidden=false;return}
+   if(!d.value||e.value.trim().length<8){erro.textContent='Informe a data e o endereço completo do evento.';dados.hidden=false;return}
+   window.__evento={equipe,videos:nv,tipoEvento:tipoEvento.value};
+ }
  if(nome.value.trim().length<5||!empresa.value.trim()||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value)||whats.value.replace(/\D/g,'').length<10){erro.textContent='Preencha nome, empresa, e-mail e WhatsApp.';return}
  if(!aceite.checked){erro.textContent='Aceite os Termos de Uso e a Política de Privacidade.';return}
  enviar.disabled=true;enviar.textContent='Enviando…';erro.textContent='';
  try{
-  const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:m[0],modo:m[1]||'',horas:q.value,videos:o.dataset.tipo==='video-editado'?q.value:(ehVideo?v.value:1),...(ehVideo?{edicao:document.querySelector('input[name=edicao]:checked').value==='com'}:{}),nome:nome.value.trim(),empresa:empresa.value.trim(),email:email.value.trim(),whatsapp:whats.value.trim(),data:d.value,local:e.value.trim(),obs:'Orçamento automático: '+o.textContent+' · '+resumo.textContent+' · total na tela '+total.textContent,aceite:true,site:'',t:t0,origem:'orcamento-automatico'})});
+  const r=await fetch('/api/orcamento/solicitar',{method:'POST',headers:{'content-type':'application/json'},credentials:'omit',body:JSON.stringify({item:m[0],modo:m[1]||'',horas:q.value,videos:ehEvento?window.__evento.videos:o.dataset.tipo==='video-editado'?q.value:(ehVideo?v.value:1),...(ehEvento?{tipoEvento:window.__evento.tipoEvento,equipe:window.__evento.equipe,edicao:window.__evento.videos>0}:{}),...(ehVideo?{edicao:document.querySelector('input[name=edicao]:checked').value==='com'}:{}),nome:nome.value.trim(),empresa:empresa.value.trim(),email:email.value.trim(),whatsapp:whats.value.trim(),data:d.value,local:e.value.trim(),obs:'Orçamento automático: '+o.textContent+' · '+resumo.textContent+' · total na tela '+total.textContent,aceite:true,site:'',t:t0,origem:'orcamento-automatico'})});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Não deu para enviar agora. Tente de novo.');
   document.querySelector('.card').innerHTML='<h1>Proposta <b>enviada</b></h1><p style="color:#ccc;line-height:1.6">Mandamos a proposta para <b style="color:#fff">'+email.value.trim()+'</b>. Confira a caixa de entrada e o spam. No link do e-mail você assina o contrato e paga, tudo pelo celular.</p>';
   scrollTo(0,0);
