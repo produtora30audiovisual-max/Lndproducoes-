@@ -605,6 +605,7 @@ async function refresh(){
   if(S.view==='orc'&&S.me?.role==='admin'){S.oa=null;render();try{await oaCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='ped'&&(S.me?.role==='admin'||(S.me?.role==='cliente'&&S.cur))){if(S.me.role==='admin')S.pedF=null;render();try{await pedCarregar()}catch(e){toast(e.message)}render();pedVisto();pedVivo();if(S.pedPre&&isCli()&&S.ped?.opcoes){pedNovoDialog().catch(e=>toast(e.message))}return}
   if(S.view==='muse'&&S.me?.role==='admin'){S.mu=null;render();try{await muCarregar()}catch(e){S.mu={escopos:{},chaves:[],error:e.message};toast(e.message)}render();return}
+  if(S.view==='crm'&&S.me?.role==='admin'){S.crm=null;render();try{S.crm=await api('admin/crm')}catch(e){S.crm={erro:e.message}}render();return}
   if(S.view==='analytics'&&S.me?.role==='admin'){S.ga=null;render();try{S.ga=await api('admin/analytics?dias='+(S.gaDias||28))}catch(e){S.ga={erro:e.message}}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hojeComOk=false;S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}
@@ -1806,6 +1807,34 @@ function vAnalytics(){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-gadias]');if(!b||S.view!=='analytics')return;S.gaDias=+b.dataset.gadias;refresh()});
 
+/* CRM LND (01/01/2027): funil simples automatizado, mesmo layout do Analytics.
+   Novo = leads/prospecção/Gabi · Proposta = orçamento automático/recuperação · Fechado = pago/contrato. */
+function vCrm(){
+  const C=S.crm;
+  const topo=`<section class="card"><div class="p16 row" style="flex-wrap:wrap"><div style="flex:1;min-width:200px"><h1 class="t">CRM LND</h1><p class="mut">Lead até cliente, sem perder ninguém. O funil se move sozinho: entrou lead, cai em Novo; saiu proposta, vai pra Proposta; pagou ou assinou, fecha.</p></div><button class="btn red" data-crmlead>+ Lead</button></div>`;
+  if(!C)return topo+'<div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
+  if(C.erro)return topo+`<div class="empty">Não deu para ler o CRM: ${esc(C.erro)}</div></section>`;
+  const quando=t=>t?new Date(t).toLocaleDateString('pt-BR'):'';
+  const cartao=c=>`<div class="cli"><div class="row"><b style="flex:1">${esc(c.nome)}</b><span class="role" style="color:var(--red,#FB0101);border-color:currentColor">${esc(c.tag||'')}</span></div>
+    <div class="mut">${esc([c.empresa,c.origem,quando(c.quando)].filter(Boolean).join(' · '))}${c.valor?` · <b class="num">${brl2(c.valor)}</b>`:''}${c.contato?` · ${esc(c.contato)}`:''}</div>
+    ${c.historico?.length?`<div class="mut">${c.historico.map(h=>esc(h)).join('<br>')}</div>`:''}
+    ${c.proxima?`<div class="mut"><b>Próxima ação:</b> ${esc(c.proxima)}</div>`:''}</div>`;
+  const etapa=(titulo,lista,vazio)=>`<section class="card"><div class="p16"><h2>${titulo} <span class="mut">(${lista.length})</span></h2></div>${lista.length?lista.map(cartao).join(''):`<div class="empty">${vazio}</div>`}</section>`;
+  return topo+`<div class="tiles"><div class="tile"><b class="num">${C.contagem.novo}</b><span>leads novos</span></div><div class="tile"><b class="num">${C.contagem.proposta}</b><span>em proposta · ${brl2(C.valorProposta)}</span></div><div class="tile"><b class="num">${C.contagem.fechado}</b><span>fechados</span></div></div>
+  <p class="mut p16" style="padding-top:0">Histórico completo em cada cartão: conversa, proposta, pagamento, chamado e próxima ação, quando o dado existe no sistema.</p></section>`
+  +etapa('Novo',C.etapas.novo,'Nenhum lead novo agora. Lead do site, da Gabi e da prospecção cai aqui sozinho.')
+  +etapa('Proposta',C.etapas.proposta,'Nenhuma proposta aberta. Proposta enviada entra aqui e a recuperação D+1/D+3/D+6 espera o seu ok em Automações.')
+  +etapa('Fechado',C.etapas.fechado,'Nada fechado ainda. Pagou ou assinou contrato, cai aqui sozinho.');
+}
+document.addEventListener('click',e=>{
+  if(!e.target.closest('[data-crmlead]')||S.view!=='crm')return;
+  dialog(`<h2 style="margin:0">Novo lead</h2><p class="mut" style="margin:0">Entra em Novo no CRM e na base de leads do sistema.</p>
+   <label>Nome<input name="nome" autocomplete="off"></label><label>Empresa<input name="empresa" autocomplete="off"></label>
+   <label>WhatsApp (com DDD)<input name="whatsapp" inputmode="tel" autocomplete="off"></label><label>E-mail<input name="email" inputmode="email" autocomplete="off"></label>
+   <label>Mensagem<textarea name="mensagem" rows="3"></textarea></label>`,
+   async fd=>{await api('admin/crm/lead',{method:'POST',body:Object.fromEntries(fd)});toast('Lead no CRM');refresh()});
+});
+
 function vFin(){
   const F=S.fin;
   if(!F)return '<section class="card"><div class="p16"><h1 class="t">Financeiro</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
@@ -2324,6 +2353,7 @@ const TAB_ICO={
   site:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20M12 2a15.3 15.3 0 0 0 0 20"/>',
   contratos:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
   clients:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  crm:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18M15 3v18"/>',
   tut:'<path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0zM22 10v6M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>'
 };
 const tabIco=v=>TAB_ICO[v]?`<svg class="tab-i" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${TAB_ICO[v]}</svg>`:'';
@@ -3800,7 +3830,7 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 });
 
-const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','orc','sales','prosp','conv','auto','contratos','avulsos','fin','analytics']],['Configurações',['team','muse','site','acc','types','tut']]];
+const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','orc','sales','prosp','conv','auto','contratos','avulsos','fin','analytics','crm']],['Configurações',['team','muse','site','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
@@ -3811,10 +3841,10 @@ function render(){
   else if(!lim&&!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   // cliente sem plano pago (Léo, 28/12/2026): a área dele tem só Início, Pedidos de gravação e Propostas e pagamentos. Cliente com plano (Presença, Impacto, Domínio, 15/30/45) segue com o painel de hoje.
   if(isLeit()){T.unshift(['panel','Painel']);const i=T.findIndex(t=>t[0]==='inbox');if(i>=0)T.splice(i,1)}
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['auto','Automações'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['analytics','Analytics do site'],['muse','Muse'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['auto','Automações'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['analytics','Analytics do site'],['crm','CRM LND'],['muse','Muse'])}
   if(S.me?.site)T.push(['site','Site']);
   if(!lim)T.push(['tut','Tutoriais']);
-  const tabs=lim?T:S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse','analytics'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
+  const tabs=lim?T:S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse','analytics','crm'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=lim?['inicio','ped','prop']:S.me?.role==='cliente'?['portal','cal','res','inbox']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
@@ -3822,8 +3852,8 @@ function render(){
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
   if(lim&&!['inicio','ped','prop'].includes(S.view))S.view='inicio';
   if(S.me?.role==='cliente'&&!lim&&['inicio','prop'].includes(S.view))S.view='portal';
-  if(!lim&&!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse','analytics'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{inicio:vCInicio,prop:vCProp,auto:()=>window.vAuto?window.vAuto():'<section class="card"><div class="empty">Carregando…</div></section>',fin:vFin,analytics:vAnalytics,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  if(!lim&&!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse','analytics','crm'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{inicio:vCInicio,prop:vCProp,auto:()=>window.vAuto?window.vAuto():'<section class="card"><div class="empty">Carregando…</div></section>',fin:vFin,analytics:vAnalytics,crm:vCrm,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   window.LNDAuto?.depois?.(); // Automações: aviso de aprovação e de pausa no painel do cliente
   if(S.me?.role==='cliente')mpLiga(); // rastreio no mapa do pedido
   if(S.openDay)openDay(S.openDay);

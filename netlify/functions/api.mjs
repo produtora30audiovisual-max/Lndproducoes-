@@ -58,6 +58,7 @@ import * as GC from "../lib/guia-candidato.mjs";
 import { zernioReq, zernioRes, zernioErro } from "../lib/zernio-v2.mjs";
 import * as A3 from "../lib/automacoes3.mjs"; // 3 automações 31/12: recuperação, preço Gabi, pós-entrega (tudo pelo ok do Léo)
 import * as GA from "../lib/analytics.mjs";
+import * as CRM from "../lib/crm.mjs"; // CRM simples automatizado (01/01/2027): funil montado dos dados reais, só administrador
 
 export const config = { path: "/api/*" };
 
@@ -9107,6 +9108,25 @@ async function route(req, parts) {
   if (a === "admin" && b === "contador" && m === "GET") { needAdmin(me); return json(await contadorCalc()); }
   if (a === "admin" && b === "financeiro" && m === "GET") { needAdmin(me); return json(await finance(new URL(req.url).searchParams.get("mes"))); }
   if (a === "admin" && b === "analytics" && m === "GET") { needAdmin(me); return json(await GA.analyticsResumo(new URL(req.url).searchParams.get("dias"))); } // GA4 do site, só administrador
+  // CRM LND (01/01/2027): Novo (leads/prospecção/Gabi) → Proposta (orçamento automático/recuperação)
+  // → Fechado (pago/contrato ativo), montado na leitura dos dados reais. Só administrador:
+  // cliente e parceiro nunca veem funil, contato de outro cliente nem valor de proposta alheia.
+  if (a === "admin" && b === "crm") {
+    needAdmin(me);
+    if (!c && m === "GET") {
+      const agora = Date.now();
+      const [leads, prosp, regs, contratos, vendas, chamados] = await Promise.all([
+        getJ("leads", []), getJ(PROSP, []), getJ(OA_LIST, []), getJ("contracts", []), getJ("orders", []), getJ(PED, [])]);
+      return json(CRM.montarCrm({ leads, prosp, contratos, vendas, chamados, agora,
+        propostas: regs.map(r => ({ ...r, statusAtual: OA.statusAtual(r, agora), pagou: OA.pagou(r) })) }));
+    }
+    if (c === "lead" && m === "POST") { // + Lead manual entra na mesma base de leads e já aparece em Novo
+      const d = CRM.limparLeadManual(body); if (d.erro) fail(400, d.erro);
+      const lead = { id: "ld" + uid(8), at: Date.now(), tipo: "contato", ...d, status: "novo", origem: "crm-manual", por: me.name, termsVersion: TERMS_VERSION };
+      await mutJ("leads", [], arr => { arr.push(lead); if (arr.length > 500) arr.splice(0, arr.length - 500); });
+      return json({ ok: true, lead: { id: lead.id, nome: lead.nome } });
+    }
+  }
   // Nota fiscal pronta para copiar: marca a entrada como "nota emitida" (com o número, se quiser), desfaz, ou guarda o CPF/CNPJ do tomador.
   // Não emite nota, não guarda certificado nem login do emissor. Não mexe em nenhum valor do Financeiro.
   if (a === "nota-fiscal" && m === "POST") {
