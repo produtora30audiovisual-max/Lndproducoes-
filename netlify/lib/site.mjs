@@ -44,6 +44,19 @@ export const limpaCards = raw => {
   return out;
 };
 
+// Mídias manuais de cada card (01/01/2027): carrossel foto/vídeo que o administrador sobe na aba Site.
+// Sem mídia aqui, o card fica com a mídia original do site (drone/tempo real inclusive).
+export const limpaCardMidias = raw => {
+  const out = {};
+  if (raw && typeof raw === "object") for (const s of SERVICOS) {
+    const k = slugify(s), v = raw[k];
+    if (!Array.isArray(v)) continue;
+    const arr = v.map(x => ({ m: isMid(x?.m) ? x.m : "", tipo: x?.tipo === "video" ? "video" : "foto", ...(isMid(x?.poster) ? { poster: x.poster } : {}) })).filter(x => x.m).slice(0, 8);
+    if (arr.length) out[k] = arr;
+  }
+  return out;
+};
+
 // ---------- mídia (foto e vídeo que sobem pela aba) ----------
 export const PARTE = 3_500_000;              // cada pedaço que sobe e que o site baixa (cabe no limite de 6 MB da função)
 export const MAX_FOTO = PARTE;               // foto chega já diminuída pelo navegador
@@ -144,13 +157,21 @@ export function limpaConfig(b, velho = {}) {
     if (!Object.keys(o[g]).length) delete o[g];
   }
   if (b.textos) { o.textos ||= {}; for (const [k, n] of Object.entries(TEXTOS)) if (k in b.textos) { const v = txt(b.textos[k], n); if (v) o.textos[k] = v; else delete o.textos[k]; } }
-  if (b.cards) o.cards = limpaCards(b.cards);  if (b.servicos) {
+  if (b.cards) o.cards = limpaCards(b.cards);
+  if (b.cardMidias && typeof b.cardMidias === "object") { // salva um card por vez sem apagar os outros; lista vazia volta ao original
+    o.cardMidias = limpaCardMidias(o.cardMidias);
+    for (const s of SERVICOS) { const k = slugify(s); if (!(k in b.cardMidias)) continue;
+      const arr = limpaCardMidias({ [k]: b.cardMidias[k] })[k];
+      if (arr) o.cardMidias[k] = arr; else delete o.cardMidias[k]; }
+    if (!Object.keys(o.cardMidias).length) delete o.cardMidias;
+  }  if (b.servicos) {
     o.servicos ||= {}; const ok = new Set(SERVICOS.map(servicoSlug));
     for (const [k, v] of Object.entries(b.servicos)) { if (!ok.has(k)) continue; if (isMid(v)) o.servicos[k] = v; else delete o.servicos[k]; }
   }
   return o;
 }
-export function midiasConfig(c) { const r = []; for (const v of [c?.topo?.video, c?.topo?.capa, c?.reel?.video, c?.reel?.capa, ...Object.values(c?.servicos || {})]) if (isMid(v)) r.push(v); return r; }
+export function midiasConfig(c) { const r = []; for (const v of [c?.topo?.video, c?.topo?.capa, c?.reel?.video, c?.reel?.capa, ...Object.values(c?.servicos || {})]) if (isMid(v)) r.push(v);
+  for (const arr of Object.values(c?.cardMidias || {})) for (const x of arr || []) { if (isMid(x?.m)) r.push(x.m); if (isMid(x?.poster)) r.push(x.poster); } return r; }
 
 // ---------- o que vai para o site público (só o que está marcado para aparecer) ----------
 export function publico(cfg, L) {
@@ -161,6 +182,7 @@ export function publico(cfg, L) {
     reel: { video: u(cfg?.reel?.video), capa: u(cfg?.reel?.capa) },
     textos: cfg?.textos || {}, cards: limpaCards(cfg?.cards), cardsPadrao: CARDS_PADRAO,
     servicos: Object.fromEntries(Object.entries(cfg?.servicos || {}).map(([k, v]) => [k, u(v)]).filter(([, v]) => v)),
+    cardMidias: Object.fromEntries(Object.entries(limpaCardMidias(cfg?.cardMidias)).map(([k, arr]) => [k, arr.map(x => ({ url: u(x.m), tipo: x.tipo, poster: u(x.poster) })).filter(x => x.url)])),
     clientes: at(L.clientes).map(x => ({ nome: x.nome, logo: u(x.logo) })).filter(x => x.logo),
     time: at(L.time).map(x => ({ nome: x.nome, funcao: x.funcao || "", frase: x.frase || "", foto: u(x.foto) })),
     depoimentos: at(L.depoimentos).map(x => ({ nome: x.nome, empresa: x.empresa || "", texto: x.texto, foto: u(x.foto) })),

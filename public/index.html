@@ -2502,8 +2502,39 @@ els.forEach(function(el){io.observe(el);});})();</script>
     if(T.tkTitulo&&(q=D.querySelector('.tk-top h3')))q.textContent=T.tkTitulo;
     if((T.tkNum||T.tkSub)&&(q=D.querySelector('.tk-num'))){var sm=q.querySelector('small');q.innerHTML=esc(T.tkNum||q.firstChild.textContent)+'<small>'+esc(T.tkSub||(sm?sm.textContent:''))+'</small>';}
     // fotos dos serviços
-    var SV=S.servicos||{},CD=S.cards||{},CP=S.cardsPadrao||{},VISTO={}; /* cards editáveis na aba Site (só administrador) */
-    D.querySelectorAll('.svx-c').forEach(function(a){var h=a.querySelector('h4');if(!h)return;var k=slug(h.textContent);if(VISTO[k]&&k==='imagens-com-drone')k='inspecao-de-telhado-com-drone';VISTO[k]=1;var c=Object.assign({},CP[k]||{},CD[k]||{});if(c.titulo)h.textContent=c.titulo;var ds=a.querySelector('p:not(.svx-p)');if(ds&&c.descricao)ds.textContent=c.descricao;if('preco' in c){var pr=a.querySelector('.svx-p');if(c.preco){if(!pr){pr=D.createElement('p');pr.className='svx-p';var lk=a.querySelector('.svx-a');if(lk)a.insertBefore(pr,lk);else a.appendChild(pr);}pr.textContent=c.preco;}else if(pr)pr.remove();}var f=u(SV[k]);if(!f)return;
+    var SV=S.servicos||{},CD=S.cards||{},CP=S.cardsPadrao||{},CM=S.cardMidias||{},VISTO={}; /* cards editáveis na aba Site (só administrador) */
+    function carrosselManual(a,arr,titulo){ /* mídias subidas no sistema: mesmo carrossel Instagram, sem piscar/preto */
+      var wrap=D.createElement('div');wrap.className='lnd-carrossel';wrap.setAttribute('aria-label',titulo);
+      var trilho=D.createElement('div');trilho.className='lnd-carrossel-trilho';wrap.appendChild(trilho);
+      var vids=[];
+      arr.forEach(function(x,i){var url=u(x.url);if(!url)return;
+        if(x.tipo==='video'){var v=D.createElement('video');v.muted=true;v.loop=true;v.playsInline=true;v.preload='none';v.setAttribute('aria-label',titulo+' '+(i+1)+' de '+arr.length);
+          if(u(x.poster))v.poster=x.poster;v.dataset.src=url;trilho.appendChild(v);vids.push(v);}
+        else{var im=D.createElement('img');im.src=url;im.alt=titulo;im.loading=i?'lazy':'eager';im.decoding='async';trilho.appendChild(im);}});
+      if(!trilho.children.length)return false;
+      var pontos=null;
+      if(trilho.children.length>1){pontos=D.createElement('div');pontos.className='lnd-carrossel-pontos';
+        for(var i=0;i<trilho.children.length;i++){(function(j){var b=D.createElement('button');b.type='button';if(!j)b.className='ativo';b.setAttribute('aria-label','Mídia '+(j+1)+' de '+trilho.children.length);
+          b.addEventListener('click',function(){trilho.scrollTo({left:j*trilho.clientWidth,behavior:'smooth'});});pontos.appendChild(b);})(i);}
+        wrap.appendChild(pontos);}
+      var old=a.querySelector('.lnd-carrossel,img.svx-f,.svx-yt,video.svx-f,.svx-i');
+      if(old)old.replaceWith(wrap);else a.insertBefore(wrap,a.firstChild);
+      a.classList.add('svx-c--foto');
+      var ativo=0,naTela=false;
+      function toca(){vids.forEach(function(v,j){var idx=[].indexOf.call(trilho.children,v);
+        if(naTela&&idx===ativo){if(!v.src&&v.dataset.src)v.src=v.dataset.src;v.play().catch(function(){});}else v.pause();});}
+      function atual(){if(!trilho.clientWidth)return;ativo=Math.max(0,Math.min(trilho.children.length-1,Math.round(trilho.scrollLeft/trilho.clientWidth)));
+        if(pontos)[].forEach.call(pontos.children,function(b,j){b.classList.toggle('ativo',j===ativo);});toca();}
+      trilho.addEventListener('scroll',function(){requestAnimationFrame(atual);},{passive:true});
+      var arrastando=false,x0=0,s0=0;
+      trilho.addEventListener('pointerdown',function(e){if(e.pointerType!=='mouse')return;arrastando=true;x0=e.clientX;s0=trilho.scrollLeft;trilho.style.cursor='grabbing';});
+      window.addEventListener('pointermove',function(e){if(arrastando)trilho.scrollLeft=s0-(e.clientX-x0);});
+      window.addEventListener('pointerup',function(){arrastando=false;trilho.style.cursor='grab';});
+      if('IntersectionObserver' in window){new IntersectionObserver(function(es){naTela=es[0].isIntersecting;toca();},{threshold:.25}).observe(wrap);}
+      else{naTela=true;toca();}
+      return true;
+    }
+    D.querySelectorAll('.svx-c').forEach(function(a){var h=a.querySelector('h4');if(!h)return;var k=slug(h.textContent);if(VISTO[k]&&k==='imagens-com-drone')k='inspecao-de-telhado-com-drone';VISTO[k]=1;var c=Object.assign({},CP[k]||{},CD[k]||{});if(c.titulo)h.textContent=c.titulo;var ds=a.querySelector('p:not(.svx-p)');if(ds&&c.descricao)ds.textContent=c.descricao;if('preco' in c){var pr=a.querySelector('.svx-p');if(c.preco){if(!pr){pr=D.createElement('p');pr.className='svx-p';var lk=a.querySelector('.svx-a');if(lk)a.insertBefore(pr,lk);else a.appendChild(pr);}pr.textContent=c.preco;}else if(pr)pr.remove();}if(CM[k]&&CM[k].length&&carrosselManual(a,CM[k],c.titulo||h.textContent))return;var f=u(SV[k]);if(!f)return;
       var im=a.querySelector('img.svx-f');
       if(im){im.removeAttribute('srcset');im.removeAttribute('sizes');im.src=f;return;}
       var old=a.querySelector('.svx-yt,video.svx-f,.svx-i');var n=D.createElement('img');n.className='svx-f';n.src=f;n.alt='';n.loading='lazy';n.decoding='async';

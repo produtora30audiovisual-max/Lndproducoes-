@@ -2458,6 +2458,33 @@ async function stSobe(f,{lado=1600,video=false}={}){
   const fim=await api(`site/midia/${ini.id}/fim`,{method:'POST',body:{}});toast('Arquivo enviado.',2500,{p:1});return fim.id;
 }
 const stSalvaCfg=async body=>{await api('site/config',{method:'PUT',body});await stCarregar();render();toast('Salvo. No site em até 1 minuto.')};
+
+// Mídias manuais dos cards (01/01/2027): sobe foto/vídeo, pré-visualiza, reordena e só vai pro site ao salvar.
+let ST_CM={},ST_CM_SUJO={};
+const stCmLista=(slug,c)=>ST_CM[slug]||JSON.parse(JSON.stringify(c.cardMidias?.[slug]||[]));
+function stCmHtml(slug,c){
+  const arr=stCmLista(slug,c),sujo=!!ST_CM_SUJO[slug];
+  const thumb=(x,i)=>`<span style="position:relative;display:inline-block">${x.tipo==='video'?`<video src="${esc(stUrl(x.m))}" ${x.poster?`poster="${esc(stUrl(x.poster))}"`:''} muted playsinline preload="metadata" style="height:72px;width:72px;object-fit:cover;border-radius:10px;background:#e8e2d9"></video>`:stImg(x.m,72,10)}
+    <button type="button" class="sq" data-st="cmx" data-id="${slug}" data-i="${i}" style="position:absolute;top:-6px;right:-6px;width:24px;height:24px;font-size:12px" aria-label="Remover mídia">✕</button>
+    <span style="display:flex;gap:2px;justify-content:center;margin-top:2px"><button type="button" class="sq" data-st="cmleft" data-id="${slug}" data-i="${i}" ${i===0?'disabled':''} style="width:28px;height:24px" aria-label="Mover para esquerda">←</button><button type="button" class="sq" data-st="cmright" data-id="${slug}" data-i="${i}" ${i===arr.length-1?'disabled':''} style="width:28px;height:24px" aria-label="Mover para direita">→</button></span></span>`;
+  return `<div style="display:grid;gap:8px"><span class="mut" style="font-size:13px">Foto/vídeo do card (carrossel, até 8)${arr.length?'':' — hoje está a mídia original do site'}</span>
+    <div style="display:flex;flex-wrap:wrap;gap:10px">${arr.map(thumb).join('')||'<span class="mut">Nenhuma mídia manual.</span>'}</div>
+    ${sujo?'<span class="mut">Pré-visualização: ainda não foi pro site.</span>':''}
+    <div class="row"><button type="button" class="btn" data-st="cmfoto" data-id="${slug}">+ Foto</button><button type="button" class="btn" data-st="cmvideo" data-id="${slug}">+ Vídeo MP4</button>
+    ${sujo?`<button type="button" class="btn red" data-st="cmsave" data-id="${slug}">Salvar mídias</button>`:''}
+    ${arr.length?`<button type="button" class="link" data-st="cmorig" data-id="${slug}">Voltar ao original</button>`:''}</div></div>`;
+}
+async function stPosterVideo(f){ // capa do vídeo gerada no aparelho, pra nunca ficar preto carregando
+  const u=URL.createObjectURL(f);
+  try{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=u;
+    await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(new Error('poster'));setTimeout(()=>no(new Error('poster')),8000)});
+    try{v.currentTime=Math.min(0.5,(v.duration||1)/2);await new Promise(ok=>{v.onseeked=ok;setTimeout(ok,1500)})}catch(e){}
+    const k=Math.min(1,960/Math.max(v.videoWidth||960,v.videoHeight||540)),c=document.createElement('canvas');
+    c.width=Math.round((v.videoWidth||960)*k);c.height=Math.round((v.videoHeight||540)*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+    const b=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.85));if(!b)throw new Error('poster');
+    return new File([b],'capa.jpg',{type:'image/jpeg'});
+  }finally{URL.revokeObjectURL(u)}
+}
 const ST_NOMES={clientes:'Faixa de clientes',time:'O time',cases:'Cases',depoimentos:'Depoimentos'};
 function stLinha(l,x,i,n){
   const tit=l==='clientes'?x.nome:l==='time'?x.nome+(x.funcao?' · '+x.funcao:''):l==='cases'?x.cliente:x.nome+(x.empresa?' · '+x.empresa:'');
@@ -2490,7 +2517,7 @@ function vSite(){
       <div class="row"><button class="btn red">Salvar textos</button></div></form></div></section>
   <section class="card"><div class="p16"><h2>Fotos dos serviços</h2><p class="mut">Troca a foto do card em "Tudo o que a LND faz". Card sem foto passa a ter foto.</p>
     ${(T.servicos||[]).map(s=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line);align-items:center">${sv[s.slug]?stImg(sv[s.slug]):'<span class="mut" style="width:44px;font-size:11px">original</span>'}<b style="flex:1">${esc(s.titulo)}</b><button class="btn" data-st="svfoto" data-id="${esc(s.slug)}">Trocar foto</button>${sv[s.slug]?`<button class="link" data-st="svorig" data-id="${esc(s.slug)}">Original</button>`:''}</div>`).join('')}</div></section>
-  <section class="card"><div class="p16"><h2>Cards dos serviços</h2><p class="mut">Título, descrição e preço de cada card em "Tudo o que a LND faz". Só o administrador edita. Preço em branco deixa o card sem preço.</p><form id="stCards" style="display:grid;gap:14px">${(T.servicos||[]).map(s=>{const v={...(T.cardsPadrao?.[s.slug]||{}),...(c.cards?.[s.slug]||{})};return `<div style="border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px"><b>${esc(s.titulo)}</b><label class="f">Título do card<input name="titulo:${s.slug}" maxlength="80" value="${esc(v.titulo||'')}"></label><label class="f">Descrição<textarea name="descricao:${s.slug}" maxlength="600" rows="2">${esc(v.descricao||'')}</textarea></label><label class="f">Preço (texto)<input name="preco:${s.slug}" maxlength="60" value="${esc(v.preco||'')}" placeholder="Ex.: R$ 1.000 por hora"></label></div>`}).join('')}<div class="row"><button class="btn red">Salvar cards</button></div></form></div></section>
+  <section class="card"><div class="p16"><h2>Cards dos serviços</h2><p class="mut">Título, descrição, preço e foto/vídeo (carrossel) de cada card em "Tudo o que a LND faz". Só o administrador edita. Preço em branco deixa o card sem preço.</p><form id="stCards" style="display:grid;gap:14px">${(T.servicos||[]).map(s=>{const v={...(T.cardsPadrao?.[s.slug]||{}),...(c.cards?.[s.slug]||{})};return `<div style="border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px"><b>${esc(s.titulo)}</b><label class="f">Título do card<input name="titulo:${s.slug}" maxlength="80" value="${esc(v.titulo||'')}"></label><label class="f">Descrição<textarea name="descricao:${s.slug}" maxlength="600" rows="2">${esc(v.descricao||'')}</textarea></label><label class="f">Preço (texto)<input name="preco:${s.slug}" maxlength="60" value="${esc(v.preco||'')}" placeholder="Ex.: R$ 1.000 por hora"></label>${stCmHtml(s.slug,c)}</div>`}).join('')}<div class="row"><button class="btn red">Salvar cards</button></div></form></div></section>
 ${lista('time','+ Adicionar pessoa','Foto, nome, função e uma frase. A seção "O time" só aparece no site quando tiver pelo menos uma pessoa marcada para aparecer.')}
   ${lista('cases','+ Novo case','Cada case vira uma página no site, com o desafio, o que a LND fez, o resultado, os números, os vídeos e as fotos.')}
   ${lista('depoimentos','+ Adicionar depoimento','Copie o texto de uma avaliação real (Google, WhatsApp com autorização do cliente). A seção só aparece com pelo menos um depoimento.')}
@@ -2552,6 +2579,16 @@ document.addEventListener('click',async e=>{
     if(a==='reelcapa'){const f=await stPick('image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;const v=await stSobe(f,{lado:1600});await stSalvaCfg({reel:{capa:v}});return}
     if(a==='reelorig'){if(!await segure('Tirar o vídeo do reel e voltar a abrir o YouTube?','Segure para voltar'))return;await stSalvaCfg({reel:{video:'',capa:''}});return}
     if(a==='topoorig'){if(!await segure('Voltar o topo para o vídeo e a capa originais?','Segure para voltar'))return;await stSalvaCfg({topo:{video:'',capa:''}});return}
+    if(a&&a.startsWith('cm')){
+      const slug=id,cfg=S.site.config||{};ST_CM[slug]=stCmLista(slug,cfg);const arr=ST_CM[slug];const i=+b.dataset.i;
+      if(a==='cmx'){arr.splice(i,1);ST_CM_SUJO[slug]=1;render();return}
+      if(a==='cmleft'||a==='cmright'){const j=a==='cmleft'?i-1:i+1;if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];ST_CM_SUJO[slug]=1;render();return}
+      if(a==='cmorig'){ST_CM[slug]=[];ST_CM_SUJO[slug]=1;render();return}
+      if(a==='cmsave'){b.disabled=true;await stSalvaCfg({cardMidias:{[slug]:arr}});delete ST_CM[slug];delete ST_CM_SUJO[slug];render();toast('Mídias salvas. No site em até 1 minuto.');return}
+      if(arr.length>=8){toast('Até 8 mídias por card.');return}
+      const video=a==='cmvideo',f=await stPick(video?'video/mp4':'image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;
+      let poster='';if(video){try{poster=await stSobe(await stPosterVideo(f),{lado:960})}catch(e){poster=''}}
+      const mid=await stSobe(f,{lado:1200,video});arr.push({m:mid,tipo:video?'video':'foto',...(poster?{poster}:{})});ST_CM_SUJO[slug]=1;render();toast('Pré-visualização pronta. Toque em Salvar mídias pra ir pro site.');return}
     if(a==='svfoto'){const f=await stPick('image/jpeg,image/png,image/webp');if(!f)return;b.disabled=true;const v=await stSobe(f,{lado:1200});await stSalvaCfg({servicos:{[id]:v}});return}
     if(a==='svorig'){await stSalvaCfg({servicos:{[id]:''}});return}
     if(a==='novo')return stDialogo(l);
