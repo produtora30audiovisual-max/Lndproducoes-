@@ -167,12 +167,15 @@ export function caixa(mes, D) {
   const cachesFixos = r2(fixos.reduce((n, f) => n + f.devido, 0));
   const cachesPagos = r2(fixos.reduce((n, f) => n + Math.min(f.pago, f.devido), 0));
   const custoFixo = r2(contasMes + cachesFixos), custoFixoPago = r2(contasPagas + cachesPagos);
+  const porCatContas = {};
+  for (const d of contasMesL) porCatContas[d.cat || "outros"] = r2((porCatContas[d.cat || "outros"] || 0) + (Number(d.valorMes) || 0));
+  const contasPorCat = Object.entries(porCatContas).map(([k, v]) => ({ cat: k, nome: CATS[k] || k, valor: v })).sort((a, b) => b.valor - a.valor);
   const aPagar = r2(aPagarDesp.reduce((n, x) => n + x.valor, 0) + aPagarEq.reduce((n, x) => n + x.valor, 0) + aPagarParc.reduce((n, x) => n + x.valor, 0));
   const subs = orders.filter(o => o.mode === "assinatura" && o.subStatus === "authorized");
   const in30 = (() => { const d = new Date(hoje + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 30); return d.toISOString().slice(0, 10); })();
   return {
     mes, hoje, atual: hoje.slice(0, 7) === mes,
-    entrou: M.e, saiu: M.s, custoFixo, contasMes, cachesFixos, custoFixoPago, sobrou: r2(M.e - M.s), aReceber, aPagar, previsto: r2(M.e + aReceber - M.s - aPagar),
+    entrou: M.e, saiu: M.s, custoFixo, contasMes, contasPorCat, cachesFixos, custoFixoPago, sobrou: r2(M.e - M.s), aReceber, aPagar, previsto: r2(M.e + aReceber - M.s - aPagar),
     entradas: M.ent.sort((a, b) => String(b.data).localeCompare(String(a.data))), saidas: M.sai.sort((a, b) => String(b.data).localeCompare(String(a.data))), cats,
     historico: meses.map(k => { const x = k === mes ? M : mov(k); return { mes: k, entrou: x.e, saiu: x.s, valor: x.e }; }),
     porCliente, equipeSemCliente: r2(equipeSemCliente),
