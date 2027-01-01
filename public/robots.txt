@@ -11,3 +11,4 @@ Disallow: /parceiro/
 Disallow: /onboarding/
 
 Sitemap: https://producoeslnd.com.br/sitemap.xml
+Sitemap: https://producoeslnd.com.br/sitemap-blog.xml
