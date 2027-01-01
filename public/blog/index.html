@@ -12,7 +12,7 @@ function aplicar(){const q=document.getElementById('busca').value.toLowerCase();
 function ligaChips(){document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{document.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));b.classList.add('on');f=b.dataset.f;aplicar()})}
 ligaChips();document.getElementById('busca').oninput=aplicar;
 // artigos postados manualmente pelo administrador no sistema entram na frente
-fetch('/api/blog').then(r=>r.json()).then(j=>{const grid=document.getElementById('grid'),chips=document.querySelector('.chips');
+fetch('/blog-api').then(r=>r.json()).then(j=>{const grid=document.getElementById('grid'),chips=document.querySelector('.chips');
  (j.posts||[]).slice().reverse().forEach(p=>{const a=document.createElement('article');a.className='card';a.dataset.cat=p.categoria;
   a.innerHTML=`<a href="${escB(p.url)}"><img src="${escB(p.imagem)}" alt="${escB(p.titulo)}" loading="lazy"><div class="pad"><p class="cat">${escB(p.categoria)}</p><h2>${escB(p.titulo)}</h2><p>${escB(p.resumo)}</p><span class="ler">Ler artigo →</span></div></a>`;
   grid.prepend(a);

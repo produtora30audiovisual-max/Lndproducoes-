@@ -1,10 +1,10 @@
-// Blog manual: /api/blog (público, lista), /api/blog/admin (só administrador: criar/editar/excluir),
+// Blog manual: /blog-api (público, lista), /blog-api/admin (só administrador: criar/editar/excluir),
 // /blog/m/<slug>/ (página do artigo) e /sitemap-blog.xml. Dados no Netlify Blobs, mesma sessão do sistema.
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import { cleanPost, publicPost, renderArtigo, renderSitemap, slugify } from "../lib/blog.mjs";
 
-export const config = { path: ["/api/blog", "/api/blog/*", "/blog/m/*", "/sitemap-blog.xml"] };
+export const config = { path: ["/blog-api", "/blog-api/*", "/blog/m/*", "/sitemap-blog.xml"] };
 
 const store = () => getStore({ name: "lnd-sistema", consistency: "strong" });
 const getJ = async (k, d) => (await store().get(k, { type: "json" })) ?? d;
@@ -59,18 +59,18 @@ export default async req => {
       if (!p) return new Response("Artigo não encontrado. Volte pro blog: https://producoeslnd.com.br/blog/", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
       return new Response(renderArtigo(p), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60" } });
     }
-    if (path.startsWith("/api/blog/img/")) {
+    if (path.startsWith("/blog-api/img/")) {
       const id = path.slice(14);
       const got = await store().getWithMetadata("blog-img/" + id, { type: "arrayBuffer" });
       if (!got?.data) return new Response("não achei", { status: 404 });
       return new Response(got.data, { headers: { "content-type": got.metadata?.tipo || "image/jpeg", "cache-control": "public, max-age=86400" } });
     }
-    if (path === "/api/blog" && m === "GET") return json({ posts: posts.map(publicPost) });
+    if (path === "/blog-api" && m === "GET") return json({ posts: posts.map(publicPost) });
     // daqui pra baixo: só administrador
     const me = await needAdmin(req);
-    if (path === "/api/blog/admin" && m === "GET") return json({ posts });
+    if (path === "/blog-api/admin" && m === "GET") return json({ posts });
     const body = m === "DELETE" ? {} : await req.json().catch(() => ({}));
-    if (path === "/api/blog/admin" && m === "POST") {
+    if (path === "/blog-api/admin" && m === "POST") {
       const clean = cleanPost(body);
       const id = crypto.randomBytes(8).toString("base64url").slice(0, 10);
       const imagem = await saveImagem(id, body.imagem);
@@ -82,7 +82,7 @@ export default async req => {
       });
       return json({ ok: true, post, url: `/blog/m/${post.slug}/` });
     }
-    const idm = path.match(/^\/api\/blog\/admin\/([\w-]+)$/);
+    const idm = path.match(/^\/blog-api\/admin\/([\w-]+)$/);
     if (idm && m === "PUT") {
       const id = idm[1];
       if (!posts.some(x => x.id === id)) fail(404, "Artigo não encontrado.");

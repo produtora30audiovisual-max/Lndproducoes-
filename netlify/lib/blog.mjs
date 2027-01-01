@@ -16,7 +16,7 @@ export function cleanPost(body, existing = {}) {
 }
 export const publicPost = p => ({
   id: p.id, titulo: p.titulo, categoria: p.categoria, resumo: p.resumo,
-  url: `/blog/m/${p.slug}/`, data: p.data, imagem: p.imagem ? `/api/blog/img/${p.id}` : "/assets/og/lnd-compartilhar-18172020b3.jpg",
+  url: `/blog/m/${p.slug}/`, data: p.data, imagem: p.imagem ? `/blog-api/img/${p.id}` : "/assets/og/lnd-compartilhar-18172020b3.jpg",
 });
 const paragrafos = texto => String(texto).split(/\n{2,}/).map(b => b.trim()).filter(Boolean).map(b => {
   if (/^#{1,3}\s/.test(b)) return `<h2>${esc(b.replace(/^#{1,3}\s*/, ""))}</h2>`;
@@ -24,7 +24,7 @@ const paragrafos = texto => String(texto).split(/\n{2,}/).map(b => b.trim()).fil
 }).join("\n");
 export function renderArtigo(p) {
   const url = `https://producoeslnd.com.br/blog/m/${p.slug}/`;
-  const img = p.imagem ? `https://producoeslnd.com.br/api/blog/img/${p.id}` : "https://producoeslnd.com.br/assets/og/lnd-compartilhar-18172020b3.jpg";
+  const img = p.imagem ? `https://producoeslnd.com.br/blog-api/img/${p.id}` : "https://producoeslnd.com.br/assets/og/lnd-compartilhar-18172020b3.jpg";
   const schema = { "@context": "https://schema.org", "@type": "Article", headline: p.titulo, description: p.resumo, image: img, datePublished: p.data, mainEntityOfPage: url, author: { "@type": "Organization", name: "LND Produções" }, publisher: { "@type": "Organization", name: "LND Produções" } };
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(p.titulo)} | Blog LND Produções</title><meta name="description" content="${esc(p.resumo)}">

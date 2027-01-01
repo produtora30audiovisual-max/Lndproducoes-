@@ -605,7 +605,7 @@ async function refresh(){
   if(S.view==='orc'&&S.me?.role==='admin'){S.oa=null;render();try{await oaCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='ped'&&(S.me?.role==='admin'||(S.me?.role==='cliente'&&S.cur))){if(S.me.role==='admin')S.pedF=null;render();try{await pedCarregar()}catch(e){toast(e.message)}render();pedVisto();pedVivo();if(S.pedPre&&isCli()&&S.ped?.opcoes){pedNovoDialog().catch(e=>toast(e.message))}return}
   if(S.view==='muse'&&S.me?.role==='admin'){S.mu=null;render();try{await muCarregar()}catch(e){S.mu={escopos:{},chaves:[],error:e.message};toast(e.message)}render();return}
-  if(S.view==='blog'&&S.me?.role==='admin'){S.blog=null;render();try{S.blog=await api('blog/admin')}catch(e){S.blog={erro:e.message}}render();return}
+  if(S.view==='blog'&&S.me?.role==='admin'){S.blog=null;render();try{S.blog=await blogApi('admin')}catch(e){S.blog={erro:e.message}}render();return}
   if(S.view==='crm'&&S.me?.role==='admin'){S.crm=null;render();try{S.crm=await api('admin/crm')}catch(e){S.crm={erro:e.message}}render();return}
   if(S.view==='analytics'&&S.me?.role==='admin'){S.ga=null;render();try{S.ga=await api('admin/analytics?dias='+(S.gaDias||28))}catch(e){S.ga={erro:e.message}}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
@@ -1836,6 +1836,7 @@ document.addEventListener('click',e=>{
    async fd=>{await api('admin/crm/lead',{method:'POST',body:Object.fromEntries(fd)});toast('Lead no CRM');refresh()});
 });
 
+const blogApi=async(p,o={})=>{const r=await fetch('/blog-api/'+p,{method:o.method||'GET',headers:o.body?{'content-type':'application/json'}:{},body:o.body?JSON.stringify(o.body):undefined,credentials:'same-origin'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Erro '+r.status));return j};
 /* Blog manual (01/01/2027): administrador posta artigo pelo sistema, aparece em /blog/ com link de orçamento. */
 function vBlog(){
   const B=S.blog,ed=S.blogEdit||null;
@@ -1848,7 +1849,7 @@ function vBlog(){
     <label class="f">Título<input name="titulo" maxlength="140" required value="${esc(ed?.titulo||'')}" placeholder="Ex.: Quanto custa gravar um evento no Rio"></label>
     <label class="f">Categoria<input name="categoria" list="blogCats" maxlength="40" value="${esc(ed?.categoria||'')}" placeholder="Bastidor"><datalist id="blogCats">${cats.map(c=>`<option value="${c}">`).join('')}</datalist></label>
     <label class="f">Imagem do artigo${ed?.imagem?' (já tem imagem; escolha outra só pra trocar)':''}<input type="file" id="blogImg" accept="image/jpeg,image/png,image/webp"></label>
-    <div id="blogPrev">${ed?.imagem?`<img src="/api/blog/img/${esc(ed.id)}" alt="" style="max-width:320px;width:100%;border-radius:12px">`:''}</div>
+    <div id="blogPrev">${ed?.imagem?`<img src="/blog-api/img/${esc(ed.id)}" alt="" style="max-width:320px;width:100%;border-radius:12px">`:''}</div>
     <label class="f">Texto do artigo<textarea name="texto" rows="12" required placeholder="Escreva o artigo. Linha em branco separa parágrafo. Comece uma linha com ## pra virar subtítulo.">${esc(ed?.texto||'')}</textarea></label>
     <div class="row" style="flex-wrap:wrap"><button class="btn red">${ed?'Salvar e republicar':'Publicar no blog'}</button>${ed?'<button type="button" class="btn" data-blogcancel>Cancelar edição</button>':''}</div>
    </form></div>`;
@@ -1870,7 +1871,7 @@ document.addEventListener('submit',async e=>{
   if(e.target.id!=='blogForm')return;e.preventDefault();
   const fd=new FormData(e.target),ed=S.blogEdit||null;
   const body={titulo:fd.get('titulo'),categoria:fd.get('categoria'),texto:fd.get('texto'),...(blogImgData?{imagem:blogImgData}:{})};
-  try{const r=await api(ed?`blog/admin/${ed.id}`:'blog/admin',{method:ed?'PUT':'POST',body});
+  try{const r=await blogApi(ed?`admin/${ed.id}`:'admin',{method:ed?'PUT':'POST',body});
    blogImgData='';S.blogEdit=null;toast(ed?'Artigo atualizado no blog':'Artigo publicado no blog');refresh();
    setTimeout(()=>window.open(r.url,'_blank'),400);
   }catch(err){toast(err.message)}
@@ -1884,7 +1885,7 @@ document.addEventListener('click',async e=>{
   const del=e.target.closest('[data-blogdel]');
   if(del){const x=(S.blog?.posts||[]).find(y=>y.id===del.dataset.blogdel);
    if(!confirm(`Excluir o artigo "${x?.titulo||''}" do blog?`))return;
-   try{await api(`blog/admin/${del.dataset.blogdel}`,{method:'DELETE'});S.blogEdit=null;toast('Artigo excluído');refresh()}catch(err){toast(err.message)}}
+   try{await blogApi(`admin/${del.dataset.blogdel}`,{method:'DELETE'});S.blogEdit=null;toast('Artigo excluído');refresh()}catch(err){toast(err.message)}}
 });
 
 function vFin(){
