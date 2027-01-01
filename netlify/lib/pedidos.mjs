@@ -74,7 +74,7 @@ export const ITENS_PEDIDO = {
 export const CATALOGO_PADRAO = { empresa: "dia", produto: "ped-avulso", depoimento: "ped-avulso", drone: "ped-drone", aftermovie: "ped-aftermovie", fot8: "foto-essencial" };
 export const COBRANCAS = { fixo: "Valor fixo", hora: "Valor por hora", pacote: "Item do catálogo do site", sem: "Sem valor (o cliente fala com a LND)" };
 export const MAX_SERVICOS = 20, MAX_OPCOES = 4;
-const CFG_VER = 9; // 9 (30/12/2026): card Drone R$ 1.000/h e Inspeção de telhado R$ 1.000/h (estava sem valor). // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 350, drone R$ 1.000), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
+const CFG_VER = 10; // 10 (31/12/2026): câmera R$ 350 (estava R$ 250 guardado) em Vídeo avulso e AfterMovie; card do site reflete descrição/valores editados no sistema. // 9 // 9 (30/12/2026): card Drone R$ 1.000/h e Inspeção de telhado R$ 1.000/h (estava sem valor). // 7 (29/12/2026): 1h aceita com indução ao mínimo de 2h (horasMin sai do Vídeo avulso). // 6 (27/12/2026): Vídeo avulso com mínimo de 2h (horasMin). 5 5 (26/12/2026): Vídeo avulso e Drone por hora (celular R$ 175, câmera R$ 350, drone R$ 1.000), edição sempre no Vídeo avulso. 4 (26/12/2026): Vídeo avulso, quantidade de vídeos, edição no AfterMovie, Depoimento escondido. 3: lista de serviços editável. 2: valores do Léo.
 // Quantos vídeos o cliente pode pedir de uma vez (Vídeo avulso e AfterMovie com edição)
 export const QTD_VIDEOS = { min: 1, max: 10 };
 // Fim de semana (regra do Léo, 26/12/2026): "para serviços em dias de domingo, tudo é dobrado. E sábado é 50% em cima do
@@ -185,9 +185,23 @@ function v9(L) {
   if (!out.some(s => s && s.id === "inspecao-telhado")) out.push({ id: "inspecao-telhado", nome: "Inspeção de telhado", desc: "Sobrevoo de inspeção do telhado, por hora.", cobranca: "hora", opcoes: [{ id: "inspecao", nome: "inspeção de telhado", hora: 1000 }], min: 1, max: 8, edicao: false });
   return out;
 }
+
+// v10: o valor guardado da câmera ficou R$ 250 em Vídeo avulso/AfterMovie mesmo depois da
+// tabela subir para R$ 350 (o Léo editou em Orçamentos automáticos e o card/Pedir gravação
+// não refletiam). Corrige uma vez; depois o administrador edita livremente.
+function v10(L) {
+  if (!Array.isArray(L)) return L;
+  return L.map(s => {
+    if (!s || typeof s !== "object" || (s.id !== "produto" && s.id !== "aftermovie")) return s;
+    const x = { ...s };
+    if (Array.isArray(x.opcoes)) x.opcoes = x.opcoes.map(o => o && o.id === "camera" && Number(o.hora) === 250 ? { ...o, hora: 350 } : o);
+    if (typeof x.itemDesc === "string") x.itemDesc = x.itemDesc.replace(/R\$\s*250(?:,00)?\b/g, "R$ 350");
+    return x;
+  });
+}
 export function cleanConfig(b, old = {}) {
-  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && (old.ver === 7 || old.ver === 8) ? old.servicos : Array.isArray(old.servicos) && old.ver === 6 ? v7(old.servicos) : Array.isArray(old.servicos) && old.ver === 5 ? v7(v6(old.servicos)) : Array.isArray(old.servicos) && old.ver === 4 ? v7(v6(v5(old.servicos))) : Array.isArray(old.servicos) && old.ver === 3 ? v7(v6(v5(v4(old.servicos)))) : v7(v6(v5(v4(migrar(old)))));
-  if (old.ver !== CFG_VER) servicos = v9(servicos);  if (Array.isArray(b?.servicos)) {
+  let servicos = Array.isArray(old.servicos) && old.ver === CFG_VER ? old.servicos : Array.isArray(old.servicos) && (old.ver === 7 || old.ver === 8 || old.ver === 9) ? old.servicos : Array.isArray(old.servicos) && old.ver === 6 ? v7(old.servicos) : Array.isArray(old.servicos) && old.ver === 5 ? v7(v6(old.servicos)) : Array.isArray(old.servicos) && old.ver === 4 ? v7(v6(v5(old.servicos))) : Array.isArray(old.servicos) && old.ver === 3 ? v7(v6(v5(v4(old.servicos)))) : v7(v6(v5(v4(migrar(old)))));
+  if (old.ver !== CFG_VER) servicos = v10(v9(servicos));  if (Array.isArray(b?.servicos)) {
     if (b.servicos.length > MAX_SERVICOS) throw new Error(`Dá para ter até ${MAX_SERVICOS} serviços.`);
     const usados = new Set(); servicos = b.servicos.map(x => cleanServico(x, usados));
     if (!servicos.some(x => x.ativo)) throw new Error("Deixe pelo menos um serviço aparecendo para o cliente.");
@@ -215,14 +229,15 @@ export function itemCatalogo(tipo, cfg, pacotes = []) {
 // Pedir gravação, com o mesmo nome e a mesma descrição. Preço só o do cardápio (valor fixo, por hora ou o item do catálogo
 // do site, com a faixa quando o catálogo tem); serviço sem valor sai sem preço (o site põe o botão do WhatsApp).
 // Nada de cachê, item interno ou serviço escondido.
-export function publicoSite(cfg, pacotes = []) {
+export function publicoSite(cfg, pacotes = [], overrides = {}) {
   return ativos(cfg).map(s => {
-    const o = { id: s.id, nome: s.nome, desc: s.desc || "" };
+    const ov = overrides?.["svc:" + s.id] || {};
+    const o = { id: s.id, nome: s.nome, desc: (typeof ov.descricao === "string" && ov.descricao.trim() ? ov.descricao.trim().slice(0, 600) : s.desc || "") };
     if (s.cobranca === "pacote") {
       const p = pacotes.find(x => x.id === s.pacote && x.active !== false && Number(x.price) > 0);
       o.preco = p ? { tipo: "fixo", valor: Number(p.price), ...(p.faixa ? { faixa: String(p.faixa).slice(0, 40) } : {}) } : null;
-    } else if (s.cobranca === "fixo") o.preco = { tipo: "fixo", valor: s.preco, ...(s.aPartir ? { aPartir: true } : {}) };
-    else if (s.cobranca === "hora") o.preco = { tipo: "hora", aPartir: !!s.aPartir, opcoes: s.opcoes.map(x => ({ nome: x.nome, hora: x.hora })), ...(s.horasMin > HORAS.min ? { horasMin: s.horasMin } : {}) };
+    } else if (s.cobranca === "fixo") o.preco = { tipo: "fixo", valor: Number(ov.preco) > 0 ? Number(ov.preco) : s.preco, ...(s.aPartir ? { aPartir: true } : {}) };
+    else if (s.cobranca === "hora") o.preco = { tipo: "hora", aPartir: !!s.aPartir, opcoes: s.opcoes.map(x => ({ nome: x.nome, hora: Number(ov.opcoes?.[x.id]) > 0 ? Number(ov.opcoes[x.id]) : x.hora })), ...(s.horasMin > HORAS.min ? { horasMin: s.horasMin } : {}) };
     else o.preco = null;
     return o;
   });
