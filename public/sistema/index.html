@@ -605,6 +605,7 @@ async function refresh(){
   if(S.view==='orc'&&S.me?.role==='admin'){S.oa=null;render();try{await oaCarregar()}catch(e){toast(e.message)}render();return}
   if(S.view==='ped'&&(S.me?.role==='admin'||(S.me?.role==='cliente'&&S.cur))){if(S.me.role==='admin')S.pedF=null;render();try{await pedCarregar()}catch(e){toast(e.message)}render();pedVisto();pedVivo();if(S.pedPre&&isCli()&&S.ped?.opcoes){pedNovoDialog().catch(e=>toast(e.message))}return}
   if(S.view==='muse'&&S.me?.role==='admin'){S.mu=null;render();try{await muCarregar()}catch(e){S.mu={escopos:{},chaves:[],error:e.message};toast(e.message)}render();return}
+  if(S.view==='analytics'&&S.me?.role==='admin'){S.ga=null;render();try{S.ga=await api('admin/analytics?dias='+(S.gaDias||28))}catch(e){S.ga={erro:e.message}}render();return}
   if(S.view==='fin'&&S.me?.role==='admin'){S.fin=null;render();try{const [f,b,ct]=await Promise.all([api('admin/financeiro?mes='+(S.finMes||'')),api('admin/backups'),api('admin/contador').catch(()=>null)]);S.fin=f;S.backups=b.backups;S.drive=b.drive;S.contador=ct}catch(e){toast(e.message)}render();return}
   if(S.view==='hoje'&&S.me?.role!=='cliente'){S.hoje=null;render();try{S.hojeComOk=false;S.hoje=await api('hoje')}catch(e){S.hoje={error:e.message}}
     // os comentários novos entram na contagem; até chegarem (ou 8 s), a contagem fica em esqueleto para não mostrar um número que ainda vai mudar
@@ -1785,6 +1786,26 @@ function vContador(){
    <div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"><div class="tile"><b class="num">${C.clientes}</b><span>clientes atendidos</span></div><div class="tile"><b class="num">${C.projetos}</b><span>projetos entregues</span></div></div>
    <p class="mut p16" style="padding-top:0">Cliente conta uma vez se pagou (contrato ${dc.contrato||0}, avulso ${dc.avulso||0}, site ${dc.site||0}) ou recebeu uma entrega (${dc.entrega||0}). Projetos: ${dp.pautas||0} vídeos que saíram da edição, ${dp.posts||0} posts publicados sem pauta e ${dp.avulsos||0} vídeos avulsos quitados. A própria LND e clientes de teste não contam.</p></section>`;
 }
+
+function vAnalytics(){
+  const G=S.ga,dias=S.gaDias||28;
+  const sel=`<div class="row" style="flex-wrap:wrap">${[[1,'Hoje'],[7,'7 dias'],[28,'28 dias'],[90,'90 dias']].map(([d,l])=>`<button class="btn ${dias===d?'red':''}" data-gadias="${d}">${l}</button>`).join('')}</div>`;
+  const topo=`<section class="card"><div class="p16 row" style="flex-wrap:wrap"><div style="flex:1;min-width:200px"><h1 class="t">Analytics do site</h1><p class="mut">Visitas, origem, páginas e conversões do producoeslnd.com.br (Google Analytics).</p></div>${sel}</div>`;
+  if(!G)return topo+'<div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
+  if(G.erro)return topo+`<div class="empty">Não deu para ler o Analytics: ${esc(G.erro)}</div></section>`;
+  if(!G.configurado)return topo+`<div class="p16"><div class="warnbox"><b>Falta ligar a leitura do Google Analytics.</b><br>1. No Google Cloud, crie uma conta de serviço e baixe a chave JSON.<br>2. No Analytics (propriedade ${esc(G.propriedade)}), adicione o e-mail dessa conta como <b>Leitor</b>.<br>3. No Netlify, guarde a chave na variável <b>GA4_SERVICE_ACCOUNT_JSON</b> (nunca no chat).<br>A coleta do site (${esc(G.medicao)}) já está no ar; assim que a chave entrar, os números aparecem aqui sozinhos.</div></div></section>`;
+  const pct=(v,a)=>a==null||!a?'':` <span class="mut">(${v>=a?'+':''}${Math.round((v-a)/a*100)}% vs. período anterior)</span>`;
+  const mx=Math.max(1,...G.porDia.map(x=>x.visitantes));
+  const barras=G.porDia.map(x=>`<div><span class="num">${x.visitantes}</span><span style="display:flex;align-items:end;height:100%"><i style="flex:1;background:var(--red,#FB0101);height:${Math.max(2,Math.round(x.visitantes/mx*100))}%"></i></span>${esc(x.data.slice(6,8)+'/'+x.data.slice(4,6))}</div>`).join('');
+  const lista=(itens,vazio)=>itens.length?itens.map(x=>`<div class="typ row"><span style="flex:1">${esc(x[0])}</span><b class="num">${x[1].toLocaleString('pt-BR')}</b></div>`).join(''):`<div class="empty">${vazio}</div>`;
+  return topo+`<div class="tiles"><div class="tile"><b class="num">${G.agora==null?'—':G.agora.toLocaleString('pt-BR')}</b><span>agora no site</span></div><div class="tile"><b class="num">${G.visitantes.toLocaleString('pt-BR')}</b><span>visitantes${pct(G.visitantes,G.anterior?.visitantes)}</span></div><div class="tile"><b class="num">${G.sessoes.toLocaleString('pt-BR')}</b><span>sessões${pct(G.sessoes,G.anterior?.sessoes)}</span></div><div class="tile"><b class="num">${G.paginasVistas.toLocaleString('pt-BR')}</b><span>páginas vistas${pct(G.paginasVistas,G.anterior?.paginasVistas)}</span></div></div>
+  <div class="p16" style="padding-bottom:4px"><h2>Visitantes por dia</h2></div><div class="vbars">${barras||'<div class="empty">Sem visitas no período.</div>'}</div></section>
+  <section class="card"><div class="p16"><h2>Conversões</h2></div><div class="tiles"><div class="tile"><b class="num">${G.conversoes.whatsapp.toLocaleString('pt-BR')}</b><span>cliques no WhatsApp</span></div><div class="tile"><b class="num">${G.conversoes.orcamento.toLocaleString('pt-BR')}</b><span>pedidos de orçamento</span></div><div class="tile"><b class="num">${G.conversoes.gravacao.toLocaleString('pt-BR')}</b><span>solicitar gravação</span></div></div></section>
+  <section class="card"><div class="p16"><h2>De onde vem o povo</h2></div>${lista(G.origem.map(o=>[o.nome,o.sessoes]),'Sem sessões no período.')}</section>
+  <section class="card"><div class="p16"><h2>Páginas mais vistas</h2></div>${lista(G.paginas.map(o=>[o.caminho,o.vistas]),'Sem páginas vistas no período.')}</section>`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-gadias]');if(!b||S.view!=='analytics')return;S.gaDias=+b.dataset.gadias;refresh()});
+
 function vFin(){
   const F=S.fin;
   if(!F)return '<section class="card"><div class="p16"><h1 class="t">Financeiro</h1></div><div class="skel" aria-busy="true" aria-label="Carregando"><i></i><i></i><i></i></div></section>';
@@ -3779,7 +3800,7 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 });
 
-const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','orc','sales','prosp','conv','auto','contratos','avulsos','fin']],['Configurações',['team','muse','site','acc','types','tut']]];
+const GRUPOS=[['Dia a dia',['panel','hoje','ped','agenda','inbox']],['Conteúdo',['cal','board','res','ads','hist']],['Clientes e vendas',['portal','clients','entregas','parc','orc','sales','prosp','conv','auto','contratos','avulsos','fin','analytics']],['Configurações',['team','muse','site','acc','types','tut']]];
 function render(){
   const admin=S.me?.role==='admin';
   $('client').hidden=!S.clients.length;
@@ -3790,10 +3811,10 @@ function render(){
   else if(!lim&&!selfSvc(client()))T.splice(T.findIndex(t=>t[0]==='types'),1); // cliente de produção: horários ficam com a equipe
   // cliente sem plano pago (Léo, 28/12/2026): a área dele tem só Início, Pedidos de gravação e Propostas e pagamentos. Cliente com plano (Presença, Impacto, Domínio, 15/30/45) segue com o painel de hoje.
   if(isLeit()){T.unshift(['panel','Painel']);const i=T.findIndex(t=>t[0]==='inbox');if(i>=0)T.splice(i,1)}
-  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['auto','Automações'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['muse','Muse'])}
+  if(admin){T.unshift(['panel','Painel']);T.push(['fin','Financeiro'],['parc','Parceiros'],['ped','Pedidos de gravação'],['orc','Orçamentos automáticos'],['sales','Vendas'],['prosp','Prospecção'],['conv','Conversão'],['auto','Automações'],['team','Equipe'],['contratos','Contratos'],['clients','Clientes'],['analytics','Analytics do site'],['muse','Muse'])}
   if(S.me?.site)T.push(['site','Site']);
   if(!lim)T.push(['tut','Tutoriais']);
-  const tabs=lim?T:S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
+  const tabs=lim?T:S.cur?T:T.filter(t=>['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse','analytics'].includes(t[0])||(admin&&['ped','orc'].includes(t[0])));
   // menu curto: as abas do dia a dia ficam na frente; o resto abre em "Mais"
   const FRENTE=lim?['inicio','ped','prop']:S.me?.role==='cliente'?['portal','cal','res','inbox']:isLeit()?['panel','hoje','cal','res','ads']:admin?['panel','hoje','cal','board','agenda','fin']:['hoje','cal','board','agenda','inbox','res'];
   const frente=tabs.filter(t=>FRENTE.includes(t[0])),mais=tabs.filter(t=>!FRENTE.includes(t[0])),noMais=mais.some(t=>t[0]===S.view),abre=mais.length&&(S.maisOpen||noMais);
@@ -3801,8 +3822,8 @@ function render(){
   $('tabs').innerHTML=frente.map(tb).join('')+(mais.length?`<button class="tab tab-mais" data-mais aria-expanded="${!!abre}">${noMais?'Mais':abre?'Menos ▴':'Mais ▾'}</button>`:'')+(abre?`<div class="tabs-mais">${GRUPOS.map(([g,vs])=>{const L=mais.filter(t=>vs.includes(t[0]));return L.length?`<div class="tabs-gr"><span class="tabs-grt">${g}</span>${L.map(tb).join('')}</div>`:''}).join('')}${(()=>{const L=mais.filter(t=>!GRUPOS.some(([,vs])=>vs.includes(t[0])));return L.length?`<div class="tabs-gr">${L.map(tb).join('')}</div>`:''})()}</div>`:'');tabInk();
   if(lim&&!['inicio','ped','prop'].includes(S.view))S.view='inicio';
   if(S.me?.role==='cliente'&&!lim&&['inicio','prop'].includes(S.view))S.view='portal';
-  if(!lim&&!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
-  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{inicio:vCInicio,prop:vCProp,auto:()=>window.vAuto?window.vAuto():'<section class="card"><div class="empty">Carregando…</div></section>',fin:vFin,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
+  if(!lim&&!S.cur&&!['panel','hoje','fin','parc','sales','prosp','conv','auto','team','contratos','clients','agenda','avulsos','entregas','site','tut','muse','analytics'].includes(S.view)&&!(admin&&['ped','orc'].includes(S.view))){$('view').innerHTML=`<section class="card"><div class="empty">${admin?'Crie o primeiro cliente para começar.':'Nenhum cliente liberado para você ainda. Fale com a LND.'}</div></section>`;return}
+  $('view').innerHTML=(isLeit()?'<div class="warnbox" style="margin-bottom:12px"><b>Acesso só de leitura.</b> Você vê a operação, mas nada que você tocar é salvo. Dinheiro, contratos, equipe, vendas, prospecção e conversas ficam fora deste acesso.</div>':'')+{inicio:vCInicio,prop:vCProp,auto:()=>window.vAuto?window.vAuto():'<section class="card"><div class="empty">Carregando…</div></section>',fin:vFin,analytics:vAnalytics,parc:vParc,ped:vPed,orc:vOrc,muse:vMuse,tut:vTut,panel:vPanel,hoje:vHoje,sales:vSales,prosp:vProsp,conv:vConv,inbox:vInbox,res:vRes,ads:vAds,board:vBoard,agenda:vAgenda,avulsos:vAvulsos,portal:vPortal,cal:vCal,hist:vHist,acc:vAcc,types:vTypes,team:vTeam,contratos:vContratos,entregas:vEntregas,site:vSite,clients:vClients}[S.view]();
   window.LNDAuto?.depois?.(); // Automações: aviso de aprovação e de pausa no painel do cliente
   if(S.me?.role==='cliente')mpLiga(); // rastreio no mapa do pedido
   if(S.openDay)openDay(S.openDay);

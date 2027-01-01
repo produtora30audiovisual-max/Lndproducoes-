@@ -56,6 +56,7 @@ import * as PX from "../lib/pix.mjs";
 import * as PUSH from "../lib/push.mjs";
 import * as GC from "../lib/guia-candidato.mjs";
 import { zernioReq, zernioRes, zernioErro } from "../lib/zernio-v2.mjs";
+import * as GA from "../lib/analytics.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -9039,6 +9040,7 @@ async function route(req, parts) {
   // Contador do site, para o administrador: totais de agora, de onde vem cada número e se já aparece no site
   if (a === "admin" && b === "contador" && m === "GET") { needAdmin(me); return json(await contadorCalc()); }
   if (a === "admin" && b === "financeiro" && m === "GET") { needAdmin(me); return json(await finance(new URL(req.url).searchParams.get("mes"))); }
+  if (a === "admin" && b === "analytics" && m === "GET") { needAdmin(me); return json(await GA.analyticsResumo(new URL(req.url).searchParams.get("dias"))); } // GA4 do site, só administrador
   // Nota fiscal pronta para copiar: marca a entrada como "nota emitida" (com o número, se quiser), desfaz, ou guarda o CPF/CNPJ do tomador.
   // Não emite nota, não guarda certificado nem login do emissor. Não mexe em nenhum valor do Financeiro.
   if (a === "nota-fiscal" && m === "POST") {
