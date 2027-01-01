@@ -83,9 +83,13 @@ export function zernioReq(path, method = "GET", body = null, headers = {}) {
     const plat = ads
       ? ({ facebook: "metaads", googleads: "googleads", tiktok: "tiktokads" }[seg[1]] || seg[1])
       : seg[1];
+    // googleads/tiktokads recusam hostedSelection (unknown_field): o seletor deles é pickAdAccounts
+    const picker = ads && seg[1] !== "facebook"
+      ? { pickAdAccounts: true }
+      : { hostedSelection: true, ...(ads ? { postingPlatform: "facebook" } : {}) };
     return out("/connections", { method: "POST", kind: "connect", body: {
       platform: plat, profileId: q.get("profileId"), redirectUrl: q.get("redirect_url") || undefined,
-      hostedSelection: true, ...(ads && seg[1] === "facebook" ? { postingPlatform: "facebook" } : {}),
+      ...picker,
     } });
   }
 

@@ -34,7 +34,11 @@ ok(j.publicUrl === "https://pub/v.mp4" && j.uploadId === "u1", "presign res");
 r = zernioReq("/connect/instagram?profileId=p&redirect_url=https%3A%2F%2Fx");
 ok(r.path === "/connections" && r.body.hostedSelection === true && r.body.redirectUrl === "https://x", "connect");
 r = zernioReq("/connect/facebook/ads?profileId=p&redirect_url=https%3A%2F%2Fx");
-ok(r.body.platform === "metaads" && r.body.postingPlatform === "facebook", "connect ads");
+ok(r.body.platform === "metaads" && r.body.postingPlatform === "facebook" && r.body.hostedSelection === true, "connect ads");
+r = zernioReq("/connect/googleads/ads?profileId=p&redirect_url=https%3A%2F%2Fx");
+ok(r.body.platform === "googleads" && !("hostedSelection" in r.body) && r.body.pickAdAccounts === true, "connect google ads sem hostedSelection");
+r = zernioReq("/connect/tiktok/ads?profileId=p&redirect_url=https%3A%2F%2Fx");
+ok(r.body.platform === "tiktokads" && !("hostedSelection" in r.body) && r.body.pickAdAccounts === true, "connect tiktok ads sem hostedSelection");
 j = zernioRes("connect", { status: "connected", accountIds: ["a"] }); ok(j.alreadyConnected === true, "connect res");
 
 // inbox: ids guardados preservados
