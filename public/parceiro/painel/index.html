@@ -101,6 +101,28 @@ html{scroll-behavior:smooth}
 </style>
 </head>
 <body>
+<script>
+/* Abertura REC 3D (pedido do Léo, 02/01/2027): vídeo de 5 s, mudo, uma vez por sessão, com botão Pular.
+   Some sozinha no fim, se o vídeo não tocar ou se demorar. Não mexe em mais nada da página.
+   O mesmo bloco está em public/sistema/index.html e public/parceiro/painel/index.html. */
+(function(){var D=document,W=window,K='lnd_abertura_rec';
+try{if(sessionStorage.getItem(K))return;sessionStorage.setItem(K,'1')}catch(e){}
+var red=!!(W.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches),H=D.documentElement,ov=H.style.overflow,fim=false;
+var st=D.createElement('style');st.textContent='#lndAb{position:fixed;inset:0;z-index:2147483647;background:#050505;opacity:1;transition:opacity .7s cubic-bezier(.33,0,.2,1)}#lndAb.sai{opacity:0;pointer-events:none}#lndAb video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#050505}#lndAb button{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(22px,calc(env(safe-area-inset-bottom) + 14px));padding:9px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(5,5,5,.55);color:#f1f1f1;font:600 14px/1 Archivo,system-ui,-apple-system,sans-serif;letter-spacing:.02em;cursor:pointer;opacity:.85;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}#lndAb button:hover,#lndAb button:focus-visible{opacity:1;border-color:rgba(255,255,255,.6)}';
+D.head.appendChild(st);
+var o=D.createElement('div');o.id='lndAb';
+o.innerHTML='<video muted playsinline autoplay preload="auto" disablepictureinpicture poster="/assets/app/abertura-rec-a97fb0e304.jpg" src="/assets/app/abertura-rec-c0a00ba5ae.mp4" aria-hidden="true"></video><button type="button" aria-label="Pular a abertura">Pular</button>';
+D.body.appendChild(o);H.style.overflow='hidden';
+var v=o.firstChild,t1,t2;v.muted=true;
+function sair(){if(fim)return;fim=true;clearTimeout(t1);clearTimeout(t2);D.removeEventListener('keydown',tecla);H.style.overflow=ov;
+ var tira=function(){try{v.pause()}catch(e){}o.remove();st.remove()};if(red)return tira();o.className='sai';setTimeout(tira,750)}
+function tecla(e){if(e.key==='Escape')sair()}
+o.lastChild.onclick=sair;D.addEventListener('keydown',tecla);
+v.addEventListener('ended',sair);v.addEventListener('error',sair);
+v.addEventListener('playing',function(){clearTimeout(t1)});
+t1=setTimeout(sair,3500);t2=setTimeout(sair,9000);
+var p=v.play&&v.play();if(p&&p.catch)p.catch(sair);})();
+</script>
 <header><img src="/assets/home/imagem-47ec16c45a.png" alt="" width="36" height="36"><b>LND Produções · Rede de Parceiros</b></header>
 <script src="/assets/rede/rede-4f9261d98f.js"></script>
 <main id="m"><div class="card"><p class="mut">Carregando o seu painel…</p></div></main>
