@@ -10,20 +10,20 @@ export const TEXTOS = { heroLead: 320, tkTitulo: 40, tkNum: 24, tkSub: 40 };
 // Cards de "Tudo o que a LND faz": texto de partida e o que o administrador pode editar na aba Site.
 export const CARDS_PADRAO = {
   "reels-e-videos-para-redes": { titulo: "Reels e vídeos para redes", descricao: "Conteúdo contínuo pra sua empresa aparecer toda semana.", preco: "a partir de R$ 5.900/mês" },
-  "video-institucional": { titulo: "Vídeo institucional", descricao: "Apresente a empresa com a seriedade que ela tem. Este a LND fez para a Estrela Móveis, com Maurício Mattar.", preco: "" },
-  "eventos-e-after-movie": { titulo: "Eventos e after movie", descricao: "Cobertura completa do seu evento e o filme de como foi.", preco: "" },
+  "video-institucional": { titulo: "Vídeo institucional", descricao: "Apresente a empresa com a seriedade que ela tem. Este a LND fez para a Estrela Móveis, com Maurício Mattar.", preco: "captação com câmera a partir de R$ 350 por hora" },
+  "eventos-e-after-movie": { titulo: "Eventos e after movie", descricao: "Cobertura completa do seu evento e o filme de como foi.", preco: "equipe a partir de R$ 175 por hora por profissional" },
   "imagens-com-drone": { titulo: "Imagens com drone", descricao: "Tomadas aéreas da sua loja, obra, imóvel ou evento.", preco: "R$ 1.000 por hora" },
   "inspecao-de-telhado-com-drone": { titulo: "Inspeção de telhado com drone", descricao: "Sobrevoo de inspeção do telhado, por hora.", preco: "R$ 1.000 por hora" },
-  "conteudo-em-tempo-real": { titulo: "Conteúdo em tempo real", descricao: "Stories e registros postados durante o evento.", preco: "" },
+  "conteudo-em-tempo-real": { titulo: "Conteúdo em tempo real", descricao: "Stories e registros postados durante o evento.", preco: "storymaker a partir de R$ 175 por hora" },
   "videocast-para-empresas": { titulo: "Videocast para empresas", descricao: "Episódio gravado e editado, com cortes pras redes.", preco: "a partir de R$ 3.500" },
-  "video-ou-edicao-avulsa": { titulo: "Vídeo ou edição avulsa", descricao: "Um vídeo só, sem pacote mensal.", preco: "" },
+  "video-ou-edicao-avulsa": { titulo: "Vídeo ou edição avulsa", descricao: "Um vídeo só, sem pacote mensal.", preco: "captação a partir de R$ 175 por hora · edição R$ 200 por vídeo" },
   "foto-de-produto-e-catalogo": { titulo: "Foto de produto e catálogo", descricao: "Foto que vende, pra loja, site e marketplace.", preco: "a partir de R$ 1.490" },
   "foto-de-campanha": { titulo: "Foto de campanha", descricao: "Ensaio de campanha pra lançamento e mídia.", preco: "a partir de R$ 4.490" },
   "social-media-completo": { titulo: "Social media completo", descricao: "Estratégia, criação, postagem e análise do seu Instagram.", preco: "a partir de R$ 1.997/mês" },
   "gestao-de-trafego-pago": { titulo: "Gestão de tráfego pago", descricao: "Anúncios no Instagram e no Google pra trazer cliente.", preco: "a partir de R$ 1.497/mês" },
   "atendimento-com-ia-no-whatsapp": { titulo: "Atendimento com IA no WhatsApp", descricao: "Atende 24h, responde dúvidas e passa o cliente pronto pra sua equipe. Nos planos mensais, o sistema vem junto.", preco: "a partir de R$ 597/mês" },
   "publicacao-automatica-nas-redes": { titulo: "Publicação automática nas redes", descricao: "Postagem programada em todas as suas redes, sem você parar pra postar.", preco: "a partir de R$ 197/mês" },
-  "estrategia-de-marca": { titulo: "Estratégia de marca", descricao: "Posicionamento e identidade pra empresa ser lembrada.", preco: "" },
+  "estrategia-de-marca": { titulo: "Estratégia de marca", descricao: "Posicionamento e identidade pra empresa ser lembrada.", preco: "proposta da equipe" },
 };
 
 export const slugify = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
@@ -41,6 +41,16 @@ export const limpaCards = raw => {
     if (typeof v.preco === "string") c.preco = v.preco.trim().slice(0, 60);
     if (Object.keys(c).length) out[k] = c;
   }
+  return out;
+};
+
+// Card que vai ao site: o salvo por cima do padrão, mas preço/título/descrição vazios voltam ao vigente
+// (card sem preço vazio na tela; sem valor de catálogo, o padrão já diz "proposta da equipe").
+export const cardsEfetivos = raw => {
+  const salvos = limpaCards(raw), out = {};
+  for (const s of SERVICOS) { const k = slugify(s), v = { ...CARDS_PADRAO[k] };
+    for (const f of ["titulo", "descricao", "preco"]) if (salvos[k]?.[f]) v[f] = salvos[k][f];
+    out[k] = v; }
   return out;
 };
 
@@ -180,7 +190,7 @@ export function publico(cfg, L) {
   return {
     topo: { video: u(cfg?.topo?.video), capa: u(cfg?.topo?.capa) },
     reel: { video: u(cfg?.reel?.video), capa: u(cfg?.reel?.capa) },
-    textos: cfg?.textos || {}, cards: limpaCards(cfg?.cards), cardsPadrao: CARDS_PADRAO,
+    textos: cfg?.textos || {}, cards: cardsEfetivos(cfg?.cards), cardsPadrao: CARDS_PADRAO,
     servicos: Object.fromEntries(Object.entries(cfg?.servicos || {}).map(([k, v]) => [k, u(v)]).filter(([, v]) => v)),
     cardMidias: Object.fromEntries(Object.entries(limpaCardMidias(cfg?.cardMidias)).map(([k, arr]) => [k, arr.map(x => ({ url: u(x.m), tipo: x.tipo, poster: u(x.poster) })).filter(x => x.url)])),
     clientes: at(L.clientes).map(x => ({ nome: x.nome, logo: u(x.logo) })).filter(x => x.logo),

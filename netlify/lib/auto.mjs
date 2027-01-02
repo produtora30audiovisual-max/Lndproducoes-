@@ -4,6 +4,7 @@
 // 8 redes sem X, parceiro nunca vê preço de cliente, cliente nunca vê cachê nem margem. Nada publica sem aprovação,
 // a não ser a aprovação automática do item 2, que só roda com a regra ligada E o cliente marcado com a cláusula no contrato.
 import { layout } from "./avisos.mjs";
+import { legendaLimpa } from "./painel.mjs";
 
 export const WHATS = "(21) 97013-1471";
 export const WHATS_DIG = "5521970131471";
@@ -179,7 +180,7 @@ export function numerosMes(r, proximo) {
   return {
     views: Number(r?.total?.views) || 0, alcance: Number(r?.total?.reach) || 0, posts: (r?.posts || []).filter(p => !p.story).length,
     porRede: Object.entries(porRede).sort((a, b) => b[1] - a[1]),
-    melhor: top ? { titulo: String(top.caption || "").split("\n")[0].slice(0, 90) || "Conteúdo", views: reach(top), url: top.url || "", redes: top.networks || [] } : null,
+    melhor: top ? { titulo: legendaLimpa(top.caption, "Conteúdo").split("\n")[0].slice(0, 90), views: reach(top), url: top.url || "", redes: top.networks || [] } : null,
     proximo: proximo ? { mes: proximo.mes, agendadas: proximo.agendadas || 0, limite: proximo.limite || 0, diarias: (proximo.diarias || []).slice(0, 4), pautas: (proximo.pautas || []).slice(0, 5) } : null,
   };
 }
@@ -304,8 +305,9 @@ export function novosSlots(atuais, geral) {
   return JSON.stringify(novo) === JSON.stringify([...(atuais || [])].sort()) ? null : novo;
 }
 // Token vigiado: avisos 7, 3 e 1 dia antes. A Zernio renova sozinha os acessos curtos; os longos (ex.: Meta 60 dias) pedem reconexão.
-export function avisoToken(expiraEm, agora) {
+export function avisoToken(expiraEm, agora, platform = "", saude = null) {
   if (!expiraEm) return null;
+  if (platform && validadeConta({ ...(saude || {}), tokenExpiresAt: expiraEm }, platform, agora).renovaSozinho) return null; // acesso curto que renova sozinho não gera aviso
   const dias = (Date.parse(expiraEm) - agora) / 864e5;
   if (dias <= 0) return { marco: 0, dias: 0 };
   for (const m of [1, 3, 7]) if (dias <= m) return { marco: m, dias: Math.ceil(dias) };
@@ -419,11 +421,76 @@ export const CFG_FIN = () => ({
 export const PGMEI = "https://www8.receita.fazenda.gov.br/SimplesNacional/Aplicacoes/ATSPO/pgmei.app/Identificacao";
 export function divergencias(C, Cant, hoje) { // C: CX.caixa do mês fechado; Cant: do mês anterior
   const out = [];
-  const venc = (C.pendentes || []).filter(x => x.venc && x.venc < hoje);
+  const venc = Array.isArray(C.vencidos) ? C.vencidos : (C.pendentes || []).filter(x => x.venc && x.venc < hoje); // mesma lista do card "Em atraso" do Financeiro (caixa.mjs)
   if (venc.length) out.push(`${venc.length} ${venc.length === 1 ? "pagamento vencido" : "pagamentos vencidos"} ainda em aberto`);
   const semCli = (C.entradas || []).filter(x => !x.cid && !x.cliente);
   if (semCli.length) out.push(`${semCli.length} ${semCli.length === 1 ? "entrada sem cliente" : "entradas sem cliente"}`);
   const e = Number(C.entrou) || 0, ea = Number(Cant?.entrou) || 0;
   if (ea > 0 && Math.abs(e - ea) / ea > 0.5) out.push(`entradas ${e > ea ? "subiram" : "caíram"} mais de 50% em relação ao mês anterior`);
   return out;
+}
+
+/* ---------- validade da conta e Google nos posts (02/01/2027) ---------- */
+// Redes com acesso curto que a Zernio renova sozinha (refresh token): a data que o provedor devolve
+// é a do acesso atual (horas/1 dia), não um vencimento para o Léo agir. Mostrar "vale até hoje"
+// logo depois de reconectar é alarme falso. Meta/LinkedIn dão acesso longo (~60 dias): aí a data vale.
+export const REDES_RENOVA_SOZINHO = ["googlebusiness", "youtube", "tiktok", "pinterest"];
+const REDES_ACESSO_LONGO = ["instagram", "facebook", "threads", "linkedin"];
+// saude: { tokenValid, needsReconnect, tokenExpiresAt, expiresIn } da Zernio /accounts/health.
+// Devolve o que a tela e os avisos devem usar: estado, se renova sozinho, a data exibível
+// (null quando não há data real de vencimento) e se cabe aviso de vencimento.
+export function validadeConta(saude = {}, platform = "", agora = Date.now()) {
+  const exp = saude.tokenExpiresAt ? Date.parse(saude.tokenExpiresAt) : null;
+  const expOk = exp && Number.isFinite(exp) ? exp : null;
+  const dias = expOk ? (expOk - agora) / 864e5 : null;
+  if (saude.tokenValid === false)
+    return { estado: "reconectar", renovaSozinho: false, expiraExibido: null, venceEmDias: dias, aviso: null };
+  const curto = REDES_RENOVA_SOZINHO.includes(platform) || (!REDES_ACESSO_LONGO.includes(platform) && Number(saude.expiresIn) > 0 && Number(saude.expiresIn) < 3 * 864e5);
+  // acesso curto válido (mesmo com a data de hoje ou já passada no papel): renova sozinho, sem data falsa
+  if (curto && (dias === null || dias < 2))
+    return { estado: "renova", renovaSozinho: true, expiraExibido: null, venceEmDias: null, aviso: null };
+  // needsReconnect sozinho na v2 também acende por permissão/anúncio, com o token válido: atenção, não "reconecte"
+  if (saude.needsReconnect && dias !== null && dias > 7)
+    return { estado: "atencao", renovaSozinho: curto, expiraExibido: curto ? null : saude.tokenExpiresAt, venceEmDias: curto ? null : dias, aviso: null };
+  if (dias !== null && dias <= 0)
+    return { estado: "vencida", renovaSozinho: false, expiraExibido: saude.tokenExpiresAt, venceEmDias: dias, aviso: { marco: 0, dias: 0 } };
+  const aviso = dias === null ? null : dias <= 1 ? { marco: 1, dias: Math.ceil(dias) } : dias <= 3 ? { marco: 3, dias: Math.ceil(dias) } : dias <= 7 ? { marco: 7, dias: Math.ceil(dias) } : null;
+  return { estado: aviso ? "vence" : "ok", renovaSozinho: curto, expiraExibido: curto && dias !== null && dias < 2 ? null : (saude.tokenExpiresAt || null), venceEmDias: dias, aviso };
+}
+// Texto do Google a partir da legenda aprovada: sem hashtags, até 1.500 caracteres.
+export const textoGoogle = t => String(t || "").replace(/(^|\s)#[^\s#]+/g, "$1").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1500);
+const urlHttps = u => /^https:\/\//.test(String(u || "")) ? String(u) : "";
+// Destino Google Meu Negócio de um post: entra por padrão (foto E vídeo), sem depender de versão
+// gerada; só fica fora se a aprovação marcou "não sai" (usar === false) ou se não há mídia.
+// media: mídia do post principal no Google. extra: segundo post só no Google com a outra mídia
+// (vídeo com capa = vídeo no principal + foto da capa; carrossel com vídeo = foto + vídeo),
+// para o Google receber foto e vídeo sem duplicar o post das outras redes.
+export function googleDestino(p = {}, vs = null) {
+  const v = vs && typeof vs === "object" ? vs.googlebusiness : null;
+  if (v && v.usar === false) return { entra: false, motivo: "fora por escolha na aprovação", media: null, extra: null, texto: "" };
+  const texto = (v?.texto && String(v.texto).trim()) || textoGoogle(p.caption);
+  const media = Array.isArray(p.media) ? p.media : [], tipos = Array.isArray(p.mediaTipos) ? p.mediaTipos : [];
+  const capa = urlHttps(p.capa) || (urlHttps(p.thumb) && !/\.(mp4|mov)(\?|$)/i.test(p.thumb) ? urlHttps(p.thumb) : "");
+  if (media.length > 1) { // carrossel: o Google recebe 1 foto (1ª imagem ou capa) e, havendo vídeo, o vídeo em post próprio
+    const iFoto = tipos.findIndex(t => t === "image"), iVideo = tipos.findIndex(t => t === "video");
+    const foto = (iFoto >= 0 && urlHttps(media[iFoto])) || capa;
+    const video = iVideo >= 0 ? urlHttps(media[iVideo]) : "";
+    if (foto) return { entra: true, motivo: "", media: [{ url: foto, type: "image" }], extra: video ? { url: video, type: "video" } : null, texto };
+    if (video) return { entra: true, motivo: "", media: [{ url: video, type: "video" }], extra: null, texto };
+    return { entra: false, motivo: "sem mídia para o Google", media: null, extra: null, texto };
+  }
+  const url = urlHttps(p.mediaUrl);
+  if (!url) return { entra: false, motivo: "sem mídia para o Google", media: null, extra: null, texto };
+  if (p.kind === "video") return { entra: true, motivo: "", media: [{ url, type: "video" }], extra: capa ? { url: capa, type: "image" } : null, texto };
+  return { entra: true, motivo: "", media: [{ url, type: "image" }], extra: null, texto };
+}
+// Resultados por rede: toda rede conectada das 8 aparece, mesmo zerada (o Google sumia da tela
+// quando não tinha métrica no período). X nunca entra.
+export function resultadosPorRede(byNet = {}, conectadas = [], zero = () => ({})) {
+  const out = {};
+  for (const r of conectadas || []) if (REDES_8.includes(r)) out[r] = byNet[r] || zero();
+  for (const [r, m] of Object.entries(byNet || {})) if (r !== "twitter" && !(r in out)) out[r] = m;
+  if (!Object.keys(out).length) for (const r of REDES_8) out[r] = zero();
+  return Object.entries(out).map(([platform, m]) => ({ platform, m }))
+    .sort((a, b) => ((b.m.views || 0) + (b.m.impressions || 0)) - ((a.m.views || 0) + (a.m.impressions || 0)) || REDES_8.indexOf(a.platform) - REDES_8.indexOf(b.platform));
 }

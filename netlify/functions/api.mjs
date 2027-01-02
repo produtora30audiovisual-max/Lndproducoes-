@@ -59,7 +59,8 @@ import * as CANDV from "../lib/candidato-vencido.mjs"; // candidato vencido apag
 import { zernioReq, zernioRes, zernioErro } from "../lib/zernio-v2.mjs";
 import * as A3 from "../lib/automacoes3.mjs"; // 3 automações 31/12: recuperação, preço Gabi, pós-entrega (tudo pelo ok do Léo)
 import * as GA from "../lib/analytics.mjs";
-import * as CRM from "../lib/crm.mjs"; // CRM simples automatizado (01/01/2027): funil montado dos dados reais, só administrador
+import * as CRM from "../lib/crm.mjs";
+import * as PN from "../lib/painel.mjs"; // auditoria 02/01/2027: status efetivo, engajamento, dedupe, legenda, tráfego // CRM simples automatizado (01/01/2027): funil montado dos dados reais, só administrador
 
 export const config = { path: "/api/*" };
 
@@ -70,8 +71,8 @@ const TZ = "America/Sao_Paulo";
 const ZERNIO = "https://api.zernio.com/v2"; // migrado da v1 em 31/12/2026 (adaptador em lib/zernio-v2.mjs)
 const SESSION_HOURS = 12;
 const MAX_TRIES = 5, LOCK_MIN = 15;
-const PLATFORMS = ["instagram", "facebook", "tiktok", "youtube", "linkedin", "threads", "pinterest", "twitter"];
-const PLN_NOME = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", threads: "Threads", pinterest: "Pinterest", twitter: "X" };
+const PLATFORMS = [...AU.REDES_8]; // 8 redes, sem X: o Google Meu Negócio entra e o X fica fora (02/01/2027)
+const PLN_NOME = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", threads: "Threads", pinterest: "Pinterest", googlebusiness: "Google Meu Negócio", twitter: "X" };
 // O Threads aceita no máximo 500 caracteres por post. Legenda maior vira uma versão curta só para o Threads:
 // primeiro tira as hashtags do fim; se ainda passar, corta no último fim de frase; senão, na última palavra com "…".
 // Conta em unidades de JS (emoji conta 2), o que fica abaixo do limite da Meta com folga.
@@ -139,7 +140,7 @@ const uid = (n = 10) => crypto.randomBytes(n).toString("base64url").slice(0, n);
 // ---------- datas no fuso de São Paulo ----------
 // post "atrasado": continua agendado 2 horas depois do horário (dá tempo de a publicação ser conferida na rede)
 function atrasoCorte() { const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(Date.now() - 2 * 3600e3)); const g = t => p.find(x => x.type === t).value; return `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}`; }
-const atrasada = (p, corte = atrasoCorte()) => p.status === "agendada" && (p.date + " " + p.time) < corte;
+const atrasada = (p, corte = atrasoCorte()) => PN.postAtrasado(p, corte); // já saiu numa rede: não é atrasado, mesmo sem sincronizar
 function spNow() {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
   const g = t => p.find(x => x.type === t).value;
@@ -897,8 +898,11 @@ async function z(path, opts = {}) {
       req = { ...req, path: "/ad-accounts/" + encodeURIComponent(adAcc) + "/targeting/search" + req.targeting.query + "&connectionId=" + encodeURIComponent(req.targeting.connectionId) };
     } catch { req = { base: "https://zernio.com/api/v1", path, method: "GET", body: null, idem: null, kind: "v1", follow: false }; }
   }
+  const msTotal = ms ?? ((fo.method || "GET") === "GET" ? 15000 : 0), t0z = Date.now(); // leitura sempre com teto; escrita só com o ms de quem chama
   const chama = async (r0) => {
-    const ctl = ms ? new AbortController() : null, tm = ms ? setTimeout(() => ctl.abort(), ms) : null;
+    const resta = msTotal ? msTotal - (Date.now() - t0z) : 0;
+    if (msTotal && resta <= 0) { const er = new HttpError(504, "A Zernio demorou para responder."); er.zTimeout = true; throw er; }
+    const ctl = msTotal ? new AbortController() : null, tm = msTotal ? setTimeout(() => ctl.abort(), resta) : null;
     let r, t;
     try {
       r = await fetch(r0.base + r0.path, { method: r0.method, ...(ctl ? { signal: ctl.signal } : {}),
@@ -984,7 +988,34 @@ const platBad = x => /fail|error/.test(x.status || "");
 // de cada rede não confundirem o Reels com o Story (os dois usam a mesma conta do Instagram).
 const STORY_MAX_S = 60; // o Instagram só aceita Story de vídeo com até 60 segundos
 const storyEntry = p => p.story?.accountId ? { platform: "instagram", story: true, accountId: p.story.accountId, status: p.story.status || "pending", error: p.story.error || null, url: p.story.url || null, pid: p.story.pid || null } : null;
-const allPlats = p => (p.platforms || []).concat(storyEntry(p) || []);
+// Google foto E vídeo: a outra mídia vai num post só do Google (p.googleExtra), fora de p.platforms
+const googleEntry = p => p.googleExtra?.accountId ? { platform: "googlebusiness", googleExtra: true, tipo: p.googleExtra.tipo || null, accountId: p.googleExtra.accountId, status: p.googleExtra.status || "pending", error: p.googleExtra.error || null, url: p.googleExtra.url || null, pid: p.googleExtra.pid || null } : null;
+const allPlats = p => (p.platforms || []).concat(storyEntry(p) || []).concat(googleEntry(p) || []);
+const googleCta = (cl, VS) => ({ topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: VS?.googlebusiness?.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } });
+function applyGoogleZ(p, zp) {
+  if (!p.googleExtra || !zp) return;
+  const x = (Array.isArray(zp.platforms) ? zp.platforms.map(zPlat) : []).find(y => y.platform === "googlebusiness");
+  if (x) Object.assign(p.googleExtra, { status: x.status, error: x.error, url: x.url, pid: x.pid });
+  else if (STATUS[zp.status] === "falhou") Object.assign(p.googleExtra, { status: "failed" });
+}
+// Cria o post extra do Google com a outra mídia (foto da capa ou vídeo do carrossel). Falha aqui não trava as outras redes.
+async function zGoogleExtra(cl, p, accId, now) {
+  const VS = p.versoes && typeof p.versoes === "object" ? p.versoes : null;
+  const dest = AU.googleDestino(p, VS);
+  if (!accId || !dest.entra || !dest.extra || p.googleExtra?.zid) return;
+  const payload = { title: p.caption.slice(0, 90) || "Publicação LND", content: dest.texto || p.caption, mediaItems: [dest.extra],
+    platforms: [{ platform: "googlebusiness", accountId: accId, customContent: dest.texto || p.caption, platformSpecificData: googleCta(cl, VS) }],
+    timezone: TZ, externalId: cl.id + ":" + p.id + ":google-" + dest.extra.type, ...(now ? { publishNow: true } : { scheduledFor: `${p.date}T${p.time}:00` }) };
+  try {
+    const j = await z("/posts", { method: "POST", ms: 12000, headers: { "Idempotency-Key": "lnd-" + p.id + "-google-" + dest.extra.type + (p.googleExtra?.tries ? "-" + p.googleExtra.tries : "") }, body: JSON.stringify(payload) });
+    const zp = j.post || j;
+    p.googleExtra = { accountId: accId, tipo: dest.extra.type, zid: zp._id || null, status: "pending", error: null, url: null, pid: null, tries: p.googleExtra?.tries || 0 };
+    applyGoogleZ(p, zp);
+  } catch (err) {
+    if (err.zTimeout) { p.googleExtra = { accountId: accId, tipo: dest.extra.type, zid: null, status: "pending", error: null, tries: p.googleExtra?.tries || 0 }; return; } // pode ter criado: a mesma chave segura a repetição
+    p.googleExtra = { accountId: accId, tipo: dest.extra.type, zid: null, status: "failed", error: String(err.message || "Não foi possível agendar no Google.").slice(0, 400), tries: p.googleExtra?.tries || 0 };
+  }
+}
 function applyStoryZ(p, zp) {
   if (!p.story || !zp) return;
   const x = (Array.isArray(zp.platforms) ? zp.platforms.map(zPlat) : []).find(y => y.platform === "instagram");
@@ -1038,6 +1069,7 @@ async function syncZ(p) {
     } catch { /* tenta na próxima */ }
   }
   if (p.story?.zid) { try { const sj = await z("/posts/" + p.story.zid, { ms: 5000 }); applyStoryZ(p, sj.post || sj); } catch { /* tenta na próxima */ } }
+  if (p.googleExtra?.zid) { try { const gj = await z("/posts/" + p.googleExtra.zid, { ms: 5000 }); applyGoogleZ(p, gj.post || gj); } catch { /* tenta na próxima */ } }
   applyZ(p, zp);
 }
 
@@ -1083,7 +1115,7 @@ function fixNames(text, terms) {
   return tk.join("");
 }
 // Legenda que é só o nome do arquivo (ex.: "3334A9DA 997C…", "IMG_2041.mp4") não vai ao ar
-const looksLikeFile = t => { const x = String(t || "").trim(); return (x.length < 30 && !/[a-zà-ÿ]{3,}\s+[a-zà-ÿ]{2,}/i.test(x)) || /^(img|vid|dsc|pxl|mvi|gopr|whatsapp (image|video))[\s_-]*\d/i.test(x) || /^[0-9a-f]{6,}[\s_-]+[0-9a-f]{3,}/i.test(x) || /\.(mp4|mov|jpe?g|png|webp|heic)$/i.test(x); };
+const looksLikeFile = t => { const x = String(t || "").trim(); return PN.legendaArquivo(x) || (x.length < 30 && !/[a-zà-ÿ]{3,}\s+[a-zà-ÿ]{2,}/i.test(x)); };
 async function getClient(u, cid) {
   if (!canClient(u, cid)) fail(403, "Você não tem acesso a este cliente.");
   const all0 = await getJ("clients", []);
@@ -1380,8 +1412,8 @@ FORMATO DA RESPOSTA
 const MKEYS = ["impressions", "reach", "views", "likes", "comments", "shares", "saves", "clicks", "follows"];
 const zeroM = () => Object.fromEntries(MKEYS.map(k => [k, 0]));
 const addM = (a, b) => { for (const k of MKEYS) a[k] += Number(b?.[k]) || 0; return a; };
-// Engajamento sobre a maior base (visualizações, impressões ou alcance), com teto de 100%: story com 1 visualização não vira "200%"
-const erOf = m => { const base = Math.max(m.impressions || 0, m.reach || 0, m.views || 0); return base ? Math.min(100, Math.round(((m.likes + m.comments + m.shares + m.saves) / base) * 10000) / 100) : 0; };
+// Engajamento sobre a base exibida na tela (visualizações, ou impressões, ou alcance): % bate com os números mostrados
+const erOf = m => PN.erExibido(m);
 const isStory = x => [x?.type, x?.postType, x?.contentType, x?.mediaType, x?.format, ...(Array.isArray(x?.platforms) ? x.platforms.flatMap(p => [p?.type, p?.postType, p?.contentType, p?.platformSpecificData?.contentType]) : [])].some(v => /stor/i.test(String(v || "")));
 const ER_MIN_BASE = 50; // abaixo disso a porcentagem engana e o post não entra em "mais engajamento"
 // TikTok e YouTube não mandam impressões: cada visualização conta como impressão; e alcance nunca passa das impressões da mesma rede
@@ -1393,7 +1425,7 @@ async function results(cl, days) {
   const to = spNow().date, from = addDays(to, -days + 1);
   const list = [];
   for (let page = 1; page <= 4; page++) {
-    const j = await z(`/analytics?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&limit=100&page=${page}&sortBy=date&order=desc`);
+    const j = await z(`/analytics?profileId=${encodeURIComponent(cl.zernioProfileId)}&fromDate=${from}&toDate=${to}&limit=100&page=${page}&sortBy=date&order=desc`, { ms: 12000 });
     const items = j.posts || j.data || j.items || (Array.isArray(j) ? j : []);
     list.push(...items);
     const pg = j.pagination || {};
@@ -1408,16 +1440,16 @@ async function results(cl, days) {
         if (!p.analytics) continue;
         const an = normM(p.analytics);
         addM(m, an);
-        const n = p.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), an);
+        const n = p.platform || "outra"; if (n !== "twitter") byNet[n] = addM(byNet[n] || zeroM(), an); // sem X
       }
     } else if (x.analytics) {
       const an = normM(x.analytics);
       addM(m, an);
-      const n = x.platform || plats[0]?.platform || "outra"; byNet[n] = addM(byNet[n] || zeroM(), an);
+      const n = x.platform || plats[0]?.platform || "outra"; if (n !== "twitter") byNet[n] = addM(byNet[n] || zeroM(), an);
     }
     addM(total, m);
     return {
-      id: x._id || x.id, caption: capUnica(x.content || x.caption).slice(0, 400),
+      id: x._id || x.id, caption: PN.legendaLimpa(capUnica(x.content || x.caption), "").slice(0, 400),
       date: String(x.publishedAt || x.scheduledFor || x.createdAt || "").slice(0, 10),
       networks: [...new Set(plats.map(p => p.platform).concat(x.platform ? [x.platform] : []))],
       url: plats.find(p => p.platformPostUrl)?.platformPostUrl || x.platformPostUrl || null,
@@ -1427,28 +1459,29 @@ async function results(cl, days) {
       m, er: erOf(m),
     };
   });
-  const nets = Object.entries(byNet).map(([platform, m]) => ({ platform, m, er: erOf(m) })).sort((a, b) => (b.m.views + b.m.impressions) - (a.m.views + a.m.impressions));
+  let conectadas = []; try { conectadas = (await activeAccounts(cl)).filter(a => !(cl.paused || []).includes(a.id)).map(a => a.platform); } catch { /* sem a lista, entram as 8 zeradas */ }
+  const nets = AU.resultadosPorRede(byNet, conectadas, zeroM).map(({ platform, m }) => ({ platform, m, er: erOf(m) })); // Google e toda conectada aparecem mesmo zeradas
   const reach = p => p.m.views || p.m.impressions || p.m.reach;
   // a Zernio lista um item por rede; os posts da LND são reconhecidos pelo id ou pelo link do post em cada rede
   const sysP = await getJ("posts/" + cl.id, []), normU = u => String(u || "").replace(/^https?:\/\/(www\.|m\.)?/i, "").replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
   const mine = new Set(sysP.flatMap(p => [p.zernioPostId, p.story?.zid]).filter(Boolean)), mineU = new Set(sysP.flatMap(p => allPlats(p).map(x => normU(x.url))).filter(Boolean));
-  return {
+  const outRes = PN.normalizaResultados({
     from, to, days, count: posts.length, total, er: erOf(total), nets,
     sistema: posts.filter(p => (p.lnd = mine.has(p.zid) || mine.has(p.pid) || p.urls.some(u => mineU.has(normU(u))))).length, porRede: true, stories: posts.filter(p => p.story).length,
-    top: [...posts].sort((a, b) => reach(b) - reach(a)).slice(0, 5),
-    topEr: [...posts].filter(p => !p.story && Math.max(p.m.views, p.m.impressions, p.m.reach) >= ER_MIN_BASE).sort((a, b) => b.er - a.er).slice(0, 5),
-    low: [...posts].filter(p => reach(p) > 0).sort((a, b) => reach(a) - reach(b)).slice(0, 3),
-    posts: posts.slice(0, 60),
-  };
+    top: [], topEr: [], low: [], // preenchidos por PN.normalizaResultados (dedupe por id/link/legenda: um item por rede não repete no top)
+    posts,
+  });
+  outRes.posts = outRes.posts.slice(0, 60);
+  return outRes;
 }
 // Resultados guardados por cliente e período: a tela abre na hora com o último número salvo
 // e o navegador pede a versão nova em segundo plano. Um só registro por cliente/período (não é lista).
-const RES_FRESH = 10 * 60e3;
+const RES_FRESH = 3 * 60e3; // primeira leitura: cache velho é corrigido na hora e a tela busca o novo em segundo plano
 async function resultsCached(cl, days, { fresh = false, maxAge = RES_FRESH } = {}) {
   const k = `rescache/${cl.id}/${days}`;
   if (!fresh) {
     const c = await getJ(k, null);
-    if (c?.r && (maxAge === Infinity || Date.now() - c.at < maxAge)) return { ...c.r, cachedAt: c.at, stale: Date.now() - c.at >= RES_FRESH };
+    if (c?.r && (maxAge === Infinity || Date.now() - c.at < maxAge)) return { ...PN.normalizaResultados(c.r), cachedAt: c.at, stale: Date.now() - c.at >= RES_FRESH };
   }
   const r = await results(cl, days), at = Date.now();
   try { await setJ(k, { at, r }); } catch (err) { console.error("rescache", err); }
@@ -1464,9 +1497,9 @@ Visualizações ${r.total.views}, impressões ${r.total.impressions}, alcance ${
 Por rede:
 ${r.nets.map(n => `- ${n.platform}: views ${n.m.views}, impressões ${n.m.impressions}, curtidas ${n.m.likes}, comentários ${n.m.comments}, engajamento ${n.er}%`).join("\n") || "- sem dados por rede"}
 Posts com mais alcance:
-${r.top.map(fmt).join("\n") || "- nenhum"}
+${r.top.slice(0, 3).map(fmt).join("\n") || "- nenhum"}
 Posts com maior engajamento:
-${r.topEr.map(fmt).join("\n") || "- nenhum"}
+${r.topEr.slice(0, 3).map(fmt).join("\n") || "- nenhum"}
 Posts mais fracos:
 ${r.low.map(fmt).join("\n") || "- nenhum"}
 ${ads ? `
@@ -1490,7 +1523,13 @@ Tom profissional, confiante e direto, sem exagero. Não diga "foram X posts" com
 }
 async function feedbackText(cl, r, plano, ads) {
   if (!env("ANTHROPIC_API_KEY")) fail(503, "A IA ainda não foi configurada (ANTHROPIC_API_KEY no Netlify).");
-  return claude([{ type: "text", text: feedbackPrompt(cl, r, plano, ads) }], plano ? 2600 : 2000, AI_MODELS()[0], 9000).then(endClean).catch(async err => { await logAiError(err.message); throw err; });
+  const prompt = feedbackPrompt(cl, r, plano, ads), modelos = AI_MODELS();
+  try { return endClean(await claude([{ type: "text", text: prompt }], plano ? 1600 : 1300, modelos[0], 14000)); }
+  catch (err) { // timeout/erro: tenta o modelo rápido com menos tokens antes de desistir (relatório mensal não trava)
+    await logAiError(err.message);
+    if (!modelos[1]) throw err;
+    return endClean(await claude([{ type: "text", text: prompt }], 1100, modelos[1], 10000));
+  }
 }
 // ---------- imagens com a OpenAI (ChatGPT) ----------
 // O ChatGPT só gera imagens. Textos continuam com o Claude e anúncios com a Meta.
@@ -2392,10 +2431,11 @@ async function zPlatsPut(cl, p) {
   const thTxt = VS?.threads?.texto || threadsText(p.caption), thCut = thTxt !== String(p.caption || "").trim();
   const out = [];
   for (const x of p.platforms || []) {
+    if (x.platform === "twitter") continue; // sem X
     const o = { platform: x.platform, accountId: x.accountId };
     if (VS?.[x.platform]?.texto) o.customContent = VS[x.platform].texto; else if (x.platform === "threads" && thCut) o.customContent = thTxt;
     if (x.platform === "youtube" && VS?.youtube?.titulo) o.platformSpecificData = { title: VS.youtube.titulo.slice(0, 100) };
-    if (x.platform === "googlebusiness" && VS) o.platformSpecificData = { topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: VS.googlebusiness?.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } };
+    if (x.platform === "googlebusiness") { const dest = AU.googleDestino(p, VS); o.customContent = dest.texto || p.caption; if (dest.media) o.customMedia = dest.media; o.platformSpecificData = googleCta(cl, VS); }
     if (x.platform === "pinterest") {
       const b = (VS?.pinterest?.board && await pinBoardNome(x.accountId, VS.pinterest.board)) || await pinBoard(x.accountId);
       o.platformSpecificData = { ...(b ? { boardId: b.id } : {}), link: p.pinLink || pinLinks(cl)[0], title: (VS?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) };
@@ -2490,18 +2530,21 @@ async function zPublish(cl, p, now) {
   // carrossel de vídeos (27/12): sai inteiro no Instagram e no Threads; as outras redes recebem a capa do 1º slide
   const vidC = nMedia > 1 && Array.isArray(p.mediaTipos) && p.mediaTipos.length === nMedia && p.mediaTipos.includes("video") && /^https:\/\//.test(String(p.capa || ""));
   const umaSo = (p.origem === "muse" || vidC) && nMedia > 1; // carrossel do Muse: onde a rede não aceita carrossel, vai só a 1ª imagem (ou a capa, no de vídeos), com aviso
-  // Google Meu Negócio só entra com versão aprovada marcada para sair, e só com foto (a API do Google não aceita vídeo nem carrossel)
-  let accs = (await activeAccounts(cl)).filter(x => (PLATFORMS.includes(x.platform) || (x.platform === "googlebusiness" && VS && LG.sai(VS, "googlebusiness") && ((p.kind === "image" && nMedia === 1) || umaSo))) && !(cl.paused || []).includes(x.id));
+  // Google Meu Negócio é destino padrão das 8 redes, com foto E vídeo (02/01/2027): entra conectado e não pausado,
+  // com a versão aprovada ou com o texto derivado da legenda; só fica fora se a aprovação marcou "não sai".
+  const gDest = AU.googleDestino(p, VS);
+  let accs = (await activeAccounts(cl)).filter(x => PLATFORMS.includes(x.platform) && !(cl.paused || []).includes(x.id) && (x.platform !== "googlebusiness" || gDest.entra));
   if (!accs.length) fail(400, "Nenhuma conta ativa. Conecte as redes em Contas.");
   if (nMedia > 1) { // carrossel: só redes que aceitam várias imagens no mesmo post
-    accs = accs.filter(x => { const ok = vidC ? (x.platform === "instagram" || (x.platform === "threads" && nMedia <= 10)) : ["instagram", "facebook", "threads", "linkedin"].includes(x.platform) || (x.platform === "twitter" && nMedia <= 4); if (!ok && umaSo && x.platform !== "youtube") { primeira.push(x.platform); return true; } if (!ok) puladas.push(x.platform); return ok; });
+    accs = accs.filter(x => { const ok = vidC ? (x.platform === "instagram" || (x.platform === "threads" && nMedia <= 10)) : ["instagram", "facebook", "threads", "linkedin"].includes(x.platform); if (x.platform === "googlebusiness") return gDest.entra; if (!ok && umaSo && x.platform !== "youtube") { primeira.push(x.platform); return true; } if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita carrossel. Conecte Instagram, Facebook, Threads ou LinkedIn.");
   } else if (p.kind !== "video") { // foto: o YouTube só aceita vídeo
     accs = accs.filter(x => { const ok = x.platform !== "youtube"; if (!ok) puladas.push(x.platform); return ok; });
     if (!accs.length) fail(400, "Nenhuma rede conectada aceita foto. Conecte Instagram, Facebook ou outra rede além do YouTube.");
   }
-  if (VS) { // versões por rede: cada rede sai com o texto aprovado dela; rede sem versão aprovada não recebe cópia da legenda
+  if (VS) { // versões por rede: cada rede sai com o texto aprovado dela; rede sem versão aprovada não recebe cópia da legenda (Google é a exceção: destino padrão)
     accs = accs.filter(x => {
+      if (x.platform === "googlebusiness") { if (VS.googlebusiness?.usar === false) { naoUsa.push(x.platform); return false; } return gDest.entra; }
       if (!VS[x.platform]) { semVersao.push(x.platform); return false; }
       if (!LG.sai(VS, x.platform)) { naoUsa.push(x.platform); return false; }
       return true;
@@ -2513,14 +2556,14 @@ async function zPublish(cl, p, now) {
   const pins = {}, pinLink = VS?.pinterest?.link || pinLinks(cl)[0];
   for (const x of accs) if (x.platform === "pinterest") { const b = (VS?.pinterest?.board && await pinBoardNome(x.id, VS.pinterest.board)) || await pinBoard(x.id); pins[x.id] = { ...(b ? { boardId: b.id } : {}), link: pinLink, title: (VS?.pinterest?.titulo || pinTitle(p.caption)).slice(0, 100) }; }
   const extra0 = x => { // texto e campos próprios de cada rede (versões aprovadas)
+    if (x.platform === "googlebusiness") return { customContent: gDest.texto || p.caption, ...(gDest.media ? { customMedia: gDest.media } : {}), platformSpecificData: googleCta(cl, VS) };
     if (!VS) return x.platform === "threads" && thCut ? { customContent: thTxt } : {};
     const v = VS[x.platform] || {}, o = { customContent: v.texto };
     if (x.platform === "youtube" && v.titulo) o.platformSpecificData = { title: v.titulo.slice(0, 100) };
     if (x.platform === "pinterest" && p.pinMedia && p.kind === "image") o.customMedia = [{ url: p.pinMedia, type: "image" }]; // pin em 2:3
-    if (x.platform === "googlebusiness") o.platformSpecificData = { topicType: "STANDARD", callToAction: { type: "LEARN_MORE", url: v.botao === "whatsapp" ? lgCtx(cl, []).waLink || pinLinks(cl)[0] : (lgCtx(cl, []).site || pinLinks(cl)[0]) } };
     return o;
   };
-  const extra = x => primeira.includes(x.platform) ? { ...extra0(x), customMedia: [{ url: vidC ? p.capa : p.media[0], type: "image" }] } : extra0(x);
+  const extra = x => x.platform !== "googlebusiness" && primeira.includes(x.platform) ? { ...extra0(x), customMedia: [{ url: vidC ? p.capa : p.media[0], type: "image" }] } : extra0(x);
   const payload = {
     title: p.caption.slice(0, 90) || "Publicação LND", content: p.caption,
     mediaItems: Array.isArray(p.media) && p.media.length > 1 ? p.media.map((u, i) => ({ url: u, type: vidC && p.mediaTipos[i] === "video" ? "video" : "image" })) : [{ url: p.mediaUrl, type: p.kind === "video" ? "video" : "image" }],
@@ -2559,6 +2602,8 @@ async function zPublish(cl, p, now) {
     else if (p.dur > STORY_MAX_S + 0.5) p.warnings.push(`Story não sai: o vídeo tem ${Math.round(p.dur)} s e o Story do Instagram aceita até ${STORY_MAX_S} s. O Reels sai normal.`);
     else { p.story = { accountId: ig.id, status: "pending" }; await zStory(cl, p, now); if (p.story.status === "failed") p.warnings.push("O Story não foi agendado: " + p.story.error + " Toque em Reenviar depois."); }
   }
+  const gAcc = accs.find(x => x.platform === "googlebusiness");
+  if (gAcc && gDest.extra && !p.googleExtra?.zid) { await zGoogleExtra(cl, p, gAcc.id, now); if (p.googleExtra?.status === "failed") p.warnings.push("Google Meu Negócio: a " + (gDest.extra.type === "image" ? "foto" : "versão em vídeo") + " não foi agendada: " + p.googleExtra.error + " Toque em Reenviar depois."); }
   applyZ(p, zp);
   if (p.kind === "video" && temPin(p)) { p.pinVideo = null; delete p.pinVid; await pinVidQueue(cl, p).catch(() => {}); } // cópia MP4 H.264 + AAC só para o Pinterest
   return p;
@@ -3147,8 +3192,11 @@ async function monthlyReportStep() {
         pautas: board.filter(cd => ["pauta", "roteiro", "captacao", "edicao"].includes(cd.stage)).map(cd => cd.title).slice(0, 8) };
       const ads = await adsMonthSummary(cl).catch(() => null); // números de anúncio; sem conta de anúncio, o relatório segue sem eles
       const numeros = (await auCfg()).relatorio.numeros ? AU.numerosMes(r, plano) : null; // Automações: views, posts por rede, melhor conteúdo e próximo mês, sem IA
-      const text = (numeros ? AU.numerosTexto(numeros) + "\n\n" : "") + await feedbackText(cl, r, plano, ads);
-      rep0 = { mes: mo, at: Date.now(), text, enviado: false, plano: true, ads, numeros };
+      let analise, semIa = false;
+      try { analise = await feedbackText(cl, r, plano, ads); }
+      catch (err) { semIa = true; analise = PN.relatorioFallback(numeros || AU.numerosMes(r, plano)); await logAiError("Relatório mensal sem IA: " + err.message); } // timeout da IA não derruba o relatório: números do sistema + resumo determinístico
+      const text = (numeros ? AU.numerosTexto(numeros) + "\n\n" : "") + analise;
+      rep0 = { mes: mo, at: Date.now(), text, enviado: false, plano: true, ads, numeros, ...(semIa ? { semIa: true } : {}) };
     } catch (err) { await setJ(k, { mes: mo, at: Date.now(), erro: err.message, tentativas: (prev?.tentativas || (prev ? 1 : 0)) + 1 }); continue; }
     if (emailOn() && (await autoConf()).relatorioEmail) await emailReport(cl, rep0); // interruptor no Painel (ligado, como sempre foi)
     await setJ(k, rep0);
@@ -3169,9 +3217,9 @@ const FILA_ST = ["agendada", "aprovacao", "ajuste"];
 function filaOf(posts, now = spNow()) {
   const ate = addDays(now.date, FILA_DIAS);
   const vivos = posts.filter(p => p.status !== "cancelada");
-  const futuros = vivos.filter(p => FILA_ST.includes(p.status) && (p.date > now.date || (p.date === now.date && p.time >= now.time)))
+  const futuros = vivos.filter(p => FILA_ST.includes(p.status) && !PN.jaPublicou(p) && (p.date > now.date || (p.date === now.date && p.time >= now.time)))
     .sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
-  const pubs = vivos.filter(p => ["publicada", "ressalva"].includes(p.status)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time));
+  const pubs = vivos.filter(p => PN.jaPublicou(p)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time));
   return {
     nos3dias: futuros.filter(p => p.date <= ate).length,
     proxima: futuros[0] ? { date: futuros[0].date, time: futuros[0].time } : null,
@@ -3192,7 +3240,7 @@ async function hojeDe(me) {
   const nomes = Object.fromEntries(clients.map(c => [c.id, c.name]));
   const prazos = [];
   const out = await Promise.all(clients.map(async cl => {
-    const posts = await getJ("posts/" + cl.id, []);
+    const posts = (await postsSync(cl, 4).catch(() => null))?.posts || await getJ("posts/" + cl.id, []); // confere na Zernio antes de chamar de atrasado
     for (const x of OP.prazosDe(await getJ("board/" + cl.id, []), now.date)) prazos.push({ ...x, cid: cl.id, cliente: cl.name });
     const f = filaOf(posts, now);
     const stt = await getJ("autoreply/" + cl.id, { log: [] });
@@ -3205,17 +3253,17 @@ async function hojeDe(me) {
     if (presos) itens.push({ nivel: 1, view: "cal", texto: `${presos} ${presos === 1 ? "post agendado passou do horário e não saiu" : "posts agendados passaram do horário e não saíram"} (aparece como atrasado no Calendário)` });
     if (falhou) itens.push({ nivel: 1, view: "hist", texto: `${falhou} ${falhou === 1 ? "post falhou" : "posts falharam"} ao publicar nos últimos 7 dias` });
     if (f.publica && !f.nos3dias) itens.push({ nivel: 1, view: "cal", texto: f.proxima ? `Fila vazia até ${brDia(f.proxima.date)}: nada agendado nos próximos ${FILA_DIAS} dias` : `Fila vazia: nenhum post agendado${f.ultima ? " (último publicado em " + brDia(f.ultima.date) + ")" : ""}` });
-    // legenda: post da fila dos próximos 7 dias sem legenda ou com a mesma legenda de outro post (últimos 30 dias ou na fila)
+    // legenda: post da fila dos próximos 7 dias sem legenda ou com a mesma legenda (ou quase igual) de outro post (últimos 30 dias ou na fila)
     { const ate7 = addDays(now.date, 7), de30 = addDays(now.date, -30), normCap = t => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
       const fila7 = posts.filter(p => FILA_ST.includes(p.status) && p.date >= now.date && p.date <= ate7);
       const semLeg = fila7.filter(p => !normCap(p.caption)).length;
       const outras = posts.filter(p => p.status !== "cancelada" && p.date >= de30), cont = {};
       for (const p of outras) { const k = normCap(p.caption); if (k.length >= 20) cont[k] = (cont[k] || 0) + 1; }
-      const repetida = fila7.filter(p => (cont[normCap(p.caption)] || 0) > 1).length;
+      const repetida = fila7.filter(p => (cont[normCap(p.caption)] || 0) > 1 || outras.some(q => q.id !== p.id && PN.legendasParecidas(p.caption, q.caption))).length;
       if (semLeg) itens.push({ nivel: 2, view: "cal", texto: `${semLeg} ${semLeg === 1 ? "post agendado" : "posts agendados"} nos próximos 7 dias sem legenda` });
       if (repetida) itens.push({ nivel: 2, view: "cal", texto: `${repetida} ${repetida === 1 ? "post agendado" : "posts agendados"} nos próximos 7 dias com a mesma legenda de outro post` }); }
     const hojePosts = posts.filter(p => p.date === now.date && p.status !== "cancelada").sort((x, y) => x.time.localeCompare(y.time))
-      .map(p => ({ time: p.time, status: atrasada(p) ? "atrasada" : p.status, texto: (String(p.caption || "").split("\n").map(l => l.trim()).find(l => l && !looksLikeFile(l) && !l.startsWith("#")) || (p.kind === "video" ? "Vídeo" : "Post")).slice(0, 90), redes: [...new Set((p.platforms || []).map(x => x.platform))] }));
+      .map(p => ({ time: p.time, status: atrasada(p) ? "atrasada" : PN.statusEfetivo(p), texto: (String(p.caption || "").split("\n").map(l => l.trim()).find(l => l && !looksLikeFile(l) && !l.startsWith("#")) || (p.kind === "video" ? "Vídeo" : "Post")).slice(0, 90), redes: [...new Set((p.platforms || []).map(x => x.platform))] }));
     if (paraVoce.length) itens.push({ nivel: 2, view: "inbox", texto: `${paraVoce.length} ${paraVoce.length === 1 ? "comentário" : "comentários"} que a IA deixou para a equipe responder` });
     if (aprov) itens.push({ nivel: 2, view: "cal", acao: "apvwa", texto: `${aprov} ${aprov === 1 ? "post esperando" : "posts esperando"} aprovação do cliente` });
     if (aprov && cl.info?.aprovacao === "sim" && !isEmail(cl.info?.email)) itens.push({ nivel: 2, view: isAdmin(me) ? "clients" : "cal", texto: "O cliente não tem e-mail no cadastro, então não recebe o aviso de aprovação. Mande o link pelo WhatsApp ou cadastre o e-mail." });
@@ -3434,29 +3482,44 @@ export async function dmVarredura() {
   for (const cl of ativos) {
     const cfg = await getJ(dmKey(cl.id), null);
     if (!cfg?.on) continue;
-    let lista = [];
+    const confK = `dmbot/${cl.id}/conferencia`, confPrev = await getJ(confK, {});
+    if (!DM.deveConferir(confPrev)) continue; // backoff depois de erro: o aviso da Zernio segue atendendo na hora
+    let lista = [], erroLista = null;
     for (const rede of DM.redesDoBot(cl, cfg)) { // uma lista por rede ligada (Instagram e, se marcado, Messenger)
-      try { lista = lista.concat((await z(`/inbox/conversations?profileId=${encodeURIComponent(cl.zernioProfileId)}&platform=${rede}&sortOrder=desc&limit=50`, { ms: 15000 })).data || []); }
-      catch (err) { out.push(`${cl.name}: erro na lista (${rede})`); await dmDiag({ via: "checagem", cid: cl.id, plat: rede, r: "erro lista: " + String(err.message || err).slice(0, 100) }); }
+      try { lista = lista.concat((await DM.comRetry(() => z(`/inbox/conversations?profileId=${encodeURIComponent(cl.zernioProfileId)}&platform=${rede}&sortOrder=desc&limit=50`, { ms: DM.CONF.listaMs }))).data || []); }
+      catch (err) { erroLista = erroLista || `${rede}: ${String(err.message || err).slice(0, 120)}`; out.push(`${cl.name}: erro na lista (${rede})`); }
     }
-    if (!lista.length) continue;
+    // estado sempre gravado: conferência boa sem novidade marca a última ok e limpa o erro antigo da tela
+    const gravaConf = async res => { const est = DM.estadoConferencia(confPrev, res); await setJ(confK, est).catch(() => {}); return est; };
+    if (erroLista && !lista.length) { const est = await gravaConf({ ok: false, erro: erroLista }); await dmDiag({ via: "checagem", cid: cl.id, r: "erro lista: " + erroLista.slice(0, 100) + ` (nova tentativa em ${Math.round((est.proximaEm - Date.now()) / 60e3)} min)` }); continue; }
+    if (!lista.length) { await gravaConf({ ok: true, conversas: 0 }); if (confPrev.ok === false) await dmDiag({ via: "checagem", cid: cl.id, r: "conferência ok de novo" }); continue; }
     const vk = `dmbot/${cl.id}/vistos`, vistos = await getJ(vk, {}), novos = {};
     console.log("dmbot lista", cl.id, lista.length, lista.slice(0, 5).map(x => `${String(x.platform || "").slice(0, 9)}:${String(x.id).slice(-6)}:${x.updatedTime || x.updatedAt || "-"}`).join(" "));
+    let estourou = false;
     for (const x of lista) {
-      if (Date.now() - t0 > 12 * 60e3) break;
+      if (Date.now() - t0 > DM.CONF.orcamentoMs) { estourou = true; break; } // o resto volta na próxima conferência, sem travar esta
       const rede = DM.redeDe(x.platform);
       if (!rede || !DM.redesDoBot(cl, cfg).includes(rede)) continue;
       const upd = String(x.updatedTime || x.updatedAt || ""), t = Date.parse(upd);
-      if (!t || Date.now() - t > DM.JANELA_MS || vistos[x.id] === upd) { if (t && Date.now() - t <= DM.JANELA_MS) console.log("dmbot conv", cl.id, String(x.id).slice(-6), "já vista", upd); continue; }
+      if (!t || Date.now() - t > DM.JANELA_MS || vistos[x.id] === upd) continue;
       const last = typeof x.lastMessage === "string" ? x.lastMessage : (x.lastMessage?.message || x.lastMessage?.text || "");
       const r = await dmAtende(cl, cfg, { conv: x.id, acc: x.accountId, nome: String(x.participantName || "").slice(0, 60), texto: String(last).slice(0, 300), sentAt: t, rede });
-      novos[x.id] = upd;
+      if (!DM.resultadoTransitorio(r)) novos[x.id] = upd; // erro passageiro não marca vista: tenta de novo na próxima
       console.log("dmbot conv", cl.id, String(x.id).slice(-6), upd, r);
       if (!["já respondida", "repetido", "pausado", "equipe assumiu", "conversa vazia"].includes(r)) { out.push(`${cl.name}: ${r}`); await dmDiag({ via: "checagem", cid: cl.id, plat: rede, r }); }
     }
     if (Object.keys(novos).length) await mutJ(vk, {}, mp => { Object.assign(mp, novos); const lim = Date.now() - 2 * 864e5; for (const k of Object.keys(mp)) if (!(Date.parse(mp[k]) > lim)) delete mp[k]; });
+    if (erroLista) { const est = await gravaConf({ ok: false, erro: erroLista }); await dmDiag({ via: "checagem", cid: cl.id, r: "erro lista: " + erroLista.slice(0, 100) + ` (nova tentativa em ${Math.round((est.proximaEm - Date.now()) / 60e3)} min)` }); }
+    else { await gravaConf({ ok: true, conversas: lista.length }); if (confPrev.ok === false) await dmDiag({ via: "checagem", cid: cl.id, r: "conferência ok de novo" }); }
+    if (estourou) out.push(`${cl.name}: conferência continuou na próxima rodada`);
   }
   return out;
+}
+// Erro passageiro (IA, formato, envio) não pode travar a conversa para sempre: solta a marca da
+// última mensagem e devolve os contadores do dia, para a próxima conferência tentar de novo.
+async function dmLibera(cl, ck, ultId) {
+  await mutJ(ck, { bot: [] }, s => { if (ultId && s.ultimo === ultId) { delete s.ultimo; if (s.dia?.n > 0) s.dia.n--; } }).catch(() => {});
+  await mutJ(`dmbot/${cl.id}/dia`, { d: spNow().date, n: 0 }, s => { if (s.d === spNow().date && s.n > 0) s.n--; }).catch(() => {});
 }
 // Lê a conversa e responde (ou fica quieto). Serve para o aviso da Zernio e para a checagem.
 async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt, rede = "instagram" }) {
@@ -3468,7 +3531,7 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt, red
   const avisaUmaVez = (tipo, motivo) => dmAvisaUmaVez(cl, conv, base, tipo, motivo);
   let L = [];
   try {
-    const j = await z(`/inbox/conversations/${encodeURIComponent(conv)}/messages?accountId=${encodeURIComponent(acc)}&limit=20&sortOrder=desc`, { ms: 15000 });
+    const j = await DM.comRetry(() => z(`/inbox/conversations/${encodeURIComponent(conv)}/messages?accountId=${encodeURIComponent(acc)}&limit=20&sortOrder=desc`, { ms: DM.CONF.conversaMs }));
     L = (j.messages || []).map(x => ({ id: String(x.id || ""), text: x.message || x.text || (x.attachments?.length ? "[anexo]" : ""), out: ["outgoing", "outbound", "sent"].includes(String(x.direction || "").toLowerCase()), at: x.createdAt })).reverse();
   } catch (err) { await dmLog(cl.id, { ...base, acao: "erro", motivo: "não consegui ler a conversa: " + String(err.message || err).slice(0, 140) }); return "erro leitura"; }
   if (!L.length) return "conversa vazia";
@@ -3500,17 +3563,18 @@ async function dmAtende(cl, cfg, { conv, acc, nome, texto: textoCli, sentAt, red
   try {
     const user = `CONVERSA NO ${(DM.REDE_NOME[rede] || "Direct").toUpperCase()} (da mais antiga para a mais nova)\n` + DM.historico(L.slice(-16), nome || "Cliente") + "\n\nResponda à última mensagem do cliente (e às anteriores dele que ainda não tiveram resposta).";
     const P = await dmPrompt(cl, cfg, rede);
-    r = DM.travaResposta(cl, DM.leResposta(await dmIa(P.system, user, 45000)), P.perm);
-  } catch (err) { await dmLog(cl.id, { ...base2, acao: "erro", motivo: String(err.message || err).slice(0, 160) }); await logAiError("Atendente do Direct: " + String(err.message || err).slice(0, 160)); return "erro ia"; }
+    r = DM.travaResposta(cl, DM.leResposta(await dmIa(P.system, user, DM.CONF.iaMs)), P.perm);
+  } catch (err) { await dmLibera(cl, ck, ult.id); await dmLog(cl.id, { ...base2, acao: "erro", motivo: String(err.message || err).slice(0, 160) }); await logAiError("Atendente do Direct: " + String(err.message || err).slice(0, 160)); return "erro ia"; }
   if (r.acao === "nada") { await dmLog(cl.id, { ...base2, acao: "sem resposta", motivo: r.motivo || "não precisava responder" }); return "nada"; }
-  if (r.acao === "erro") { await dmLog(cl.id, { ...base2, acao: "erro", motivo: r.motivo }); return "erro formato"; }
+  if (r.acao === "erro") { await dmLibera(cl, ck, ult.id); await dmLog(cl.id, { ...base2, acao: "erro", motivo: r.motivo }); return "erro formato"; }
   const equipe = r.acao === "equipe";
   let texto = r.resposta;
   if (equipe && cfg.encaminhar !== false) texto = DM.mensagemEquipe(cl, cfg, texto);
   if (!texto) { await dmLog(cl.id, { ...base2, acao: "quieto", motivo: r.motivo || "sem resposta segura" }); return "sem texto"; }
   try {
-    await z(`/inbox/conversations/${encodeURIComponent(conv)}/messages`, { method: "POST", ms: 15000, headers: { "Idempotency-Key": "bot-" + (ult.id || uid(12)) }, body: JSON.stringify({ accountId: acc, message: texto }) });
+    await DM.comRetry(() => z(`/inbox/conversations/${encodeURIComponent(conv)}/messages`, { method: "POST", ms: DM.CONF.envioMs, headers: { "Idempotency-Key": "bot-" + (ult.id || uid(12)) }, body: JSON.stringify({ accountId: acc, message: texto }) })); // mesma chave no retry: não manda duas vezes
   } catch (err) {
+    await dmLibera(cl, ck, ult.id);
     const m0 = String(err.message || err);
     await dmLog(cl.id, { ...base2, acao: "erro", resposta: texto, motivo: (/409|another app|owns/i.test(m0) ? "outro app controla esta conversa. " : /403|window|janela/i.test(m0) ? "a Meta não deixou responder (fora das 24 h ou permissão de mensagens desligada). " : "") + m0.slice(0, 140) });
     return "erro envio";
@@ -4119,14 +4183,14 @@ async function prospConfereDirect() {
   if (!env0.length) return { conferidos: 0, responderam: [] };
   const lnd = (await getJ("clients", [])).find(c => isLnd(c) && c.zernioProfileId);
   if (!lnd) fail(400, "O cliente LND não tem o Instagram ligado na Zernio.");
-  const lista = (await z(`/inbox/conversations?profileId=${encodeURIComponent(lnd.zernioProfileId)}&platform=instagram&limit=100&sortOrder=desc`, { ms: 20000 })).data || [];
+  const lista = (await DM.comRetry(() => z(`/inbox/conversations?profileId=${encodeURIComponent(lnd.zernioProfileId)}&platform=instagram&limit=100&sortOrder=desc`, { ms: DM.CONF.listaMs }))).data || [];
   const porUser = new Map(env0.map(x => [x.username, x])), out = [];
   for (const cv of lista.slice(0, 100)) {
     const nomes = [cv.instagramProfile?.username, cv.participantUsername, cv.participantName].map(PR.normUser).filter(Boolean);
     const x = nomes.map(n => porUser.get(n)).find(Boolean);
     if (!x || out.length >= 30) continue;
     let msgs = [];
-    try { msgs = (await z(`/inbox/conversations/${encodeURIComponent(cv.id)}/messages?accountId=${encodeURIComponent(cv.accountId)}&limit=20&sortOrder=desc`, { ms: 15000 })).messages || []; } catch { continue; }
+    try { msgs = (await DM.comRetry(() => z(`/inbox/conversations/${encodeURIComponent(cv.id)}/messages?accountId=${encodeURIComponent(cv.accountId)}&limit=20&sortOrder=desc`, { ms: DM.CONF.conversaMs }))).messages || []; } catch { continue; }
     const deles = msgs.filter(mm => !["outgoing", "outbound", "sent"].includes(String(mm.direction || "").toLowerCase()) && (Date.parse(mm.createdAt) || 0) > x.ig.enviadoEm);
     if (!deles.length) continue;
     const txt = deles.map(mm => mm.message || mm.text || "").join(" / ");
@@ -4319,13 +4383,14 @@ async function convPasso() {
 // Relatório da conversão (últimos 30 dias)
 async function convRelatorio() {
   const d30 = Date.now() - 30 * 864e5, [leads, log, base, cfg, dia] = await Promise.all([getJ("leads", []), getJ(CONV_LOG, []), getJ(CONV_BASE, []), convCfg(), getJ(CONV_DIA, {})]);
-  const L = leads.filter(l => l.at >= d30), resp = L.filter(l => l.contatadoEm).map(l => (l.contatadoEm - l.at) / 60e3).sort((a, b) => a - b);
-  const origem = {}; for (const l of L) { const k = l.tipo === "ligacao" ? "Ligação perdida" : l.origem === "reativação" ? "Reativação" : l.tipo === "contato" ? "Site" : "Teste grátis"; origem[k] = (origem[k] || 0) + 1; }
+  // Só lead real conta (auditoria 02/01/2027): registro marcado como teste e
+  // arquivado/descartado ficam fora, contados à parte; total = soma das origens.
+  const rel = CV.relatorioLeads(leads, d30);
   const lg = log.filter(x => x.at >= d30), cnt = t => lg.filter(x => x.tipo === t).length;
   const camp = base.filter(c => c.camp), st = k => camp.filter(c => c.reativ?.status === k).length;
   return {
-    leads: { total: L.length, origem, semResposta: L.filter(l => l.status === "novo" && !l.arquivado).length, respostaMediana: resp.length ? Math.round(resp[Math.floor(resp.length / 2)]) : null, avisosEspera: cnt("espera") },
-    ligacoes: L.filter(l => l.tipo === "ligacao").length,
+    leads: { total: rel.total, origem: rel.origem, semResposta: rel.semResposta, respostaMediana: rel.respostaMediana, testes: rel.testes, arquivados: rel.arquivados, avisosEspera: cnt("espera") },
+    ligacoes: rel.ligacoes,
     avaliacao: { pedidos: cnt("avaliacao"), respondidas: cnt("resposta-google") },
     reativ: { base: base.length, naCampanha: camp.length, emails: cnt("reativ"), hoje: dia.d === PR.spAgora().data ? dia.n || 0 : 0, respondeu: st("respondeu"), descadastrados: st("descadastrado") + st("bounce"), whatsapp: camp.filter(c => c.wa?.enviadoEm).length, leads: camp.filter(c => c.virouLead).length, iniciadaEm: cfg.reativ.iniciadaEm },
   };
@@ -4491,10 +4556,9 @@ async function museSaude() {
     let accs = [], saude = {}, erro = null;
     try { accs = await activeAccounts(cl); } catch (err) { erro = err.message; }
     try { const h = await z("/accounts/health?profileId=" + encodeURIComponent(cl.zernioProfileId), { ms: 6000 }); saude = Object.fromEntries((h.accounts || []).map(x => [x.accountId, x])); } catch (err) { erro = erro || "saúde das contas não respondeu: " + err.message; }
-    const em7 = Date.now() + 7 * 864e5;
-    out.push({ cliente: { id: cl.id, nome: cl.name }, erro, contas: accs.map(a => { const s = saude[a.id] || {}, exp = s.tokenExpiresAt ? Date.parse(s.tokenExpiresAt) : null;
-      return { id: a.id, rede: a.platform, usuario: a.username || a.displayName || "", pausada: (cl.paused || []).includes(a.id), status: s.status || null, tokenOk: s.tokenValid !== false, reconectar: !!s.needsReconnect,
-        expira: s.tokenExpiresAt || null, renovaSozinho: !!(exp && exp - Date.now() < 2 * 864e5 && s.tokenValid !== false && !s.needsReconnect), venceEm7Dias: !!(exp && exp > Date.now() + 2 * 864e5 && exp < em7), problemas: (s.issues || []).slice(0, 3).map(t => String(t).slice(0, 160)) }; }) });
+    out.push({ cliente: { id: cl.id, nome: cl.name }, erro, contas: accs.map(a => { const s = saude[a.id] || {}, v = AU.validadeConta(s, a.platform);
+      return { id: a.id, rede: a.platform, usuario: a.username || a.displayName || "", pausada: (cl.paused || []).includes(a.id), status: s.status || null, tokenOk: s.tokenValid !== false, reconectar: v.estado === "reconectar", validade: v.estado,
+        expira: v.expiraExibido, renovaSozinho: v.renovaSozinho, venceEm7Dias: !!v.aviso, problemas: (s.issues || []).slice(0, 3).map(t => String(t).slice(0, 160)) }; }) });
   }
   return { fonte: "Zernio /accounts/health", contas: out, obs: "Token com validade de horas ou de 1 a 2 dias é o acesso curto que a Zernio renova sozinha; o que importa é reconectar=false e tokenOk=true." };
 }
@@ -4521,7 +4585,7 @@ async function museTrafego() {
 }
 async function museFinanceiro(mes) {
   const F = await finance(mes);
-  return { fonte: "Aba Financeiro do sistema", mes: F.mes, recebido: F.entrou, saiu: F.saiu, sobrou: F.sobrou, aReceber: F.aReceber, atrasado: F.atrasado, previsto: F.previsto, recorrenteMensal: F.mrr, contratosAtivos: F.contratosAtivos, assinaturas: F.assinaturas,
+  return { fonte: "Aba Financeiro do sistema", mes: F.mes, recebido: F.entrou, saiu: F.saiu, sobrou: F.sobrou, aReceber: F.aReceber, atrasado: F.atrasado, previsto: F.previsto, recorrenteMensal: F.mrr, contratosAtivos: F.contratosAtivos, contratosResumo: F.contratosResumo, vencidosN: F.vencidosN, assinaturas: F.assinaturas,
     pendentes: (F.pendentes || []).slice(0, 20).map(x => ({ quem: x.cliente || x.nome || "", valor: x.valor, vence: x.venc || null, atrasado: !!x.atrasado })) };
 }
 async function museAgenda() {
@@ -4818,14 +4882,14 @@ const MUSE_MIDIAS_AJUDA = {
   campo: "midias (também lê imagens, se midias não vier). A ordem da lista é a ordem dos slides.",
   item: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "<arquivo em base64, pode ter o prefixo data:image/jpeg;base64,>" }, { url: "https://... (arquivo já enviado)", tipo: "video/mp4" }],
   tipos: Object.keys(MU.MIDIA_TIPOS), limites: { arquivos: MU.MIDIA_LIM.arquivos, imagemMB: 8, videoMB: 100, chamadaMB: 6 },
-  regras: ["O tipo é conferido pelo arquivo de verdade, não só pelo declarado.", "Fora da regra: erro 400 dizendo qual mídia e por quê; nada é salvo.", "Falha ao salvar uma mídia: o conteúdo entra com as outras e o campo avisos diz qual e por quê.", "Carrossel (2 a 10 slides) aceita imagens, vídeos MP4 ou os dois misturados, na ordem dos slides. Um vídeo sozinho vira post de vídeo.", "Carrossel de vídeos que começa com vídeo precisa de \"capa\": a imagem (JPG ou PNG) do 1º slide. Se o 1º slide é imagem, ele mesmo é a capa.", "Carrossel de vídeos sai inteiro no Instagram e no Threads. Facebook, LinkedIn, X, TikTok, Pinterest e Google Meu Negócio recebem a capa do 1º slide com a versão de cada rede. YouTube não recebe carrossel.", "Arquivo grande (vídeo, ou mais de uns 4 MB no total): POST /api/muse/midias, PUT do arquivo no uploadUrl e o link em midias. Num carrossel de vídeos, faça isso para cada vídeo."],
+  regras: ["O tipo é conferido pelo arquivo de verdade, não só pelo declarado.", "Fora da regra: erro 400 dizendo qual mídia e por quê; nada é salvo.", "Falha ao salvar uma mídia: o conteúdo entra com as outras e o campo avisos diz qual e por quê.", "Carrossel (2 a 10 slides) aceita imagens, vídeos MP4 ou os dois misturados, na ordem dos slides. Um vídeo sozinho vira post de vídeo.", "Carrossel de vídeos que começa com vídeo precisa de \"capa\": a imagem (JPG ou PNG) do 1º slide. Se o 1º slide é imagem, ele mesmo é a capa.", "Carrossel de vídeos sai inteiro no Instagram e no Threads. Facebook, LinkedIn, TikTok e Pinterest recebem a capa do 1º slide com a versão de cada rede; o Google Meu Negócio recebe a capa e o vídeo, foto e vídeo. YouTube não recebe carrossel. São 8 redes, sem X.", "Arquivo grande (vídeo, ou mais de uns 4 MB no total): POST /api/muse/midias, PUT do arquivo no uploadUrl e o link em midias. Num carrossel de vídeos, faça isso para cada vídeo."],
   exemplo: { cliente: "lnd", tema: "Carrossel de Natal", legenda: "Texto principal", versoes: { instagram: { texto: "..." } }, midias: [{ nome: "slide-1.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }, { nome: "slide-2.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }], data: "2027-01-05", hora: "18:00" },
   resposta: { ok: true, id: "mc...", status: "aprovar", midiasRecebidas: 2, midiasSalvas: 2, midias: [{ n: 1, nome: "slide-1.jpg", tipo: "image/jpeg", bytes: 182344, url: "https://..." }], versoesSalvas: ["instagram"], versoesIgnoradas: [], avisos: [] },
-  versoes: { campo: 'versoes: objeto por rede. Chaves aceitas: instagram, tiktok, youtube (ou "youtube shorts"), threads, facebook, linkedin, pinterest, google (ou googlebusiness, "google meu negocio"), x (ou twitter). Valor: o texto direto ou { "texto", "titulo" (YouTube e Pinterest) }. Também aceita lista [{ "rede", "texto" }]. Post de foto (imagem ou carrossel) de cliente com Google Meu Negócio conectado precisa da versão "google" com texto (até 1.500 caracteres, sem hashtags; "usar": false se não combinar com o Google); sem ela o conteúdo é recusado e nada é salvo.', resposta: "versoesSalvas (redes gravadas) e versoesIgnoradas (rede e motivo); as ignoradas também vão em avisos.", exemplo: { instagram: { texto: "..." }, x: "texto do X", google: { texto: "..." }, youtube: { titulo: "...", texto: "..." } } },
+  versoes: { campo: 'versoes: objeto por rede, nas 8 redes sem X. Chaves aceitas: instagram, tiktok, youtube (ou "youtube shorts"), threads, facebook, linkedin, pinterest, google (ou googlebusiness, "google meu negocio"). Valor: o texto direto ou { "texto", "titulo" (YouTube e Pinterest) }. Também aceita lista [{ "rede", "texto" }]. O Google Meu Negócio é destino padrão, com foto e vídeo: mande a versão "google" (até 1.500 caracteres, sem hashtags) para ele sair com texto próprio; sem ela, sai com o texto derivado da legenda. Só fica fora com "usar": false.', resposta: "versoesSalvas (redes gravadas) e versoesIgnoradas (rede e motivo); as ignoradas também vão em avisos.", exemplo: { instagram: { texto: "..." }, google: { texto: "..." }, youtube: { titulo: "...", texto: "..." } } },
   envioGrande: { pedido: "POST /api/muse/midias { nome, tipo, tamanho }", resposta: "{ uploadUrl, metodo: PUT, cabecalhos, url }", depois: 'midias: [{ "url": "<url>", "tipo": "video/mp4" }]' },
   carrosselDeVideos: {
     regra: "Até 10 MP4 (cada um até 100 MB) em midias, na ordem dos slides, com o mesmo tema, legenda, versoes, data e hora do carrossel de imagens. Mande cada vídeo antes pelo POST /api/muse/midias e use o link. A capa do 1º slide vai em capa (JPG ou PNG, base64 ou link).",
-    destinos: { carrosselInteiro: ["instagram", "threads"], capaDo1oSlide: ["facebook", "linkedin", "x", "tiktok", "pinterest", "google"], naoRecebe: ["youtube"] },
+    destinos: { carrosselInteiro: ["instagram", "threads"], capaDo1oSlide: ["facebook", "linkedin", "tiktok", "pinterest"], googleFotoEVideo: ["google"], naoRecebe: ["youtube", "x"] },
     exemplo: { cliente: "lnd", tema: "Carrossel animado", legenda: "Texto principal", versoes: { instagram: { texto: "..." }, threads: "...", facebook: "...", linkedin: "...", tiktok: "...", pinterest: { titulo: "...", texto: "..." }, google: { texto: "...", botao: "whatsapp" }, youtube: { titulo: "...", texto: "..." } }, midias: [{ url: "https://.../slide-1.mp4", tipo: "video/mp4" }, { url: "https://.../slide-2.mp4", tipo: "video/mp4" }], capa: { nome: "capa.jpg", tipo: "image/jpeg", base64: "/9j/4AAQ..." }, data: "2027-01-05", hora: "18:00" },
     resposta: { ok: true, id: "mc...", status: "aprovar", formato: "carrossel de vídeos", midiasRecebidas: 2, midiasSalvas: 2, capa: "https://...", versoesSalvas: ["instagram", "threads"], versoesIgnoradas: [], avisos: [] },
     erros: "Regra fora (capa faltando, mais de 10 slides, arquivo que não é MP4/JPG/PNG, vídeo acima de 100 MB): erro 400 explicando o motivo, nada é salvo. Chamada acima de 6 MB: 413, use o envio direto.",
@@ -4980,6 +5044,25 @@ async function postsSync(cl, limite = 15) {
   const key = "posts/" + cl.id;
   let posts = await getJ(key, []);
   const now = spNow(), orig = snap(posts), t0 = Date.now(); let changed = false, n = 0;
+  // Google nos agendados que nasceram sem ele: entra no mesmo post da Zernio (PUT) + extra foto/vídeo, no máximo 3 por conferência
+  try {
+    const futuros = posts.filter(p => p.status === "agendada" && p.zernioPostId && (p.date + " " + p.time) > (now.date + " " + now.time) && !(p.platforms || []).some(x => x.platform === "googlebusiness") && AU.googleDestino(p, p.versoes || null).entra && Date.now() - (p.googleTentouEm || 0) > 30 * 60e3).slice(0, 3);
+    if (futuros.length) {
+      const gAcc = (await activeAccounts(cl)).find(x => x.platform === "googlebusiness" && !(cl.paused || []).includes(x.id));
+      if (gAcc) for (const p of futuros) {
+        if (Date.now() - t0 > 12000) break;
+        p.googleTentouEm = Date.now(); changed = true;
+        try {
+          const plats = await zPlatsPut(cl, p);
+          const dest = AU.googleDestino(p, p.versoes || null);
+          plats.push({ platform: "googlebusiness", accountId: gAcc.id, customContent: dest.texto || p.caption, ...(dest.media ? { customMedia: dest.media } : {}), platformSpecificData: googleCta(cl, p.versoes || null) });
+          await z("/posts/" + p.zernioPostId, { method: "PUT", ms: 8000, body: JSON.stringify({ platforms: plats }) });
+          p.platforms = [...(p.platforms || []), { platform: "googlebusiness", accountId: gAcc.id, status: "pending", error: null, url: null, pid: null }];
+          if (dest.extra && !p.googleExtra?.zid) await zGoogleExtra(cl, p, gAcc.id, false);
+        } catch (err) { console.error("google agendado", p.id, String(err.message || err).slice(0, 160)); } // tenta de novo em 30 min; o post segue nas outras redes
+      }
+    }
+  } catch { /* sem contas agora: a próxima conferência tenta */ }
   for (const p of posts) {
     if (n >= limite || Date.now() - t0 > 15000) break; // não estoura os 30 s da função
     const due = (p.date + " " + p.time) <= (now.date + " " + now.time);
@@ -5118,7 +5201,7 @@ async function redePublica(m, b) {
   return json({ kit: await redeKit(p, E) });
 }
 const parcLink = tk => (env("URL") || "https://producoeslnd.com.br") + "/parceiro/#t=" + tk;
-const parcEntPub = (e, P) => { const p = P.find(x => x.id === e.pid); return { ...e, repSt: RP.repStatus(e), parceiro: p ? { id: p.id, nome: p.nome, whatsapp: p.whatsapp, email: p.email, situacao: p.situacao } : null, link: e.tk ? parcLink(e.tk) : "", tk: undefined }; };
+const parcEntPub = (e, P) => { const p = P.find(x => x.id === e.pid); return { ...e, aPagar: PC.aPagarDe(e), repSt: RP.repStatus(e), parceiro: p ? { id: p.id, nome: p.nome, whatsapp: p.whatsapp, email: p.email, situacao: p.situacao } : null, link: e.tk ? parcLink(e.tk) : "", tk: undefined }; };
 const parcMsg = (e, p) => { const texto = e.status === "oferta" ? parcMsgOferta(e, p) : PC.mensagem(e, p, parcLink(e.tk)), w = PC.telOk(p.whatsapp); return { texto, wa: w ? `https://wa.me/${w}?text=${encodeURIComponent(texto)}` : "" }; };
 // chamado com valor (Airbnb 8): o parceiro vê e responde no painel dele; o endereço completo só depois do aceite
 const parcMsgOferta = (e, p) => PC.semValor(e) ? AT.msgTeste(e, p.tkp ? parcPainel(p.tkp) : "") : [`Olá, ${p.nome.split(" ")[0]}! Aqui é da LND Produções. Tem um chamado novo para você na Rede de Parceiros:`, "",
@@ -5899,12 +5982,16 @@ async function parcRota(req, me, m, body, b, c, d) {
       guiaAuto: { estado: GC.estadoGuiaCandidato(p), por: p.guiaAuto?.por || "", at: p.guiaAuto?.at || null }, // só admin: candidato não vê controle
       trilha: RA.trilhaDo(p, cfg.trilha), indicadoPorNome: p.indicadoPor ? P.find(x => x.id === p.indicadoPor)?.nome || "" : "", indicacao: p.situacao === "ativo" ? (env("URL") || "https://producoeslnd.com.br") + "/seja-parceiro/?ind=" + RA.codigoIndicacao(p.id, seg) : "", pixInfo: p.pix?.chave ? { ...RP.pixDoParceiro(p), chave: p.pix.chave } : null, painel: p.tkp ? parcPainel(p.tkp) : "", hist: PC.historico(p.id, E, agora), histTipos: undefined, qualidade: XC.precisaRevisao(p, E, cfg.qualidade), concluidas: PC.concluidas(p.id, E), diasLivres: Object.keys(p.disp || {}).filter(d => d >= hoje).length })).sort((x, y) => x.nome.localeCompare(y.nome)),
       entregas: await (async () => { // vídeo editado do chamado aprovado: o admin entrega ao cliente pelo card (Léo, 29/12/2026)
-        const L = E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0)).slice(0, 300), bd = {};
+        // a pagar e para revisar nunca ficam fora do recorte de 300, senão o cabeçalho (lista completa) divergia da lista da tela
+        const ordenadas = E.slice().sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0));
+        const prioritarias = ordenadas.filter(e => PC.aPagarDe(e) || e.status === "entregue");
+        const L = [...prioritarias, ...ordenadas.filter(e => !prioritarias.includes(e))].slice(0, Math.max(300, prioritarias.length)), bd = {};
         for (const cid of [...new Set(L.filter(e => e.status === "aprovada" && e.card && e.cid && e.tipo === "captacao").map(e => e.cid))]) bd[cid] = await getJ("board/" + cid, []);
         return L.map(e => { const cd = bd[e.cid] && e.status === "aprovada" && e.tipo === "captacao" ? bd[e.cid].find(x => x.id === e.card) : null;
           return { ...parcEntPub(e, P), cliente: nomeCli[e.cid] || "", ...(cd ? { vidCli: { status: PD.videoCard(cd) || "", n: (cd.arq?.pronto || []).length, ped: !!e.ped } } : {}) }; }); })(), cfg, padrao: PC.TABELA_PADRAO, padraoTextos: { pautaTeste: AT.PAUTA_PADRAO, regras: AT.REGRAS_PADRAO }, envioTipos: AT.ENVIO_TIPOS,
       grade: PC.grade(P, E, hoje, 14, cfg.tabela.diariaHoras),
       opcoes: { tipos: PC.TIPOS, situacoes: PC.SITUACOES, equip: PC.EQUIP, regioes: PC.REGIOES, entTipos: PC.ENT_TIPOS, entStatus: PC.ENT_STATUS, check: PC.CHECK, rotulos: PC.TABELA_ROTULOS, faz: PC.FAZ, candSit: PC.CAND_SIT }, whatsLnd: WHATS_LND,
+      resumoRede: PC.resumoRede(P, E), // cabeçalho derivado da mesma lista (inclui fora da rede/banido) + a pagar fonte única
       candidatos: (await getJ(PARC_CAND, [])).slice().reverse().slice(0, 200).map(k => ({ ...k, guia: ["novo", "conversado"].includes(k.status)
         ? { percentual: 0, etapaAtual: "Candidatura pelo site", bloqueio: "Aguardando a LND conversar e levar para a rede (entra em teste) ou descartar com motivo.", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" }
         : k.status === "rede" ? { percentual: null, etapaAtual: "Levado para a rede (em teste)", bloqueio: "Acompanhar no funil de entrada, pelo parceiro em teste.", ultimaMovimentacao: k.atualizado || k.at || null, prazo: "" }
@@ -7182,7 +7269,7 @@ async function oaAdmin(req, m, body, b, c, me) {
   if (!b && m === "GET") {
     const [cfg, L, regs, vAv] = await Promise.all([oaCfg(), oaCatalogo(), getJ(OA_LIST, []), oaValoresAv()]), pend = await oaPendencias(cfg), agora = Date.now(), logT = OA.travaLogistica(vAv, { mapas: oaMapas() });
     const itens = L.map(x => ({ id: x.id, nome: x.nome, grupo: x.grupo, kind: x.kind, cat: x.cat, tipo: x.tipo || null, preco: x.preco ?? null, opcoes: x.opcoes || null, profs: x.profs || null, desc: x.desc || "", aPartir: !!x.aPartir, faixa: x.faixa || "", handoff: x.handoff || "", qtd: !!x.qtd, edicao: x.edicao || null, edSempre: !!x.edSempre,
-      custo: cfg.itens[x.id]?.custo ?? null, pessoas: cfg.itens[x.id]?.pessoas ?? null, aPartirAuto: !!cfg.itens[x.id]?.aPartirAuto, logistica: OA.precisaLogistica(x), trava: OA.travaDoItem(x, cfg) || (OA.precisaLogistica(x) ? logT : "") }));
+      custo: cfg.itens[x.id]?.custo ?? null, pessoas: cfg.itens[x.id]?.pessoas ?? null, aPartirAuto: !!cfg.itens[x.id]?.aPartirAuto, logistica: OA.precisaLogistica(x), trava: OA.travaDoItem(x, cfg) || (OA.precisaLogistica(x) ? logT : ""), precoRotulo: PN.rotuloOrcamento(x, OA.travaDoItem(x, cfg)), propostaEquipe: !!x.handoff || /sem custo/i.test(OA.travaDoItem(x, cfg)) }));
     return json({ cfg, itens, pendencias: pend, registros: regs.slice().reverse().slice(0, 300).map(r => oaPubAdmin(r, agora)), status: OA.STATUS, tetoMax: OA.TETO_MAX, validadeDias: OA.VALIDADE_DIAS });
   }
   if (b === "config" && m === "PUT") {
@@ -7734,9 +7821,8 @@ async function auTokensPasso(cfg) {
         await mutJ(auCliK(cl.id), {}, x => { delete (x.pausaRede || {})[a.id]; });
         await auLog("tokens", `${cl.name}: ${rede} reconectado, voltou a publicar`, { cid: cl.id }); out.voltaram++; continue;
       }
-      const exp = s.tokenExpiresAt, av = AU.avisoToken(exp, agora);
+      const exp = s.tokenExpiresAt, av = AU.avisoToken(exp, agora, a.platform, s); // acesso curto que renova sozinho (Google, YouTube, TikTok) não gera aviso
       if (!av || av.marco === 0) continue;
-      if (Date.parse(exp) - agora < 2 * 864e5 && (s.expiresIn || 0) < 3 * 864e5 && !/meta|facebook|instagram|threads|linkedin/.test(a.platform)) continue; // acesso curto que a Zernio renova sozinha (ex.: Google, TikTok, YouTube)
       const k = a.id + ":" + exp + ":" + av.marco;
       if (tk[k]) continue;
       await mutJ(auCliK(cl.id), {}, x => { x.tokens = { ...(x.tokens || {}), [k]: agora }; const ks = Object.keys(x.tokens); if (ks.length > 60) for (const kk of ks.slice(0, ks.length - 60)) delete x.tokens[kk]; });
@@ -9372,7 +9458,7 @@ async function route(req, parts) {
       const nm = Object.fromEntries(clients.map(c => [c.id, c.name]));
       const fontes = [...contracts.filter(c => c.status === "ativo").map(c => ({ ref: { ct: c.id }, nome: (nm[c.cid] || c.cliente) + " · " + c.servico, assinado: c.assinado === "sim" })),
         ...avulsos.filter(o => o.status === "aprovado").map(o => ({ ref: { av: o.id }, nome: (o.contratante || nm[o.cid] || "") + " · " + o.projeto + " (vídeo avulso)" }))];
-      return json({ docs: docs.map(pubKt).sort((x, y) => y.criado - x.criado), conf, equipe, fontes, clientes: clients.map(c => ({ id: c.id, name: c.name })), funcoes: KT.FUNCOES, servicos: KT.SERVICOS, emailOn: emailOn() });
+      return json({ docs: docs.map(pubKt).sort((x, y) => y.criado - x.criado), resumo: CX.resumoContratosDoc(docs), resumoFinanceiro: CX.resumoContratos(contracts), conf, equipe, fontes, clientes: clients.map(c => ({ id: c.id, name: c.name })), funcoes: KT.FUNCOES, servicos: KT.SERVICOS, emailOn: emailOn() });
     }
     if (b === "config" && m === "PUT") { let conf; await mutJ("contratos-config", {}, o => { conf = KT.cleanConf(body, o); Object.assign(o, conf); }); return json({ conf }); }
     if (b === "sugestao" && m === "POST") return json({ sugestao: await ktSugestao(body.tipo === "equipe" ? "equipe" : "cliente", body.ref || {}) });
@@ -9630,7 +9716,7 @@ async function route(req, parts) {
   }
   if (a === "admin" && b === "leads") {
     needAdmin(me);
-    if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse().map(l => ({ ...l, wa: convWaLead(l) })) });
+    if (!c && m === "GET") return json({ leads: (await getJ("leads", [])).slice().reverse().map(l => ({ ...l, teste: CV.ehRegistroTeste(l), wa: convWaLead(l) })) }); // teste marcado: visível, fora das contagens reais
     if (c && m === "PUT") { let out; await mutJ("leads", [], arr => { const l = arr.find(x => x.id === c); if (!l) throw new HttpError(404, "Pedido não encontrado."); if (["novo", "contatado", "ativado", "fechado", "descartado"].includes(body.status)) { if (l.status === "novo" && body.status !== "novo" && !l.contatadoEm) l.contatadoEm = Date.now(); l.status = body.status; } if (body.nota !== undefined) l.nota = String(body.nota).slice(0, 500); out = l; }); return json({ lead: out }); }
     if (c && m === "DELETE") { await delItem("leads", c); return json({ ok: true }); }
   }
@@ -9746,7 +9832,7 @@ async function route(req, parts) {
   if (a === "admin" && b === "sales") {
     needAdmin(me);
     const [cls0, us0] = await Promise.all([getJ("clients", []), getJ("users", [])]);
-    if (!c && m === "GET") return json({ orders: (await getJ("orders", [])).slice().reverse().map(o => { const cid = o.cid || cliPorEmail(o.buyer?.email, cls0); return { ...o, waLink: o.status === "pago" ? waLink(o) : null, cadastro: pubCad(o.cadastro), cliente: cls0.find(x => x.id === cid)?.name || "", acesso: acessoDe(cid, us0) }; }), packages: await getPackages(), mp: !!env("MP_ACCESS_TOKEN"), email: emailOn() });
+    if (!c && m === "GET") return json({ orders: (await getJ("orders", [])).slice().reverse().map(o => { const cid = o.cid || cliPorEmail(o.buyer?.email, cls0); return { ...o, teste: CV.ehRegistroTeste(o), waLink: o.status === "pago" ? waLink(o) : null, cadastro: pubCad(o.cadastro), cliente: cls0.find(x => x.id === cid)?.name || "", acesso: acessoDe(cid, us0) }; }), packages: await getPackages(), mp: !!env("MP_ACCESS_TOKEN"), email: emailOn() });
     const orders = await getJ("orders", []);
     const o = orders.find(x => x.id === c);
     if (!o) fail(404, "Pedido não encontrado.");
@@ -10071,9 +10157,10 @@ async function route(req, parts) {
     const clients = await getJ("clients", []);
     const users = (await getJ("users", [])).filter(x => x.active !== false);
     const out = await Promise.all(clients.map(async cl => {
-      const posts = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada");
+      let posts = (await getJ("posts/" + cl.id, [])).filter(p => p.status !== "cancelada");
+      if (posts.some(p => atrasada(p))) posts = ((await postsSync(cl, 3).catch(() => null))?.posts || posts).filter(p => p.status !== "cancelada"); // aviso de atrasado só depois de conferir na Zernio
       const inM = posts.filter(p => p.date.startsWith(month));
-      const cnt = st => inM.filter(p => p.status === st).length;
+      const cnt = st => inM.filter(p => PN.statusEfetivo(p) === st).length;
       let accounts = [], accError = null;
       try { accounts = await activeAccounts(cl); } catch (err) { accError = err.message; }
       // mesma regra da tela Hoje e do Calendário: "próxima" é o próximo post para frente (agendado ou esperando aprovação);
@@ -10083,7 +10170,7 @@ async function route(req, parts) {
       return {
         id: cl.id, name: cl.name, created: cl.created || null, status: cl.status || "ativo", info: infoPara(me, cl.info),
         accounts: accounts.map(x => ({ id: x.id, platform: x.platform, username: x.username, paused: (cl.paused || []).includes(x.id) })), accError,
-        month: { total: inM.length, agendada: inM.filter(p => p.status === "agendada" && !atrasada(p, corte)).length, publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") }, atrasada: nAtrasada,
+        month: { total: inM.length, agendada: inM.filter(p => p.status === "agendada" && !PN.jaPublicou(p) && !atrasada(p, corte)).length, publicada: cnt("publicada"), ressalva: cnt("ressalva"), falhou: cnt("falhou") }, atrasada: nAtrasada,
         total: posts.length,
         last: last ? { date: last.date, time: last.time, status: "publicada" } : null,
         next: next ? { date: next.date, time: next.time } : null,
@@ -10228,7 +10315,8 @@ async function route(req, parts) {
       let saude = null;
       if (new URL(req.url).searchParams.get("saude") === "1") try {
         const h = await z("/accounts/health?profileId=" + encodeURIComponent(cl.zernioProfileId), { ms: 6000 });
-        saude = Object.fromEntries((h.accounts || []).map(x => [x.accountId, { status: x.status || null, reconectar: !!x.needsReconnect, tokenOk: x.tokenValid !== false, expira: x.tokenExpiresAt || null, problemas: (x.issues || []).slice(0, 3).map(t => String(t).slice(0, 160)), desde: x.unhealthySince || null }]));
+        const platDe = Object.fromEntries(accounts.map(a => [a.id, a.platform]));
+        saude = Object.fromEntries((h.accounts || []).map(x => { const v = AU.validadeConta(x, platDe[x.accountId] || x.platform || ""); return [x.accountId, { status: x.status || null, reconectar: v.estado === "reconectar", atencao: v.estado === "atencao", validade: v.estado, renovaSozinho: v.renovaSozinho, tokenOk: x.tokenValid !== false, expira: v.expiraExibido, problemas: (x.issues || []).slice(0, 3).map(t => String(t).slice(0, 160)), desde: x.unhealthySince || null }]; }));
       } catch (err) { console.error("accounts/health", err.message); }
       // a mesma rede conectada mais de uma vez no cliente
       const vistos = {}; for (const x of accounts) vistos[x.platform] = (vistos[x.platform] || 0) + 1;
@@ -10236,7 +10324,7 @@ async function route(req, parts) {
     }
 
     if (c === "connect" && m === "GET") {
-      if (!PLATFORMS.includes(d) && d !== "googlebusiness") fail(400, "Rede não suportada."); // Google Meu Negócio: só posts com versão aprovada (versões por rede)
+      if (!PLATFORMS.includes(d)) fail(400, "Rede não suportada."); // 8 redes, sem X (Google Meu Negócio incluído)
       const back = new URL(req.url); back.pathname = "/sistema/"; back.search = "?conectado=" + d;
       const j = await z(`/connect/${d}?profileId=${encodeURIComponent(cl.zernioProfileId)}&redirect_url=${encodeURIComponent(back.toString())}`);
       if (!j.authUrl) fail(502, "A Zernio não devolveu o link de conexão.");
@@ -10375,8 +10463,9 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
         const log = (await getJ(`dmbot/${cl.id}/log`, [])).slice(-60).reverse();
         const dia = await getJ(`dmbot/${cl.id}/dia`, { d: "", n: 0 });
         const diag = (await getJ("dmbot-diag", [])).filter(x => !x.cid || x.cid === cl.id).slice(-8).reverse();
+        const conferencia = await getJ(`dmbot/${cl.id}/conferencia`, null);
         const linksAuto = isLnd(cl) ? (await dmLinksLnd()).links.map(l => ({ nome: l.nome, url: l.url })) : [];
-        return json({ ...pub(cfg0), linksAuto, waPadrao: DM.waNumero(cl, {}), hoje: dia.d === spNow().date ? dia.n : 0, log, diag, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
+        return json({ ...pub(cfg0), linksAuto, waPadrao: DM.waNumero(cl, {}), hoje: dia.d === spNow().date ? dia.n : 0, log, diag, conferencia, total: DM.totalChars(cfg0, (cfg0.docs || []).map(x => ({ texto: "x".repeat(x.chars || 0) }))) });
       }
       if (!d && m === "PUT") {
         try { DM.cleanCfg(body, {}); } catch (err) { fail(400, err.message); } // confere os links antes de gravar
@@ -10450,41 +10539,43 @@ Devolva APENAS JSON válido: {"slides":[{"titulo":"...","texto":"..."}],"legenda
       const pid = encodeURIComponent(cl.zernioProfileId || "");
       if (!cl.zernioProfileId) fail(400, "Este cliente ainda não está ligado à Zernio.");
       if (d === "comments" && !e && m === "GET") {
-        const j = await z(`/inbox/comments?profileId=${pid}&limit=30&view=summary` + (q.get("cursor") ? "&cursor=" + encodeURIComponent(q.get("cursor")) : ""));
+        const j = await DM.comRetry(() => z(`/inbox/comments?profileId=${pid}&limit=30&view=summary` + (q.get("cursor") ? "&cursor=" + encodeURIComponent(q.get("cursor")) : ""), { ms: DM.CONF.listaMs }));
         // YouTube manda título + descrição, e a descrição costuma começar pelo mesmo título: tira a repetição
         const dedupT = t => { t = String(t || ""); for (let n = Math.min(160, Math.floor(t.length / 2)); n >= 8; n--) { const a = t.slice(0, n).trim(); if (a.length >= 8 && /\s/.test(a) && t.slice(n).trimStart().startsWith(a)) return t.slice(n).trimStart(); } return t; };
         return json({ posts: (j.data || []).map(x => ({ id: x.id, platform: x.platform, accountId: x.accountId, account: x.accountUsername, content: dedupT(x.content), picture: x.picture, permalink: x.permalink, at: x.createdTime, comments: x.commentCount, likes: x.likeCount, isAd: !!x.isAd })), next: j.pagination?.nextCursor || null, failed: (j.meta?.failedAccounts || []).map(f => f.accountUsername || f.platform) });
       }
       if (d === "comments" && e && !P5 && m === "GET") {
         const acc = q.get("accountId"); await needAcc(acc);
-        const j = await z(`/inbox/comments/${encodeURIComponent(e)}?accountId=${encodeURIComponent(acc)}&limit=50`);
+        const j = await DM.comRetry(() => z(`/inbox/comments/${encodeURIComponent(e)}?accountId=${encodeURIComponent(acc)}&limit=50`, { ms: DM.CONF.conversaMs }));
         const map = x => ({ id: x.id, text: x.message, at: x.createdTime, author: x.from?.name || x.from?.username || "Alguém", username: x.from?.username || "", mine: !!x.from?.isOwner, likes: x.likeCount || 0, hidden: !!x.isHidden, liked: !!x.isLiked, canReply: x.canReply !== false, canHide: !!x.canHide, canLike: !!x.canLike, replies: (x.replies || []).map(map) });
         return json({ comments: (j.comments || []).map(map) });
       }
       if (d === "comments" && e && !P5 && m === "POST") {
         await needAcc(body.accountId);
         const msg = String(body.message || "").trim().slice(0, 2000); if (!msg) fail(400, "Escreva a resposta.");
-        const j = await z(`/inbox/comments/${encodeURIComponent(e)}`, { method: "POST", headers: { "Idempotency-Key": "rc-" + uid(12) }, body: JSON.stringify({ accountId: body.accountId, message: msg, ...(body.commentId ? { commentId: String(body.commentId) } : {}) }) });
+        const idemRc = "rc-" + uid(12);
+        const j = await DM.comRetry(() => z(`/inbox/comments/${encodeURIComponent(e)}`, { method: "POST", ms: DM.CONF.envioMs, headers: { "Idempotency-Key": idemRc }, body: JSON.stringify({ accountId: body.accountId, message: msg, ...(body.commentId ? { commentId: String(body.commentId) } : {}) }) }));
         return json({ ok: true, commentId: j.data?.commentId || null });
       }
       if (d === "comments" && e && P5 && ["hide", "like"].includes(P6) && ["POST", "DELETE"].includes(m)) {
         const acc = body.accountId || q.get("accountId"); await needAcc(acc);
-        await z(`/inbox/comments/${encodeURIComponent(e)}/${encodeURIComponent(P5)}/${P6}`, { method: m, body: JSON.stringify({ accountId: acc }) });
+        await z(`/inbox/comments/${encodeURIComponent(e)}/${encodeURIComponent(P5)}/${P6}`, { method: m, ms: DM.CONF.envioMs, body: JSON.stringify({ accountId: acc }) });
         return json({ ok: true });
       }
       if (d === "conversations" && !e && m === "GET") {
-        const j = await z(`/inbox/conversations?profileId=${pid}&limit=30` + (q.get("cursor") ? "&cursor=" + encodeURIComponent(q.get("cursor")) : ""));
-        return json({ conversations: (j.data || []).map(x => ({ id: x.id, platform: x.platform, accountId: x.accountId, account: x.accountUsername, name: x.participantName || x.whatsappUsername || "Contato", picture: x.participantPicture, last: typeof x.lastMessage === "string" ? x.lastMessage : (x.lastMessage?.message || x.lastMessage?.text || ""), at: x.updatedTime || x.updatedAt, unread: x.unreadCount || 0 })), next: j.pagination?.nextCursor || null });
+        const j = await DM.comRetry(() => z(`/inbox/conversations?profileId=${pid}&limit=30` + (q.get("cursor") ? "&cursor=" + encodeURIComponent(q.get("cursor")) : ""), { ms: DM.CONF.listaMs }));
+        return json({ conversations: (j.data || []).map(x => DM.normalizaConversa(x)), next: j.pagination?.nextCursor || null });
       }
       if (d === "conversations" && e && m === "GET") {
         const acc = q.get("accountId"); await needAcc(acc);
-        const j = await z(`/inbox/conversations/${encodeURIComponent(e)}/messages?accountId=${encodeURIComponent(acc)}&limit=40&sortOrder=desc`);
+        const j = await DM.comRetry(() => z(`/inbox/conversations/${encodeURIComponent(e)}/messages?accountId=${encodeURIComponent(acc)}&limit=40&sortOrder=desc`, { ms: DM.CONF.conversaMs }));
         return json({ messages: (j.messages || []).map(x => ({ id: x.id, text: x.message || (x.attachments?.length ? "[anexo]" : ""), out: x.direction === "outgoing", who: x.senderName || "", at: x.createdAt })).reverse() });
       }
       if (d === "conversations" && e && m === "POST") {
         await needAcc(body.accountId);
         const msg = String(body.message || "").trim().slice(0, 2000); if (!msg) fail(400, "Escreva a mensagem.");
-        await z(`/inbox/conversations/${encodeURIComponent(e)}/messages`, { method: "POST", headers: { "Idempotency-Key": "dm-" + uid(12) }, body: JSON.stringify({ accountId: body.accountId, message: msg }) });
+        const idemDm = "dm-" + uid(12);
+        await DM.comRetry(() => z(`/inbox/conversations/${encodeURIComponent(e)}/messages`, { method: "POST", ms: DM.CONF.envioMs, headers: { "Idempotency-Key": idemDm }, body: JSON.stringify({ accountId: body.accountId, message: msg }) }));
         return json({ ok: true });
       }
       if (d === "suggest" && m === "POST") {
@@ -10652,7 +10743,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
     }
 
     if (c === "portal" && m === "GET") {
-      const posts = await getJ("posts/" + cl.id, []), now = spNow();
+      const posts = (await postsSync(cl, 8).catch(() => null))?.posts || await getJ("posts/" + cl.id, []), now = spNow(); // Meu plano: contagem da fila real, conferida na Zernio
       const events = (await getJ("agenda", [])).filter(ev => ev.cid === cl.id && ev.date >= now.date && ev.status !== "cancelada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(ev => evPara(me, ev));
       const pend = posts.filter(p => ["aprovacao", "ajuste"].includes(p.status)).map(p => ({ id: p.id, caption: p.caption, thumb: p.thumb, mediaUrl: p.mediaUrl, kind: p.kind, date: p.date, time: p.time, status: p.status, note: p.approval?.note || "", marks: p.approval?.marks || [] }));
       const mo = now.date.slice(0, 7);
@@ -10661,11 +10752,11 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
       // o mais novo entre o relatório do mês, o do mês anterior e a análise dos últimos 30 dias (que se atualiza toda segunda)
       let rel = null;
       for (const k of [`relatorio/${cl.id}/${mo}`, `relatorio/${cl.id}/${prevMo}`, `feedback/${cl.id}/30`]) { const r = await getJ(k, null); if (r && r.text && (!rel || (r.at || 0) > (rel.at || 0))) rel = r; }
-      const pubs = posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
+      const pubs = posts.filter(p => PN.jaPublicou(p) && p.date >= addDays(now.date, -30)).sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time)).slice(0, 8)
         .map(p => ({ caption: String(p.caption || "").split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media, ...(p.mediaTipos ? { mediaTipos: p.mediaTipos } : {}) } : {}), links: (p.platforms || []).filter(x => x.url && /^https:\/\//.test(x.url)).map(x => ({ platform: x.platform, url: x.url })) }));
-      const next = posts.filter(p => p.status === "agendada").sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media, ...(p.mediaTipos ? { mediaTipos: p.mediaTipos } : {}) } : {}) }));
+      const next = posts.filter(p => p.status === "agendada" && !PN.jaPublicou(p) && (p.date + " " + p.time) >= (now.date + " " + now.time)).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(0, 5).map(p => ({ caption: p.caption.split("\n")[0], date: p.date, time: p.time, thumb: p.thumb, mediaUrl: p.mediaUrl || null, kind: p.kind || "image", ...(Array.isArray(p.media) ? { media: p.media, ...(p.mediaTipos ? { mediaTipos: p.mediaTipos } : {}) } : {}) }));
       const porVir = OP.porVir(posts, await getJ("board/" + cl.id, []), (await getJ("agenda", [])).filter(ev => ev.cid === cl.id), now.date, 30);
-      return json({ porVir, quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null, de: rel.from || null, ate: rel.to || null } : null, publicadasMes: posts.filter(p => ["publicada", "ressalva"].includes(p.status) && p.date.startsWith(mo)).length });
+      return json({ porVir, quota: quotaOf(cl, posts), events, pendentes: pend, proximas: next, publicadas: pubs, relatorio: rel ? { text: endClean(rel.text), at: rel.at, mes: rel.mes || null, de: rel.from || null, ate: rel.to || null } : null, publicadasMes: PN.publicadasNoMes(posts, mo) });
     }
 
     if (c === "ads") {
@@ -10737,15 +10828,15 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         const campDays = Object.values(campDaysByCon).flat().filter(r => r.spend > 0 || r.clicks > 0 || r.conversions > 0);
         const campRes = {}; for (const r of campDays) { const c = campRes[r.id] || (campRes[r.id] = { plat: r.plat, conversions: 0, conversas: 0, contatos: 0 }); c.conversions += r.conversions; c.conversas += r.conversas || 0; c.contatos += r.contatos || 0; }
         for (const cp of camps) { const hit = campRes[String(cp.id)] || campRes[String(cp.id).split("/").pop()]; if (hit && hit.plat === "meta" && platKindSrv(cp.platform) === "meta") { cp.m.conversions = hit.conversions; cp.m.conversas = hit.conversas; } }
-        const somaDias = !!Object.keys(total).length;
-        if (!somaDias) for (const cp of camps) sumRow(total, cp.m);
-        // o total do topo é a soma dos dias do gráfico (antes era puxado para a soma das campanhas e deixava de bater com os dias).
-        // Se as campanhas somam mais gasto que os dias, os dias ainda não chegaram todos: a tela avisa, sem mexer no total.
-        const somaCamps = camps.reduce((acc, cp) => sumRow(acc, cp.m), {});
-        const faltaDias = somaDias && (somaCamps.spend || 0) - (total.spend || 0) > 1 ? Math.round(((somaCamps.spend || 0) - (total.spend || 0)) * 100) / 100 : 0;
-        // alcance somado dia a dia conta a mesma pessoa mais de uma vez; ele nunca passa das impressões
+        // Total do topo = soma das campanhas listadas abaixo (auditoria 02/01/2027: topo 34.478 x campanhas 10.546).
+        // O gráfico por dia soma a conta toda (inclusive campanha encerrada/apagada): a diferença vai rotulada, sem contradição.
+        const diasConta = { ...total };
+        const somaCamps = PN.totalCampanhas(camps);
+        const diferencaDias = camps.length && (diasConta.impressions || diasConta.spend) ? { impressions: Math.round((diasConta.impressions || 0) - somaCamps.impressions), spend: Math.round(((diasConta.spend || 0) - somaCamps.spend) * 100) / 100 } : null;
+        const faltaDias = 0;
+        if (camps.length) { for (const k of Object.keys(total)) delete total[k]; Object.assign(total, somaCamps, { fonte: "campanhas" }); }
         if ((total.reach || 0) > (total.impressions || 0)) total.reach = total.impressions || 0;
-        total.reachSomado = somaDias;
+        total.reachSomado = !camps.length && !!Object.keys(diasConta).length;
         const watch = await getJ("ads-watch/" + cl.id, { first: {} });
         // Google lido ao vivo: status real (pausada, não qualificada, limitada, conta suspensa) vem direto do Google
         for (const cp of camps) { applyGoogleStatus(cp); if (cp.g?.primary === "ENDED") cp.gEnded = true; delete cp.g; }
@@ -10761,9 +10852,8 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         }
         const partsByDay = {}; for (const r of campDays) (partsByDay[r.date] || (partsByDay[r.date] = [])).push({ id: r.id, name: r.name, plat: r.plat === "google" ? "google" : r.plat === "tiktok" ? "tiktok" : "meta", spend: Math.round(r.spend * 100) / 100, clicks: r.clicks, impressions: r.impressions, conversions: r.conversions, conversas: r.conversas || 0 });
         const tl = Object.entries(days2).sort().map(([date, r]) => ({ date, ...r, plat: platDays[date] || {}, parts: (partsByDay[date] || []).sort((a, b) => b.spend - a.spend) }));
-        // os resultados do topo somam os mesmos das plataformas (Meta: conversas lidas por campanha)
-        if (campDays.length) total.conversions = tl.reduce((n, r) => n + Object.values(r.plat).reduce((x, p) => x + (p.conversions || 0), 0), 0);
-        return json({ from, to, days, campaigns: camps, total, faltaDias, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), admin: isAdmin(me), hoje: spNow().date, tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
+        // resultados do topo: soma das campanhas listadas (Meta já ajustada por campanha acima)
+        return json({ from, to, days, campaigns: camps, total, faltaDias, diferencaDias, timeline: tl, verba: verbaOf(cl), podeGastar: canSpend(me), admin: isAdmin(me), hoje: spNow().date, tests: abCompare(await getJ("ads-tests/" + cl.id, []), camps) });
       }
       if (d === "campaigns" && e && (m === "PUT" || m === "POST")) {
         if (!canSpend(me)) fail(403, "Só a equipe LND pode alterar campanhas.");
@@ -11057,6 +11147,7 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         if (p.zernioPostId) await z("/posts/" + p.zernioPostId, { method: "DELETE" });
         if (p.story?.zid) await z("/posts/" + p.story.zid, { method: "DELETE" }).catch(() => {}); // Story separado na Zernio
         if (p.pin2?.zid) await z("/posts/" + p.pin2.zid, { method: "DELETE" }).catch(() => {}); // pin extra na pasta do Instagram
+        if (p.googleExtra?.zid) await z("/posts/" + p.googleExtra.zid, { method: "DELETE" }).catch(() => {}); // foto/vídeo extra do Google
         await mutItem(key, p.id, x => { x.status = "cancelada"; }, "Publicação não encontrada.");
         await syncCard(cl, { ...p, status: "cancelada" });
         return json({ ok: true });
@@ -11091,14 +11182,15 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
         }
         let failed = plats.filter(x => platBad(x) && x.accountId);
         const stBad = !!(p.story && platBad(storyEntry(p))); // Story do Instagram (post separado na Zernio)
-        if (!failed.length && !stBad) fail(400, "Nenhuma rede com falha para reenviar.");
+        const gBad = !!(p.googleExtra && platBad(googleEntry(p))); // foto/vídeo extra do Google (post separado na Zernio)
+        if (!failed.length && !stBad && !gBad) fail(400, "Nenhuma rede com falha para reenviar.");
         // Pinterest de vídeo sem a cópia MP4 H.264 + AAC: converte primeiro; o Pinterest é reenviado sozinho quando ela fica pronta
         let pinAviso = null;
         if (p.kind === "video" && !p.pinVideo && failed.some(x => x.platform === "pinterest")) {
           if (!(p.pinVid?.status === "convertendo" && Date.now() - (p.pinVid.at || 0) < 25 * 60e3)) await pinVidQueue(cl, p, "reenviar");
           failed = failed.filter(x => x.platform !== "pinterest");
           pinAviso = "O vídeo está sendo convertido para o formato do Pinterest (MP4 H.264 com AAC). O Pinterest é reenviado sozinho em alguns minutos.";
-          if (!failed.length && !stBad) { await patchItem(key, before, p); return json({ post: p, aviso: pinAviso }); }
+          if (!failed.length && !stBad && !gBad) { await patchItem(key, before, p); return json({ post: p, aviso: pinAviso }); }
         }
         let j = null, aviso = null, ja = false;
         if (failed.length) {
@@ -11132,7 +11224,16 @@ Abrir o sistema: ${sysLink()}`, "brutos-" + cd.id);
           }
           settleZ(p);
         }
-        if (ja && !j && !stBad) { await patchItem(key, before, p); return json({ post: p, aviso: "Essa rede já tinha saído. Status atualizado." }); }
+        if (gBad) {
+          if (p.googleExtra.zid) {
+            try { const gj = await z(`/posts/${p.googleExtra.zid}/retry`, { method: "POST", ms: 14000, body: JSON.stringify({ platforms: [{ platform: "googlebusiness", accountId: p.googleExtra.accountId }] }) });
+              Object.assign(p.googleExtra, { status: "pending", error: null }); applyGoogleZ(p, gj.post || gj); }
+            catch (err) { if (err.zTimeout) { Object.assign(p.googleExtra, { status: "pending", error: null }); aviso ||= "Reenvio do Google pedido. O status atualiza sozinho em alguns minutos."; } else if (failed.length || stBad) aviso = "As outras redes foram reenviadas, mas o Google não: " + err.message; else throw err; }
+          } else { p.googleExtra.tries = (p.googleExtra.tries || 0) + 1; const accId = p.googleExtra.accountId; p.googleExtra = { ...p.googleExtra, zid: null }; await zGoogleExtra(cl, p, accId, true);
+            if (p.googleExtra.status === "failed") { if (failed.length || stBad) aviso = "As outras redes foram reenviadas, mas o Google não: " + p.googleExtra.error; else fail(502, p.googleExtra.error); } }
+          settleZ(p);
+        }
+        if (ja && !j && !stBad && !gBad) { await patchItem(key, before, p); return json({ post: p, aviso: "Essa rede já tinha saído. Status atualizado." }); }
         p.checked = 0; if (p.status === "falhou" || p.status === "ressalva") p.status = "agendada";
         await patchItem(key, before, p);
         if (p.status !== before.status) await syncCard(cl, p);

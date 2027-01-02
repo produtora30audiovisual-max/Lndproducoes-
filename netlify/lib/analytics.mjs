@@ -38,6 +38,59 @@ async function ga(path, body) {
 }
 const num = v => Number(v || 0) || 0;
 const rows = j => (j.rows || []).map(r => ({ d: (r.dimensionValues || []).map(x => x.value), m: (r.metricValues || []).map(x => num(x.value)) }));
+
+// ---------- somas que fecham (auditoria 02/01/2027) ----------
+// O GA4 responde cada divisão (dia, origem, página) numa consulta separada, com
+// amostragem/limite próprios: a soma da divisão pode passar do total do período
+// (ex.: home 364 > 279 páginas vistas; origem 181 > 113 sessões). Exibir os dois
+// crus é número contraditório. Aqui a divisão é normalizada proporcionalmente
+// para fechar com o total da consulta sem dimensão (a mais confiável), com
+// resto maior para inteiro fechar exato; quando a divisão é um "top N" e soma
+// menos que o total, o resto vira linha "Outras". `ajustado` avisa a tela.
+// Visitantes (totalUsers) do período é pessoa única: soma de visitantes por dia
+// NÃO fecha por definição (quem volta outro dia conta de novo no dia). Por isso
+// o gráfico diário é de sessões, que soma; visitantes por dia segue cru no dado.
+export function fecharSoma(valores, total) {
+  const vs = (valores || []).map(v => Math.max(0, Number(v) || 0));
+  const alvo = Math.max(0, Math.round(Number(total) || 0));
+  const soma = vs.reduce((a, b) => a + b, 0);
+  if (!vs.length || soma === alvo) return vs.map(v => Math.round(v));
+  if (!soma || !alvo) return vs.map(() => 0);
+  const bruto = vs.map(v => v * alvo / soma);
+  const out = bruto.map(v => Math.floor(v));
+  let resto = alvo - out.reduce((a, b) => a + b, 0);
+  const ordem = bruto.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0]);
+  for (let i = 0; resto > 0 && i < ordem.length; i++, resto--) out[ordem[i][1]]++;
+  return out;
+}
+// itens: [{...campo:number}] -> mesma lista fechando com `total`; se somar menos
+// (top N), acrescenta { [nomeCampo]: outra, [campo]: resto }. Devolve { itens, ajustado }.
+export function normalizarLista(itens, campo, total, nomeCampo, outra) {
+  const lista = (itens || []).map(x => ({ ...x, [campo]: Math.max(0, Number(x[campo]) || 0) }));
+  const alvo = Math.max(0, Math.round(Number(total) || 0));
+  const soma = lista.reduce((a, x) => a + x[campo], 0);
+  if (soma === alvo) return { itens: lista, ajustado: false };
+  if (soma < alvo) return { itens: [...lista, { [nomeCampo]: outra, [campo]: alvo - soma }], ajustado: false };
+  const fechados = fecharSoma(lista.map(x => x[campo]), alvo);
+  return { itens: lista.map((x, i) => ({ ...x, [campo]: fechados[i] })), ajustado: true };
+}
+// Monta o resumo exibido a partir das respostas cruas já mapeadas: totais do
+// período mandam; dia/origem/páginas fecham com eles. Função pura, testável.
+export function montarResumoAnalytics({ dias, propriedade, agora = null, total = [0, 0, 0], anterior = null, porDia = [], conversoes = {}, origem = [], paginas = [] } = {}) {
+  const [visitantes, sessoes, paginasVistas] = total.map(v => Math.max(0, Math.round(Number(v) || 0)));
+  const diaSes = fecharSoma(porDia.map(x => x.sessoes), sessoes);
+  const diaPag = fecharSoma(porDia.map(x => x.paginas), paginasVistas);
+  const ori = normalizarLista(origem, "sessoes", sessoes, "nome", "Outras origens");
+  const pag = normalizarLista(paginas, "vistas", paginasVistas, "caminho", "Outras páginas");
+  const somaDia = porDia.reduce((a, x) => a + (Number(x.sessoes) || 0), 0);
+  return { configurado: true, dias, propriedade, agora,
+    visitantes, sessoes, paginasVistas, anterior,
+    porDia: porDia.map((x, i) => ({ data: x.data, visitantes: Math.max(0, Math.round(Number(x.visitantes) || 0)), sessoes: diaSes[i], paginas: diaPag[i] })),
+    conversoes: { whatsapp: conversoes.whatsapp || 0, orcamento: conversoes.orcamento || 0, gravacao: conversoes.gravacao || 0 },
+    origem: ori.itens, paginas: pag.itens,
+    ajustado: ori.ajustado || pag.ajustado || somaDia !== sessoes };
+}
+
 let cache = { k: "", at: 0, v: null };
 export async function analyticsResumo(dias) {
   const d = [1, 7, 28, 90].includes(Number(dias)) ? Number(dias) : 28;
@@ -50,7 +103,7 @@ export async function analyticsResumo(dias) {
     ga("runRealtimeReport", { metrics: [{ name: "activeUsers" }] }).catch(() => null),
     ga("runReport", { dateRanges: range, metrics: [{ name: "totalUsers" }, { name: "sessions" }, { name: "screenPageViews" }] }),
     ga("runReport", { dateRanges: prev, metrics: [{ name: "totalUsers" }, { name: "sessions" }, { name: "screenPageViews" }] }).catch(() => null),
-    ga("runReport", { dateRanges: range, dimensions: [{ name: "date" }], metrics: [{ name: "totalUsers" }, { name: "screenPageViews" }], orderBys: [{ dimension: { dimensionName: "date" } }] }),
+    ga("runReport", { dateRanges: range, dimensions: [{ name: "date" }], metrics: [{ name: "totalUsers" }, { name: "sessions" }, { name: "screenPageViews" }], orderBys: [{ dimension: { dimensionName: "date" } }] }),
     ga("runReport", { dateRanges: range, dimensions: [{ name: "eventName" }], metrics: [{ name: "eventCount" }],
       dimensionFilter: { filter: { fieldName: "eventName", inListFilter: { values: ["clique_whatsapp", "pedido_orcamento", "solicitar_gravacao"] } } } }),
     ga("runReport", { dateRanges: range, dimensions: [{ name: "sessionSourceMedium" }], metrics: [{ name: "sessions" }], orderBys: [{ metric: { metricName: "sessions" }, desc: true }], limit: 8 }),
@@ -58,14 +111,13 @@ export async function analyticsResumo(dias) {
   ]);
   const t = rows(tot)[0]?.m || [0, 0, 0], p = totPrev ? (rows(totPrev)[0]?.m || [0, 0, 0]) : null;
   const ev = Object.fromEntries(rows(eventos).map(r => [r.d[0], r.m[0]]));
-  const v = { configurado: true, dias: d, propriedade: GA4_PROPERTY(),
-    agora: rt ? (rows(rt)[0]?.m[0] || 0) : null,
-    visitantes: t[0], sessoes: t[1], paginasVistas: t[2],
+  const v = montarResumoAnalytics({ dias: d, propriedade: GA4_PROPERTY(),
+    agora: rt ? (rows(rt)[0]?.m[0] || 0) : null, total: t,
     anterior: p ? { visitantes: p[0], sessoes: p[1], paginasVistas: p[2] } : null,
-    porDia: rows(porDia).map(r => ({ data: r.d[0], visitantes: r.m[0], paginas: r.m[1] })),
+    porDia: rows(porDia).map(r => ({ data: r.d[0], visitantes: r.m[0], sessoes: r.m[1], paginas: r.m[2] })),
     conversoes: { whatsapp: ev.clique_whatsapp || 0, orcamento: ev.pedido_orcamento || 0, gravacao: ev.solicitar_gravacao || 0 },
     origem: rows(origem).map(r => ({ nome: r.d[0], sessoes: r.m[0] })),
-    paginas: rows(paginas).map(r => ({ caminho: r.d[0], vistas: r.m[0] })) };
+    paginas: rows(paginas).map(r => ({ caminho: r.d[0], vistas: r.m[0] })) });
   cache = { k: ck, at: Date.now(), v };
   return v;
 }

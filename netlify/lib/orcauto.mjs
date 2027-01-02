@@ -79,12 +79,20 @@ export function catalogo(cfgPed, pacotes = [], cfg = null) {
   // social media R$ 112,50/h (parceiro R$ 75/h = 2/3), edição R$ 200/vídeo.
   L.push({ id: "svc:evento-equipe", nome: "Evento com equipe", desc: "Casamento, corporativo, aniversário, show, formatura: monte a equipe e receba um valor único.", grupo: "gravacao", cat: "video", kind: "avulso", tipo: "evento", edicao: 200,
     profs: [{ id: "filmmaker", nome: "Filmmaker", hora: 350 }, { id: "videomaker", nome: "Videomaker", hora: 350 }, { id: "storymaker", nome: "Storymaker", hora: 175 },
-      { id: "fotografo", nome: "Fotógrafo", hora: 150 }, { id: "piloto_drone", nome: "Piloto de Drone", hora: 1000 }, { id: "socialmedia", nome: "Social Media", hora: 112.5 }, { id: "editor", nome: "Editor", fixo: 0 }] });
-    /* valores editáveis manualmente: cfg.itens[id].preco/opcoes */  for (const it of L) {     const ov = cfg?.itens?.[it.id]; if (!ov) continue; if (typeof ov.descricao === "string" && ov.descricao.trim()) it.desc = ov.descricao.trim().slice(0, 600);     const p = numOuNull(ov.preco); if (p !== null && p > 0 && it.tipo === "fixo") it.preco = p;     if (ov.opcoes && typeof ov.opcoes === "object") {       for (const op of it.opcoes || []) { const v = numOuNull(ov.opcoes[op.id]); if (v !== null && v > 0) op.hora = v; }       for (const pf of it.profs || []) { const v = numOuNull(ov.opcoes[pf.id]); if (v !== null && v > 0) { if (pf.hora !== undefined) pf.hora = v; else pf.fixo = v; } }     }   }   return L;
+      { id: "fotografo", nome: "Fotógrafo", hora: 150 }, { id: "piloto_drone", nome: "Piloto de Drone", hora: 1000 }, { id: "socialmedia", nome: "Social Media", hora: 112.5 }, { id: "editor", nome: "Editor", edicao: 200 }] });
+    /* valores editáveis manualmente: cfg.itens[id].preco/opcoes */  for (const it of L) {     const ov = cfg?.itens?.[it.id]; if (!ov) continue; if (typeof ov.descricao === "string" && ov.descricao.trim()) it.desc = ov.descricao.trim().slice(0, 600);     const p = numOuNull(ov.preco); if (p !== null && p > 0 && it.tipo === "fixo") it.preco = p;     if (ov.opcoes && typeof ov.opcoes === "object") {       for (const op of it.opcoes || []) { const v = numOuNull(ov.opcoes[op.id]); if (v !== null && v > 0) op.hora = v; }       for (const pf of it.profs || []) { const v = numOuNull(ov.opcoes[pf.id]); if (v !== null && v > 0) { if (pf.hora !== undefined) pf.hora = v; else if (pf.fixo !== undefined) pf.fixo = v; } }     }   }   return L;
 }
 // o que o site mostra no formulário: nada de custo nem do motivo de cada trava
 export function catalogoPublico(L) {
-  return L.map(x => ({ id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), ...(x.handoff ? { equipe: true } : { tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : x.tipo === "evento" ? {} : { opcoes: x.opcoes.map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(x.horasMin ? { horasMin: x.horasMin } : {}) }), ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(x.profs ? { profs: x.profs } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) }) }));
+  return L.map(x => {
+    const semPreco = x.handoff || (x.tipo === "fixo" && !(Number(x.preco) > 0)) || (x.tipo === "hora" && !(x.opcoes || []).some(o => Number(o.hora) > 0));
+    if (semPreco) return { id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}), equipe: true, propostaEquipe: true };
+    const profs = (x.profs || []).map(pf => ({ id: pf.id, nome: pf.nome, ...(Number(pf.hora) > 0 ? { hora: pf.hora } : {}), ...(Number(pf.fixo) > 0 ? { fixo: pf.fixo } : {}), ...(Number(pf.edicao) > 0 ? { edicao: pf.edicao } : {}) }));
+    const menorHora = profs.filter(pf => pf.hora).length ? Math.min(...profs.filter(pf => pf.hora).map(pf => pf.hora)) : null;
+    return { id: x.id, nome: x.nome, desc: x.desc, grupo: x.grupo, kind: x.kind, ...(precisaLogistica(x) ? { local: true } : {}),
+      tipo: x.tipo, ...(x.tipo === "fixo" ? { preco: x.preco } : x.tipo === "evento" ? { ...(menorHora ? { aPartirHora: menorHora } : {}) } : { opcoes: x.opcoes.filter(o => Number(o.hora) > 0).map(o => ({ id: o.id, nome: o.nome, hora: o.hora })), ...(x.horasMin ? { horasMin: x.horasMin } : {}) }),
+      ...(x.aPartir ? { aPartir: true } : {}), ...(x.faixa ? { faixa: x.faixa } : {}), ...(profs.length ? { profs } : {}), ...(x.qtd ? { qtd: true } : {}), ...(x.edicao ? { edicao: x.edicao } : {}), ...(x.edSempre ? { edSempre: true } : {}) };
+  });
 }
 
 /* ---------- configuração (só admin) ---------- */

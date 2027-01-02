@@ -232,3 +232,73 @@ export function travaResposta(cl, r, perm = null) {
 
 const norm = t => String(t || "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 300);
 export const marca = t => crypto.createHash("sha1").update(norm(t)).digest("hex").slice(0, 16);
+
+/* ---------- conferência do Direct (02/01/2027) ----------
+   Antes: a checagem só registrava erro ou ação. Conferência boa sem novidade não marcava nada,
+   então a tela mostrava "erro há 14 h" para sempre, mesmo com as checagens seguintes ok.
+   E as chamadas sem timeout podiam pendurar a varredura. Agora: timeout curto por chamada,
+   retry com backoff só em erro passageiro e estado da conferência sempre gravado
+   (última ok, último erro e quando tenta de novo). Erro não é permanente. */
+export const CONF = {
+  listaMs: 8000,     // listar conversas de uma rede
+  conversaMs: 8000,  // ler as mensagens de uma conversa
+  envioMs: 10000,    // mandar a resposta (chave de idempotência igual no retry: não duplica)
+  iaMs: 25000,       // IA por modelo
+  tentativas: 3,
+  esperaBaseMs: 800,
+  esperaMaxMs: 6000,
+  orcamentoMs: 100000, // teto de uma varredura; o resto fica para a próxima (2 min)
+};
+export const esperaRetry = (tentativa, { base = CONF.esperaBaseMs, teto = CONF.esperaMaxMs, jitter = 0 } = {}) =>
+  Math.min(teto, base * 2 ** Math.max(0, tentativa)) + Math.max(0, jitter || 0);
+// Passageiro: timeout, instabilidade, limite de pedidos e falha de rede. Definitivo (400/401/403) não repete.
+export function erroTransitorio(err) {
+  if (!err) return false;
+  if (err.zTimeout) return true;
+  const st = Number(err.status) || 0;
+  if ([408, 425, 429, 500, 502, 503, 504].includes(st)) return true;
+  if ([400, 401, 403, 404, 409, 422].includes(st)) return false;
+  return /timeout|timed out|demorou|inst[áa]vel|rate limit|muitas solicita|fetch failed|network|econn|socket|abort/i.test(String(err.message || err));
+}
+export async function comRetry(fn, { tentativas = CONF.tentativas, sleep = ms => new Promise(r => setTimeout(r, ms)), jitter = () => Math.random() * 250 } = {}) {
+  let last = null;
+  for (let i = 0; i < Math.max(1, tentativas); i++) {
+    try { return await fn(i); }
+    catch (err) {
+      last = err;
+      if (i >= tentativas - 1 || !erroTransitorio(err)) throw err;
+      await sleep(esperaRetry(i, { jitter: jitter() }));
+    }
+  }
+  throw last;
+}
+// Estado gravado da conferência de um cliente. Sucesso (mesmo sem conversa nova) marca a última ok
+// e apaga o erro da tela; falha agenda a próxima tentativa com backoff (2, 4, 8, 16, até 30 min).
+export function estadoConferencia(prev = {}, res = {}, agora = Date.now()) {
+  if (res.ok) return { ok: true, ultimaOk: agora, ultimoErro: prev.ultimoErro || null, erro: null, falhas: 0, proximaEm: 0, conversas: res.conversas ?? prev.conversas ?? null };
+  const falhas = (Number(prev.falhas) || 0) + 1;
+  const espera = Math.min(30 * 60e3, 2 * 60e3 * 2 ** (falhas - 1));
+  return { ok: false, ultimaOk: prev.ultimaOk || null, ultimoErro: agora, erro: String(res.erro || "erro na conferência").slice(0, 200), falhas, proximaEm: agora + espera, conversas: prev.conversas ?? null };
+}
+export const deveConferir = (est, agora = Date.now()) => !est?.proximaEm || agora >= est.proximaEm;
+// Não lidas: a Zernio já mudou o nome do campo entre versões; lê todos os formatos conhecidos.
+export function naoLidas(x = {}) {
+  for (const k of ["unreadCount", "unread", "unreadMessages", "messagesUnread", "unread_count"]) {
+    const n = Number(x[k]);
+    if (Number.isFinite(n) && n > 0) return Math.round(n);
+  }
+  if (x.isUnread === true || x.hasUnread === true || x.read === false) return 1;
+  const lm = x.lastMessage && typeof x.lastMessage === "object" ? x.lastMessage : null;
+  if (lm && (lm.isRead === false || lm.read === false)) return 1;
+  const lidoAte = Date.parse(x.lastReadAt || x.readAt || "") || 0;
+  const upd = Date.parse(x.updatedTime || x.updatedAt || lm?.createdAt || "") || 0;
+  if (lidoAte && upd > lidoAte && ["incoming", "inbound", "received"].includes(String(lm?.direction || "").toLowerCase())) return 1;
+  return 0;
+}
+export function normalizaConversa(x = {}) {
+  return { id: x.id, platform: x.platform, accountId: x.accountId, account: x.accountUsername, name: x.participantName || x.whatsappUsername || "Contato",
+    picture: x.participantPicture, last: typeof x.lastMessage === "string" ? x.lastMessage : (x.lastMessage?.message || x.lastMessage?.text || ""),
+    at: x.updatedTime || x.updatedAt, unread: naoLidas(x) };
+}
+// Resultado da varredura que não deve marcar a conversa como vista: ela volta na próxima conferência.
+export const resultadoTransitorio = r => /^erro/.test(String(r || ""));

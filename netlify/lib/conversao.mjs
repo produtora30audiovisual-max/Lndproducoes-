@@ -129,3 +129,51 @@ export function sugereResposta(rv) {
   if (nota > 0) return `${oi}sentimos muito pela sua experiência. Queremos entender o que aconteceu e resolver com você. Por favor, fale com a gente no WhatsApp (21) 97013-1471.`;
   return `${oi}obrigada por avaliar a LND Produções!`;
 }
+
+// ---------- registro de teste x registro real (auditoria 02/01/2027) ----------
+// "Teste grátis" é lead real (pedido da Publicação Automática, entra sem tipo pelo
+// formulário /teste): NÃO é registro de teste e continua contando como lead.
+// Registro de teste é só o que está marcado como teste: flag teste/isTest/test,
+// origem ou tipo explicitamente de teste interno/auditoria (nunca "teste-gratis"),
+// ou nome/empresa/e-mail evidentemente de teste (mesma régua da tela de Revisão)
+// combinado com marcação (arquivado, descartado ou origem/tipo de teste).
+// Nome de teste sozinho não exclui ninguém: pode ser cliente de verdade.
+const TESTE_NOME = /\b(test[e]?s?|demo|exemplo|fake|teste\d*|audit(oria)?|xxx+|asdf)\b/i;
+const normMarca = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[\s_]+/g, "-");
+const MARCA_TESTE = new Set(["teste", "test", "teste-interno", "test-interno", "interno", "auditoria", "qa-interno", "registro-de-teste"]);
+export function ehRegistroTeste(x = {}) {
+  if (!x || typeof x !== "object") return false;
+  if (x.teste === true || x.isTest === true || x.test === true || x.interno === true) return true;
+  const marca = MARCA_TESTE.has(normMarca(x.origem)) || MARCA_TESTE.has(normMarca(x.tipo));
+  if (marca) return true;
+  const nomeTeste = TESTE_NOME.test([x.nome, x.empresa, x.email, x.cliente, x.buyer?.name, x.buyer?.company, x.buyer?.email].filter(Boolean).join(" "));
+  return nomeTeste && !!(x.arquivado || x.status === "descartado" || x.status === "cancelado");
+}
+// Origem exibida do lead: um rótulo por lead, para a soma das origens fechar com o total.
+export function origemLead(l = {}) {
+  if (l.tipo === "ligacao") return "Ligação perdida";
+  if (l.origem === "reativação") return "Reativação";
+  if (l.origem === "crm-manual") return "CRM manual";
+  if (l.origem === "orcamento-site") return "Orçamento site";
+  if (l.tipo === "contato") return "Site";
+  return "Teste grátis";
+}
+// Relatório de leads do período, só com registro real: total = soma das origens,
+// semResposta/mediana/ligações do mesmo conjunto. Teste e arquivado/descartado
+// ficam fora da conta e voltam contados à parte (nada é apagado).
+export function relatorioLeads(leads = [], desde = 0) {
+  const periodo = (leads || []).filter(l => (l.at || 0) >= desde);
+  const testes = periodo.filter(l => ehRegistroTeste(l)).length;
+  const reais = periodo.filter(l => !ehRegistroTeste(l) && !l.arquivado && l.status !== "descartado");
+  const arquivados = periodo.length - testes - reais.length;
+  const origem = {};
+  for (const l of reais) { const k = origemLead(l); origem[k] = (origem[k] || 0) + 1; }
+  const resp = reais.filter(l => l.contatadoEm).map(l => (l.contatadoEm - l.at) / 60e3).sort((a, b) => a - b);
+  return {
+    total: reais.length, origem,
+    semResposta: reais.filter(l => l.status === "novo").length,
+    respostaMediana: resp.length ? Math.round(resp[Math.floor(resp.length / 2)]) : null,
+    ligacoes: reais.filter(l => l.tipo === "ligacao").length,
+    testes, arquivados,
+  };
+}

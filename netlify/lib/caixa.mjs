@@ -85,6 +85,26 @@ export function parcelasDe(c) {
   });
 }
 export const pagsDoMes = (c, k) => Object.entries(c.pagamentos || {}).filter(([chave]) => chave.slice(0, 7) === k).map(([chave, p]) => ({ ...p, chave }));
+// Definição única de contrato ativo (auditoria 02/01/2027), igual no Financeiro e na aba Contratos:
+// ativo = cobrança ativa E assinada. Ativo sem assinatura é pendência (semAssinatura), não conta como ativo;
+// rascunho/emitido/enviado/cancelado da aba Contratos também não. Contrato de equipe assinado não é cobrança.
+export const ehTesteReg = x => x?.teste === true || x?.simulacao === true; // registro de teste/simulação nunca entra no dinheiro
+export const contratoAtivoAssinado = c => c?.status === "ativo" && c?.assinado === "sim" && !ehTesteReg(c);
+export function resumoContratos(contracts = []) {
+  const L = (contracts || []).filter(c => !ehTesteReg(c));
+  return { total: L.length, ativos: L.filter(c => c.status === "ativo").length,
+    ativosAssinados: L.filter(contratoAtivoAssinado).length,
+    ativosSemAssinatura: L.filter(c => c.status === "ativo" && c.assinado !== "sim").length,
+    encerrados: L.filter(c => c.status !== "ativo").length };
+}
+// Resumo dos documentos da aba Contratos com a mesma régua: só "assinado" é contrato ativo/assinado.
+export function resumoContratosDoc(docs = []) {
+  const L = (docs || []).filter(d => !ehTesteReg(d)), n = st => L.filter(d => d.status === st).length;
+  return { total: L.length, assinados: n("assinado"), rascunhos: n("rascunho"), emitidos: n("emitido"),
+    enviados: n("enviado"), cancelados: n("cancelado"),
+    assinadosCliente: L.filter(d => d.status === "assinado" && d.tipo === "cliente").length,
+    assinadosEquipe: L.filter(d => d.status === "assinado" && d.tipo === "equipe").length };
+}
 
 /* ---------- avulsos aprovados ---------- */
 export function avulsoFin(o) {
@@ -100,7 +120,11 @@ export function avulsoFin(o) {
 
 /* ---------- resumo do mês ---------- */
 export function caixa(mes, D) {
-  const { hoje, contracts = [], orders = [], clients = [], avulsos = [], despesas = [], pagEquipe = [], users = [], agenda = [], boards = {}, parceiros = [], parcEntregas = [] } = D;
+  const { hoje, clients = [], users = [], agenda = [], boards = {}, parceiros = [] } = D;
+  // teste/simulação fora de todo número do Financeiro (auditoria 02/01/2027); o dado continua guardado, só não conta
+  const semTeste = L => (L || []).filter(x => !ehTesteReg(x));
+  const contracts = semTeste(D.contracts), orders = semTeste(D.orders), avulsos = semTeste(D.avulsos),
+    despesas = semTeste(D.despesas), pagEquipe = semTeste(D.pagEquipe), parcEntregas = semTeste(D.parcEntregas);
   const cliNome = Object.fromEntries(clients.map(c => [c.id, c.name]));
   const nameOf = c => c.cliente || cliNome[c.cid] || "Cliente";
   const telOf = c => c.telefone || clients.find(x => x.id === c.cid)?.info?.telefone || "";
@@ -130,12 +154,28 @@ export function caixa(mes, D) {
   // a receber: contratos do mês sem pagamento + avulsos aprovados com saldo
   const pend = [];
   const activeMonthly = contracts.filter(c => c.status === "ativo" && c.tipo === "mensal" && c.inicio.slice(0, 7) <= mes && (!c.fim || c.fim.slice(0, 7) >= mes));
-  for (const c of activeMonthly) if (!c.pagamentos?.[mes]) { const venc = `${mes}-${String(c.dia).padStart(2, "0")}`; pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc, atrasado: venc < hoje }); }
+  for (const c of activeMonthly) if (!c.pagamentos?.[mes]) { const venc = `${mes}-${String(c.dia).padStart(2, "0")}`; pend.push({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc, mesRef: mes, atrasado: venc < hoje }); }
   // pagamento único: cada parcela que falta (sinal na contratação, saldo na entrega) aparece à parte
   for (const c of contracts) { if (c.status !== "ativo" || c.tipo !== "unico" || c.inicio.slice(0, 7) > mes) continue;
     for (const p of parcelasDe(c)) { if (p.falta <= 0) continue; const venc = p.parte === "saldo" ? (c.fim || "") : c.inicio;
       pend.push({ id: c.id, pid: c.id + ":" + p.parte, parte: p.parte, cliente: nameOf(c), telefone: telOf(c), servico: c.servico + (p.parte !== "total" ? " · " + p.nome.toLowerCase() : ""), valor: p.falta, venc, atrasado: !!venc && venc < hoje }); } }
   const avReceber = aprov.filter(a => a.falta > 0);
+  // Vencidos = fonte única do atraso (card "Em atraso" do Financeiro e divergência das Automações leem daqui):
+  // mensalidade não paga dos últimos 3 meses até o mês aberto + parcela única vencida. Sem isto, o vencido do mês
+  // anterior sumia do Financeiro do mês atual e a automação citava vencido que a tela não mostrava.
+  const vencidos = [], vistos = new Set();
+  const empurraVencido = x => { const k = (x.pid || x.id) + ":" + x.venc; if (!vistos.has(k)) { vistos.add(k); vencidos.push(x); } };
+  for (const c of contracts) {
+    if (c.status !== "ativo" || c.tipo !== "mensal") continue;
+    for (let i = 2; i >= 0; i--) { const k = addMonths(mes, -i);
+      if (c.inicio.slice(0, 7) > k || (c.fim && c.fim.slice(0, 7) < k) || c.pagamentos?.[k]) continue;
+      const venc = `${k}-${String(c.dia).padStart(2, "0")}`;
+      if (venc < hoje) empurraVencido({ id: c.id, cliente: nameOf(c), telefone: telOf(c), servico: c.servico, valor: c.valor, venc, mesRef: k, atrasado: true }); }
+  }
+  for (const x of pend) if (x.venc && x.venc < hoje) empurraVencido({ ...x, atrasado: true });
+  vencidos.sort((a, b) => a.venc.localeCompare(b.venc));
+  const chavePend = x => (x.pid || x.id) + ":" + x.venc;
+  const vencidosForaDoMes = vencidos.filter(x => !pend.some(y => chavePend(y) === chavePend(x)));
 
   // a pagar: despesas do mês sem pagamento + o que falta pagar à equipe
   const despMes = despesas.filter(d => venceEm(d, mes)).map(d => ({ ...d, venc: vencDia(d, mes), pagoMes: !!d.pagamentos?.[mes], valorMes: d.pagamentos?.[mes]?.valor ?? d.valor }));
@@ -159,7 +199,7 @@ export function caixa(mes, D) {
   for (const f of fichas) for (const [cid, v] of Object.entries(f.porCliente)) { if (cid) slot(cid, "").custo += v; else equipeSemCliente += v; }
   const porCliente = Object.values(pc).map(x => ({ ...x, receita: r2(x.receita), custo: r2(x.custo), lucro: r2(x.receita - x.custo), semCusto: x.custo <= 0 && x.receita > 0 })).sort((a, b) => b.receita - a.receita || a.cliente.localeCompare(b.cliente));
 
-  const aReceber = r2(pend.reduce((n, x) => n + x.valor, 0) + avReceber.reduce((n, x) => n + x.falta, 0));
+  const aReceber = r2(pend.reduce((n, x) => n + x.valor, 0) + avReceber.reduce((n, x) => n + x.falta, 0) + vencidosForaDoMes.reduce((n, x) => n + x.valor, 0));
   const contasMesL = despMes.filter(d => d.tipo === "mensal");
   const contasMes = r2(contasMesL.reduce((n, d) => n + (Number(d.valorMes) || 0), 0));
   const contasPagas = r2(contasMesL.filter(d => d.pagoMes).reduce((n, d) => n + (Number(d.valorMes) || 0), 0));
@@ -183,10 +223,15 @@ export function caixa(mes, D) {
     aPagarDesp, aPagarEq, aPagarParc, avulsos: aprov.sort((a, b) => (b.falta > 0) - (a.falta > 0) || b.mes.localeCompare(a.mes)).slice(0, 40), avReceber: avReceber.length,
     // campos que a tela já usava
     mrr: activeMonthly.reduce((n, c) => n + c.valor, 0) + subs.reduce((n, o) => n + Number(o.amount || 0), 0),
-    recebidoMes: M.e, atrasado: r2(pend.filter(x => x.atrasado).reduce((n, x) => n + x.valor, 0)),
+    recebidoMes: M.e, atrasado: r2(vencidos.reduce((n, x) => n + x.valor, 0)), vencidos, vencidosN: vencidos.length,
+    aPagarParcTotal: r2(aPagarParc.reduce((n, x) => n + x.valor, 0)),
+    clientesPagaram: new Set(M.ent.filter(x => x.cid && x.valor > 0).map(x => x.cid)).size,
+    pagaramSemCadastro: porCliente.filter(x => x.receita > 0 && !x.cid).length,
     pendentes: pend.sort((a, b) => (a.venc || "9").localeCompare(b.venc || "9")),
     vencendo: contracts.filter(c => c.status === "ativo" && c.fim && c.fim >= hoje && c.fim <= in30).map(c => ({ id: c.id, cliente: nameOf(c), servico: c.servico, fim: c.fim })),
-    assinaturas: subs.length, contratosAtivos: contracts.filter(c => c.status === "ativo").length, semAssinatura: contracts.filter(c => c.status === "ativo" && c.assinado !== "sim").length,
+    assinaturas: subs.length, contratosResumo: resumoContratos(contracts),
+    contratosAtivos: resumoContratos(contracts).ativosAssinados, // mesma definição da aba Contratos: ativo e assinado
+    semAssinatura: resumoContratos(contracts).ativosSemAssinatura,
     contracts: contracts.map(c => ({ ...c, nome: nameOf(c), pagoMes: !!c.pagamentos?.[mes], parcelas: parcelasDe(c) })).sort((a, b) => (a.status === b.status ? a.nome.localeCompare(b.nome) : a.status === "ativo" ? -1 : 1)),
   };
 }

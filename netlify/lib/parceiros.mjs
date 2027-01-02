@@ -164,7 +164,27 @@ export function edicoesNaSemana(entregas, pid, data, menosId = "") {
 }
 // Teste de entrada sem valor (Léo, 28/12/2026): "O teste vira só entrega de avaliação, sem dinheiro envolvido, nem a LND paga, nem o
 // candidato paga, nem desconta depois." A entrega teste vale R$ 0, não gera repasse nem A pagar e não desconta nada da 1ª entrega real.
-export const semValor = e => e?.tipo === "teste";
+export const ehTeste = e => e?.tipo === "teste" || e?.teste === true;
+export const semValor = e => ehTeste(e);
+// Fonte única do "a pagar" do parceiro (auditoria 02/01/2027): cabeçalho da Rede, lista "A pagar aos parceiros",
+// resumo de cada parceiro e Financeiro usam ESTE predicado. Entrega teste (sem valor), cancelada, já paga ou com
+// pagamento cancelado nunca entra; valor zerado também não. Repasse "liberado" é subconjunto disto (o que já pode
+// sair pelo Pix automático), não outro total.
+export const aPagarDe = e => !!e && e.status === "aprovada" && !ehTeste(e) && !e.cancelada && e.pagamento?.situacao !== "pago" && e.pagamento?.situacao !== "cancelado" && money(e.valor) > 0;
+export const listaAPagar = entregas => (entregas || []).filter(aPagarDe);
+export const totalAPagar = entregas => r2(listaAPagar(entregas).reduce((n, e) => n + money(e.valor), 0));
+// Cabeçalho da Rede derivado da MESMA lista exibida em "Parceiros (N)": toda situação conta (ativo, em teste,
+// pausado, fora da rede aguardando exclusão e banido), para a soma bater com o total da lista.
+export function resumoRede(parceiros = [], entregas = []) {
+  const por = {}; for (const k of Object.keys(SITUACOES)) por[k] = 0;
+  for (const p of parceiros) por[p.situacao] = (por[p.situacao] || 0) + 1;
+  const revisarL = (entregas || []).filter(e => e.status === "entregue" && !e.cancelada);
+  const ap = listaAPagar(entregas);
+  return { total: parceiros.length, ativos: por.ativo || 0, emTeste: por.teste || 0, pausados: por.pausado || 0,
+    fora: por.fora || 0, banidos: por.banido || 0, porSituacao: por,
+    revisar: revisarL.length, revisarReais: revisarL.filter(e => !ehTeste(e)).length, revisarTeste: revisarL.filter(ehTeste).length,
+    aPagar: r2(ap.reduce((n, e) => n + money(e.valor), 0)), aPagarN: ap.length, aPagarIds: ap.map(e => e.id) };
+}
 export const TESTE_SEM_VALOR = "Entrega de avaliação, sem valor: a LND não paga, você não paga e nada é descontado depois.";
 export function descontoTestePendente() { return 0; }
 // Valor que vem preenchido da tabela. O admin pode ajustar antes de confirmar.
@@ -330,10 +350,12 @@ export function notaBaixaRepetida(pid, entregas) {
   return L.length === NOTAS_SEGUIDAS && L.every(e => e.avaliacaoCliente.prof <= NOTA_BAIXA);
 }
 export function resumo(p, entregas) {
-  const E = entregas.filter(e => e.pid === p.id);
-  return { ...p, nota: notaMedia(p.id, entregas), entregas: E.length, aprovadas: E.filter(e => e.status === "aprovada").length,
+  const todas = entregas.filter(e => e.pid === p.id);
+  const E = todas.filter(e => !ehTeste(e)); // entrega teste é avaliação: não conta como entrega/aprovada/aberta real
+  return { ...p, nota: notaMedia(p.id, entregas), entregas: E.length, entregasTeste: todas.length - E.length,
+    aprovadas: E.filter(e => e.status === "aprovada").length,
     abertas: E.filter(aberta).length, ajustes: E.reduce((n, e) => n + (e.revisoes || []).filter(r => r.decisao === "ajuste").length, 0),
-    aPagar: r2(E.filter(e => e.status === "aprovada" && !semValor(e) && !e.cancelada && e.pagamento?.situacao !== "pago" && e.pagamento?.situacao !== "cancelado").reduce((n, e) => n + e.valor, 0)) };
+    aPagar: totalAPagar(todas) };
 }
 
 /* ---------- Airbnb 1, 7 e 8 (Léo, 26/12/2026): perfil, disponibilidade e chamado com valor ---------- */
@@ -537,10 +559,12 @@ export function paraFinanceiro(entregas, parceiros, mes, clientes = []) {
   const cli = id => clientes.find(c => c.id === id)?.name || "";
   const sai = [], aPagar = [];
   for (const e of entregas) {
-    if (e.status !== "aprovada" || semValor(e) || e.cancelada || e.pagamento?.situacao === "cancelado") continue; // entrega teste: sem valor, não entra em A pagar nem no Financeiro
+    if (e.status !== "aprovada" || ehTeste(e) || e.cancelada || e.pagamento?.situacao === "cancelado") continue; // entrega teste: sem valor, não entra em A pagar nem no Financeiro
     const pg = e.pagamento || {};
-    if (pg.situacao === "pago" && String(pg.data || "").slice(0, 7) === mes) sai.push({ origem: "parceiro", id: e.id, cat: "parceiro_pag", data: pg.data, valor: e.valor, cid: e.cid || "", cliente: cli(e.cid), desc: `Pagamento a parceiro: ${nome(e.pid)} · ${ENT_TIPOS[e.tipo]} · ${e.titulo}` });
-    else if (pg.situacao !== "pago" && e.valor > 0) { const ref = new Date((e.aprovadaEm || e.atualizado || Date.now()) - 3 * 3600e3).toISOString().slice(0, 7); if (ref <= mes) aPagar.push({ id: e.id, pid: e.pid, nome: nome(e.pid), tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, valor: e.valor, cliente: cli(e.cid), aprovadaEm: e.aprovadaEm || null }); }
+    if (pg.situacao === "pago" && String(pg.data || "").slice(0, 7) === mes) sai.push({ origem: "parceiro", id: e.id, cat: "parceiro_pag", data: pg.data, valor: money(e.valor), cid: e.cid || "", cliente: cli(e.cid), desc: `Pagamento a parceiro: ${nome(e.pid)} · ${ENT_TIPOS[e.tipo]} · ${e.titulo}` });
+    // a pagar é estoque (o que falta pagar hoje), igual ao cabeçalho e à lista da Rede: sem recorte pelo mês da
+    // aprovação, senão o Financeiro escondia item que a Rede mostrava (auditoria 02/01/2027).
+    else if (aPagarDe(e)) aPagar.push({ id: e.id, pid: e.pid, nome: nome(e.pid), tipo: ENT_TIPOS[e.tipo], titulo: e.titulo, valor: money(e.valor), cliente: cli(e.cid), aprovadaEm: e.aprovadaEm || null });
   }
-  return { sai, aPagar };
+  return { sai, aPagar, totalAPagar: r2(aPagar.reduce((n, x) => n + x.valor, 0)) };
 }
