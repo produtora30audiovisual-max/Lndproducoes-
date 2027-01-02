@@ -55,6 +55,7 @@ import * as CN from "../lib/conta.mjs";
 import * as PX from "../lib/pix.mjs";
 import * as PUSH from "../lib/push.mjs";
 import * as GC from "../lib/guia-candidato.mjs";
+import * as CANDV from "../lib/candidato-vencido.mjs"; // candidato vencido apaga do sistema (Léo, 01/01/2027)
 import { zernioReq, zernioRes, zernioErro } from "../lib/zernio-v2.mjs";
 import * as A3 from "../lib/automacoes3.mjs"; // 3 automações 31/12: recuperação, preço Gabi, pós-entrega (tudo pelo ok do Léo)
 import * as GA from "../lib/analytics.mjs";
@@ -5520,8 +5521,30 @@ async function parcTesteSemValor(E) {
   }
   return n;
 }
+// candidato que não cumpre o processo no prazo: apaga do sistema sozinho (Léo, 01/01/2027).
+// Roda na varredura de 15 em 15 min; só depois do fim do dia do prazo (prazo < hoje, São Paulo).
+// Apaga parceiro, entrega teste, candidatura e foto; guarda auditoria mínima fora da lista
+// e manda e-mail com motivo e solução antes de apagar. Proteções em candidato-vencido.mjs.
+async function parcCandidatoVencidoCron(P, E, hoje) {
+  const cfg = await parcCfg(); let excluidos = 0;
+  for (const p of P.filter(x => ["teste", "fora"].includes(x.situacao))) {
+    const d = CANDV.decisaoExclusao(p, E, { hoje, modo: cfg.guiaAuto?.modo });
+    if (!d.excluir) continue;
+    await parcEmail(p, CANDV.emailExclusao(p, d), `parceiro-vencido-excluido-${p.id}-${d.prazo}`, { tipo: "vencido", ent: d.teste?.id || "" }).catch(() => {});
+    await mutJ("parceiros-excluidos-auto", [], arr => { if (!arr.some(x => x.pid === p.id && x.prazo === d.prazo)) arr.push(CANDV.registroAuditoria(p, d)); if (arr.length > 1000) arr.splice(0, arr.length - 1000); });
+    await mutJ(PARC_ENT, [], arr => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i].pid === p.id && arr[i].tipo === "teste") arr.splice(i, 1); });
+    await mutJ(PARC_CAND, [], arr => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i].pid === p.id) arr.splice(i, 1); });
+    await mutJ(PARC, [], arr => { const i = arr.findIndex(x => x.id === p.id); if (i >= 0) arr.splice(i, 1); });
+    await store().delete("parceiro-foto/" + p.id).catch(() => {});
+    await notify({ kind: "parceiro", view: "parc", noEmail: true, title: `Candidato excluído automaticamente: ${p.nome}`.slice(0, 120),
+      text: `${p.nome} foi apagado do sistema porque ${d.motivo}. E-mail com motivo e solução enviado; auditoria guardada fora da lista de parceiros. Pode se recandidatar pelo site.` }).catch(() => {});
+    excluidos++;
+  }
+  return excluidos;
+}
 async function parcAtivacaoCron() {
   const [P, E] = await Promise.all([getJ(PARC, []), getJ(PARC_ENT, [])]), agora = Date.now(), hoje = spNow().date;
+  const excluidosAuto = await parcCandidatoVencidoCron(P, E, hoje).catch(err => { console.error("candidato vencido", err); return 0; });
   await parcTesteSemValor(E).catch(err => console.error("teste sem valor", err));
   let lembretes = 0, vencidos = 0;
   for (const e of E.filter(x => x.auto && x.tipo === "teste")) {
@@ -5554,7 +5577,7 @@ async function parcAtivacaoCron() {
       if (d === "enviar") guiaAvisos++; else if (d === "aprovar") guiaPendentes++;
     }
   }
-  return { lembretes, vencidos, guiaAvisos, guiaPendentes };
+  return { lembretes, vencidos, guiaAvisos, guiaPendentes, excluidosAuto };
 }
 /* ---------- rede no automático (Léo, 27/12/2026): reserva, check-in, penalidade, parado, lembretes, leilão, níveis, indisponível, disputa ---------- */
 const parcSegredo = () => secret();
